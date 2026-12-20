@@ -49,6 +49,7 @@ from core.coach_choices import (
     synthesize_simple_choices,
     to_jsonable,
 )
+from core.ds_patch_resolver import is_patch_name
 from core.event_callouts import _sort_key as _callout_sort_key
 from core.event_callouts import dragon_soul_callout, next_callouts
 from core.failed_load_gate import FailedLoadGate
@@ -59,6 +60,7 @@ from core.macro_context import build_macro_context
 from core.macro_decision_tree import evaluate as macro_tree_evaluate
 from core.macro_response import macro_response_callout
 from core.objective_playbook import playbook_callout
+from core.precomputed_build_coach import purchase_key
 
 _DS_DATA = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
 
@@ -108,12 +110,18 @@ _LEGENDARY_CATALOG_GATE = FailedLoadGate()
 _DS_DATA_LOCK = threading.Lock()
 
 
+# The patch named by current.txt, or "" when it names none. S144-Q-487: read
+# utf-8-sig, so a pointer saved with a BOM (PS 5.1 -Encoding UTF8) is the patch
+# rather than a missing "\ufeff<patch>" dir; and only a
+# core.ds_patch_resolver.is_patch_name token is used, because the loaders join
+# it onto _DS_DATA and a "../x" token read outside the DS data root.
 def _current_patch() -> str:
     try:
-        return (_DS_DATA / "current.txt").read_text(encoding="utf-8").strip()
+        token = (_DS_DATA / "current.txt").read_text(encoding="utf-8-sig").strip()
     # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
     except (OSError, UnicodeDecodeError):
         return ""
+    return token if is_patch_name(token) else ""
 
 
 def _require_patch() -> str:
@@ -279,8 +287,8 @@ def _owned_legendary_count(owned_item_ids: object,
                            owned_item_names: object) -> int:
     """How many COMPLETED LEGENDARIES the player owns - the power-spike count.
 
-    WHY this is not _owned_build_item_count, the build-progress primitive the
-    recall index uses: the two questions genuinely differ even though the same
+    WHY this is not _owned_purchase_keys, which the recall callout uses to find
+    the next item: the two questions genuinely differ even though the same
     raw slot count broke both. A power spike is a fact about the player's combat
     stats, so a legendary bought OFF the recommended order still spikes and must
     count; and the build orders carry boots, which do not spike. Scoping this to
@@ -301,12 +309,14 @@ def _owned_legendary_count(owned_item_ids: object,
     return 0
 
 
-def _next_build_item(champ: object, mode_lower: str, owned_count: int):
+def _next_build_item(champ: object, mode_lower: str,
+                     owned_item_ids: object = None,
+                     owned_item_names: object = None):
     """Return (name, cost) of the next item in champ's build order, or None.
 
-    Reads the balanced build order for ``champ`` and indexes at ``owned_count``
-    (the next un-bought core item). Fail-soft: unknown champ / finished build /
-    missing cost -> None."""
+    Reads the balanced build order for ``champ`` and picks the first entry the
+    player does not own in any form (see ``_owned_purchase_keys``). Fail-soft:
+    unknown champ / finished build / missing cost -> None."""
     if not isinstance(champ, str) or not champ.strip():
         return None
     orders = _load_build_orders(mode_lower)
@@ -316,65 +326,42 @@ def _next_build_item(champ: object, mode_lower: str, owned_count: int):
     order = champ_orders.get(_RECALL_BUCKET)
     if not isinstance(order, list):
         order = next((v for v in champ_orders.values() if isinstance(v, list)), None)
-    if not order or not (0 <= owned_count < len(order)):
+    if not order:
         return None
-    costs = _load_item_costs()
-    entry = costs.get(str(order[owned_count]))
+    owned = _owned_purchase_keys(owned_item_ids, owned_item_names)
+    nxt = next((iid for iid in order if purchase_key(str(iid)) not in owned), None)
+    entry = _load_item_costs().get(str(nxt))
     if not entry or not entry[0]:
         return None
     return entry
 
 
-def _owned_build_item_count(champ: object, mode_lower: str,
-                            owned_item_ids: object,
-                            owned_item_names: object) -> int:
-    """How many of ``champ``'s OWN build-order items the player already owns.
+def _owned_purchase_keys(owned_item_ids: object,
+                         owned_item_names: object) -> set[str]:
+    """Return the purchase keys of everything the player owns.
 
-    WHY this exists rather than len(inventory): dashboard/_liveclient.py builds
-    ``owned_items`` from EVERY inventory slot displayName - trinket, Health
-    Potions, Refillable, biscuits included - so a raw len() is a slot count, not
-    build progress. Indexing a curated 6-entry legendary order by that count
-    names the wrong item as soon as a potion is held and falls off the end of the
-    order entirely once six slots are used, which is what blanked the ARAM
-    shadow ``reset_item`` column.
+    WHY keys and not a count: dashboard/_liveclient.py builds ``owned_items``
+    from EVERY inventory slot, trinket and potions included, so a slot count is
+    not build progress. A count of owned order items is not an index either: it
+    names the wrong item as soon as the player buys out of order. A purchase key
+    also matches an item owned in another form (a different pair of boots,
+    Muramana for Manamune, a mode copy).
 
-    Counts by item ID (an id is unambiguous; a display name is not), falling
-    back to name membership when only names are available. The count is a
-    MEMBERSHIP count, so an off-order ARAM purchase still advances the pointer
-    instead of mis-indexing. Fail-soft: no usable signal -> 0 (nothing bought
-    yet), which points the caller at the first item rather than at nothing.
+    Ids win (an id is unambiguous, a display name is not); names are resolved
+    through the item catalog when no id is readable. Fail-soft: no usable signal
+    -> an empty set, which points the caller at the first item.
     """
-    orders = _load_build_orders(mode_lower)
-    if not isinstance(champ, str) or not champ.strip():
-        return 0
-    champ_orders = orders.get(champ.strip())
-    if not isinstance(champ_orders, dict):
-        return 0
-    order = champ_orders.get(_RECALL_BUCKET)
-    if not isinstance(order, list):
-        order = next((v for v in champ_orders.values() if isinstance(v, list)), None)
-    if not isinstance(order, list) or not order:
-        return 0
-
-    if isinstance(owned_item_ids, list) and owned_item_ids:
-        owned_ids = {str(i).strip() for i in owned_item_ids if i is not None}
-        return sum(1 for iid in order if str(iid).strip() in owned_ids)
-
-    # Name fallback: resolve the order's ids to display names via the same
-    # memoised catalog, then match case-insensitively against the slot names.
-    if isinstance(owned_item_names, list) and owned_item_names:
-        costs = _load_item_costs()
-        owned_names = {
-            str(n).strip().lower() for n in owned_item_names
-            if isinstance(n, str) and n.strip()
-        }
-        count = 0
-        for iid in order:
-            entry = costs.get(str(iid))
-            if entry and entry[0] and entry[0].strip().lower() in owned_names:
-                count += 1
-        return count
-    return 0
+    if isinstance(owned_item_ids, list):
+        ids = {str(i).strip() for i in owned_item_ids if i is not None} - {""}
+        if ids:
+            return {purchase_key(i) for i in ids}
+    if isinstance(owned_item_names, list):
+        names = {n.strip().lower() for n in owned_item_names
+                 if isinstance(n, str)} - {""}
+        if names:
+            return {purchase_key(iid) for iid, entry in _load_item_costs().items()
+                    if entry[0].strip().lower() in names}
+    return set()
 
 
 def _full_build_order(champ: object, mode_lower: str) -> list[str]:
@@ -852,19 +839,18 @@ def _compute_uncached(gs: dict, mode_key: str, zoi: dict | None = None) -> dict:
         lvl = 1
     items = gs.get("items")
     gold = gs.get("gold")
-    # Two DIFFERENT item counts, because the two consumers ask different
-    # questions. Neither may be the raw inventory slot count: the liveclient slot
+    # Two DIFFERENT item reads, because the two consumers ask different
+    # questions. Neither may use the raw inventory slot count: the liveclient slot
     # list carries the trinket + potions, so a raw len() named the wrong build
     # item once a potion was held and told a player holding nothing but a trinket
     # and a potion they had hit a 2-item power spike.
     #
-    # Build order -> BUILD PROGRESS (which of my own core items do I already own).
+    # Build order -> the first of my own core items I do not own yet.
     # Item spike  -> COMPLETED LEGENDARIES (a fact about my combat stats, so an
     #                off-order legendary counts and boots do not).
-    build_progress = _owned_build_item_count(
+    nxt = _next_build_item(
         gs.get("my_champion"), lower, gs.get("my_item_ids"), items,
     )
-    nxt = _next_build_item(gs.get("my_champion"), lower, build_progress)
     next_name = nxt[0] if nxt else None
     next_cost = nxt[1] if nxt else None
     legendary_count = _owned_legendary_count(gs.get("my_item_ids"), items)
@@ -1364,15 +1350,9 @@ def shadow_log_aram_coach(coach: dict, lc: dict | None, mode_key: str,
         # balanced-order reader the recall callout uses; None when unknown.
         items = gs.get("items")
         item_count = len(items) if isinstance(items, list) else 0
-        # Index the build order by BUILD PROGRESS, not by inventory slots: the
-        # liveclient slot list carries the trinket + potions, so a raw len()
-        # over-indexes a 6-entry order and blanks reset_item outright once six
-        # slots are in use. item_count stays the raw slot count because
-        # item_extra is a 7th-SLOT question, not a build-progress one.
-        build_progress = _owned_build_item_count(
-            champ, "aram", gs.get("my_item_ids"), items,
-        )
-        nxt = _next_build_item(champ, "aram", build_progress)
+        # item_count stays the raw slot count because item_extra is a 7th-SLOT
+        # question; the next item is read from what is owned, never from it.
+        nxt = _next_build_item(champ, "aram", gs.get("my_item_ids"), items)
         next_name = nxt[0] if nxt else None
         next_cost = nxt[1] if nxt else None
 
@@ -1814,15 +1794,13 @@ def shadow_log_precomputed_choices(coach: dict, lc: dict | None, mode_key: str,
         cv = None
         verdict_blocks = None
         if enemy:
-            # Same split as the served path: the ORDER is indexed by build
-            # progress (slot counts include the trinket + potions and run off
-            # the end of a 6-entry order), while the recorded item_count stays
-            # the raw slot count because it is the item_state lookup axis the
-            # seed table was generated against.
-            build_progress = _owned_build_item_count(
+            # Same split as the served path: the next item is read from what is
+            # owned, while the recorded item_count stays the raw slot count
+            # because it is the item_state lookup axis the seed table was
+            # generated against.
+            next_item = _next_build_item(
                 champ, lower, gs.get("my_item_ids"), gs.get("items"),
             )
-            next_item = _next_build_item(champ, lower, build_progress)
             cc = plc.precomputed_choices(
                 str(champ), enemy, level,
                 mana_fraction=mana_fraction, ult_up=ult_up,

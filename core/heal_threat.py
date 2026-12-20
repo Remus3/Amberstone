@@ -24,13 +24,13 @@ WHY correct-by-construction (not a prediction)
 CURATION (the opinionated part)
     _HEAVY_SUSTAIN_CHAMPIONS is a hand-curated set of champions where
     rushing anti-heal is standard advice (heavy ability / passive self-
-    or team-sustain). _HEAL_ITEM_IDS is the completed lifesteal /
-    omnivamp / heal-amp item set. _GRIEVOUS_ITEM_IDS is every item that
-    APPLIES Grievous Wounds (active, on-hit, or on-damage). Item ids are
-    the base DDragon ids the Live Client reports (NOT the "22"-prefixed
-    catalog aliases - see reference_items_index_alias_ids). All three
-    sets are verified against data/daemon_slayer/<patch>/items.json at
-    author time (patch 16.11.1).
+    or team-sustain). _HEAL_ITEM_IDS is the finished SR / ARAM items that
+    heal their owner or amplify healing. _GRIEVOUS_ITEM_IDS is every item
+    that APPLIES Grievous Wounds (active, on-hit, or on-damage), the
+    six-digit mode variants included. The two item sets are held to
+    data/daemon_slayer/<current patch>/items.json by
+    tests/test_heal_threat_item_sets_true_audit_s144t868.py, so a patch
+    that changes them fails a test.
 
 FAIL-SOFT
     Any bad / missing / non-list input -> None (no callout), never raises.
@@ -92,24 +92,38 @@ _CHAMP_NAME_MAX = 64
 _ITEM_ID_LIMIT = 10 ** 7
 _ID_MAX_DIGITS = 20
 
-# Completed lifesteal / omnivamp / heal-amp items (base DDragon ids as the
-# Live Client reports them). A SECONDARY signal: two or more on the enemy
-# team flags a sustain-leaning build even without a curated champion.
-#   3072 Bloodthirster       3074 Ravenous Hydra     6333 Death's Dance
-#   6673 Immortal Shieldbow  4633 Riftmaker          6610 Sundered Sky
-#   3065 Spirit Visage (heal AMP)   2501 / 447111 Overlord's Bloodmail
+# SR / ARAM items of 2000+ gold that heal their owner or amplify healing. A
+# SECONDARY signal: two or more on the enemy team flags a sustain-leaning build
+# even without a curated champion.
+#   Life steal or omnivamp in the printed stats:
+#     3072 Bloodthirster    3074 Ravenous Hydra   3153 Blade of The Ruined King
+#     2517 Endless Hunger   3139 Mercurial Scimitar
+#     3146 / 663146 Hextech Gunblade
+#     226668 Ultra Hydra    994403 Golden Spatula
+#   Healing from the item effect:
+#     6333 Death's Dance    6610 Sundered Sky     4633 Riftmaker
+#     3065 Spirit Visage (heal AMP)
+# NOT here: 6673 Immortal Shieldbow grants a shield and 2501 / 447111
+# Overlord's Bloodmail grants attack damage - neither heals (s144 true-audit:
+# both were listed, so the line counted them as "heal items"). 3156 Maw of
+# Malmortius is left out too: its omnivamp needs the lifeline to trigger.
 _HEAL_ITEM_IDS: frozenset[str] = frozenset({
-    "3072", "3074", "6333", "6673", "4633", "6610", "3065", "2501", "447111",
+    "3072", "3074", "3153", "2517", "3139", "3146", "663146", "226668",
+    "994403", "6333", "6610", "4633", "3065",
 })
 
 # Every item that APPLIES Grievous Wounds (the anti-heal counter). Ownership
 # of ANY one of these on the ally team suppresses the nudge.
-#   3123 Executioner's Calling  3916 Oblivion Orb     3165 Morellonomicon
-#   3033 Mortal Reminder        6609 Chempunk Chainsword
-#   3075 Thornmail (on-hit)     3076 Bramble Vest (on-hit)
-#   3011 Chemtech Putrifier (on-damage)
+#   3123 Executioner's Calling     3916 Oblivion Orb
+#   3165 / 223165 Morellonomicon   3033 / 223033 Mortal Reminder
+#   6609 / 226609 Chempunk Chainsword
+#   3075 / 223075 / 323075 Thornmail (on-hit)   3076 Bramble Vest (on-hit)
+#   3011 / 223011 Chemtech Putrifier (on-damage)
+# 323075 is a separately priced Thornmail in the SR shop. 22xxxx ids are Arena
+# ones, which only ally_has_antiheal (no mode gate) can meet.
 _GRIEVOUS_ITEM_IDS: frozenset[str] = frozenset({
     "3123", "3916", "3165", "3033", "6609", "3075", "3076", "3011",
+    "223165", "223033", "226609", "223075", "323075", "223011",
 })
 
 # Fire when at least this many curated sustain champions are present, OR at

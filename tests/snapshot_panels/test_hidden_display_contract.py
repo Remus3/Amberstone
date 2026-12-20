@@ -47,9 +47,6 @@ _EXCEPTIONS = {
     # section by CSS route; .view-section[hidden] hides the rest. Only the
     # ACTIVE section (#view-<data-view>) is exempt in the sweep.
     "class:view-section": "view routing by body[data-view] (header.css)",
-    # home.css .home-hero-headline[hidden]: the no-reflow contract keeps
-    # the line box (visibility: hidden) so hero heights match across tabs.
-    "id:home-hero-headline": "no-reflow line box, visibility:hidden (home.css)",
     # tft_comps.css .tcb-status[hidden]: the notice slot keeps one line's box
     # (visibility: hidden) so a notice landing never pushes the list (s189 S3).
     "class:tcb-status": "no-reflow status slot, visibility:hidden (tft_comps.css)",
@@ -223,9 +220,14 @@ def test_every_hidden_element_computes_display_none(mock_server, pw_browser):
     # Anchor: the static universe is not empty and includes the sections
     # this slice fixed, so an empty enumeration cannot pass.
     for must in ("csv-sugg-counter-picks", "csv-team-analysis",
-                 "csv-sugg-team-damage", "spend-gates-list",
-                 "home-hero-rank-wl"):
+                 "csv-sugg-team-damage", "spend-gates-list"):
         assert must in static_ids, f"{must} not found as a static hidden id"
+    # S144-U-1094 / -1095 / -1099: the page keeps the room of these until the first
+    # answer, so only main.js hides them now; they must still collapse.
+    for el_id in ("home-hero-rank-wl", "home-combo", "home-coach-pick",
+                  "session-trend"):
+        assert f'id="{el_id}"' in _INDEX.read_text(encoding="utf-8")
+        static_ids.append(el_id)
     ex_classes = [k[6:] for k in _EXCEPTIONS if k.startswith("class:")]
     ex_ids = [k[3:] for k in _EXCEPTIONS if k.startswith("id:")]
     failures = []
@@ -253,14 +255,9 @@ def test_exceptions_are_still_real():
     # header.css is read as its whole split family (RM-726 (c) rule 5), so the
     # routing rule is still found once a header.css slice lands.
     header = _css_split.family_text("web/css/panels/header.css")
-    home = (css / "home.css").read_text(encoding="utf-8")
     assert re.search(r'body\[data-view="settings"\]\s*#view-settings', header), \
         "view-section CSS routing rule gone; drop the class:view-section exception"
-    assert re.search(r"\.home-hero-headline\[hidden\]\s*\{[^}]*visibility:\s*hidden",
-                     home), \
-        "home-hero-headline no-reflow rule gone; drop its exception"
     comps = (css / "tft_comps.css").read_text(encoding="utf-8")
     assert re.search(r"\.tcb-status\[hidden\]\s*\{[^}]*visibility:\s*hidden", comps), \
         "tcb-status no-reflow rule gone; drop its exception"
-    assert set(_EXCEPTIONS) == {"class:view-section", "id:home-hero-headline",
-                                "class:tcb-status"}
+    assert set(_EXCEPTIONS) == {"class:view-section", "class:tcb-status"}

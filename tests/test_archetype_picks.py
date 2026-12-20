@@ -7,6 +7,7 @@ validation. Uses tempdir to avoid clobbering the real
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -351,6 +352,78 @@ class FailedReadRefusesWriteTests(PersistenceTests):
             )
         on_disk = json.loads(self.tmp_path.read_text(encoding="utf-8"))
         self.assertEqual(set(on_disk), {"Yasuo"})
+
+
+class CanonicalChampionIdCasingTests(unittest.TestCase):
+    """S144-R-135: Match-V5 and the LCU serve ``FiddleSticks``."""
+
+    def test_other_casing_resolves_to_the_ddragon_id(self):
+        for raw, want in (
+            ("FiddleSticks", "Fiddlesticks"),
+            ("monkeyking", "MonkeyKing"),
+            ("tahm kench", "TahmKench"),
+            ("KAISA", "Kaisa"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(archetype_picks.canonical_champion_id(raw), want)
+
+    def test_positive_control_exact_forms_and_unknown_names(self):
+        for raw, want in (
+            ("Fiddlesticks", "Fiddlesticks"),
+            ("Tahm Kench", "TahmKench"),
+            ("Wukong", "MonkeyKing"),
+            ("zzz", "zzz"),
+            ("ZZZ", "ZZZ"),
+            ("", ""),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(archetype_picks.canonical_champion_id(raw), want)
+
+    def test_positive_control_a_non_string_passes_through(self):
+        self.assertEqual(archetype_picks.canonical_champion_id(9), 9)
+
+    def test_an_exact_form_wins_over_another_champion_in_other_casing(self):
+        doc = {"data": {
+            "One": {"id": "One", "name": "abc"},
+            "Two": {"id": "Two", "name": "ABC"},
+        }}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "champs.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            with mock.patch.object(archetype_picks, "_CHAMPS_PATH", path), \
+                    mock.patch.object(archetype_picks, "_ID_CACHE", None):
+                self.assertEqual(archetype_picks.canonical_champion_id("abc"), "One")
+                self.assertEqual(archetype_picks.canonical_champion_id("ABC"), "Two")
+
+    def test_the_name_keyed_tables_read_another_casing_too(self):
+        want = archetype_picks.default_for_champion("Fiddlesticks")
+        self.assertEqual(want, ("mage", "enchanter"))
+        self.assertEqual(archetype_picks.default_for_champion("FiddleSticks"), want)
+        pick = archetype_picks.get_archetype_for("FiddleSticks")
+        self.assertEqual((pick["champion"], pick["primary"]), ("FiddleSticks", "mage"))
+        table = {"Fiddlesticks": "ap"}
+        with mock.patch.object(archetype_picks, "_load_damage_axes", return_value=table):
+            self.assertEqual(archetype_picks.kit_damage_axis("FiddleSticks"), "ap")
+            self.assertIsNone(archetype_picks.kit_damage_axis("zzz"))
+        table = {"Fiddlesticks": "mage"}
+        with mock.patch.object(archetype_picks, "_load_aram_overrides", return_value=table):
+            self.assertEqual(archetype_picks.aram_archetype_override("FiddleSticks"), "mage")
+            self.assertIsNone(archetype_picks.aram_archetype_override("zzz"))
+
+    def test_positive_control_a_row_under_the_written_name_is_used_first(self):
+        table = {"FiddleSticks": "ad", "Fiddlesticks": "ap"}
+        with mock.patch.object(archetype_picks, "_load_damage_axes", return_value=table):
+            self.assertEqual(archetype_picks.kit_damage_axis("FiddleSticks"), "ad")
+
+    def test_no_two_champions_share_a_name_form_in_any_casing(self):
+        raw = json.loads(archetype_picks._CHAMPS_PATH.read_text(encoding="utf-8"))
+        owner: dict[str, str] = {}
+        for entry in raw.get("data", raw).values():
+            for form in (entry["name"], entry["id"]):
+                for key in (form, form.replace("'", "").replace(" ", "")):
+                    cid = owner.setdefault(key.casefold(), entry["id"])
+                    self.assertEqual(cid, entry["id"], key)
+        self.assertGreater(len(owner), 150)
 
 
 class ConstantsTests(unittest.TestCase):

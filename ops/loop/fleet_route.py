@@ -336,17 +336,20 @@ def row_failed(row: dict) -> bool:
 
 def usage_failures(root=None, last: int = 300) -> dict:
     """Read-only count over the last `last` rows of the kit's usage ledger."""
+    # An unreadable line is skipped, never fatal: a UTF-8 BOM never costs the
+    # first row (utf-8-sig), and a too-deeply nested line (RecursionError, which
+    # ValueError does not catch) is skipped like any other bad line (S144-P-1292).
     k = kit()
     path = (Path(root) if root is not None else _kit_root(k)) / k.USAGE_REL
     try:
-        raw = path.read_text(encoding="utf-8", errors="replace")
+        raw = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         raw = ""
     rows = []
     for text in raw.splitlines():
         try:
             doc = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(doc, dict):
             rows.append(doc)

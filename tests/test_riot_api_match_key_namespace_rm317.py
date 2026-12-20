@@ -19,7 +19,7 @@ from core import riot_api
 def keys(monkeypatch):
     seen = []
 
-    def spy(kind, cache_key, url_fn):
+    def spy(kind, cache_key, url_fn, want_puuid=""):
         seen.append(cache_key)
         return {"ok": True}
 

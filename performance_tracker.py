@@ -883,14 +883,16 @@ def save_rating(script_dir,champion,game_state,ally_kills_total,report=None):
         except Exception as e:_log.warning("Match DB save failed: %s",e)  # noqa: BLE001
     _report_set_db(report, _db_ok)
     # 2026-04-25: adaptation feedback loop. Translate the user's grade
-    # (S/A/B/C/D/F) into a confidence multiplier on the cache entry for
-    # this game's final state. Future similar states get advice weighted
-    # by past success. Non-fatal - the rating save proceeds regardless.
+    # (S/A/B/C/D/F) into a confidence multiplier on the cache entry for the
+    # last advice this game was served. Future similar states get advice
+    # weighted by past success. Non-fatal - the rating save proceeds
+    # regardless. SR only: no other mode's coach uses that cache.
     try:
-        from coaches.feedback import apply_grade
-        apply_grade(grade, game_state)
+        from coaches.feedback import apply_served_grade
+        if category == "SR":
+            apply_served_grade(grade, champion, game_secs)
     except Exception as _fe:  # noqa: BLE001
-        _log.debug("feedback.apply_grade failed: %s", _fe)
+        _log.debug("feedback.apply_served_grade failed: %s", _fe)
     # 2026-04-26: experimental-build adaptation hook. If the user opted
     # into the experimental variant for this match, archive the result
     # against the current iteration and (on poor grades) auto-generate

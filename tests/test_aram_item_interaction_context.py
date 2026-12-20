@@ -26,8 +26,9 @@ if str(_TOOLS) not in sys.path:
 
 import aram_item_interaction_precompute as precompute  # noqa: E402
 
-# The shape an EMPTY enemy list resolves to: compute_factors([]) yields zero
-# ad/ap/frontline counts, so shape_from_factors returns mixed + fl_none.
+# One AD and one AP champion, no frontline. An EMPTY roster is an unknown comp
+# and claims nothing, so the hit cases need real champions.
+TEAM = ["Ashe", "Lux"]
 SHAPE = "mixed/fl_none"
 
 
@@ -81,7 +82,7 @@ def _point_at(path):
 def test_hit_cell_renders_expected_cue(tmp_path):
     _point_at(_write(tmp_path, [_cell()]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     )
     assert out == {"Blade of the Ruined King": "58% n=27 +310g"}
 
@@ -89,7 +90,7 @@ def test_hit_cell_renders_expected_cue(tmp_path):
 def test_missing_cell_renders_sentinel_and_keeps_key(tmp_path):
     _point_at(_write(tmp_path, [_cell()]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King", "Nashor's Tooth"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King", "Nashor's Tooth"], game_mode="ARAM"
     )
     assert set(out) == {"Blade of the Ruined King", "Nashor's Tooth"}
     assert out["Nashor's Tooth"] == ctx.CUE_SENTINEL
@@ -99,7 +100,7 @@ def test_missing_cell_renders_sentinel_and_keeps_key(tmp_path):
 def test_gold_swing_none_omits_gold_clause(tmp_path):
     _point_at(_write(tmp_path, [_cell(gold_swing=None, n_gold_swing=0)]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     )
     assert out == {"Blade of the Ruined King": "58% n=27"}
 
@@ -107,7 +108,7 @@ def test_gold_swing_none_omits_gold_clause(tmp_path):
 def test_negative_gold_swing_is_signed(tmp_path):
     _point_at(_write(tmp_path, [_cell(gold_swing=-210.6)]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     )
     assert out == {"Blade of the Ruined King": "58% n=27 -211g"}
 
@@ -115,7 +116,7 @@ def test_negative_gold_swing_is_signed(tmp_path):
 def test_case_insensitive_name_fallback(tmp_path):
     _point_at(_write(tmp_path, [_cell()]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["blade of the ruined king"], game_mode="ARAM"
+        TEAM, 600.0, ["blade of the ruined king"], game_mode="ARAM"
     )
     assert out["blade of the ruined king"] == "58% n=27 +310g"
 
@@ -123,7 +124,7 @@ def test_case_insensitive_name_fallback(tmp_path):
 def test_cue_length_budget(tmp_path):
     _point_at(_write(tmp_path, [_cell()]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     )
     assert len(out["Blade of the Ruined King"]) <= 18
 
@@ -134,7 +135,7 @@ def test_cue_length_budget(tmp_path):
 def test_non_aram_mode_returns_empty(tmp_path, mode):
     _point_at(_write(tmp_path, [_cell()]))
     assert ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode=mode
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode=mode
     ) == {}
 
 
@@ -142,7 +143,7 @@ def test_aram_mode_aliases_are_accepted(tmp_path):
     _point_at(_write(tmp_path, [_cell()]))
     for mode in ("ARAM", "aram", "KIWI", "ARAM_MAYHEM"):
         out = ctx.item_interaction_cues(
-            [], 600.0, ["Blade of the Ruined King"], game_mode=mode
+            TEAM, 600.0, ["Blade of the Ruined King"], game_mode=mode
         )
         assert out, mode
 
@@ -150,7 +151,7 @@ def test_aram_mode_aliases_are_accepted(tmp_path):
 def test_absent_snapshot_returns_empty(tmp_path):
     ctx._INDEX = ctx._load_index(tmp_path / "nope.json")
     assert ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     ) == {}
 
 
@@ -159,13 +160,13 @@ def test_unparseable_snapshot_returns_empty(tmp_path):
     bad.write_text("{not json", encoding="utf-8")
     ctx._INDEX = ctx._load_index(bad)
     assert ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     ) == {}
 
 
 def test_empty_item_names_returns_empty(tmp_path):
     _point_at(_write(tmp_path, [_cell()]))
-    assert ctx.item_interaction_cues([], 600.0, [], game_mode="ARAM") == {}
+    assert ctx.item_interaction_cues(TEAM, 600.0, [], game_mode="ARAM") == {}
 
 
 # ------------------------------------------------------------ timing buckets
@@ -180,7 +181,7 @@ def test_timing_bucket_boundaries(tmp_path):
     name = "Blade of the Ruined King"
 
     def cue(t):
-        return ctx.item_interaction_cues([], t, [name], game_mode="ARAM")[name]
+        return ctx.item_interaction_cues(TEAM, t, [name], game_mode="ARAM")[name]
 
     assert cue(479.0) == "41% n=11"       # early upper edge
     assert cue(480.0) == "58% n=27 +310g"  # mid lower edge (inclusive)
@@ -229,7 +230,7 @@ def test_shape_mismatch_yields_sentinel(tmp_path):
     other = "ad_heavy/fl_heavy" if SHAPE != "ad_heavy/fl_heavy" else "ap_heavy/fl_none"
     _point_at(_write(tmp_path, [_cell(shape=other)]))
     out = ctx.item_interaction_cues(
-        [], 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
+        TEAM, 600.0, ["Blade of the Ruined King"], game_mode="ARAM"
     )
     assert out == {"Blade of the Ruined King": ctx.CUE_SENTINEL}
 

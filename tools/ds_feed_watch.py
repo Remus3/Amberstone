@@ -425,7 +425,10 @@ def watch(manifest: dict, high_water: str, http,
           now_iso: Optional[str] = None,
           anchors: Optional[dict] = None) -> dict:
     blocks = check_blocks(manifest, http, now_iso)
-    prior = (manifest.get("sources") or {}).get(HASHES_KEY) or {}
+    src = manifest.get("sources")
+    prior = src.get(HASHES_KEY) if isinstance(src, dict) else None
+    if not isinstance(prior, dict):
+        prior = {}
     rehashed = {
         b for b, row in blocks.items()
         if row["body_md5"] and isinstance(prior.get(b), dict)
@@ -466,7 +469,7 @@ def _atomic_write_json(path: Path, obj: dict) -> None:
 def record(path: Path, rows: dict) -> None:
     """Write per-block hashes beside the URL list. Only that key changes."""
     path = Path(path)
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest = json.loads(path.read_text(encoding="utf-8-sig"))
     urls = block_urls(manifest)
     for block, row in rows.items():
         if urls.get(block) != row.get("url"):
@@ -483,9 +486,28 @@ def record(path: Path, rows: dict) -> None:
     _atomic_write_json(path, manifest)
 
 
-def _read_high_water(watch_file: Path) -> str:
-    doc = json.loads(Path(watch_file).read_text(encoding="utf-8"))
-    return str(doc["changelog_high_water"])
+# A file the run cannot use is one argparse error line naming it (exit 2), before
+# any request and with nothing written. A BOM is read past (S144-P-1306).
+def _read_object(ap: argparse.ArgumentParser, path: Path) -> dict:
+    """Read one JSON object, or end the run with an error line naming the file."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as e:
+        ap.error(f"{path}: unreadable ({type(e).__name__}: {e})")
+    if not isinstance(doc, dict):
+        ap.error(f"{path}: not a JSON object")
+    return doc
+
+
+# new_since compares strings: "20261004" sorts above every later ISO date of its
+# year and "None" above every date, so either would hide new entries silently.
+def _read_high_water(ap: argparse.ArgumentParser, watch_file: Path) -> str:
+    """Read the high-water date as YYYY-MM-DD, or end the run with an error line."""
+    value = _read_object(ap, watch_file).get("changelog_high_water")
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        ap.error(f"{watch_file}: changelog_high_water {value!r} is not YYYY-MM-DD")
 
 
 def render(rep: dict) -> str:
@@ -534,18 +556,19 @@ def run(argv=None, *, http=None, manifest: Optional[Path] = None,
 
     if args.ack:
         try:
-            date.fromisoformat(args.ack)
+            # fromisoformat also takes 20261004 and 2026-W40-7; store one form.
+            acked = date.fromisoformat(args.ack).isoformat()
         except ValueError:
             ap.error(f"--ack wants YYYY-MM-DD, got {args.ack!r}")
-        doc = json.loads(wf.read_text(encoding="utf-8"))
-        doc["changelog_high_water"] = args.ack
+        doc = _read_object(ap, wf)
+        doc["changelog_high_water"] = acked
         _atomic_write_json(wf, doc)
-        print(f"high-water -> {args.ack}")
+        print(f"high-water -> {acked}")
         return 0
 
     mp = Path(manifest or manifest_path(args.patch))
-    m = json.loads(mp.read_text(encoding="utf-8"))
-    rep = watch(m, _read_high_water(wf), http or UrllibHttp())
+    m = _read_object(ap, mp)
+    rep = watch(m, _read_high_water(ap, wf), http or UrllibHttp())
     print(json.dumps(rep, indent=2) if args.json else render(rep))
     if args.record:
         rows = {b: r for b, r in rep["blocks"].items() if r["body_md5"]}

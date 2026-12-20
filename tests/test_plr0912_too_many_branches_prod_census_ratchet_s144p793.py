@@ -99,7 +99,7 @@ _CENSUS = {
     'agents/supervisor.py': 2,
     'app/_game_lifecycle.py': 5,
     'coach_integration/_coach.py': 3,
-    'coach_integration/_sr_prompt.py': 2,
+    'coach_integration/_sr_prompt.py': 1,
     'coach_integration/archetype_dispatch.py': 1,
     'coaches/adaptation_hint_champion.py': 2,
     'coaches/adaptation_hint_cli.py': 1,
@@ -109,7 +109,6 @@ _CENSUS = {
     'coaches/arena_coach.py': 1,
     'coaches/brawl_coach.py': 1,
     'coaches/feedback.py': 1,
-    'coaches/loadout_resolver.py': 1,
     'coaches/tft_coach.py': 1,
     'composition_advisor.py': 1,
     'core/aftergame_summary.py': 2,
@@ -126,7 +125,6 @@ _CENSUS = {
     'core/config_validator.py': 1,
     'core/daemon_slayer_client.py': 7,
     'core/daemon_slayer_resolver.py': 1,
-    'core/decision_detector.py': 2,
     'core/defensive_picks.py': 2,
     'core/district_fusion.py': 1,
     'core/draft_score.py': 1,
@@ -160,7 +158,6 @@ _CENSUS = {
     'core/rune_wpa.py': 1,
     'core/session_hygiene.py': 1,
     'core/skill_wpa.py': 1,
-    'core/smoothed_rates_101qq.py': 1,
     'core/sr_aram_worker.py': 1,
     'core/summoner_spell_wpa.py': 1,
     'core/tft_stage_gate.py': 1,
@@ -181,7 +178,6 @@ _CENSUS = {
     'dashboard/routes_archetype.py': 1,
     'dashboard/routes_events.py': 1,
     'dashboard/routes_last_match.py': 1,
-    'dashboard/routes_loadout.py': 1,
     'dashboard/routes_loop_control.py': 1,
     'dashboard/routes_loop_monitor.py': 1,
     'dashboard/routes_moon_sync.py': 1,
@@ -228,11 +224,10 @@ _CENSUS = {
     'performance_tracker.py': 1,
     'scripts/audit_ddragon_items.py': 1,
     'scripts/build_carry_benchmarks.py': 1,
-    'scripts/data_pipeline.py': 3,
+    'scripts/data_pipeline.py': 1,
     'scripts/discover_champion_codes.py': 1,
     'scripts/patch_champion.py': 1,
     'scripts/repair_tft_match_rows.py': 1,
-    'scripts/retrofill_match_metrics.py': 1,
     'scripts/rewind_catchup.py': 2,
     'scripts/rewind_scraper.py': 1,
     'scripts/team_planner_sync.py': 1,
@@ -306,7 +301,7 @@ _CENSUS = {
     'tools/gated_g418_jhin_lethality.py': 1,
     'tools/gated_g423_base_capture.py': 1,
     'tools/gated_g505_mode_mods.py': 1,
-    "tools/gated_g718_carry_fold.py": 1,
+    'tools/gated_g718_carry_fold.py': 1,
     'tools/gated_lx02_payload_check.py': 1,
     'tools/gated_lx04_cast_check.py': 1,
     'tools/gated_lx06_events_check.py': 3,
@@ -340,16 +335,14 @@ _CENSUS = {
     'tools/repin_subagent_cli.py': 2,
     'tools/replay_matchup_validate.py': 1,
     'tools/rofl_archiver.py': 1,
-    'tools/rofl_dedupe.py': 1,
     'tools/run_packaged_smoke.py': 1,
     'tools/run_phase2_perf.py': 1,
     'tools/shadow_archive_split.py': 1,
-    'tools/sibling_name_sweep.py': 3,
+    'tools/sibling_name_sweep.py': 2,
     'tools/stop_claim_gate.py': 22,
     'tools/strip_em_dashes.py': 1,
     'tools/strip_smart_quotes.py': 1,
     'tools/tft_cv_accuracy.py': 4,
-    'tools/timeline_ingest.py': 1,
     'tools/truth_gate.py': 1,
     'tools/upstream_drift_check.py': 1,
     'tools/validate_loadouts.py': 1,
@@ -368,9 +361,18 @@ _CENSUS = {
 # branch counts (buckets 16 and 33 down one each, 18 and 38 up one each), on purpose.
 # s144 S144-Q-473: the group reading moved _has_bypass_walk 18 -> 19 and
 # _placed_reading 38 -> 41 (tools/stop_claim_gate.py), on purpose.
+# S144-R-99: tft/tft_coach_engine.py (the level clamp moved out of _parse_response, the round sanitiser removed): 36 -> 23.
+# s144 S144-Q-544: aram / arena / brawl coach _run_coach 25 -> 26, 19 -> 20, 18 -> 19 (the stamp waits for the write).
+# S144-R-240: tools/ladder_role_scout.py main 22 -> 23 (an empty ladder leaves the stored list alone).
+# S144-Q-547: tools/mine_event_patterns.py main 15 -> 16 (a corpus with no usable game leaves the stored rates alone).
+# S144-Q-548: tools/build_rank_baselines.py main 18 -> 15 (two helpers took the match-list loop and the skip rule).
+# S144-Q-551: tools/ladder_role_scout.py main 23 -> 25 (a thin run leaves a larger stored list alone).
+# S144-P-1363: agents/supervisor.py Supervisor._file_post_game_summary 19 -> 18 (two try / except reads went).
+# S144-P-1390: scripts/data_pipeline.py cmd_runes (15) and cmd_icons (13) left the census.
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    13: 81, 14: 61, 15: 52, 16: 41, 17: 34, 18: 17, 19: 26, 20: 16, 21: 11, 22: 14, 23: 10, 24: 13, 25: 6, 26: 5, 27:
-    4, 28: 5, 29: 2, 30: 5, 31: 2, 32: 2, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 44: 1, 49: 2, 50: 1,
+    13: 77, 14: 57, 15: 47, 16: 43, 17: 36, 18: 16, 19: 23, 20: 17, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
+    4, 28: 6, 29: 2, 30: 4, 31: 3, 32: 2, 34: 2, 36: 2, 37: 3, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 49: 2, 50: 1,
     51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
 
@@ -474,9 +476,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 430
-    assert len(_CENSUS) == 292
-    assert sum(_SIZES.values()) == 430
+    assert sum(_CENSUS.values()) == 418
+    assert len(_CENSUS) == 285
+    assert sum(_SIZES.values()) == 418
 
 
 def test_every_finding_is_a_branchy_def_and_shape_split_holds():
@@ -500,11 +502,11 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 375, "method": 53, "async method": 2}
+    assert kinds == {"function": 363, "method": 53, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 430
-    assert mains == 52
-    assert sum(1 for n in sizes.elements() if n < 15) == 142
+    assert len(positions) == 418
+    assert mains == 50
+    assert sum(1 for n in sizes.elements() if n < 15) == 134
     assert sum(1 for n in sizes.elements() if n >= 50) == 6
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 18
 

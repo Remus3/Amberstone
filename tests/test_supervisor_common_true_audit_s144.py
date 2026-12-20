@@ -45,6 +45,7 @@ import pytest
 
 from agents import _supervisor_common as common
 from tests._module_view import bind_module_view, bind_subprocess
+from tests._timing_budget import fleet_test_guard
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _HUGE_PID = 99_999_999_999  # synthetic: outside every OS's pid range
@@ -53,7 +54,7 @@ _HUGE_PID = 99_999_999_999  # synthetic: outside every OS's pid range
 def _dead_pid() -> int:
     """The pid of a child that has exited and been reaped."""
     child = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=_NO_WINDOW)
-    child.wait(timeout=60)
+    child.wait(timeout=fleet_test_guard.budget(60))
     return child.pid
 
 
@@ -122,7 +123,7 @@ def test_windows_live_pid_never_reads_dead_when_the_spawned_probe_fails(monkeypa
         assert common._pid_alive(child.pid) is True
     finally:
         child.kill()
-        child.wait(timeout=60)
+        child.wait(timeout=fleet_test_guard.budget(60))
 
 
 class _FakeK32:

@@ -235,8 +235,10 @@ _FITS = """() => {
   const cs = getComputedStyle(s);
   const c = document.createElement('canvas').getContext('2d');
   c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
-  const room = s.clientWidth - parseFloat(cs.paddingLeft)
-    - parseFloat(cs.paddingRight);
+  // Not clientWidth: by Chromium 159 an <input>'s leaves out the padding, and
+  // the same change to a select would subtract it twice here (RM-2226).
+  const room = s.offsetWidth - ['borderLeftWidth', 'borderRightWidth',
+    'paddingLeft', 'paddingRight'].reduce((n, k) => n + parseFloat(cs[k]), 0);
   const opts = Array.from(s.options).filter(
     o => o.textContent.indexOf('Unknown') === 0);
   return [room, opts.map(o => Math.ceil(c.measureText(o.textContent).width))];

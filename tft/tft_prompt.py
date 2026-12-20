@@ -15,7 +15,8 @@ only one since RM-292 (b) deleted its PBE twin):
   shared rules  set-independent coaching rules and the 9-field output format.
   SET block     ONLY what the resolved set's ingested files hold:
                 data/meta/tft_set<N>_cdragon.json (CommunityDragon: trait
-                breakpoints, unit costs, augment text) when present, else the
+                breakpoints, unit costs, augment text; a unit it marks
+                shop: false gets its own line) when present, else the
                 game-data fields of the set's own meta file (all_traits,
                 unit_costs); plus the meta's mechanic record - set_mechanics,
                 or, on an RM-846 skeleton that has none, the round-structure
@@ -32,7 +33,8 @@ only one since RM-292 (b) deleted its PBE twin):
 The 6th output field (payload key god_pick) is labelled from the data too:
 "God pick" when the set's meta records the carousel replaced by Realm of the
 Gods (Set 17: _patch_notes_17.1 carousel / realm_of_gods), "Carousel" when
-the set's CommunityDragon augment text names carousel rounds (Set 18), else
+the set's augment text names carousel rounds (the text itself in a tracked
+extract, the _names_carousel fact in a runtime one, which stores no text), else
 "Pick". The engine's parser maps all three labels onto its pick key.
 
 Cost: the prompt is the cached system block of every coach call. It sits
@@ -74,6 +76,7 @@ _PICK_DESC = {
 _NAME_MAX = 32
 _TEXT_MAX = 120
 _MECH_MAX = 420
+_UNLOCK_MAX = 160
 
 _HEAD = (
     # "Challenger" (the old opener) is also a Set 17 trait name: shared text
@@ -151,12 +154,13 @@ class SetProfile:
     units_by_cost: tuple     # ((cost, (name, ...)), ...)
     mechanics: tuple         # (("key", "value"), ...) from meta set_mechanics
     gods: bool               # meta records Realm of the Gods replacing carousel
-    carousel: bool           # CDragon augment text names carousel rounds
+    carousel: bool           # the set's augment text names carousel rounds
     meta_file: str
     meta_state: str          # "verified" | "skeleton" | "unverified" | "absent"
     meta_comps: int
     meta_patch: str
     meta_updated: str
+    non_shop: tuple = ()     # names the extract marks shop: false (unlock only)
 
     @property
     def pick_label(self) -> str:
@@ -240,14 +244,44 @@ def _traits(cd: dict, meta: dict) -> tuple:
     return tuple(sorted(out.items(), key=lambda kv: kv[0].lower()))
 
 
+def _shop_rows(cd: dict) -> tuple[set, dict]:
+    # (names with a `shop: false` row, {name: cost} of the other rows). Only the
+    # runtime extract carries the flag (tft/setdata_cache.py _dd_unit); a row
+    # without it is a shop unit. The flag decides, never the cost.
+    locked: set = set()
+    sold: dict = {}
+    rows = cd.get("units")
+    for row in rows if isinstance(rows, list) else []:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str):
+            continue
+        if row.get("shop") is False:
+            locked.add(name)
+        else:
+            sold.setdefault(name, row.get("cost"))
+    return locked, sold
+
+
+def _unit_name(raw: str) -> str:
+    return _clean_name(_VARIANT.sub("", raw))
+
+
+def _non_shop(cd: dict, groups: tuple) -> tuple:
+    # The unlock-only names; one that a cost group already lists is left out.
+    listed = {name for _cost, names in groups for name in names}
+    names = {_unit_name(raw) for raw in _shop_rows(cd)[0]} - listed - {""}
+    return tuple(sorted(names, key=str.lower))
+
+
 def _units_by_cost(cd: dict, meta: dict) -> tuple:
     costs = cd.get("unit_costs") if isinstance(cd.get("unit_costs"), dict) else None
     if not costs:
         costs = meta.get("unit_costs") if isinstance(meta.get("unit_costs"), dict) else {}
+    locked, sold = _shop_rows(cd)
     groups: dict = {}
     for raw, raw_cost in costs.items():
-        cost = _int(raw_cost)
-        name = _clean_name(_VARIANT.sub("", raw)) if isinstance(raw, str) else ""
+        cost = _int(sold.get(raw) if raw in locked else raw_cost)
+        name = _unit_name(raw) if isinstance(raw, str) else ""
         if cost is None or not name:
             continue
         groups.setdefault(cost, set()).add(name)
@@ -293,6 +327,9 @@ def _gods(meta: dict) -> bool:
 
 
 def _carousel(cd: dict) -> bool:
+    # A runtime extract keeps no augment text, only this fact (S144-R-242).
+    if cd.get("_names_carousel") is True:
+        return True
     augs = cd.get("augments")
     if not isinstance(augs, list):
         return False
@@ -391,13 +428,14 @@ def _build_profile(n, cdp, mp, cd: dict, meta: dict) -> SetProfile:
     else:
         source, label = "none", ""
     comps = meta.get("comps")
+    units = _units_by_cost(cd, meta)
     return SetProfile(
         set_number=n,
         set_name=_clean_name(meta.get("_set_name")),
         source=source,
         source_label=label,
         traits=_traits(cd, meta),
-        units_by_cost=_units_by_cost(cd, meta),
+        units_by_cost=units,
         mechanics=_mechanics(meta),
         gods=_gods(meta),
         carousel=_carousel(cd),
@@ -406,6 +444,7 @@ def _build_profile(n, cdp, mp, cd: dict, meta: dict) -> SetProfile:
         meta_comps=len(comps) if isinstance(comps, dict) else 0,
         meta_patch=_clean_text(meta.get("_patch"), 12),
         meta_updated=_clean_text(meta.get("_updated"), 20),
+        non_shop=_non_shop(cd, units),
     )
 
 
@@ -466,6 +505,9 @@ def _set_block(prof: SetProfile, budget: int) -> str:
                 " state shows.")
     head = f"{title} - from {prof.source_label}. No other mechanic of this set is known."
     tail: list = []
+    if prof.non_shop:
+        label = "Not in shop (unlock only): "
+        tail.append(label + _capped(list(prof.non_shop), ", ", _UNLOCK_MAX - len(label)))
     if prof.carousel:
         tail.append("Carousel: this set's augment text names carousel rounds.")
     if prof.mechanics:

@@ -302,11 +302,17 @@ block; `overlayPhaseFromState`):
   with no `:2999` feed.
 - champ-select: `ChampSelect`.
 - loading: `GameStart` with no feed, or `InProgress` / `Reconnect` with no feed in a
-  `:2999` mode.
+  `:2999` mode whose feed has not answered yet in this match.
 - in-game: `GameStart` / `InProgress` / `Reconnect` with the feed up; `InProgress` /
   `Reconnect` outside the `:2999` modes (TFT has none); a blank, `None` or unmodelled
   phase with the feed up (`lcu_summary` drops snapshots older than 5 s, and a practice
-  tool or replay reports `None`).
+  tool or replay reports `None`). It holds across a feed stall: the server empties
+  `liveclient` once the relay frame is over 5 s old, and `InProgress` / `Reconnect`
+  with no feed is then still the game (`nextOverlayPhase`, `liveFeedHeld`). The
+  widgets that draw from the block keep its last reading for 15 s (`liveFeedBlock`),
+  also when the phase drops on the same tick.
+  TFT has no feed: when the LCU read drops, the last round file (board, lobby,
+  placement) is kept for the same 15 s (`holdTftRound`).
 - post-game: `WaitingForStats`, `PreEndOfGame`, `EndOfGame`, `TerminatedInError`. It
   holds across an LCU blink while the feed still answers (`nextOverlayPhase`).
 - unknown: no phase and no feed. Gates nothing, so a late poll never blinks a panel
@@ -370,6 +376,8 @@ reminder fails it.
 | `w-tft-planner` | `Ctrl+Shift+A` (TFT field, s182 Comp Book card: its ACTIVE list selects a comp) | top right, beside the drag handle |
 | ON/OFF icon  | `Ctrl+Shift+O`                                              | tooltip and the launcher menu (see below)|
 
+- The launcher's menu opens inside the window wherever the square was dragged: above the
+  square when it does not fit under it, slid left at the right edge (S144-U-1116).
 - `Ctrl+Shift+A` is the reminder because PASSIVE is click-through until the ACTIVE
   flip. It is the Win32-listener key, the one that delivers while the game holds focus.
 - The ON/OFF icon is its own window sized to the icon, so a visible line does not fit;

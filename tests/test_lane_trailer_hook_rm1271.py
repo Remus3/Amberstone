@@ -76,8 +76,8 @@ class HookPlacementTests(unittest.TestCase):
         self.text = HOOK.read_text(encoding="utf-8")
 
     def test_lane_check_runs_after_both_trailer_strips(self) -> None:
-        self.assertIn("symbolic-ref --short -q HEAD", self.text, "no RM-1271 lane check in the hook")
-        check = self.text.index("symbolic-ref --short -q HEAD")
+        self.assertIn("symbolic-ref -q HEAD", self.text, "no RM-1271 lane check in the hook")
+        check = self.text.index("symbolic-ref -q HEAD")
         rc_strip = self.text.index("'^Co-Authored-By: Claude'")
         kit_strip = self.text.index('"ops/fleet_kit/fleet_identity.py" commit-msg')
         self.assertLess(rc_strip, kit_strip, "the two strips changed order")
@@ -212,7 +212,29 @@ class LaneTrailerHookEndToEndTests(unittest.TestCase):
         self._on_lane()
         self._assert_lands("test: a lane change\n\nLane: queue\nCo-Authored-By: Claude <noreply@example.invalid>\n")
 
+    # RM-2099 (a): git resolves a short name to refs/<name> and refs/tags/<name>
+    # before refs/heads/<name>. With either one present `symbolic-ref --short`
+    # printed `heads/lane/queue`, which is no `lane/<x>`, and the check was skipped.
+
+    def _assert_still_checked(self) -> None:
+        self._assert_refused("test: a lane change\n\nWhy it changed.\n", "queue")
+        self._assert_lands("test: a lane change\n\nLane: queue\n")
+
+    def test_a_tag_named_like_the_branch_does_not_skip_the_check(self) -> None:
+        self._on_lane()
+        self._git("tag", "lane/queue")
+        self._assert_still_checked()
+
+    def test_a_top_level_ref_named_like_the_branch_does_not_skip_the_check(self) -> None:
+        self._on_lane()
+        self._git("update-ref", "refs/lane/queue", "HEAD")
+        self._assert_still_checked()
+
     # ---- not a lane branch ---------------------------------------------
+
+    def test_branch_named_heads_lane_is_not_a_lane_branch(self) -> None:
+        self._git("checkout", "-q", "-b", "heads/lane/queue")
+        self._assert_lands("test: a change on an oddly named branch\n")
 
     def test_main_commit_without_a_trailer_lands(self) -> None:
         self._assert_lands("test: a main change\n\nNo lane trailer here.\n")

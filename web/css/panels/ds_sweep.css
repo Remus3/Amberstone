@@ -65,6 +65,9 @@
 
 .dsw-line {
   fill: none;
+  /* S144-U-1057: the chart stretches to the pane after a resize; its line
+   * keeps its drawn width. */
+  vector-effect: non-scaling-stroke;
 }
 
 /* Axis footer: low-end DPS | axis label | high-end DPS. */

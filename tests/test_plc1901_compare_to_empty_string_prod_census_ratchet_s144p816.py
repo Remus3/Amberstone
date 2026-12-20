@@ -63,7 +63,9 @@ _CENSUS = {
     'core/lead_projection.py': 1,
     'core/league_settings.py': 1,
     'core/metrics_cache.py': 1,
+    'core/operator_notify.py': 1,
     'core/pickban_targets.py': 1,
+    'core/riot_api_cache.py': 1,
     'core/rofl_stats_backfill.py': 1,
     'dashboard/routes_ds_statcheck.py': 2,
     'dashboard/routes_last_match.py': 1,
@@ -106,7 +108,9 @@ _OPS = {
     "core/lead_projection.py": {"Eq": 1},
     "core/league_settings.py": {"Eq": 1},
     "core/metrics_cache.py": {"Eq": 1},
+    "core/operator_notify.py": {"Eq": 1},
     "core/pickban_targets.py": {"Eq": 1},
+    "core/riot_api_cache.py": {"NotEq": 1},
     "core/rofl_stats_backfill.py": {"NotEq": 1},
     "dashboard/routes_ds_statcheck.py": {"Eq": 2},
     "dashboard/routes_last_match.py": {"Eq": 1},
@@ -132,7 +136,7 @@ _OPS = {
 }
 
 # Parent node of the compare, over all sites.
-_PARENTS = {"BoolOp": 33, "If": 13, "Return": 3, "IfExp": 1, "comprehension": 1, "Dict": 1}
+_PARENTS = {"BoolOp": 35, "If": 13, "Return": 3, "IfExp": 1, "comprehension": 1, "Dict": 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -204,13 +208,14 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 52
-    assert len(_CENSUS) == 39
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 54
+    assert len(_CENSUS) == 41
     assert set(_OPS) == set(_CENSUS)
     assert all(sum(ops.values()) == _CENSUS[rel] for rel, ops in _OPS.items())
-    assert sum(o.get("Eq", 0) for o in _OPS.values()) == 40
-    assert sum(o.get("NotEq", 0) for o in _OPS.values()) == 12
-    assert sum(_PARENTS.values()) == 52
+    assert sum(o.get("Eq", 0) for o in _OPS.values()) == 41
+    assert sum(o.get("NotEq", 0) for o in _OPS.values()) == 13
+    assert sum(_PARENTS.values()) == 54
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "a frozen file carries a row"
@@ -227,7 +232,7 @@ def test_every_site_is_an_empty_string_compare():
         ops.setdefault(rel, Counter())[op] += 1
         parents[parent] += 1
         checked += 1
-    assert checked == 52
+    assert checked == 54
     assert {rel: dict(c) for rel, c in ops.items()} == _OPS
     assert dict(parents) == _PARENTS
 

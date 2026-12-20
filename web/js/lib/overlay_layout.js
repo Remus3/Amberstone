@@ -61,9 +61,16 @@ const WIDGETS = [
   // --ovx-w, else the .ovx-widget 210 px default); _fitDefault needs it to tell
   // which third of the field a box sits in. tests/snapshot_panels/
   // test_overlay_league_defaults_on_small_field_s144u820.py pins it to the CSS.
-  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, w: 210, tier: "ambient", label: "Macro Lead" },
+  // S144-U-1023: `minX` is the x an unmoved default never slides under on a
+  // field smaller than design (_posFor). w-lead and w-choices are middle third
+  // and slid left into w-ovds (x 490..750), which stays put: on a 1600 px field
+  // the A/B choices covered 150 px of it in champ select. 760 is 10 px right of
+  // its edge. w-choices then crosses w-nextbuy's column there, but the two never
+  // paint together (next buy needs the live feed that blanks the coach cues).
+  // tests/snapshot_panels/test_overlay_coach_cues_clear_ds_controls_s144u1023.py
+  { id: "w-lead", sel: "#rn-lead", x: 786, y: 44, w: 210, minX: 760, tier: "ambient", label: "Macro Lead" },
   { id: "w-call", sel: "#view-active-match .am-pane-call", x: 180, y: 130, w: 210, tier: "primary", label: "Coach Call" },
-  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, w: 210, tier: "urgent", label: "A/B Choices" },
+  { id: "w-choices", sel: "#rn-choices", x: 760, y: 815, w: 210, minX: 760, tier: "urgent", label: "A/B Choices" },
   { id: "w-callouts", sel: "#rn-callouts", x: 1486, y: 780, w: 210, tier: "ambient", label: "Callouts" },
   // w-threat (Threat / CDs, .am-pane-cd) removed 2026-07-05 (operator): the enemy
   // CD ledger guessed at cooldowns the Live Client API does not expose - not needed.
@@ -122,7 +129,9 @@ const WIDGETS = [
   // populated build module rendered straight through it. Moved to the free
   // low-centre-right strip, which is the side the in-game gold / shop readout
   // actually lives on and is above the ability bar.
-  { id: "w-nextbuy", sel: "#am-next-buy", x: 1010, y: 790, w: 330, tier: "ambient", label: "Next Buy" },
+  // S144-U-1018: 330 -> 350 wide for Arena's longest item name, grown to the
+  // left (x 1010 -> 990), so the right edge keeps its gap to w-callouts.
+  { id: "w-nextbuy", sel: "#am-next-buy", x: 990, y: 790, w: 350, tier: "ambient", label: "Next Buy" },
   // ARAM balance grid (panels/aram_balance.js). Promoted OUT of the BUILD pane
   // to its own widget 2026-07-20 (operator): once the champion-resolution fix
   // made it actually populate, its ~11 rows pushed META BUILD / the DS item row
@@ -173,7 +182,14 @@ const WIDGETS = [
   // pins `h` to the dashboard cap. S144-U-822: in the overlay `h` is also the
   // FLOOR of the room cap (ROOM_IDS, _applyRoom); the fit still classes the y
   // by the 320 px box, and the grown box stops above the bottom row.
-  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, tier: "ambient", label: "ARAM Balance" },
+  //
+  // S144-U-1024: `minW` lets a default box give up width instead of sliding
+  // under its `minX`. On a 1600 px field w-ovds ends at 750 and w-stats starts
+  // at 1350, so the 620 px grid covered 20 px of the DS Controls pane; there it
+  // paints 600 px wide, edge to edge with both. Cost, over the 132 champions of
+  // the shipped map: 2 rows (Segoe UI) wrap their chips one more line.
+  // tests/snapshot_panels/test_overlay_aram_grid_clears_ds_controls_s144u1024.py
+  { id: "w-arambalance", sel: "#aram-balance-panel", x: 1050, y: 290, w: 620, h: 320, minX: 750, minW: 600, tier: "ambient", label: "ARAM Balance" },
 ];
 
 // TFT widget set (S134 N9, docs/TFT_PROGRAM.md 4.3). The WIDGETS above are the
@@ -350,7 +366,7 @@ function _placedBoxes(id, W, H, z) {
       if (!r || !(r.height >= 1)) continue;
       top = r.top / z;
     }
-    out.push({ left: c.x, right: c.x + (w.w || 0) * s, top });
+    out.push({ left: c.x, right: c.x + (p.w || 0) * s, top });
   }
   return out;
 }
@@ -359,11 +375,12 @@ function _placedBoxes(id, W, H, z) {
 // it is placed now. Called by _applyPos for the widget itself and, after any
 // other widget moves, for every room widget, so a cue dropped under the grid
 // re-caps it at once.
-function _applyRoom(el, w) {
+function _applyRoom(el, w, refit) {
   if (!el || !w) return;
   const p = _posFor(w);
   if (el.dataset.ovxAnchor !== "top") {
     el.style.removeProperty("--ovx-roomh");
+    el.removeAttribute("data-ovx-tight");
     return;
   }
   const z = _bodyZoom() || 1;
@@ -372,16 +389,35 @@ function _applyRoom(el, w) {
   const s = Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1;
   const c = _clampXY(p.x, p.y, W, H);
   const avail = H - c.y - 16;
-  const room = _roomBelow(c.x, c.x + w.w * s, c.y, _placedBoxes(w.id, W, H, z));
+  const room = _roomBelow(c.x, c.x + p.w * s, c.y, _placedBoxes(w.id, W, H, z));
   const cap = Math.max(w.h * s, Math.min(avail, room === null ? avail : room));
-  el.style.setProperty("--ovx-roomh", Math.floor(cap / s) + "px");
+  const roomh = Math.floor(cap / s) + "px";
+  const moved = el.style.getPropertyValue("--ovx-roomh") !== roomh;
+  if (moved) el.style.setProperty("--ovx-roomh", roomh);
+  if (refit || moved) _fitTight(el);
 }
 
-function _refreshRooms() {
+// S144-U-1025: rows past the room cap are rows the player never sees (the field
+// is click-through), so a room widget whose content runs past its cap takes the
+// compact rows its sheet paints under [data-ovx-tight]
+// (web/css/panels/aram_balance.css). Measured from scratch each time, so the
+// full rows come back as soon as they fit. 1 px of slack absorbs the rounding
+// of scrollHeight against clientHeight.
+function _fitTight(el) {
+  el.removeAttribute("data-ovx-tight");
+  if (el.classList.contains("ovx-hidden")) return false;
+  if (!(el.scrollHeight - el.clientHeight > 1)) return false;
+  el.setAttribute("data-ovx-tight", "");
+  return true;
+}
+
+// `placed` is the widget _applyPos just placed: a room widget re-fits its rows
+// when it is the one placed, or when the move of another changed its cap.
+function _refreshRooms(placed) {
   for (const w of WIDGETS) {
     if (!ROOM_IDS.has(w.id)) continue;
     const el = document.querySelector(w.sel);
-    if (el && el.dataset.ovxId === w.id) _applyRoom(el, w);
+    if (el && el.dataset.ovxId === w.id) _applyRoom(el, w, el === placed);
   }
 }
 
@@ -705,9 +741,9 @@ function _fieldWH() {
 // unchanged, a far-third (right / bottom) box keeps its gap to the far edge,
 // and a middle-third box keeps its offset from the field's centre (half the
 // shift). The middle zone is what keeps a row of cues apart: the League bottom
-// row is w-choices (centre 865), w-nextbuy (1175) and w-callouts (1591), and
-// moving next buy the whole shift while the A/B choices stayed put laid one
-// over the other; two middle boxes keep their gap exactly. Every field at or
+// row is w-choices (centre 865), w-nextbuy (1165) and w-callouts (1591); two
+// middle boxes keep their gap exactly, unless one has a `minX` floor (the A/B
+// choices, S144-U-1023: they never share the screen with next buy). Every field at or
 // above design is returned unchanged. Pure, so it is unit-testable.
 function _fitDefault(v, size, design, field) {
   if (!Number.isFinite(v) || !Number.isFinite(field) || !(field < design)) return v;
@@ -719,8 +755,24 @@ function _fitDefault(v, size, design, field) {
   return Math.max(0, Math.round(v - d / 2));
 }
 
+// S144-U-1024: a default box held right of `minX`. With a `minW` it keeps its
+// design-scale right edge and takes the slot between the two, as long as the
+// slot holds `minW` at this panel scale; otherwise it is left as fitted. With no
+// `minW` it keeps its width and slides right (S144-U-1023), unless it would then
+// run off the field's far edge. Pure: returns {x, w}.
+function _floorDefault(e, x, scale, fieldW) {
+  const full = e.w || 0;
+  if (!Number.isFinite(e.minX) || x >= e.minX) return { x, w: e.w };
+  if (Number.isFinite(e.minW)) {
+    const slot = Math.floor((x + full - e.minX) / scale);
+    return slot >= e.minW ? { x: e.minX, w: Math.min(full, slot) } : { x, w: e.w };
+  }
+  return { x: Math.max(x, Math.min(e.minX, Math.floor(fieldW - full * scale))), w: e.w };
+}
+
 function _posFor(w) {
   const saved = _layout[w.id] || {};
+  let width = w.w;
   let x = Number.isFinite(saved.x) ? saved.x : w.x;
   let y = Number.isFinite(saved.y) ? saved.y : w.y;
   // S144-U-819 (TFT) + S144-U-820 (League): an axis still on its default is
@@ -731,7 +783,11 @@ function _posFor(w) {
   if (!Number.isFinite(saved.x) || !Number.isFinite(saved.y)) {
     const f = _fieldWH();
     const k = Number.isFinite(saved.scale) && saved.scale > 0 ? saved.scale : 1;
-    if (!Number.isFinite(saved.x)) x = _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W);
+    if (!Number.isFinite(saved.x)) {
+      const fit = _floorDefault(w, _fitDefault(w.x, (w.w || 0) * k, DESIGN_W, f.W), k, f.W);
+      x = fit.x;
+      width = fit.w;
+    }
     // S144-U-821: an entry with a registry `h` (a widget whose painted height
     // is capped) is classed by its box centre; every other y by its top edge.
     if (!Number.isFinite(saved.y) && !TALL_IDS.has(w.id)) y = _fitDefault(w.y, (w.h || 0) * k, DESIGN_H, f.H);
@@ -739,6 +795,7 @@ function _posFor(w) {
   return {
     x,
     y,
+    w: width,
     hidden: saved.hidden === true,
     scale: Number.isFinite(saved.scale) ? saved.scale : 1,
     // Per-panel opacity (operator 2026-06-28): a 0.3-1.0 multiplier so each cue
@@ -755,7 +812,14 @@ function _posFor(w) {
   };
 }
 
+// The fixed frame width: the registry `w` (the League set's matches its
+// overlay.css --ovx-w), or the narrower slot _floorDefault found for it.
+function _applyWidth(el, p) {
+  if (Number.isFinite(p.w) && p.w > 0) el.style.setProperty("--ovx-w", p.w + "px");
+}
+
 function _applyPos(el, p) {
+  _applyWidth(el, p);
   // CSS owns position:fixed; this sets only the dynamic values.
   // design-px viewport box (the field is design-px; the body zoom is ovscale).
   const z = _bodyZoom() || 1;
@@ -813,7 +877,7 @@ function _applyPos(el, p) {
   el.classList.toggle("ovx-hidden", p.hidden || p.modeOff === true || p.phaseOff === true);
   if (isTall) _fitDropGroups(el);
   // S144-U-822: this widget, or one placed under it, may change a room cap.
-  _refreshRooms();
+  _refreshRooms(el);
 }
 
 function _bodyZoom() {
@@ -1177,6 +1241,17 @@ function _markFieldReady() {
   }
 }
 
+// S144-U-977: does a childList record add or remove an element? A record whose
+// nodes are all text or comment nodes cannot drop a handle or add a mount.
+function _recordMovesElements(r) {
+  const has = (list) => {
+    if (!list) return false;
+    for (const n of list) if (n && n.nodeType === 1) return true;
+    return false;
+  };
+  return has(r && r.addedNodes) || has(r && r.removedNodes);
+}
+
 function _placeAll() {
   for (const w of _registry()) {
     const el = document.querySelector(w.sel);
@@ -1184,20 +1259,20 @@ function _placeAll() {
     el.classList.add("ovx-widget");
     el.dataset.ovxId = w.id;
     el.dataset.ovxTier = w.tier;
-    // Registry-owned fixed width (TFT set + registered extras); the League set
-    // keeps its overlay.css --ovx-w map.
-    if (Number.isFinite(w.w) && w.w > 0) el.style.setProperty("--ovx-w", w.w + "px");
     // Zone widgets (operator 2026-06-28: the spell/CD panel) are interactive while
     // playing - mark them [data-rc-zone] so the rc-shell makes the window
     // interactive on hover in PASSIVE, no ACTIVE toggle needed. (A/B/C #rn-choices
     // is already a static zone in clickthrough_zones.js.)
     if (w.zone) el.setAttribute("data-rc-zone", "");
     // The drag owns a held widget's position; the drop re-applies it.
-    if (!_midDrag(el, w.id)) _applyPos(el, _posFor(w));
+    if (_midDrag(el, w.id)) _applyWidth(el, _posFor(w));
+    else _applyPos(el, _posFor(w));
     _makeHandle(el, w);
     _makeHideMenu(el, w);
     _makeHotkeyHint(el, w);
-    if (TALL_IDS.has(w.id)) _watchTall(el, w);
+    // S144-U-1025: the room widget re-fits its rows the same way, before the
+    // frame that would paint a new roster past the cap.
+    if (TALL_IDS.has(w.id) || ROOM_IDS.has(w.id)) _watchTall(el, w);
   }
 }
 
@@ -1284,6 +1359,7 @@ function _installLauncher(el, w, onTap) {
     // the default scale 1, but a hand-edited layout JSON can carry a scale.
     el.style.left = _scalePos(c.x, lscale) + "px";
     el.style.top = _scalePos(c.y, lscale) + "px";
+    _placeMenu();
   });
   const end = (e) => {
     if (!down) return;
@@ -1299,6 +1375,55 @@ function _installLauncher(el, w, onTap) {
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
+}
+
+// S144-U-1116: where the open menu goes. The square can be dragged anywhere, but
+// the menu always hung under it and to its right, so at the right or the bottom
+// edge every control was off the window, and the menu is the only in-game way
+// back to a hidden panel. It now slides left until it fits, opens above the
+// square when it does not fit under it and there is more room above, and scrolls
+// inside the room it has. In the default corner nothing changes.
+// MENU_GAP is the 7 px the CSS leaves between the square and the menu.
+// Both helpers are pure, in window px.
+const MENU_GAP = 7;
+const MENU_EDGE = 8;
+
+// Above or under the square (box `sq`) for a menu `mh` high, and the room there.
+function _menuSide(sq, mh, H, gap = MENU_GAP, edge = MENU_EDGE) {
+  const below = H - edge - sq.bottom - gap;
+  const above = sq.top - gap - edge;
+  const up = mh > below && above > below;
+  return { up, room: Math.max(0, up ? above : below) };
+}
+
+// How far a menu `mw` wide moves from `left` to stay inside the window.
+function _menuShift(left, mw, W, edge = MENU_EDGE) {
+  return Math.max(edge, Math.min(left, W - edge - mw)) - left;
+}
+
+// Place the open menu for where the square is now. Run on every repaint of the
+// menu, every move of the square and every resize.
+function _placeMenu() {
+  if (!_menuOpen()) return;
+  try {
+    const menu = _menuEl;
+    const p = _posFor(LAUNCHER);
+    const z = _bodyZoom();
+    const k = z * (Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1);
+    const top = menu.scrollTop;
+    menu.style.removeProperty("--ovx-menu-room"); // measure it at its own height
+    const sq = menu.parentElement.getBoundingClientRect();
+    const at = _menuSide(sq, menu.getBoundingClientRect().height, window.innerHeight,
+      MENU_GAP * k, MENU_EDGE * z);
+    menu.classList.toggle("ovx-menu-up", at.up);
+    menu.style.setProperty("--ovx-menu-room", Math.floor(at.room / k) + "px");
+    // The width last: a capped menu grows a scrollbar, which makes it wider.
+    const mw = menu.getBoundingClientRect().width;
+    menu.style.left = _menuShift(sq.left, mw, window.innerWidth, MENU_EDGE * z) / k + "px";
+    if (menu.scrollTop !== top) menu.scrollTop = top;
+  } catch (_e) {
+    // headless stub: the menu hangs under the square, as the CSS places it.
+  }
 }
 
 function _setMenu(open) {
@@ -1394,31 +1519,44 @@ function _ctlKey(kind, id) {
   return id ? kind + ":" + id : kind;
 }
 
-// True while a range thumb is under an active pointer drag. A rebuild mid-drag
+// The range input under an active pointer drag, or null. A rebuild mid-drag
 // would destroy the input the browser is tracking, which both kills the drag and
 // discards the in-progress value - so _renderMenu declines to repaint until the
 // pointer is released. Window-level release tracking (via _winOn/_winOff) because
 // the pointer routinely leaves the 42px row before it comes up.
-let _menuRangeBusy = false;
+let _menuRangeBusy = null;
+// RM-2220: a repaint was declined during the drag, so the drag's end owes it.
+let _menuRepaintOwed = false;
+
+// Only the drag's own slider ends it: pressing one slider blurs the one that had
+// focus, and that late blur must not end the new drag. The owed repaint waits one
+// turn, so the browser has finished the release (or the focus move) that ended
+// the drag and the repaint keeps the focus where it landed.
+function _endRangeDrag(input) {
+  if (_menuRangeBusy !== input) return;
+  _menuRangeBusy = null;
+  if (!_menuRepaintOwed) return;
+  setTimeout(() => {
+    if (_menuOpen()) _renderMenu(_menuEl);
+  }, 0);
+}
 
 function _installRangeBusy(input) {
   try {
     if (typeof input.addEventListener !== "function") return;
     input.addEventListener("pointerdown", () => {
-      _menuRangeBusy = true;
+      _menuRangeBusy = input;
       const clear = () => {
-        _menuRangeBusy = false;
         _winOff("pointerup", clear);
         _winOff("pointercancel", clear);
+        _endRangeDrag(input);
       };
       _winOn("pointerup", clear);
       _winOn("pointercancel", clear);
     });
     // A keyboard-driven range (arrow keys) never repaints the menu, but a blur
     // is still the honest end of any interaction with it.
-    input.addEventListener("blur", () => {
-      _menuRangeBusy = false;
-    });
+    input.addEventListener("blur", () => _endRangeDrag(input));
   } catch (_e) {
     // locked-down node: the rebuild guard degrades to "not busy", which is the
     // pre-existing behaviour and never worse than it.
@@ -1440,7 +1578,6 @@ function _captureMenuFocus(menu) {
     const st = Number(menu.scrollTop);
     return {
       key,
-      busy: _menuRangeBusy && a.type === "range",
       scrollTop: Number.isFinite(st) ? st : 0,
     };
   } catch (_e) {
@@ -1563,12 +1700,17 @@ function _menuPanelRow(menu, w) {
 // operator manages each one here (hide / reposition / opacity / scale).
 function _renderMenu(menu) {
   if (!menu) return;
+  // Never repaint out from under a live range drag: it would kill the drag and
+  // discard the in-progress value (same law as _applySettingsToDom, above).
+  // _endRangeDrag runs the repaint once the drag is over.
+  if (_menuRangeBusy) {
+    _menuRepaintOwed = true;
+    return;
+  }
+  _menuRepaintOwed = false;
   // Capture BEFORE the repaint - the focused node is about to be destroyed, so
   // only its stable data-ovx-ctl key survives (see _captureMenuFocus).
   const snap = _captureMenuFocus(menu);
-  // Never repaint out from under a live range drag: it would kill the drag and
-  // discard the in-progress value (same law as _applySettingsToDom, above).
-  if (snap && snap.busy) return;
   menu.innerHTML = "";
   const head = document.createElement("div");
   head.className = "ovx-menu-head";
@@ -1610,6 +1752,7 @@ function _renderMenu(menu) {
     keys.appendChild(row);
   }
   menu.appendChild(keys);
+  _placeMenu(); // before the focus restore, which puts the scroll back
 
   // Re-establish focus on the SAME control (by key, not node identity) so a
   // keyboard operator keeps their place across the rebuild. No-op when focus
@@ -1632,6 +1775,7 @@ function _ensureLauncher() {
       _menuEl = (el.querySelector && el.querySelector(".ovx-launcher-menu")) || _menuEl;
       _applyPos(el, _posFor(LAUNCHER));
       _makeHotkeyHint(el, LAUNCHER);
+      _placeMenu();
       return el;
     }
     const host = document.body;
@@ -1797,6 +1941,7 @@ export function initOverlayLayout() {
       const el = document.querySelector(w.sel);
       if (el && !_midDrag(el, w.id)) _applyPos(el, _posFor(w));
     }
+    _ensureLauncher(); // S144-U-1116: not in the registry, so it was left off-screen
   });
 
   // S134 N9: a game-family switch (body data-ovx-game from overlay_tft.js, or
@@ -1822,9 +1967,15 @@ export function initOverlayLayout() {
   // observer re-runs the idempotent _placeAll to re-attach them. The
   // observer disconnects around its own DOM writes so handle-appends do not
   // re-trigger it (no feedback loop).
+  // S144-U-977: only an ELEMENT added or removed can drop a handle or bring a
+  // late mount, so a text-only record (a staleness "3s" -> "4s" label, the
+  // heartbeat line) schedules no pass. Measured: those ticks re-ran the whole
+  // pass about twice a second, re-stamping every widget with the same values
+  // and reading layout back. A size change from new words on a tall widget is
+  // refit by its own _watchTall observers.
   let reTimer = 0;
-  const mo = new MutationObserver(() => {
-    if (reTimer) return;
+  const mo = new MutationObserver((recs) => {
+    if (reTimer || !recs.some(_recordMovesElements)) return;
     reTimer = setTimeout(() => {
       reTimer = 0;
       mo.disconnect();
@@ -1871,6 +2022,7 @@ export const _internals = {
   _tallFloorTop,
   ROOM_IDS,
   _roomBelow,
+  _fitTight,
   _fitDropGroups,
   _dropOrder,
   _dropsFirstAt,
@@ -1882,10 +2034,13 @@ export const _internals = {
   _midDrag,
   _clampXY,
   _effectiveXY,
+  _menuSide,
+  _menuShift,
   _fitDefault,
   MIN_VISIBLE,
   LS_KEY,
   _posFor,
+  _floorDefault,
   _readLayout,
   _isActiveMode,
   _hideWidget,
@@ -1905,6 +2060,7 @@ export const _internals = {
   _makeHotkeyHint,
   _persist,
   _applyPos,
+  _recordMovesElements,
   _getLayout: () => _layout,
   _setLayout: (o) => {
     _layout = o && typeof o === "object" ? o : {};

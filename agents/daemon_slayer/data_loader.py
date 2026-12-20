@@ -445,8 +445,8 @@ class DataSnapshot:
         surfaces ``missile_sub_record`` as the best sibling ``<Ability>/...Missile``
         record speed, but the resolver only ever consumed it as a
         placeholder-fallback to FILL the primary, so the sibling's own speed was
-        structurally discarded. At patch 16.11.1, 91 spells carry a numeric value
-        and 52 of those differ from their primary (e.g. Caitlyn R primary 1500 vs
+        structurally discarded. At patch 16.24.1, 120 spells carry a numeric value
+        and 67 of those differ from their primary (e.g. Caitlyn R primary 1500 vs
         return 3200, Jinx W 1200 vs 3300). FORWARD-MARKER: no consumer reads it at
         ship, so live DS output is byte-identical (ENGINE_VERSION does NOT bump).
         Same bool / non-numeric guard as ``spell_missile_speed`` (a numeric string
@@ -469,10 +469,10 @@ class DataSnapshot:
         (``"Q"`` / ``"W"`` / ``"E"`` / ``"R"``) - a MACHINE-VERIFIED hard-CC class
         flag pulled straight from the spell's CDragon bin, the direct sidecar
         complement to the hand-authored ``_per_spell_cc`` registry. Two trait
-        strings appear at patch 16.11.1: ``"Trait_ImmobilizingCCSpell"`` (174
+        strings appear at patch 16.24.1: ``"Trait_ImmobilizingCCSpell"`` (181
         spells - stun / root / knockup / suppress, e.g. Lux Q, Morgana Q, Leona E)
-        and ``"Trait_SwapsIntoImmobilizingCCSpell"`` (12 spells - a form / charge
-        that becomes immobilizing, e.g. Aphelios Q, Gnar W, Ornn R). The list was
+        and ``"Trait_SwapsIntoImmobilizingCCSpell"`` (5 spells - a form / charge
+        that becomes immobilizing, e.g. Aphelios Q, Gnar W, Rengar E). The list was
         loaded into ``cdragon_spell_stats`` alongside ``ammo`` / ``geometry`` /
         ``missile_speed`` for every spell, but no accessor ever surfaced it.
 
@@ -504,7 +504,7 @@ class DataSnapshot:
     def spell_damage_reduction_pct(
         self, champ_id: str, slot: str
     ) -> dict[str, tuple[float, ...]] | None:
-        """Per-rank PERCENT damage-reduction magnitude from the ability modifier blocks (forward marker).
+        """Per-rank PERCENT damage-reduction magnitude from the ability modifier blocks.
 
         Returns ``{attribute_label: per_rank_pct_tuple}`` for the champ + slot
         (``"Q"`` / ``"W"`` / ``"E"`` / ``"R"``) - the percent damage taken-
@@ -530,9 +530,10 @@ class DataSnapshot:
         patch (older snapshots predate ``champion_abilities.json`` - returning {}
         from the builder then None keeps live output byte-identical).
 
-        FORWARD-MARKER: nothing reads it at ship, so live DS output is
-        byte-identical and ENGINE_VERSION does NOT bump (mirrors the item-339 /
-        343 sibling forward-marker accessors). The map is built once on first
+        Read by ``_passive_mitigation_overrides.py``: ``mitigation_multipliers``
+        folds each percentage into the EHP denominator, only when
+        ``apply_passive_mitigation`` is on (default off) and only for a champion
+        with no hand-authored entry. The map is built once on first
         call (lazy, the snapshot is ``frozen=True`` so it is stashed via
         ``object.__setattr__``) and reused.
         """
@@ -561,9 +562,9 @@ class DataSnapshot:
         title; the DDragon id also resolves via the apiname alias). Returns the
         raw ``static`` value (a MIX: a plain number string like ``"3"`` / ``"240"``,
         a toggle marker ``"True"``, or a wiki formula string) or None when absent.
-        DATA-STAGED: the live cooldown model carries no ability-haste layer to
-        gate against, so this is a reachable cross-source, not yet a behavioral
-        consumer (an honest no-consumer per the item 233 brief).
+        Read by ``ability_dps.py`` (``_is_static_cd``): a plain-number value that
+        matches the engine's own base cooldown, on an ability with no recharge,
+        skips the haste division (OQ11, ENGINE 1.166.0).
         """
         rec = self._wiki_ability_record(champ_id, ability_name)
         if not isinstance(rec, dict):

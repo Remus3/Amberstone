@@ -24,6 +24,7 @@ from pathlib import Path
 
 from core import local_hosts as _local_hosts
 from core import log_rotation
+from core.jsonl_append import append_lines
 from core.log_rotation import LFRotatingFileHandler
 from core.log_scrub import MAX_LINE_CHARS, ScrubFilter, install_scrub_filter
 from core.polled_json import atomic_write_text, remove_if_holds
@@ -121,14 +122,13 @@ def append_agent_log(path: Path, text: str) -> None:
     The one writer for the per-agent rollup logs (agents/supervisor.py
     _run_deterministic, agents/_supervisor_ephemeral.py spawn_ephemeral_llm):
     creates the dir, rotates at AGENT_LOG_MAX_BYTES keeping AGENT_LOG_BACKUPS
-    generations, then appends LF rows. Only the open / write can raise, as the
-    plain appends it replaces did.
+    generations, then appends LF rows, ending a half-written last line first.
+    Only the open / write can raise, as the plain appends it replaces did.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     note = _rotate_agent_log(path)
-    with path.open("a", encoding="utf-8", newline="\n") as f:
-        f.write(note + text)
+    append_lines(path, note + text)
 
 
 # CAUTION: these resolve at IMPORT time, and tests/test_ports.py asserts the

@@ -50,13 +50,37 @@ test("an unknown mode token and an unknown bucket degrade, not vanish", () => {
     "Compared with ARAM players (40 player games).");
 });
 
-test("a count that is not a whole non-negative number is left out", () => {
-  for (const n of [null, undefined, "455", 45.5, -1, NaN, Infinity, true]) {
-    assert.strictEqual(benchCohortLine("MIDDLE|long", n),
-      "Compared with mid laners in games of 30 min or longer.");
+test("no sample count means no benchmark, so no comparison is claimed", () => {
+  // The server sends n null for a metric the cohort has no benchmark for
+  // (dashboard/builders_last_match.py _carry_normalized), beside a live
+  // bench_key the other metrics use.
+  for (const n of [null, undefined, "455", 45.5, 0, -0, -1, NaN, Infinity,
+                   1e21, true, [455]]) {
+    assert.strictEqual(benchCohortLine("MIDDLE|long", n), null, String(n));
   }
-  assert.strictEqual(benchCohortLine("ARAM|short", 0),
-    "Compared with ARAM players in games under 20 min (0 player games).");
+});
+
+test("a metric with no benchmark keeps its cell's own tooltip", () => {
+  const cell = { dataset: { tt: "Gold share." } };
+  setCellCohortTooltip(cell, "MIDDLE|long", 455);
+  setCellCohortTooltip(cell, "MIDDLE|long", null);
+  assert.strictEqual(cell.dataset.tt, "Gold share.");
+});
+
+test("a count of one reads singular", () => {
+  assert.strictEqual(benchCohortLine("ARAM|short", 1),
+    "Compared with ARAM players in games under 20 min (1 player game).");
+});
+
+test("a cell with no tooltip of its own gets no blank first row", () => {
+  const line = "Compared with ARAM players in games under 20 min (40 player games).";
+  const cell = { dataset: {} };
+  setCellCohortTooltip(cell, "ARAM|short", 40);
+  assert.strictEqual(cell.dataset.tt, line);
+  setCellCohortTooltip(cell, "ARAM|short", 40);
+  assert.strictEqual(cell.dataset.tt, line);
+  setCellCohortTooltip(cell, null, null);
+  assert.strictEqual(cell.dataset.tt, "");
 });
 
 test("a key that is not one ROLE|bucket pair gives no line", () => {

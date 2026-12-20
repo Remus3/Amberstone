@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._timing_budget import fleet_test_guard
 from tools.perf import fake_game_loop as fgl
 from tools.perf import process_inventory as inv
 from tools.perf import release_qa as rqa
@@ -73,7 +74,16 @@ def _kill(pid):
     with contextlib.suppress(psutil.Error):
         p = psutil.Process(pid)
         p.kill()
-        p.wait(10)
+        p.wait(fleet_test_guard.budget(10))
+
+
+def _end(proc):
+    """End a child of this test through its Popen, so the object knows it is gone."""
+    try:
+        proc.kill()
+        proc.wait(fleet_test_guard.budget(30))
+    finally:
+        proc.stdout.close()
 
 
 @contextlib.contextmanager
@@ -84,8 +94,7 @@ def _child(code, *argv):
         line = proc.stdout.readline().strip()
         yield proc, line
     finally:
-        _kill(proc.pid)
-        proc.stdout.close()
+        _end(proc)
 
 
 def _short_budgets(tmp_path, **over):
@@ -190,7 +199,7 @@ def test_positive_control_an_orphaned_child_fails_expect_empty(tmp_path):
     parent = _popen([sys.executable, "-c", ORPHANER, *argv])
     child_pid = int(parent.stdout.readline().strip())
     parent.stdout.close()
-    parent.wait(30)  # the parent is gone: the child is an orphan
+    parent.wait(fleet_test_guard.budget(30))  # the parent is gone: the child is an orphan
     try:
         assert psutil.pid_exists(child_pid)
         # pid_exists is also true for a zombie: the orphan must be RUNNING, or
@@ -422,14 +431,13 @@ def _serve(tmp_path, *extra):
         "--ready-file", ready, "--cert-dir", tmp_path / "cert", *extra,
     ])
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + fleet_test_guard.budget(30)
         while not ready.exists() and time.monotonic() < deadline and proc.poll() is None:
             time.sleep(0.1)
         assert ready.exists(), "the fake loop never became ready"
         yield json.loads(ready.read_text(encoding="ascii"))
     finally:
-        _kill(proc.pid)
-        proc.stdout.close()
+        _end(proc)
 
 
 def test_fake_loop_serves_the_live_client_routes_over_http(tmp_path):

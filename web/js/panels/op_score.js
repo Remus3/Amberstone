@@ -22,7 +22,7 @@
 //   populated rewind DB; mirrors perf_curve.js).
 //
 // Discipline mirrors perf_curve.js: pure ESM, ASCII only, per-key cache + TTL,
-// inflight guard, sig-dedup, no DOM writes outside renderOpScore(), degraded-
+// guarded fetch (S144-U-1072), sig-dedup, no DOM writes outside renderOpScore(), degraded-
 // mode text on error (never a raw error string). The Y-axis is a fixed 0-100
 // (the score is already normalized) - no dynamic yMax like perf_curve.
 //
@@ -39,29 +39,48 @@
 //   title (S144-T-901);
 // - the body must carry ok === true to be cached (S144-T-898).
 // The repaint gate is the rendered markup itself, and the degraded line sets
-// it too, so a changed arc or threshold repaints and the same data after a
-// failed refresh replaces "unavailable" (S144-T-902). A failure only paints
-// over the mode it was fetched for (S144-T-903). A fetch, body read included,
-// is aborted after _FETCH_TIMEOUT_MS, and a fetch that throws synchronously is
-// a failure, so neither can pin the in-flight flag for the page lifetime
-// (S144-T-904).
+// it too, so a changed arc or threshold repaints and a good answer replaces
+// "unavailable" (S144-T-902). A failure only paints over the mode it was
+// fetched for (S144-T-903). A fetch, body read included, is aborted after
+// _FETCH_TIMEOUT_MS, and a fetch that throws synchronously is a failure, so
+// neither can pin its mode for the page lifetime (S144-T-904).
+//
+// Loading state (s144 uiux, S144-U-953, the S144-U-693 Game Length step).
+// A mode with no answer yet paints the strip (its tab selected) over
+// "Loading <MODE> OP-Score stats..." in an aria-busy tabpanel while its
+// request is out, and a mode whose answer is past the TTL paints that answer
+// while the refresh is out. Before, renderOpScore painted only a fresh
+// answer, so a pressed mode kept the LEFT mode's chart, caption and n under
+// the LEFT mode's selected tab until (if) the answer landed - up to the 20 s
+// timeout - and the first open was a blank mount for the same wait.
+//
+// Failures (s144 uiux, S144-U-1072, the S144-U-638 Game Flow step). The fetch
+// runs through the shared guarded GET (web/js/lib/guarded_fetch.js), keyed by
+// mode. Before, a failed refresh of an answer past the TTL replaced the chart
+// with "unavailable", and nothing asked again until the tab was reopened. Now
+// a mode that has an answer keeps it, a failed mode is held off 15 s and then
+// asked again on its own, at most 3 times in a row, and a mode shown inside
+// its hold-off says "unavailable", not "Loading".
 
-import { escHtml, releaseBody } from '../lib/helpers.js';
+import { escHtml } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-opscore-mount';
 const _PANE = 'bi-opscore';           // S144-U-952 mode tab / tabpanel ids
 const _MODES = ['aram', 'sr', 'arena'];
 const _CACHE = Object.create(null);     // key -> response JSON
-const _INFLIGHT = Object.create(null);
+const _FAILED = Object.create(null);    // key -> its last ask failed
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 const _FETCH_TIMEOUT_MS = 20 * 1000;
+const _GUARD = createGuardedFetch({ timeoutMs: _FETCH_TIMEOUT_MS });
 const _MAX_MINUTE = 240;                 // no game runs 4 hours; past it is junk
 const _DEFAULT_MIN_GAMES = 5;
 let _sig = '';
 let _mode = 'aram';
 
-// SVG geometry (unitless; CSS scales responsively).
+// SVG geometry (unitless). The plot area stretches to its CSS box; the axis
+// labels stand outside it, so nothing scales them (S144-U-1058).
 const VB_W = 600;
 const VB_H = 210;
 const PAD_L = 46;
@@ -159,9 +178,11 @@ function _modeBar() {
 // caption, or the empty / unavailable line - is the one tabpanel the mode
 // tabs control, labelled by the selected tab (a mode swaps the panel's
 // content; it does not show another panel).
-function _panel(inner) {
+// S144-U-953: a panel whose answer is still out says so (aria-busy).
+function _panel(inner, busy) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_mode}"` +
+    `${busy ? ' aria-busy="true"' : ''}>${inner}</div>`;
 }
 
 function _pickMode(v) {
@@ -199,18 +220,21 @@ function _svg(minutes) {
   const yBot = PAD_T + PLOT_H;
   const yMid = PAD_T + PLOT_H / 2;
   return (
-    `<svg class="op-svg" viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="none" ` +
+    `<svg class="op-svg" ` +
     `role="img" aria-label="composite OP-Score per minute, wins vs losses">` +
+    `<svg class="op-plot" viewBox="${PAD_L} ${PAD_T} ${PLOT_W} ${PLOT_H}" ` +
+    `preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">` +
     `<line class="op-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="op-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
     `<line class="op-grid" x1="${PAD_L}" y1="${yMid.toFixed(1)}" x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     (lossPts ? `<polyline class="op-line op-line-loss" points="${lossPts}"></polyline>` : '') +
     (winPts ? `<polyline class="op-line op-line-win" points="${winPts}"></polyline>` : '') +
-    `<text class="op-ylab" x="4" y="${(yTop + 4).toFixed(0)}">100</text>` +
-    `<text class="op-ylab" x="4" y="${(yMid + 4).toFixed(0)}">50</text>` +
-    `<text class="op-ylab" x="4" y="${yBot.toFixed(0)}">0</text>` +
-    `<text class="op-xlab" x="${PAD_L}" y="${(VB_H - 8).toFixed(0)}">0:00</text>` +
-    `<text class="op-xlab op-xlab-end" x="${(PAD_L + PLOT_W).toFixed(0)}" y="${(VB_H - 8).toFixed(0)}">${_esc(_fmtMmSs(xMax))}</text>` +
+    `</svg>` +
+    `<text class="op-ylab" x="-6" y="0%" dy="0.35em">100</text>` +
+    `<text class="op-ylab" x="-6" y="50%" dy="0.35em">50</text>` +
+    `<text class="op-ylab" x="-6" y="100%" dy="0.35em">0</text>` +
+    `<text class="op-xlab" x="0%" y="100%" dy="1.4em">0:00</text>` +
+    `<text class="op-xlab op-xlab-end" x="100%" y="100%" dy="1.4em">${_esc(_fmtMmSs(xMax))}</text>` +
     `</svg>`
   );
 }
@@ -349,11 +373,18 @@ function _paint(data) {
   _show(_html(data));
 }
 
-// Degraded line for the mode `key` was fetched for; a failure for a mode the
-// user has since left never paints over the current one.
-function _degraded(key) {
-  if (key !== _key()) return;
+function _degraded() {
   _show(_modeBar() + _panel(`<div class="op-empty">OP-Score stats unavailable.</div>`));
+}
+
+// S144-U-953: the line a mode with no answer yet paints while its request is
+// out. It shares the empty / unavailable lines' look (.op-empty) and is told
+// apart by .op-loading. The repaint gate is its own markup, so a repeat
+// render skips the rebuild and the answer (or the degraded line) replaces it.
+function _loading() {
+  _show(_modeBar() + _panel(
+    `<div class="op-empty op-loading">Loading ${_esc(_mode.toUpperCase())} ` +
+    `OP-Score stats...</div>`, true));
 }
 
 /** Render the OP Score tab. Idempotent - safe on every tab activation. */
@@ -363,27 +394,44 @@ export function renderOpScore() {
   const key = _key();
   const now = Date.now();
   const cached = _CACHE[key];
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) { _paint(cached); return; }
-  if (_INFLIGHT[key]) return;
-  _INFLIGHT[key] = true;
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), _FETCH_TIMEOUT_MS) : null;
-  const opts = { headers: { 'Accept': 'application/json' } };
-  if (ctrl) opts.signal = ctrl.signal;
-  let req;
-  try { req = fetch(_url(), opts); } catch (e) { req = Promise.reject(e); }
-  Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : (releaseBody(r), Promise.reject(r && r.status))))
-    .then((data) => {
-      if (!data || data.ok !== true) { _degraded(key); return; }
+  // S144-U-953: an answer past the TTL still paints (the repaint gate skips
+  // an unchanged rebuild) while its refresh is out, so a mode pressed back to
+  // never shows the mode it left under its own selected tab.
+  if (cached) _paint(cached);
+  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  // S144-U-1072: a started ask clears the failed mark and its own failure
+  // sets it again; with no ask started (in flight, or held off) it stands.
+  const wasFailed = !!_FAILED[key];
+  _FAILED[key] = false;
+  const started = _GUARD.get(key, _url(),
+    (data) => data.ok === true,
+    (data) => {
       _CACHE[key] = data; _TS[key] = Date.now();
-      if (_key() === key) _paint(data);
-    })
-    .catch(() => { _degraded(key); })
-    .finally(() => {
-      if (timer !== null) clearTimeout(timer);
-      _INFLIGHT[key] = false;
+      // A painter error degrades the tab, as the old fetch catch did.
+      if (_key() === key) {
+        try { _paint(data); } catch (_e) { _degraded(); }
+      }
+    },
+    _retry,
+    () => {
+      _FAILED[key] = true;
+      // Only the mode on screen says it failed, and one with an answer keeps
+      // it: an old chart of your own games beats the "unavailable" line.
+      if (_key() === key && !_CACHE[key]) _degraded();
     });
+  if (!started) _FAILED[key] = wasFailed;
+  // S144-U-953: a mode with no answer paints now, not when (if) one lands,
+  // and a mode pressed back to while its answer is still out paints it too.
+  if (cached) return;
+  if (_FAILED[key]) _degraded();
+  else _loading();
+}
+
+// The hold-off's nudge: re-render only a tab that already holds content, so a
+// retry never fetches a tab the user has not opened.
+function _retry() {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.innerHTML) renderOpScore();
 }
 
 // --- test hooks -----------------------------------------------------

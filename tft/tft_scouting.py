@@ -138,14 +138,24 @@ def _int(v: Any, default: Optional[int] = None) -> Optional[int]:
         return default
     try:
         return int(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: json reads Infinity
         return default
+
+
+def _text(v: object) -> str:
+    """Return ``v`` stripped when it is text, else "" (``str({})`` is not a name)."""
+    return v.strip() if isinstance(v, str) else ""
+
+
+def _list(v: object) -> list:
+    """Return ``v`` when it is a list, else an empty list."""
+    return v if isinstance(v, list) else []
 
 
 def real_puuid(value: Any) -> str:
     """A usable LCU / API puuid, or "". Zeroed puuids (the EOG / match-history
     privacy form for non-local players) and junk are not identities."""
-    s = str(value or "").strip()
+    s = _text(value)
     if len(s) < 8 or _ZERO_PUUID_RE.match(s):
         return ""
     return s
@@ -191,12 +201,12 @@ class Identity:
 def _identity_from_entry(entry: Any) -> Optional[Identity]:
     if not isinstance(entry, dict):
         return None
-    gn = str(entry.get("gameName") or entry.get("riotIdGameName") or "").strip()
-    tl = str(entry.get("tagLine") or entry.get("riotIdTagLine")
-             or entry.get("riotIdTagline") or entry.get("gameTag") or "").strip()
+    gn = _text(entry.get("gameName") or entry.get("riotIdGameName"))
+    tl = _text(entry.get("tagLine") or entry.get("riotIdTagLine")
+               or entry.get("riotIdTagline") or entry.get("gameTag"))
     if not gn:
         for k in ("riotId", "riotIdPlusTagLine", "summonerName"):
-            v = str(entry.get(k) or "").strip()
+            v = _text(entry.get(k))
             if "#" in v:
                 gn, _, tl = v.partition("#")
                 gn, tl = gn.strip(), tl.strip()
@@ -352,13 +362,13 @@ def match_row(match: Any, *, puuid: str = "", riot_id: str = "") -> Optional[dic
     md = match.get("metadata") if isinstance(match.get("metadata"), dict) else {}
     ts_ms = _int(info.get("game_datetime")) or _int(md.get("timestamp")) or 0
     traits = []
-    for t in me.get("traits") or []:
+    for t in _list(me.get("traits")):
         if isinstance(t, dict) and t.get("name"):
             traits.append({"name": str(t["name"]), "num_units": _int(t.get("num_units"), 0),
                            "style": _int(t.get("style"), 0),
                            "tier_current": _int(t.get("tier_current"), 0)})
     units = []
-    for u in me.get("units") or []:
+    for u in _list(me.get("units")):
         if isinstance(u, dict) and u.get("character_id"):
             items = u.get("itemNames") if isinstance(u.get("itemNames"), list) else []
             units.append({"character_id": str(u["character_id"]),
@@ -488,7 +498,8 @@ def compute_threat(rank: Optional[dict], sample: dict, streak: dict,
 
 
 def build_digest(ident: Identity, rank: Optional[dict], rows: list, *,
-                 n: int = DEFAULT_N, source: str = "", current_set: Optional[int] = None) -> dict:
+                 n: int = DEFAULT_N, source: str = "", current_set: Optional[int] = None,
+                 history_read: bool = True) -> dict:
     rows = sorted((r for r in rows if isinstance(r, dict)), key=lambda r: -(r.get("ts_s") or 0))
     ffa = [r for r in rows if r.get("game_type") not in _EXCLUDED_GAME_TYPES][:n]
     placements = [r["placement"] for r in ffa]
@@ -513,7 +524,8 @@ def build_digest(ident: Identity, rank: Optional[dict], rows: list, *,
                   sorted(trait_c.items(), key=lambda kv: (-kv[1], kv[0]))[:3]]
     top_carries = [{"name": nm, "count": c} for nm, c in
                    sorted(carry_c.items(), key=lambda kv: (-kv[1], kv[0]))[:3]]
-    last = ffa[0] if ffa else (rows[0] if rows else None)
+    # Double Up is outside the sample, so it is not shown as the last match either.
+    last = ffa[0] if ffa else None
     last_match = None
     if last:
         last_match = {
@@ -548,6 +560,12 @@ def build_digest(ident: Identity, rank: Optional[dict], rows: list, *,
         "threat": compute_threat(rank, sample, streak, top_traits, top_carries),
         "message": "",
     }
+    if not k and digest["threat"]["level"] == "unknown" and (rows or not history_read):
+        # An empty sample is not always "no recent TFT games": the history may not
+        # have loaded, or it holds Double Up games only (S144-R-87).
+        digest["threat"]["summary"] = " - ".join((
+            rank["display"] if rank else "Rank unknown",
+            "no recent standard TFT games" if history_read else "recent games could not be read"))
     apply_current_set(digest, current_set)
     return digest
 
@@ -605,7 +623,7 @@ class DigestCache:
             try:
                 raw = json.loads(self._path.read_text(encoding="utf-8"))
                 self._data = raw if isinstance(raw, dict) else {}
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 self._data = {}
         return self._data
 
@@ -614,7 +632,7 @@ class DigestCache:
             row = self._load().get(self._hkey(ident))
             if not isinstance(row, dict) or not isinstance(row.get("digest"), dict):
                 return None
-            if self._clock() - self._at(row) > self._ttl:
+            if not self._fresh(row, self._clock()):
                 return None
             return json.loads(json.dumps(row["digest"]))
 
@@ -623,8 +641,15 @@ class DigestCache:
         """The row's write time; a damaged value reads as expired, never raises."""
         try:
             return float(row.get("at") or 0) if isinstance(row, dict) else 0.0
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0.0
+
+    def _fresh(self, row: object, now: float) -> bool:
+        """Say whether the row is inside the TTL."""
+        # A write time ahead of the clock (the clock stepped back, or a damaged
+        # row) has no known age, so it is expired: it would otherwise be served
+        # until the clock caught up. NaN and Infinity fail the range test too.
+        return 0.0 <= now - self._at(row) <= self._ttl
 
     def put(self, ident: Identity, digest: dict) -> None:
         with self._lock:
@@ -632,7 +657,7 @@ class DigestCache:
             now = self._clock()
             data[self._hkey(ident)] = {"at": now, "digest": digest}
             live = {k: v for k, v in data.items() if isinstance(v, dict)
-                    and now - self._at(v) <= self._ttl}
+                    and self._fresh(v, now)}
             if len(live) > CACHE_MAX_ENTRIES:
                 keep = sorted(live.items(), key=lambda kv: -self._at(kv[1]))
                 live = dict(keep[:CACHE_MAX_ENTRIES])
@@ -805,7 +830,8 @@ class Scouter:
             else:
                 continue
             if got is not None:
-                digest = build_digest(ident, got["rank"], got["rows"], n=self.n, source=src)
+                digest = build_digest(ident, got["rank"], got["rows"], n=self.n, source=src,
+                                      history_read=got.get("history_read", True))
                 digest["partial"] = bool(got.get("partial"))
                 if not digest["partial"]:
                     self._cache.put(ident, digest)
@@ -881,6 +907,7 @@ class Scouter:
                     return None, self._classify(sc.outcomes)
                 rows = []
                 truncated = ""
+                lost = False
                 for mid in ids[: self.n]:
                     if self._clock() >= deadline:
                         truncated = "deadline"
@@ -891,6 +918,8 @@ class Scouter:
                     if m is None and any(o in _RATE_LIMIT for o in sc.outcomes[before:]):
                         truncated = "rate_limited"
                         break   # still limited after the retries: the rest would be too
+                    # A 5xx / 404 detail leaves the sample one match short.
+                    lost = lost or m is None
                     row = match_row(m, puuid=puuid, riot_id=ident.riot_id)
                     if row:
                         rows.append(row)
@@ -903,9 +932,9 @@ class Scouter:
             log.warning("tft_scouting: riot_api path raised: %s", exc)
             return None, "error"
         self._riot_state = "ok"
-        # A truncated sample is shown but never cached: a 15-min "ready" card
-        # built from 1 of 10 matches would read as a thin history.
-        return {"rank": rank, "rows": rows, "partial": bool(truncated)}, "ok"
+        # A truncated or short sample is shown but never cached: a 15-min "ready"
+        # card built from 1 of 10 matches would read as a thin history.
+        return {"rank": rank, "rows": rows, "partial": lost or bool(truncated)}, "ok"
 
     def _classify(self, outcomes: list) -> str:
         """Why the Riot path produced nothing. A 403 on these routes is the
@@ -950,13 +979,21 @@ class Scouter:
         hist = self._lcu(f"/lol-match-history/v1/products/tft/{q_p}/matches?begin=0&count={self.n}")
         ranked = self._lcu(f"/lol-ranked/v1/ranked-stats/{q_p}")
         games = hist.get("games") if isinstance(hist, dict) else None
-        if not isinstance(games, list) and not isinstance(ranked, dict):
+        history_read = isinstance(games, list)
+        if not history_read and not isinstance(ranked, dict):
             self._lcu_state = "error"
             return None, "unavailable"
         rows = [r for r in (match_row(g, puuid=puuid, riot_id=ident.riot_id)
-                            for g in games or []) if r]
+                            for g in _list(games)) if r]
+        if games and history_read and not rows:
+            # Games listed but none readable for this player: the riot path's rule,
+            # never a "ready" card with an empty sample (S144-R-87).
+            self._lcu_state = "error"
+            return None, "unavailable"
         self._lcu_state = "ok"
-        return {"rank": rank_from_lcu_ranked(ranked), "rows": rows}, "ok"
+        # A history that did not load is shown as partial and never cached.
+        return {"rank": rank_from_lcu_ranked(ranked), "rows": rows,
+                "partial": not history_read, "history_read": history_read}, "ok"
 
 
 # -- the game-start watcher ---------------------------------------------------------

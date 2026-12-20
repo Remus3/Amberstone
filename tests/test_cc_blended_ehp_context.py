@@ -1,8 +1,8 @@
 """Pin core.cc_blended_ehp_context.cc_blended_ehp_impact_line behavior.
 
 First coach-prompt consumer of the ``cc_blended_ehp`` math model shipped
-item 137 Slice A ``99164e8`` (ENGINE 1.33.0 - 2nd engine math consumer
-of ``compute_cc_pressure``). Mirror of
+item 137 Slice A ``99164e8`` (ENGINE 1.33.0 - ``compute_ehp`` reading
+``compute_cc_pressure``). Mirror of
 ``tests/test_enemy_cc_threat_context.py`` pattern - monkey-patches
 ``compute_cc_pressure`` via ``unittest.mock.patch`` so the consumer is
 exercised directly regardless of whether the engine module is loaded

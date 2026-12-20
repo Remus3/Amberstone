@@ -20,12 +20,9 @@ Vladimir / Warwick / Olaf / Nasus / Yone). A low score (or zero) means a
 champion who wins-or-loses in the first few seconds and has no attrition tools - a
 burst assassin, an artillery mage, a pure enchanter, most of the roster.
 
-Purely ADDITIVE: a new standalone scorer and a new ``/extended-duel`` route. It
-reads no existing scorer and is read by none, so every existing route is
-byte-identical (the opt-in is the new endpoint itself - inert until a caller
-invokes it, the section-5 "default inert" contract for a brand-new surface).
-Wiring it into a live draft / matchup / coach surface (a "do not take this lane
-into a long 1v1" verdict) is the separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/extended-duel``
+route that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``dashboard/routes_ds_profile.py``.
 
 Like the sustain / zone-control / ally-amplification / anti-tank axes (and unlike
 the full-roster threat-range / wave-clear / objective-damage axes), this axis is

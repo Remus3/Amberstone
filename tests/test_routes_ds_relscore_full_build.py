@@ -3,7 +3,8 @@
 
 Measured finding: 765 of 823 WARNING lines (93.0 pct) in logs/2026-08-02.log
 came from ONE call site, the ``log.warning("api/ds-relscore compute: %s",
-exc)`` in ``_serve_ds_relscore`` (dashboard/routes_ds_relscore.py), rendering
+exc)`` then in ``_serve_ds_relscore`` (dashboard/routes_ds_relscore.py; it is in
+``_answer`` since S144-T-3191), rendering
 "current_item_ids has {6,7} items; slot_count=6 leaves no room for a new item".
 
 Two distinct defects sit underneath that one message, and they pull in

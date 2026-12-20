@@ -36,9 +36,9 @@ multiplier must be a finite number above zero (a bool is not a
 number here); anything else is neutral for that field. The flat
 ``aramAbilityHaste`` must be finite and may be negative.
 
-The ENEMY-side balance line is a deliberate NON-GOAL. 126/172 champs are
-non-neutral at 16.12.1, so an enemy-damage rollup would render in nearly
-every game and add prompt noise without a clean operator action. The
+The ENEMY-side balance line is a deliberate NON-GOAL. Most champions
+carry a non-neutral damage multiplier, so an enemy-damage rollup would render
+in nearly every game and add prompt noise without a clean operator action. The
 self-only delta is a self-tuning signal (play more/less aggressively
 given your own buff/nerf), unlike tenacity's enemy line which marks an
 exploitable per-target CC window. ASCII only (CLAUDE.md hard rule).

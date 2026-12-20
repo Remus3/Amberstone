@@ -256,4 +256,4 @@ def test_cli_state_file(tmp_path, capsys):
     sf.write_text(json.dumps({"mode_key": "client", "liveclient": {}}), encoding="utf-8")
     assert g.main(["--data-root", str(root), "--state", str(sf)]) == 1
     sf.write_text("not json", encoding="utf-8")
-    assert g.main(["--data-root", str(root), "--state", str(sf)]) == 1
+    assert g.main(["--data-root", str(root), "--state", str(sf)]) == 2

@@ -53,6 +53,8 @@ _CENSUS: dict[str, dict[str, int]] = {
         "core/pro_match_index.py": 1,
         "tests/test_now7_logger_leak_detector.py": 1,
         "tests/test_operator_notify.py": 3,
+        # s201 landing merge: re-measured on the merged tree (the test parses the task XML the code under test generated, never untrusted input)
+        "tests/test_operator_notify_true_audit_s144t826.py": 1,
         "tests/test_pytest_ini_empty_parameter_set.py": 1,
         "tests/test_task_xml_templates_rm723.py": 4,
     },

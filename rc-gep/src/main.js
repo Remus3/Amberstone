@@ -44,6 +44,8 @@ import {
   isLolGameId,
   isLolLauncherGameId,
   assertLolRegistrationSafe,
+  assertFeaturesSafe,
+  describeId,
 } from "./features.js";
 import { createDesktopWindow } from "./window.js";
 import { createConsentGate, wireConsentIpc } from "./consent.js";
@@ -142,6 +144,9 @@ export function wireGep(deps) {
   const forwarder = deps.forwarder;
   const logger = deps.logger || defaultLogger;
   const features = deps.features || FEATURES;
+  // Fail loud at wiring time on an unsafe override, as wireLolGep does
+  // (S144-T-2790: the TFT override used to reach setRequiredFeatures unchecked).
+  assertFeaturesSafe(features);
   const setFeatures =
     deps.setFeatures ||
     ((gameId) =>
@@ -155,7 +160,7 @@ export function wireGep(deps) {
   const onGameDetected = (...args) => {
     const { event, gameId } = normalizeGepArgs(args);
     if (!isTftGameId(gameId)) {
-      logger.info("ignoring non-TFT game " + gameId);
+      logger.info("ignoring non-TFT game " + describeId(gameId));
       return; // do NOT enable; RC-GEP is TFT only.
     }
     if (event && typeof event.enable === "function") {

@@ -25,6 +25,7 @@
   border: 1px solid var(--border);
   border-left: 3px solid var(--signal-good, #37D08A);
   border-radius: var(--radius);
+  container-type: inline-size; /* the rows fold on the card's own width */
 }
 
 .personal-build[hidden] {
@@ -92,6 +93,13 @@
   color: var(--faint);
 }
 
+/* S144-U-1022: one inline-block per name, so the line breaks between names; a
+ * name wider than the card still wraps inside itself. */
+.pbw-usual-item {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .pbw-insight {
   font-size: var(--fs-xs);
   color: var(--text);
@@ -110,17 +118,20 @@
   color: var(--signal-good, #37D08A);
 }
 
+/* One grid for every row, so the bars, lifts and games share their columns
+ * whatever the number of digits (S144-U-1054). */
 .pbw-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) 72px 32px auto;
+  gap: 1px 8px;
 }
 
-/* Per-item row: item name | win-rate bar | signed lift | games. */
+/* Per-item row: pip | item name | win-rate bar | signed lift | games. */
 .pbw-row {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
   padding: 3px 0;
   border-top: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
@@ -133,7 +144,6 @@
 /* Per-row pip: a small dot marking an item that is in the usual build. Always
  * laid out (stable name alignment); only painted on rows flagged usual. */
 .pbw-usual-pip {
-  flex: 0 0 6px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -149,7 +159,6 @@
  * own class name; it used to share one with the Post Game Review build
  * strip's icon cells (pgr_build_wpa.css), so each sheet styled the other. */
 .pbw-row-name {
-  flex: 1 1 auto;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -159,7 +168,6 @@
 }
 
 .pbw-bar {
-  flex: 0 0 72px;
   height: 8px;
   border-radius: 3px;
   background: var(--surface-2);
@@ -181,8 +189,6 @@
 }
 
 .pbw-lift {
-  flex: 0 0 auto;
-  width: 32px;
   text-align: right;
   font-size: var(--fs-sm);
   font-weight: 800;
@@ -203,7 +209,19 @@
 }
 
 .pbw-games {
-  flex: 0 0 auto;
+  text-align: right;
   font-size: var(--fs-xs);
   color: var(--dim);
+}
+
+/* S144-U-1054: a narrow card gives the name the whole first line and puts the
+ * bar, the lift and the games under it. Beside them the longest word of an
+ * item name ("Bastionbreaker", 154 px with a reader's wide text spacing) needs
+ * 344 px when a row has four-digit games. Pin: tests/snapshot_panels/
+ * test_personal_build_names_whole_s144u1054.py. */
+@container (max-width: 346px) {
+  .pbw-rows { grid-template-columns: 6px 72px 32px minmax(0, 1fr); }
+  .pbw-row-name { grid-column: 2 / -1; }
+  .pbw-bar { grid-column: 2; }
+  .pbw-games { text-align: left; }
 }

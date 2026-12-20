@@ -108,8 +108,12 @@ def test_dashboard_stale_cue_kept():
     """The age badge is the cue: main.js still writes "<age>s" + the stage class,
     and map_state.css still colours the stale / severe stages."""
     js = MAIN_JS.read_text(encoding="utf-8")
-    assert 'elm.textContent = age + "s";' in js
-    assert 'elm.className = "staleness " + klass;' in js
+    # S144-U-978: applyStaleness builds the words and class first and writes
+    # each only when it changes (_setStalenessLabel); the rendered cue is
+    # pinned live by tests/snapshot_panels/test_staleness_label_write_once_s144u978.py.
+    assert 'text = age + "s";' in js
+    assert '"staleness " + klass' in js
+    assert "_setStalenessLabel(elm, text," in js
     assert _decl(MAP_STATE_CSS, ".staleness.stale", "color") == "var(--gold)"
     assert _decl(MAP_STATE_CSS, ".staleness.severe", "color") == "var(--bad)"
 

@@ -119,7 +119,13 @@ def _carries_token(req: urllib.request.Request) -> bool:
 # Raises ValueError for None, a bool, a non-number, NaN, an infinity, zero,
 # a negative value or one past MAX_TIMEOUT_S.
 def _checked_timeout(timeout: object) -> float:
-    """Return ``timeout`` when it is a real number in (0, MAX_TIMEOUT_S]."""
+    """Return ``timeout`` when it is a real number in (0, MAX_TIMEOUT_S].
+
+    Raises:
+        ValueError: for None, a bool, a non-number, NaN, an infinity, zero,
+            a negative value or one past MAX_TIMEOUT_S.
+
+    """
     ok = isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
     if ok:
         try:

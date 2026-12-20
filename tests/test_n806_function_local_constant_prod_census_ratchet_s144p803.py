@@ -79,7 +79,6 @@ _CENSUS = {
     "ops/loop/slots.py": 2,
     "ops/rc_supervisor.py": 2,
     "scripts/data_pipeline.py": 2,
-    "scripts/validate_build_data.py": 1,
     "tft/tft_coach_engine.py": 3,
     "tft/tft_scouting.py": 2,
     "tools/daemon_slayer_abilities_extract.py": 1,
@@ -162,8 +161,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 82  # S144-P-1244: -3 core/config_validator.py
-    assert len(_CENSUS) == 42
+    assert sum(_CENSUS.values()) == 81  # S144-P-1244: -3 core/config_validator.py
+    assert len(_CENSUS) == 41
     assert _CENSUS["core/minimap_blob_detect.py"] == 11
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
     assert (len(tools), sum(tools.values())) == (6, 15)
@@ -190,11 +189,11 @@ def test_every_site_is_a_function_local_store():
         owners[type(owner).__name__] += 1
         names[name] += 1
         checked += 1
-    assert checked == 82
-    assert dict(shapes) == {"Assign": 69, "tuple_unpack": 13}, f"the target-shape split moved: {dict(shapes)}"
-    assert dict(case) == {"all_caps": 78, "mixed": 4}, f"the case split moved: {dict(case)}"
-    assert dict(private) == {False: 63, True: 19}, f"the privacy split moved: {dict(private)}"
-    assert dict(owners) == {"FunctionDef": 82}, f"a finding left a plain def: {dict(owners)}"
+    assert checked == 81
+    assert dict(shapes) == {"Assign": 68, "tuple_unpack": 13}, f"the target-shape split moved: {dict(shapes)}"
+    assert dict(case) == {"all_caps": 77, "mixed": 4}, f"the case split moved: {dict(case)}"
+    assert dict(private) == {False: 62, True: 19}, f"the privacy split moved: {dict(private)}"
+    assert dict(owners) == {"FunctionDef": 81}, f"a finding left a plain def: {dict(owners)}"
     assert names["ENGINE_VERSION"] == 11
     assert names["_ARAM_MODES"] == 3
 

@@ -110,19 +110,22 @@
 }
 .immediate.is-pregame br { line-height: 1.55; }
 
-/* s240 - on-demand VLM coach. Trigger button + dedicated pill at the
- * foot of the RIGHT NOW panel. The pill is SEPARATE from .immediate so
- * an operator-triggered read is not clobbered by the next coach tick.
- * Lavender accent = the dashboard's primary-action convention (s218/
- * s239). Pill content >=15px per the viewing-distance font floor. */
-.rn-screenread {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 8px;
-}
+/* s240 - on-demand VLM coach. Trigger button + dedicated pill. The pill is
+ * SEPARATE from the coach lines so an operator-triggered read is not
+ * clobbered by the next coach tick. Lavender accent = the dashboard's
+ * primary-action convention (s218 / s239).
+ * S144-Q-517: both sit in the Active Match view head. The button holds the
+ * right edge of the head's first row, so neither the ticking clock in the
+ * status line nor an answer moves it. From 1200px up the pill fills the
+ * space between the two; below that it takes a row of its own. The -4px
+ * block margins keep the head at its 40px, so at 1920x920 a button or a
+ * two-line answer moves no pane. Guard: tests/snapshot_panels/
+ * test_screen_read_active_match_mount_s144q517.py. */
 .rn-sr-btn {
   flex: 0 0 auto;
+  order: 1;
+  align-self: flex-start;  /* a taller answer must not re-centre it */
+  margin: -4px 0 -4px auto;
   /* RN1 fixture audit: 13px -> --fs-xs floor + a 42px --hit-min target.
    * inline-flex centers the label in the taller min-height box. */
   font-size: var(--fs-xs);
@@ -141,6 +144,10 @@
   transition: background 120ms ease, color 120ms ease;
 }
 .rn-sr-btn:hover { background: #2a2140; color: #e6dcff; }
+.rn-sr-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -5px;  /* inside: the view would cut an outer ring */
+}
 .rn-sr-btn:disabled,
 .rn-sr-btn.is-reading {
   cursor: wait;
@@ -148,19 +155,44 @@
   color: #9a8fb5;
 }
 .rn-sr-pill {
-  flex: 1 1 auto;
-  font-size: 15px;
-  line-height: 1.3;
+  flex: 1 1 100%;
+  order: 2;
+  align-self: center;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: var(--fs-xs);
+  line-height: 1.25;
   color: var(--text);
   background: #181b22;
   border-left: 3px solid #a78bfa;
   border-radius: 4px;
-  padding: 6px 9px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  padding: 1px 9px;
+  overflow-wrap: anywhere;
+}
+/* A read stays until the next click, so it says how old it is. */
+.rn-sr-pill[data-age]::after {
+  content: " (" attr(data-age) ")";
+  white-space: nowrap;
+}
+@media (min-width: 1200px) {
+  .rn-sr-pill { flex: 1 1 0; order: 1; margin-block: -4px; }
+  .rn-sr-btn { order: 2; }
+}
+/* The head wraps only while there is an answer to hold (RM-975 keeps it on
+ * one line above 720px). The status line then takes a zero basis, so it
+ * wraps inside its own box as before and the button stays where it is. */
+@media (min-width: 721px) and (max-width: 1199px) {
+  #view-active-match .view-section-head:has(> .rn-sr-pill:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  #view-active-match :has(> .rn-sr-pill:not([hidden])) > .view-section-sub {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+/* The button can take a row of its own here, with no row gap (header.css). */
+@media (max-width: 720px) {
+  .rn-sr-btn { margin: 4px 0 4px auto; }
 }
 .rn-sr-pill[hidden] { display: none; }
 .rn-sr-pill.is-pending {
@@ -172,11 +204,8 @@
   color: var(--text);
   border-left-color: var(--signal-good);
 }
+/* The red is the bar only: as text it read 4.35:1 here in three themes. */
 .rn-sr-pill.is-error {
-  color: var(--signal-bad);
-  border-left-color: #f87171;
-  /* RN1 audit: dropped the sub-floor 13px override so the error state
-   * inherits the .rn-sr-pill 15px documented viewing-distance floor - the
-   * error text must not be smaller than the normal pill. */
+  border-left-color: var(--signal-bad);
 }
 

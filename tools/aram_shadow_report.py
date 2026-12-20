@@ -79,6 +79,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Optional
 
+# tools/ is not a package: a bare CLI run has only tools/ on sys.path.
+try:
+    from tools.shadow_jsonl import load_jsonl
+except ImportError:  # pragma: no cover - the bare CLI path
+    from shadow_jsonl import load_jsonl
+
 _ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PATH = _ROOT / "data" / "aram_coach_shadow.jsonl"
 # The R78 tail fields (RM-882): scored as free text by summarize_tail.
@@ -94,29 +100,6 @@ NO_COMPARABLE_ROWS = "no comparable rows"
 DEGENERATE = "degenerate"
 MEASURED = "measured"
 _SIDE_LABEL = {"deterministic": "deterministic", "live_haiku": "Haiku"}
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    """Read a jsonl file into a list of dicts (fail-soft to []).
-
-    A missing file or any unreadable / malformed LINE is skipped, never raised -
-    the same robustness the shadow writers themselves promise."""
-    out: list[dict] = []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            out.append(rec)
-    return out
 
 
 # Ordered verdict keyword table - multi-word phrases FIRST, then single

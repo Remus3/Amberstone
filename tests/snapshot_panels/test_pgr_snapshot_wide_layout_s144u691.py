@@ -85,6 +85,26 @@ _LANDED = (
     "document.querySelector('#lm-mode-tag').textContent.trim() !== ''"
 )
 
+# Career rows for the mock review (Mid Ahri, champion 103): two of its build
+# items and the three max orders, the shape /api/item-wpa and /api/skill-wpa
+# answer (test_last_match_build_wpa_contrast.py uses the same rows).
+_CAREER_ITEMS = [
+    {"item_id": 3157, "name": "Zhonya's Hourglass", "wpa": 0.031, "n": 42},
+    {"item_id": 3089, "name": "Rabadon's Deathcap", "wpa": -0.024, "n": 31},
+]
+_CAREER_SKILLS = [
+    {"champion_id": 103, "skill": "Q", "wpa": 0.018, "n": 64},
+    {"champion_id": 103, "skill": "W", "wpa": -0.011, "n": 22},
+    {"champion_id": 103, "skill": "E", "wpa": 0.004, "n": 25},
+]
+
+
+def _answer(rows):
+    body = json.dumps({"ok": True, "items": rows})
+    return lambda route: route.fulfill(
+        status=200, content_type="application/json", body=body)
+
+
 _WIDE = [(1920, 920), (1366, 768), (1280, 720)]
 _NARROW = [(923, 1280), (1024, 600)]
 
@@ -105,9 +125,16 @@ def _open_pgr(mock_server, pw_browser, w, h, *, graded=True):
     page.route("**/api/post-game-wpa**", lambda r: r.fulfill(
         status=404, content_type="application/json",
         body=json.dumps({"ok": False})))
+    # S144-T-2966: the build / WPA strip paints only from its career routes'
+    # answers (an unanswered route leaves its row out, with neither the strip
+    # hides), and the mock server answers neither. So both answer here.
+    for route, rows in (("item", _CAREER_ITEMS), ("skill", _CAREER_SKILLS)):
+        page.route(f"**/api/{route}-wpa*", _answer(rows))
     page.goto(mock_server.url + "/?ui_mock=1&mode=sr#last-match",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(_LANDED, timeout=10_000)
+    page.wait_for_selector(
+        "#pgr-build-wpa-mount:not([aria-busy]) .pbw-skill-row", timeout=10_000)
     want = ("#pgr-snapshot-card:not(.ps-is-empty) .ps-dial-value" if graded
             else "#pgr-snapshot-card.ps-is-empty .ps-empty-msg")
     page.wait_for_selector(want, timeout=10_000)

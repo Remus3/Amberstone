@@ -44,7 +44,7 @@ Bolts, Darius R Noxian Guillotine, MasterYi E Wuju Style, Garen R Demacian
 Justice.
 
 MEASURED COLLATERAL, recorded here deliberately: Vayne Q Tumble is PHYSICAL and
-carries ``ap_pct`` (50.0,)*5 alongside ``total_ad_pct`` (75..115), so it is a
+carries ``ap_pct`` (50.0,)*5 alongside ``total_ad_pct`` (85..125), so it is a
 genuinely dual-scaling row and the guard drops it from the AD-axis term. That
 is the guard behaving as specified ("an AP-scaling row never belongs in the AD
 axis"), not an accident - see ``test_vayne_q_dual_scaling_row_is_excluded``.

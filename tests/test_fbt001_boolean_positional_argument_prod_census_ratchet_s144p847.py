@@ -57,7 +57,6 @@ _CENSUS = {
     'agents/agent2_backend/backfill_kda.py': 2,
     'agents/agent2_backend/migration_rewind.py': 2,
     'agents/agent4_coach_mentor/analyzer.py': 1,
-    'agents/agent5_ui/champion_fallback.py': 1,
     'agents/daemon_slayer/_ad_axis_ability.py': 2,
     'agents/daemon_slayer/_champion_cc_mitigation_overrides.py': 1,
     'agents/daemon_slayer/_champion_spell_shield_overrides.py': 1,
@@ -120,6 +119,7 @@ _CENSUS = {
     'core/build_planner/coherence.py': 1,
     'core/build_planner/kit_synergy.py': 1,
     'core/build_planner/replan.py': 1,
+    'core/champion_fallback.py': 1,
     'core/config_validator.py': 1,
     'core/cost_tracker.py': 1,
     'core/disk_guard.py': 3,
@@ -329,8 +329,8 @@ def test_census_totals():
     assert max(_CENSUS.values()) == 89
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 56
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 103
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 33
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 48
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 34
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 49
     assert sum(1 for rel in _CENSUS if rel.startswith("agents/daemon_slayer/")) == 46
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 323
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 16

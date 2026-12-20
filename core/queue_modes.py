@@ -32,6 +32,10 @@ Importers (every production module that imports core.queue_modes):
     derived from this map)
   - tools/upstream_drift_check.py  (QUEUE_ID_TO_MODE_KEY: the RM-140 queue
     snapshot and census below)
+  - core/aftergame_summary.py  (mode_key_from_queue_id: the mode label of a
+    reviewed match when it is not one of the two finer SR queues)
+  - scripts/retrofill_match_metrics.py  (mode_key_from_queue_id: the mode label
+    the retrofill writes into match_metrics rows)
 
 Returns lowercase keys matching the keys in
 `dashboard._state_builder.MODE_TO_FILE` (`aram`, `arena`, `jade`, `sr`,

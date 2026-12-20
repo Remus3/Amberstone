@@ -7,9 +7,11 @@ enemy.
 
 The frame comes from the loopback vision relay (modes.shared_vision), which
 serves the primary monitor downscaled to 1280 wide (vision_server/_frame.py
-_SELF_GRAB_MAX_WIDTH). Four HUD strips are cut from it - regions authored at
+_SELF_GRAB_MAX_WIDTH). Three HUD strips are cut from it - regions authored at
 _BASE_SIZE and scaled to the frame actually received - and stacked top to
-bottom into one image for the model.
+bottom into one image for the model. Only the frame comes from the relay: the
+model call goes straight to the API, because the relay's own vision route
+sends a fixed full-screenshot prompt and cuts a tall image (S144-R-92).
 
 STRATEGY: Read TRAITS panel first (always accurate), then bench/shop
 (named cards), then deduce board units from trait counts + visible info.
@@ -30,7 +32,7 @@ from typing import ClassVar, Optional
 
 logger = logging.getLogger("rc.tft.vision")
 
-# RM-314: per-request bound on the local-fallback Anthropic call in
+# RM-314: per-request bound on the Anthropic call in
 # `_extract_local`. Without it the request inherits the SDK default of 600s.
 # Sized BELOW the two Sonnet-class sites deliberately: this reader is Haiku
 # (TftLiveAnalysis.__init__ in tft/tft_live_analysis.py forwards a model
@@ -43,9 +45,10 @@ logger = logging.getLogger("rc.tft.vision")
 # both. The bound is per attempt (and per HTTP phase within one), and this
 # client keeps the SDK default of 2 retries (the _MODEL_TIMEOUT_S note in
 # tft/tft_live_analysis.py has the same caveat), so a hung extract can hold
-# _loop's thread for 45s of attempts, plus the backoff and the relay try before
-# them. A planning scan whose window passes during that hold is skipped, not
-# run late; a forced scan or one on the floor path starts late.
+# _loop's thread for 45s of attempts, plus the backoff between
+# them. A planning scan whose window passes during that hold runs late, up to
+# _LATE_PLANNING_SCAN_S into the round, and is skipped after that; a forced
+# scan or one on the floor path starts late.
 _REQUEST_TIMEOUT_S = 15
 
 # Size the crop regions are authored at: the relay frame size. A native
@@ -62,11 +65,10 @@ _ASPECT_TOLERANCE = 0.02
 # "game not visible" (loading screen, black relay frame).
 _DARK_MEAN = 8
 
-_EXTRACT_PROMPT = """You are analyzing a TFT (Teamfight Tactics) game image made of 4 screen strips
+_EXTRACT_PROMPT = """You are analyzing a TFT (Teamfight Tactics) game image made of 3 screen strips
 stacked top to bottom: 1) the traits panel from the left edge, 2) the bench row
 and the shop row from the bottom of the screen, 3) your half of the board (the
-augment cards when an augment choice is open), 4) the player HP column from the
-right edge.
+augment cards when an augment choice is open).
 Focus ONLY on what requires visual AI: unit names on cards, bench, and board.
 Numbers (round, HP, level, gold) are handled separately - skip them.
 
@@ -237,7 +239,6 @@ class TftVisionReader:
         (0,    150, 200,  540),  # traits panel - left edge, up to 10 rows
         (150,  460, 1000, 720),  # bench row + shop
         (230,  250, 1040, 480),  # board - your half; also the augment cards
-        (1100, 90,  1280, 540),  # player HP column - right edge
     ]
 
     def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001") -> None:
@@ -334,20 +335,14 @@ class TftVisionReader:
         return False
 
     def _extract(self, img_b64: str):
-        # RM-1159: the vision and tft spend switches gate BOTH paid paths
-        # (moon_proxy remote and the direct fallback); an unreadable gate
-        # stays open.
+        # RM-1159: the vision and tft spend switches gate the paid call; an
+        # unreadable gate stays open.
         if self._spend_gate_off():
             logger.debug("TFT vision: spend gate off - extract skipped")
             return None
-        # Try Moon-PC remote first - falls back to local automatically
-        try:
-            from core.moon_proxy import moon_proxy
-            result = moon_proxy.extract_vision(img_b64, model=self._model)
-            if result is not None:
-                return result
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("TFT vision: moon_proxy extract failed, using local: %s", exc)
+        # S144-R-92: never through the relay's vision route. It carries no
+        # prompt, so _EXTRACT_PROMPT would not reach the model, and it cuts an
+        # image taller than 1080 rows (same cause as RM-144, RM-868, RM-869).
         return self._extract_local(img_b64)
 
     def _extract_local(self, img_b64: str):
@@ -362,8 +357,8 @@ class TftVisionReader:
                     {"type": "text", "text": _EXTRACT_PROMPT}
                 ]}],
                 timeout=_REQUEST_TIMEOUT_S)
-            # AUDIT 2026-05-23 (cost-trace gap C): feed cost_tracker on
-            # local-fallback path. moon_proxy primary records via vision_server.
+            # AUDIT 2026-05-23 (cost-trace gap C): feed cost_tracker. This is
+            # the only place the scan's spend is recorded.
             # Tier note corrected 2026-07-29: this reader is NOT Sonnet. Its
             # only construction site is TftLiveAnalysis.__init__ in
             # tft/tft_live_analysis.py, which forwards its `model` parameter,

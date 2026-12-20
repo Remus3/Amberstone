@@ -72,6 +72,8 @@ USAGE
     python tools/arena_shadow_report.py --json     # machine-readable JSON
     python tools/arena_shadow_report.py --path X --min-sample N
     python tools/arena_shadow_report.py --since 2026-10-26   # post-fix cohort
+    (--since is compared as a time: any ISO spelling or offset, naive = UTC;
+    an unreadable one is refused with exit 2, never an empty cohort)
 """
 from __future__ import annotations
 
@@ -79,8 +81,15 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+# tools/ is not a package: a bare CLI run has only tools/ on sys.path.
+try:
+    from tools.shadow_jsonl import load_jsonl
+except ImportError:  # pragma: no cover - the bare CLI path
+    from shadow_jsonl import load_jsonl
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DATA = _ROOT / "data"
@@ -95,31 +104,6 @@ MIN_SAMPLE = 20
 # tools/aram_shadow_report.py FLIP_GATE and tools/champ_select_shadow_report.py
 # FLIP_GATE (RM-868). Compared against the unrounded agree / comparable.
 FLIP_GATE = 0.70
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    """Read a jsonl file into a list of dicts (fail-soft to []).
-
-    A missing file or any unreadable / malformed LINE is skipped, never raised
-    - the same robustness core.arena_coach_shadow itself promises. json decodes
-    unicode transparently, so the Haiku free-text em-dashes in the live log
-    load fine even though this tool's own source stays 7-bit ASCII."""
-    out: list[dict] = []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            out.append(rec)
-    return out
 
 
 # RM-854: the marker core.arena_coach_shadow puts on a focus-board re-log.
@@ -532,17 +516,57 @@ def _flip_readiness(coverage: dict, agreement: dict, min_sample: int) -> dict:
     }
 
 
+def parse_since(text: str) -> datetime:
+    """Read an ISO date or time as an aware datetime, naive as UTC.
+
+    Raises:
+        ValueError: ``text`` is not an ISO date or time.
+
+    """
+    try:
+        when = datetime.fromisoformat(text.strip())
+    except ValueError:
+        msg = f"{text!r} is not an ISO date or time (2026-10-26T18:00:00Z)"
+        raise ValueError(msg) from None
+    return when if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
+
+
+def _arg_since(text: str) -> str:
+    """Check a ``--since`` value for argparse and pass it on as typed.
+
+    Raises:
+        ArgumentTypeError: the value is not an ISO date or time.
+
+    """
+    try:
+        parse_since(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return text
+
+
+def _at_or_after(stamp: object, cutoff: datetime) -> bool:
+    """Say whether a row's ``ts`` reads as a time at / after ``cutoff``."""
+    if not isinstance(stamp, str):
+        return False
+    try:
+        return parse_since(stamp) >= cutoff
+    except ValueError:
+        return False
+
+
 def _since_filter(records: list[dict], since: Optional[str]) -> tuple:
     """Keep the rows whose ``ts`` is at / after ``since`` (RM-868 cohort).
 
-    The writer stamps ``ts`` as UTC ``isoformat()`` (core/arena_coach_shadow.py
-    log_arena_coach), so a plain string compare orders it, and a date prefix
-    such as "2026-10-26" works. A row with no str ``ts`` is excluded once a
-    cohort is asked for. Returns (kept, n_before)."""
-    if not since:
+    Both sides are compared as times (S144-P-1307). As strings, "20260101" or
+    junk sorted above every row of the year and emptied the cohort, and a
+    local-offset cutoff let in the UTC rows of the hours before it. A row with
+    no readable ``ts`` is excluded once a cohort is asked for. Returns
+    (kept, n_before); raises ValueError on an unreadable ``since``."""
+    if since is None:
         return records, 0
-    kept = [r for r in records
-            if isinstance(r.get("ts"), str) and r["ts"] >= since]
+    cutoff = parse_since(since)
+    kept = [r for r in records if _at_or_after(r.get("ts"), cutoff)]
     return kept, len(records) - len(kept)
 
 
@@ -556,7 +580,7 @@ def build_report(path: Path, min_sample: int = MIN_SAMPLE,
     counts what was left out."""
     records, before = _since_filter(load_jsonl(path), since)
     coverage = _coverage_block(records)
-    if since:
+    if since is not None:
         coverage["before_since"] = before
     agreement = summarize_agreement(records)
     report = {
@@ -568,7 +592,7 @@ def build_report(path: Path, min_sample: int = MIN_SAMPLE,
         "agreement": agreement,
         "flip_readiness": _flip_readiness(coverage, agreement, min_sample),
     }
-    if since:
+    if since is not None:
         report["since"] = since
     return report
 
@@ -620,9 +644,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--json", action="store_true", help="emit JSON not a summary")
     ap.add_argument("--min-sample", type=int, default=MIN_SAMPLE,
                     help=f"live-fight comparable rounds gate (default {MIN_SAMPLE})")
-    ap.add_argument("--since", default=None,
+    ap.add_argument("--since", default=None, type=_arg_since,
                     help="score only rows with ts >= this ISO timestamp or "
-                         "date (a post-fix cohort, never mixed with older rows)")
+                         "date, naive = UTC (a post-fix cohort, never mixed "
+                         "with older rows)")
     args = ap.parse_args(argv)
     report = build_report(Path(args.path), min_sample=args.min_sample,
                           since=args.since)

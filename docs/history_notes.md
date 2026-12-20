@@ -49,6 +49,14 @@
 
 ---
 
+# 2026-12-17 - session 198: s197 CI read, four reds filed (LEDGER 2142)
+
+- Read push ci 50034234926 (1 red) and dispatch 50034256033 (3 reds) on 633fefc65b; filed RM-2210..RM-2213; nothing fixed. bot_merge_check clean; inbox empty of orders. ROADMAP closed rows relocated (96 to 89.8 percent).
+- What's next: fix RM-2210 forward (module-level ctypes.WinDLL in tools/hotkey_listener.py, root cause first, TDD); then triage RM-2211..RM-2213 (full-suite-only reds); first RC launch on landed code; MF-5 read after 2026-12-19.
+- Do NOT redo: the CI read. Never touch a _KNOWN_BROKEN baseline for these. Never dispatch a second full run on the same tree.
+
+---
+
 # 2026-12-17 - session 197: kit v38, lane restart, 944-commit landing, token leak fix (LEDGER 2141)
 
 - Landed 944 lane commits (main 417c51790f, gated whole suite exit 0). Kit v38 adopted. RC tokens no longer reach a proxy or a redirect (core/loopback_http.py). RM-2201, RM-2205 and RM-2206 closed; RM-2208 and RM-2209 filed.

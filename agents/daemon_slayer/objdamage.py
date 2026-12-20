@@ -20,12 +20,10 @@ Shyvana / Nunu / Ezreal). A low score means a champion who fights champions but
 brings little to a tower dive or a dragon (most enchanters, pure single-target
 CC supports, low-DPS control mages).
 
-Purely ADDITIVE: a new standalone scorer and a new ``/objective-damage`` route.
-It reads no existing scorer and is read by none, so every existing route is
-byte-identical (the opt-in is the new endpoint itself - inert until a caller
-invokes it, the section-5 "default inert" contract for a brand-new surface).
-Wiring it into a live macro / split-push / objective-setup coach surface is the
-separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/objective-damage``
+route that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``core/ds_capability_gap.py`` and
+``dashboard/routes_ds_profile.py``.
 
 Like the threat-range / wave-clear axes (and unlike the sparse zone-control
 axis), this scores the FULL roster: every champion has SOME objective profile

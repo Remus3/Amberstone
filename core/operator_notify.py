@@ -1,8 +1,9 @@
 """One operator-notify path (Y-02, external reference K).
 
-Every notifier returns ``(ok, detail)`` and NEVER raises. A jsonl file is the
-floor. ``FirstThatWorks`` tries notifiers in order, stops at the first that
-reports ok, and joins every attempt's detail so a failure is never silent.
+Every notifier returns ``(ok, detail)`` and NEVER raises (KeyboardInterrupt and
+SystemExit excepted: they pass through). A jsonl file is the floor.
+``FirstThatWorks`` tries notifiers in order, stops at the first that reports
+ok, and joins every attempt's detail so a failure is never silent.
 
 RC_NOTIFY_HOLD=1 (tests/conftest.py sets it) makes every notifier that would
 reach a person - the desktop toast - send nothing
@@ -63,9 +64,14 @@ def _on_windows() -> bool:
 
 PRIORITIES = ("min", "low", "default", "high", "urgent")
 
-# Keeps the -EncodedCommand line well under the 32767-char Win32 limit.
 _MAX_TITLE = 200
 _MAX_BODY = 2000
+_MAX_LINK = 1000
+# A Windows command line holds 32767 chars; a longer one is refused (WinError
+# 206) and no toast shows. The three bounds above do not ensure that alone: one
+# body char costs up to 18 encoded ones ("&" is 5 bytes as XML, then base64,
+# UTF-16 and base64 again). The rest of the line is about 130 chars.
+_MAX_ENCODED = 32000
 
 # XML 1.0 forbids these even when escaped; LoadXml rejects them.
 _XML_ILLEGAL = re.compile(
@@ -89,20 +95,48 @@ def is_held(environ=None) -> bool:
     return str(env.get(HOLD_ENV, "")).strip().lower() in ("1", "true", "yes", "on")
 
 
+def _text(value: object) -> str:
+    """``str(value)``, or a placeholder when its ``__str__`` raises."""
+    try:
+        return str(value)
+    except BaseException as exc:
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
+        return f"<unprintable {type(value).__name__}>"
+
+
+def _describe(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {_text(exc)}"
+
+
+def _tag_texts(tags: object) -> tuple[str, ...]:
+    """Tags as text; a bare string or a single value is one tag."""
+    if tags is None or tags == "":
+        return ()
+    if isinstance(tags, Iterable) and not isinstance(tags, (str, bytes)):
+        return tuple(_text(t) for t in tags)
+    return (_text(tags),)
+
+
 def _clean(text: object, limit: int) -> str:
-    s = _XML_ILLEGAL.sub("", str(text if text is not None else ""))
+    s = _XML_ILLEGAL.sub("", "" if text is None else _text(text))
     return s if len(s) <= limit else s[: limit - 3] + "..."
 
 
-def build_toast_xml(title: str, body: str, link: str | None = None) -> str:
-    """ToastGeneric XML with title/body/link escaped (the measured defect)."""
+def build_toast_xml(title: str, body: str, link: str | None = None, *,
+                    body_limit: int = _MAX_BODY) -> str:
+    """ToastGeneric XML with title/body/link escaped (the measured defect).
+
+    A link over the bound is left out: a cut one would open the wrong page.
+    """
     attrs = ""
-    if link:
-        attrs = f' activationType="protocol" launch={quoteattr(_clean(link, 1000))}'
+    target = "" if link is None else _XML_ILLEGAL.sub("", _text(link))
+    if target and len(target) <= _MAX_LINK:
+        attrs = f' activationType="protocol" launch={quoteattr(target)}'
     return (
         f'<toast{attrs}><visual><binding template="ToastGeneric">'
         f"<text>{escape(_clean(title, _MAX_TITLE))}</text>"
-        f"<text>{escape(_clean(body, _MAX_BODY))}</text>"
+        f"<text>{escape(_clean(body, body_limit))}</text>"
         f"</binding></visual></toast>"
     )
 
@@ -118,11 +152,11 @@ class Notifier:
             if self.holdable and is_held():
                 return False, f"held: {HOLD_ENV}=1, {self.name} sent nothing"
             ok, detail = self._send(n)
-            return bool(ok), str(detail)
+            return bool(ok), _text(detail)
         except BaseException as exc:  # contract: never raises
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 raise
-            return False, f"{type(exc).__name__}: {exc}"
+            return False, _describe(exc)
 
     def _send(self, n: Notification) -> tuple[bool, str]:
         raise NotImplementedError
@@ -147,8 +181,8 @@ class WinToastNotifier(Notifier):
         self.app_id = app_id
         self.timeout_s = timeout_s
 
-    def script(self, n: Notification) -> str:
-        xml = build_toast_xml(n.title, n.body, n.link)
+    def script(self, n: Notification, body_limit: int = _MAX_BODY) -> str:
+        xml = build_toast_xml(n.title, n.body, n.link, body_limit=body_limit)
         b64 = base64.b64encode(xml.encode("utf-8")).decode("ascii")
         app = self.app_id.replace("'", "''")
         return (
@@ -166,10 +200,19 @@ class WinToastNotifier(Notifier):
             "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\n"
         )
 
+    def _encoded(self, n: Notification) -> str:
+        """The -EncodedCommand value, with the body cut until the line fits."""
+        limit = _MAX_BODY
+        while True:
+            enc = base64.b64encode(self.script(n, limit).encode("utf-16-le"))
+            if len(enc) <= _MAX_ENCODED or limit <= 4:
+                return enc.decode("ascii")
+            limit = max(4, limit * 9 // 10)
+
     def _send(self, n: Notification) -> tuple[bool, str]:
         if not _on_windows():
             return False, "not windows"
-        enc = base64.b64encode(self.script(n).encode("utf-16-le")).decode("ascii")
+        enc = self._encoded(n)
         try:
             r = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-NonInteractive",
@@ -180,17 +223,25 @@ class WinToastNotifier(Notifier):
                 creationflags=CREATE_NO_WINDOW, check=False,
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            return False, f"spawn failed: {type(exc).__name__}: {exc}"
+            return False, f"spawn failed: {_describe(exc)}"
         err = (r.stderr or "").strip().replace("\n", " ")[:300]
         if r.returncode == 0 and "shown" in (r.stdout or ""):
             return True, "shown"
         return False, f"rc={r.returncode} {err}".strip()
 
 
+def _check_whole(written: int, data: bytes, path: Path) -> None:
+    if written != len(data):
+        raise OSError(f"short write {written}/{len(data)}: {path}")
+
+
 def _win32_append(path: Path, data: bytes) -> None:
     """Append via CreateFileW(FILE_APPEND_DATA) - every WriteFile lands at EOF,
     atomically per call, even with concurrent writers. Shares read/write/delete
-    so a reader or a rotation never blocks us (and we never block them)."""
+    so a reader or a rotation never blocks us (and we never block them).
+
+    A failure raises the OSError subclass open() would, with ``winerror`` set:
+    FileNotFoundError for a missing folder, PermissionError for a refusal."""
     import ctypes  # noqa: PLC0415 - Windows-only
     from ctypes import wintypes  # noqa: PLC0415
 
@@ -213,13 +264,13 @@ def _win32_append(path: Path, data: bytes) -> None:
     h = create(str(path), FILE_APPEND_DATA, SHARE_ALL, None, OPEN_ALWAYS,
                FILE_ATTRIBUTE_NORMAL, None)
     if not h or h == ctypes.c_void_p(-1).value:
-        raise OSError(ctypes.get_last_error(), f"CreateFileW failed: {path}")
+        # The 4th argument is a Win32 code; as the 1st it would read as an errno.
+        raise OSError(None, "CreateFileW failed", str(path), ctypes.get_last_error())
     try:
         written = wintypes.DWORD(0)
         if not write(h, data, len(data), ctypes.byref(written), None):
-            raise OSError(ctypes.get_last_error(), f"WriteFile failed: {path}")
-        if written.value != len(data):
-            raise OSError(f"short write {written.value}/{len(data)}: {path}")
+            raise OSError(None, "WriteFile failed", str(path), ctypes.get_last_error())
+        _check_whole(written.value, data, path)
     finally:
         close(h)
 
@@ -229,9 +280,14 @@ def _portable_append(path: Path, data: bytes) -> None:
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND
                  | getattr(os, "O_BINARY", 0), 0o644)
     try:
-        os.write(fd, data)
+        _check_whole(os.write(fd, data), data, path)
     finally:
         os.close(fd)
+
+
+def _row_text(value: object) -> str | None:
+    """A field as JSON-safe text, so no value can cost the floor its row."""
+    return None if value is None else _text(value)
 
 
 class JsonlNotifier(Notifier):
@@ -251,8 +307,9 @@ class JsonlNotifier(Notifier):
     def _send(self, n: Notification) -> tuple[bool, str]:
         row = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "title": n.title, "body": n.body, "priority": n.priority,
-            "link": n.link, "tags": list(n.tags), "pid": os.getpid(),
+            "title": _row_text(n.title), "body": _row_text(n.body),
+            "priority": _row_text(n.priority), "link": _row_text(n.link),
+            "tags": list(_tag_texts(n.tags)), "pid": os.getpid(),
         }
         data = (json.dumps(row, ensure_ascii=True) + "\n").encode("ascii")
         try:
@@ -281,8 +338,8 @@ class FirstThatWorks(Notifier):
             except BaseException as exc:  # a member broke its contract
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                     raise
-                ok, detail = False, f"{type(exc).__name__}: {exc}"
-            details.append(f"{label}: {detail}")
+                ok, detail = False, _describe(exc)
+            details.append(f"{label}: {_text(detail)}")
             if ok:
                 return True, "; ".join(details)
         return False, "; ".join(details) if details else "no notifiers configured"
@@ -305,12 +362,12 @@ def notify(title: str, body: str, priority: str = "default",
     """The one operator-notify entry point. Never raises."""
     try:
         pr = priority if priority in PRIORITIES else "default"
-        n = Notification(str(title), str(body), pr, link,
-                         tuple(str(t) for t in (tags or ())))
+        n = Notification(_text(title), _text(body), pr, link,
+                         _tag_texts(tags))
         target = notifier if notifier is not None else default_chain(app_id)
         ok, detail = target.notify(n)
-        return bool(ok), str(detail)
+        return bool(ok), _text(detail)
     except BaseException as exc:  # contract: never raises
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
-        return False, f"{type(exc).__name__}: {exc}"
+        return False, _describe(exc)

@@ -29,6 +29,7 @@ import { requestView } from '../lib/state.js';
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 // S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
 import { foldedModeWord } from '../lib/mode_words.js';
+import { rosterScoreTip } from '../lib/roster_score_tip.js';
 import { matchFamily } from '../lib/match_family.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
@@ -91,7 +92,17 @@ let _wired = false;
 // live PGR; exposed via window so main.js's view-activate hook + a stale-
 // guard can read it without importing this module's internals.
 let _currentTs = null;
+// The answer painted for _currentTs, or null while nothing of that match is on
+// screen (loading, failed, not found). The index events below repaint it.
 let _lastData = null;
+// The one request in flight: {ts, ctl, timer}. A superseded one is aborted and
+// whatever it still says is dropped (S144-T-3113).
+let _ask = null;
+// S144-T-3118: a request with no answer by then is given up.
+const _ASK_TIMEOUT_MS = 30 * 1000;
+// S144-T-3116: the one line for an answer the review cannot read. The server's
+// own words go to the console, never the page.
+const _UNREAD = "the match could not be read";
 
 /** One-time DOM wiring - the BACK button + DDragon tooltip warm. Idempotent. */
 export function wireHistoricalPgrOnce() {
@@ -121,48 +132,113 @@ export function historicalPgrCurrentTs() {
 
 /**
  * Fetch the historical match by timestamp + render into the detached
- * frame. `matchTs` is "YYYY-MM-DD HH:MM:SS". Safe to call repeatedly.
+ * frame. `matchTs` is "YYYY-MM-DD HH:MM:SS". Safe to call repeatedly: a
+ * match already being fetched is not asked for twice, and re-opening the
+ * match on screen keeps its review until the new answer lands.
  */
 export function renderHistoricalPgr(matchTs) {
   const ts = String(matchTs || "").trim();
+  if (ts && _ask && _ask.ts === ts) return;
+  _dropAsk();
+  // S144-T-3114: another match never opens under the previous review.
+  if (ts !== _currentTs) _lastData = null;
   _currentTs = ts || null;
   if (!ts) { _setEmptyState("no match selected"); return; }
+  if (!_lastData) _setLoading();
   let _b = 20;
   try { _b = parseInt(localStorage.getItem("rc-pgr-baseline") || "20", 10); } catch (_) {}
   if (isNaN(_b)) _b = 20;
   _b = Math.max(5, Math.min(50, _b));
   const qs = `?baseline=${_b}&match_ts=${encodeURIComponent(ts)}`;
+  const ask = { ts, ctl: new AbortController(), timer: null };
+  _ask = ask;
+  ask.timer = setTimeout(() => {
+    if (_ask !== ask) return;
+    _dropAsk();
+    _askFailed("fetch failed", "no answer in time");
+  }, _ASK_TIMEOUT_MS);
   // In mock mode the harness intercepts /api/last-match* and returns the
   // fixture; the match_ts param rides along so the same plumbing is
   // exercised. No separate mock-url branch needed - page.route handles it.
-  fetch(`/api/last-match${qs}`, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((data) => {
-      // Guard against a stale async response landing after the operator
-      // navigated to a different match: only paint if this ts is still
-      // the selected one.
-      if (_currentTs !== ts) return;
-      _render(data);
+  fetch(`/api/last-match${qs}`, {
+    headers: { "Accept": "application/json" }, signal: ask.ctl.signal,
+  })
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (_ask !== ask) return;
+      _settleAsk();
+      _take(ok, data);
     })
     .catch((err) => {
-      try { console.warn("[historical-pgr] fetch failed:", err); } catch (_) {}
-      _setEmptyState("fetch failed");
+      if (_ask !== ask) return;
+      _settleAsk();
+      _askFailed("fetch failed", err);
     });
 }
 
-function _render(data) {
-  _lastData = data;
-  if (!data || !data.found) {
-    _setEmptyState(data && data.error);
-    return;
+// The request in flight has answered: stop its clock.
+function _settleAsk() {
+  if (_ask) clearTimeout(_ask.timer);
+  _ask = null;
+}
+
+// Give up the request in flight, if any.
+function _dropAsk() {
+  const ask = _ask;
+  _settleAsk();
+  if (ask) ask.ctl.abort();
+}
+
+// S144-T-3116: a failed ask paints its line only when no review of this match
+// is on screen; a failed re-ask keeps the review.
+function _askFailed(line, why) {
+  try { console.warn("[historical-pgr] fetch failed:", why); } catch (_) {}
+  if (!_lastData) _setEmptyState(line);
+}
+
+function _isObj(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+function _take(ok, data) {
+  if (ok && _isObj(data) && data.found && _isObj(data.match)) {
+    _lastData = data;
+    try {
+      _render(data);
+    } catch (err) {
+      // Never leave half a review up, nor keep an answer that cannot paint.
+      _lastData = null;
+      _askFailed(_UNREAD, err);
+    }
+  } else if (ok && _isObj(data) && data.found === false && !data.error) {
+    _lastData = null;
+    _setEmptyState("");
+  } else {
+    _askFailed(_UNREAD, (_isObj(data) && data.error) || "not a match answer");
   }
-  const m = data.match || {};
-  const enriched = m.enriched || null;
+}
+
+function _render(data) {
+  const m = data.match;
+  const enriched = _isObj(m.enriched) ? m.enriched : null;
   _setHero(m, enriched);
   _setStatsGrid(m, enriched);
   _setHeroScore(enriched);
   _setTeamComp(enriched, _reviewFamily(m, enriched));
   _setMeta(m, enriched);
+}
+
+// S144-T-3117: the roster entries that are entries; [] when there are none.
+function _rosterOf(enriched) {
+  const r = enriched && enriched.roster;
+  return Array.isArray(r) ? r.filter(_isObj) : [];
+}
+
+// S144-T-3117: a count off the payload as a whole number, else 0, so a
+// missing or junk field never reaches the row markup as its own text.
+function _int(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : 0;
 }
 
 // S144-U-457: the same reader as last_match.js _modeText. The stored mode is
@@ -333,9 +409,12 @@ function _setStatsGrid(m, enriched) {
     healing.textContent = hs > 0 ? _fmtThousands(hs) : "-";
   }
 
-  // OQ12 slice B: benchmark sub-lines under KP% / Damage (the hpgr grid
-  // has no Gold% cell - the gold bench stays FUTURE).
-  const cn = m.carry_normalized || null;
+  _setBench(m.carry_normalized);
+}
+
+// OQ12 slice B: benchmark sub-lines under KP% / Damage (the hpgr grid
+// has no Gold% cell - the gold bench stays FUTURE). null clears them.
+function _setBench(cn) {
   _setBenchSub("hpgr-kp-bench",  cn ? cn.kp_pct        : null);
   _setBenchSub("hpgr-dmg-bench", cn ? cn.dmg_share_pct : null, true);
   // S144-U-825: each benchmarked cell's tooltip names the cohort in words,
@@ -362,9 +441,9 @@ function _setHeroScore(enriched) {
   const valueEl = document.getElementById("hpgr-hero-score-value");
   const tierEl  = document.getElementById("hpgr-hero-score-tier");
   if (!wrap || !valueEl || !tierEl) return;
-  const roster = enriched && enriched.roster;
-  const me = roster && roster.find((r) => r && r.is_me);
-  if (!roster || !roster.length || !me) {
+  const roster = _rosterOf(enriched);
+  const me = roster.find((r) => r.is_me);
+  if (!me) {
     wrap.hidden = true; wrap.dataset.tier = "";
     valueEl.textContent = "-"; tierEl.textContent = "-";
     return;
@@ -403,7 +482,7 @@ function _tcArenaSides(enriched, roster, family) {
   const nTeams = new Set(roster.map(sideOf)).size;
   const won = (r) => {
     const p = place[sideOf(r)] || 0;
-    return p > 0 && p <= nTeams / 2;
+    return p > 0 ? p <= nTeams / 2 : null;
   };
   const order = (list) => {
     const first = new Map();
@@ -442,16 +521,16 @@ function _setTeamComp(enriched, family) {
   const enemyResult = document.getElementById("hpgr-tc-enemy-result");
   const pending = document.getElementById("hpgr-tc-pending");
   if (!table || !allyList || !enemyList) return;
-  if (!enriched || !enriched.roster || !enriched.roster.length) {
+  const roster = _rosterOf(enriched);
+  if (!roster.length) {
     table.hidden = true;
-    if (pending) pending.hidden = false;
+    _setPending(pending, "");
     return;
   }
   table.hidden = false;
   if (pending) pending.hidden = true;
 
   const myTeamId = enriched.team_id;
-  const roster = enriched.roster || [];
   const arena = _tcArenaSides(enriched, roster, family);
   const sideOf = arena ? arena.sideOf : (r) => r.team_id;
   const mySide = arena ? arena.mySide : myTeamId;
@@ -460,31 +539,49 @@ function _setTeamComp(enriched, family) {
   const enemy = arena ? arena.order(enemyAll) : enemyAll;
 
   const teamWin = {};
-  (enriched.teams || []).forEach((t) => { teamWin[t.team_id] = !!t.win; });
+  (Array.isArray(enriched.teams) ? enriched.teams : []).filter(_isObj)
+    .forEach((t) => { teamWin[t.team_id] = !!t.win; });
+  // S144-T-3117: a side with no team row reads the result all its players
+  // share; null when nobody says or they differ (a recovered game carries no
+  // team ids, so both teams sit on one side), and then nobody is MVP or SVP.
+  const winOf = (tid, list) => {
+    if (teamWin[tid] != null) return teamWin[tid];
+    const said = new Set(list.map((x) => x.win).filter((w) => typeof w === "boolean"));
+    return said.size === 1 ? said.has(true) : null;
+  };
 
   const scores = _rosterScores(roster);
   // In Arena a side's MVP / SVP follows its best player's team placement.
   const rankSide = (list, won) => {
     const sorted = [...list].sort((a, b) =>
       (scores[b.participant_id] || 0) - (scores[a.participant_id] || 0));
-    const topWon = arena ? (sorted.length > 0 && arena.won(sorted[0])) : won;
+    const topWon = arena && sorted.length ? arena.won(sorted[0]) : won;
     const meta = {};
     sorted.forEach((r, i) => {
       const sc = scores[r.participant_id] || 0;
-      meta[r.participant_id] = (i === 0)
+      meta[r.participant_id] = (i === 0 && topWon != null)
         ? { badge: topWon ? "MVP" : "SVP", rank: 1, score: sc }
         : { badge: "", rank: i + 1, score: sc };
     });
     return meta;
   };
-  const enemyTid = enemy.length ? enemy[0].team_id : null;
-  const allyMeta  = rankSide(ally,  !!teamWin[myTeamId]);
-  const enemyMeta = rankSide(enemy, enemyTid != null ? !!teamWin[enemyTid] : false);
+  const myWin = winOf(myTeamId, ally);
+  const enemyWin = enemy.length ? winOf(enemy[0].team_id, enemy) : null;
+  const allyMeta  = rankSide(ally,  myWin);
+  const enemyMeta = rankSide(enemy, enemyWin);
   const metaFor = (r) =>
     ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
 
-  const tcRow = (r) => _renderTcRow(r, metaFor(r));
+  // S144-U-1078: the tooltip names the list the rank was counted in.
+  const tipFor = (r) => rosterScoreTip(metaFor(r), {
+    size: (sideOf(r) === mySide ? ally : enemy).length,
+    arena: !!arena,
+    others: !!arena && sideOf(r) !== mySide,
+    place: arena ? arena.place[sideOf(r)] : 0,
+    teams: arena ? arena.nTeams : 0,
+  });
+  const tcRow = (r) => _renderTcRow(r, metaFor(r), tipFor(r));
   allyList.innerHTML  = ally.map(tcRow).join("")  || `<li class="lm-tc-empty">-</li>`;
   enemyList.innerHTML = (arena ? arena.withLabels(enemy, tcRow) : enemy.map(tcRow).join(""))
     || `<li class="lm-tc-empty">-</li>`;
@@ -504,14 +601,12 @@ function _setTeamComp(enriched, family) {
     }
     return;
   }
-  const myWin = teamWin[myTeamId];
   if (myWin != null && allyResult) {
     allyResult.textContent = myWin ? "VICTORY" : "DEFEAT";
     allyResult.dataset.result = myWin ? "win" : "loss";
   } else if (allyResult) {
     allyResult.textContent = "-"; allyResult.dataset.result = "";
   }
-  const enemyWin = enemyTid != null ? teamWin[enemyTid] : null;
   if (enemyWin != null && enemyResult) {
     enemyResult.textContent = enemyWin ? "VICTORY" : "DEFEAT";
     enemyResult.dataset.result = enemyWin ? "win" : "loss";
@@ -520,14 +615,15 @@ function _setTeamComp(enriched, family) {
   }
 }
 
-function _renderTcRow(r, sm) {
+function _renderTcRow(r, sm, tip) {
   const slug = (CHAMPS && CHAMPS.byId && CHAMPS.byId[String(r.champion_id)]) || "";
   const portrait = slug ? `/icons/champions/${slug}.png` : "";
-  const name = _escHtml(r.game_name || "-");
-  const tag = r.tag_line ? `<span class="lm-tc-tag">#${_escHtml(r.tag_line)}</span>` : "";
+  const name = _escHtml(_textOf(r.game_name) || "-");
+  const tagLine = _textOf(r.tag_line);
+  const tag = tagLine ? `<span class="lm-tc-tag">#${_escHtml(tagLine)}</span>` : "";
   const meRow = r.is_me ? " lm-tc-row-me" : "";
-  const kda = `${r.kills}/${r.deaths}/${r.assists}`;
-  const itemsHtml = (r.items || []).map((iid, idx) => {
+  const kda = `${_int(r.kills)}/${_int(r.deaths)}/${_int(r.assists)}`;
+  const itemsHtml = (Array.isArray(r.items) ? r.items : []).map(_int).map((iid, idx) => {
     const cls = idx === 6 ? "lm-tc-item lm-tc-item-trinket" : "lm-tc-item";
     if (!iid) return `<div class="${cls} lm-tc-item-empty"></div>`;
     return _itemImgTag(iid, cls);
@@ -537,25 +633,24 @@ function _renderTcRow(r, sm) {
     return t || `<div class="lm-tc-summ lm-tc-summ-empty"></div>`;
   }).join("");
   const m = sm || { badge: "", rank: 0, score: 0 };
-  const sVal = (typeof m.score === "number") ? m.score.toFixed(1) : "0.0";
   const sNum = (typeof m.score === "number") ? Math.round(m.score) : 0;
   const scoreCell = m.badge
-    ? `<div class="lm-tc-score" data-kind="${m.badge.toLowerCase()}" data-tt="${m.badge === "MVP" ? "MVP - best on the winning side" : "SVP - best on the losing side"} (overall score ${sVal}/100)">
+    ? `<div class="lm-tc-score" data-kind="${m.badge.toLowerCase()}" data-tt="${tip}">
          <span class="lm-tc-score-badge">${m.badge}</span>
          <span class="lm-tc-score-value">${sNum}</span>
        </div>`
-    : `<div class="lm-tc-score" data-kind="rank" data-tt="Lobby rank by overall score ${sVal}/100 - blend of KDA, damage, gold, CS, vision, tanked">
+    : `<div class="lm-tc-score" data-kind="rank" data-tt="${tip}">
          <span class="lm-tc-score-badge">#${m.rank || "-"}</span>
          <span class="lm-tc-score-value">${sNum}</span>
        </div>`;
-  return `<li class="lm-tc-row${meRow}" data-team="${r.team_id}">
+  return `<li class="lm-tc-row${meRow}" data-team="${_int(r.team_id)}">
     <img class="lm-tc-portrait" src="${portrait}" alt="${slug || ''}" loading="lazy" onerror="this.style.visibility='hidden'">
     <div class="lm-tc-name">${name}${tag}</div>
     ${scoreCell}
-    <span class="lm-tc-lvl" title="champion level">${r.champ_level || 0}</span>
+    <span class="lm-tc-lvl" title="champion level">${_int(r.champ_level)}</span>
     <span class="lm-tc-kda" title="kills / deaths / assists">${kda}</span>
     <div class="lm-tc-summs">${summHtml}</div>
-    <span class="lm-tc-cs" title="creep score">${r.cs || 0} CS</span>
+    <span class="lm-tc-cs" title="creep score">${_int(r.cs)} CS</span>
     <div class="lm-tc-items">${itemsHtml}</div>
   </li>`;
 }
@@ -591,6 +686,23 @@ function _rosterScores(roster) {
   return out;
 }
 
+// The line under the hero while no roster is drawn. Its own text, kept from
+// index.html on first touch, speaks of a match that was read, so a match
+// still loading or never read says so instead (S144-T-3114, S144-T-3115).
+function _setPending(el, text) {
+  if (!el) return;
+  if (el.dataset.base == null) el.dataset.base = el.textContent;
+  el.textContent = text || el.dataset.base;
+  el.hidden = false;
+}
+
+function _setLoading() {
+  _setEmptyState("");
+  const meta = document.getElementById("hpgr-meta");
+  if (meta) meta.textContent = "loading...";
+  _setPending(document.getElementById("hpgr-tc-pending"), "Loading the team roster...");
+}
+
 function _setEmptyState(errMsg) {
   const heroBox = document.getElementById("hpgr-hero");
   if (heroBox) heroBox.dataset.grade = "";
@@ -608,14 +720,20 @@ function _setEmptyState(errMsg) {
     const el = document.getElementById(id);
     if (el) el.textContent = "-";
   });
+  // S144-T-3115: nothing of the match that was here before stays.
+  const portrait = document.getElementById("hpgr-portrait");
+  if (portrait) { portrait.removeAttribute("src"); portrait.alt = ""; }
+  const grade = document.getElementById("hpgr-grade-badge");
+  if (grade) grade.dataset.grade = "";
+  _setBench(null);
   const result = document.getElementById("hpgr-result-badge");
   if (result) { result.hidden = true; result.dataset.result = ""; }
   const heroScore = document.getElementById("hpgr-hero-score");
   if (heroScore) { heroScore.hidden = true; heroScore.dataset.tier = ""; }
   const table = document.getElementById("hpgr-tc-table");
   if (table) table.hidden = true;
-  const pending = document.getElementById("hpgr-tc-pending");
-  if (pending) pending.hidden = false;
+  _setPending(document.getElementById("hpgr-tc-pending"),
+              "Team roster unavailable - there is no match to show.");
 }
 
 /* -- helpers (mirror the live PGR panel) ---------------------------- */

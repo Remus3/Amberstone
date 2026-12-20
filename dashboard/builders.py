@@ -32,6 +32,7 @@ import urllib.request as _ur  # module scope: tests fake it with tests/_module_v
 from datetime import datetime
 from pathlib import Path
 
+from core.ranked_seasons import season_window
 from core.resolved_wr import classify, resolution_select, resolved_wr, wr_pct
 from core.runtime_paths import logs_dir
 from core.tls_policy import client_context_noverify
@@ -276,13 +277,23 @@ def _build_session_summary() -> dict:
     return summary
 
 
+def _season_rows(rows: list[dict], now: datetime, back: int) -> list[dict]:
+    """Return the rows played in the ranked season `back` before this one."""
+    window = season_window(now.strftime("%Y-%m-%d %H:%M:%S"), back)
+    if window is None:
+        return []
+    start, end = window
+    return [r for r in rows if r["timestamp"] >= start
+            and (end is None or r["timestamp"] < end)]
+
+
 def _build_history(scope: str) -> dict:
     """List all sessions in scope.
 
     Scopes:
     14d           - last 14 days
-    season         - current season (best-effort: last 90d)
-    prior_season   - 90 -> 180d ago
+    season         - the current ranked season (core/ranked_seasons.py)
+    prior_season   - the ranked season before it
     all            - every match in match_history.db
     """
     from datetime import datetime, timedelta
@@ -292,12 +303,9 @@ def _build_history(scope: str) -> dict:
         cutoff = (now - timedelta(days=14)).strftime("%Y-%m-%d %H:%M:%S")
         rows = [r for r in rows if r["timestamp"] >= cutoff]
     elif scope == "season":
-        cutoff = (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S")
-        rows = [r for r in rows if r["timestamp"] >= cutoff]
+        rows = _season_rows(rows, now, 0)
     elif scope == "prior_season":
-        old = (now - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S")
-        new = (now - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S")
-        rows = [r for r in rows if old <= r["timestamp"] < new]
+        rows = _season_rows(rows, now, 1)
     sessions_groups = _group_sessions(rows)
     sessions_out = []
     for grp in sessions_groups:

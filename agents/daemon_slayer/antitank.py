@@ -24,11 +24,10 @@ Viego). A low score (or zero) means a champion whose damage does not scale with
 the target's health pool or resists - a flat-damage burst mage, a raw-AD bruiser,
 most of the roster.
 
-Purely ADDITIVE: a new standalone scorer and a new ``/anti-tank`` route. It reads
-no existing scorer and is read by none, so every existing route is byte-identical
-(the opt-in is the new endpoint itself - inert until a caller invokes it, the
-section-5 "default inert" contract for a brand-new surface). Wiring it into a live
-draft / teamfight / itemization coach surface is the separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/anti-tank`` route
+that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``core/comp_coverage.py`` and
+``core/ds_antitank_hint.py``.
 
 Like the sustain / zone-control / ally-amplification axes (and unlike the
 full-roster threat-range / wave-clear / objective-damage axes), this axis is

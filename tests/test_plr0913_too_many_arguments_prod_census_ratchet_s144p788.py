@@ -209,7 +209,7 @@ _CENSUS = {
     'ops/audit/ds_perm_swarm/credit_table_check.py': 1,
     'ops/audit/ds_perm_swarm/dsp10_pass2_verify.py': 1,
     'ops/audit/ds_perm_swarm/rf4_verify.py': 1,
-    'ops/launcher/first_run.py': 1,   # s185 C45a: provision() gains state_root + dash_token_file (WA9)
+    'ops/launcher/first_run.py': 1,
     'ops/launcher/service_host.py': 2,
     'ops/launcher/update_cycle.py': 6,
     'ops/launcher/updater.py': 4,
@@ -307,6 +307,7 @@ _CENSUS = {
     'tools/rc_facts.py': 2,
     'tools/replay_laning_verdict_validate.py': 2,
     'tools/replay_matchup_validate.py': 4,
+    'tools/replay_pickban_validate.py': 1,
     'tools/replay_roster_pull.py': 1,
     'tools/repo_insights.py': 1,
     'tools/screen_agent.py': 1,
@@ -328,8 +329,9 @@ _CENSUS = {
 # (_make_ctx 15->16, _ctx_kw 17->18, resume_cycle 19->20, run_cycle 22->23).
 # s144 S144-Q-430: tools/stop_claim_gate.py `_raw_words_bypass` gained a
 # keyword-only argument (6 -> 7), on purpose.
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    6: 152, 7: 91, 8: 44, 9: 32, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 1, 16: 2, 17: 4, 18: 7, 19: 2, 20: 3,
+    6: 150, 7: 94, 8: 43, 9: 33, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 1, 16: 2, 17: 4, 18: 7, 19: 2, 20: 3,
     21: 3, 22: 1, 23: 2, 24: 1, 27: 2, 29: 2, 30: 1, 31: 1, 33: 1, 34: 1, 36: 1, 40: 1, 47: 2, 48: 1, 52: 2, 57: 2,
     64: 1,
 }
@@ -413,9 +415,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 427
-    assert len(_CENSUS) == 259
-    assert sum(_SIZES.values()) == 427
+    assert sum(_CENSUS.values()) == 428
+    assert len(_CENSUS) == 260
+    assert sum(_SIZES.values()) == 428
 
 
 def test_every_finding_is_a_wide_def_and_shape_split_holds():
@@ -440,12 +442,12 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
         defaults["has_default" if has_default else "no_default"] += 1
         keyword_only["has_kwonly" if func.args.kwonlyargs else "no_kwonly"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 373, "method": 54}
+    assert kinds == {"function": 374, "method": 54}
     assert dict(sizes) == _SIZES
     # s185 C49: _make_ctx / _ctx_kw gained a defaulted state_root (no_default 91 -> 89).
-    assert defaults == {"no_default": 89, "has_default": 338}
-    assert keyword_only == {"no_kwonly": 200, "has_kwonly": 227}
-    assert len(positions) == 427
+    assert defaults == {"no_default": 89, "has_default": 339}
+    assert keyword_only == {"no_kwonly": 200, "has_kwonly": 228}
+    assert len(positions) == 428
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

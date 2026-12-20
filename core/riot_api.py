@@ -804,10 +804,11 @@ def _negative_key(cache_key: str) -> str:
     namespace and every stale negative is unreachable immediately.
 
     `get_account_by_riot_id` already fingerprints its POSITIVE key for the
-    same class of reason (PUUIDs are key-scoped); `match:v5:` keys do not need
-    it on the positive side, because match data is key-independent. Negatives
-    are the opposite: the ANSWER depends on the key even when the resource
-    does not.
+    same class of reason (PUUIDs are key-scoped). `match:v5:` keys leave it out
+    on the positive side: the GAME data does not depend on the key, and a
+    fingerprint would discard every stored match at each rotation. The ten
+    PUUIDs inside the match DO depend on it, so a caller that looks for a
+    player passes `want_puuid` to `get_match` (S144-R-247).
     """
     return f"{_NEGATIVE_PREFIX}:{_key_fingerprint()}:{cache_key}"
 
@@ -827,10 +828,25 @@ def _note_negative(cache_key: str, outcome: str) -> None:
     )
 
 
+# (cache key, player id) pairs whose fetched match did not name the player, so
+# `get_match` does not ask Riot for the same answer on every call. Only odd
+# matches land here: a copy that names the player is stored and found.
+_PLAYER_ABSENT: set[tuple[str, str]] = set()
+
+
+def _names_player(match: object, puuid: str) -> bool:
+    """Return True when a participant of a Match-V5 body has this player id."""
+    info = match.get("info") if isinstance(match, dict) else None
+    players = info.get("participants") if isinstance(info, dict) else None
+    return isinstance(players, list) and any(
+        isinstance(p, dict) and p.get("puuid") == puuid for p in players)
+
+
 def _cached_or_fetch(
     endpoint_label: str,
     cache_key: str,
     url_fn: Any,
+    want_puuid: str = "",
 ) -> Optional[dict]:
     """Immutable-cache read-through with RM-163 negative caching.
 
@@ -842,19 +858,31 @@ def _cached_or_fetch(
     a MISS. Taking a built string would put `urllib.parse.quote` and an
     f-string on the cache-hit path, which is the exact path this row exists
     to make cheap.
+
+    `want_puuid` (matches only, see `get_match`) makes a stored copy that does
+    not name this player count as a miss. The stored copy is still the answer
+    when Riot gives nothing better, and only a copy that names the player
+    replaces it: an old match may not be available a second time.
     """
     cached = get_cache().get_immutable(cache_key)
-    if cached is not None:
+    pair = (cache_key, want_puuid)
+    if cached is not None and (not want_puuid or pair in _PLAYER_ABSENT
+                               or _names_player(cached, want_puuid)):
         _bump_metric(endpoint_label, "cache")
         return cached
     if _negative_cached(cache_key):
         _bump_metric(endpoint_label, "cache_negative")
-        return None
+        return cached
     data, outcome = _call_ex(endpoint_label, url_fn())
-    if data is not None:
-        get_cache().set_immutable(cache_key, data)
-    elif outcome in _CACHEABLE_NEGATIVE_OUTCOMES:
-        _note_negative(cache_key, outcome)
+    if data is None:
+        if outcome in _CACHEABLE_NEGATIVE_OUTCOMES:
+            _note_negative(cache_key, outcome)
+        return cached
+    if want_puuid and not _names_player(data, want_puuid):
+        _PLAYER_ABSENT.add(pair)
+        if cached is not None:
+            return cached
+    get_cache().set_immutable(cache_key, data)
     return data
 
 
@@ -995,15 +1023,25 @@ def _match_id_ok(match_id: str) -> bool:
 def get_match(
     match_id: str,
     region: str = "americas",
+    want_puuid: str = "",
 ) -> Optional[dict]:
-    """Match-V5: full match detail. Immutable cache - match data never changes."""
+    """Match-V5: full match detail. Immutable cache - the game never changes.
+
+    The player ids in it do: Riot encrypts them per API key, so a match stored
+    under an older key does not contain the id the current key gives the same
+    player. Pass `want_puuid` to look for one player: a stored copy without
+    that id is fetched again and replaced (S144-R-247).
+
+    A refused or failed fetch returns the stored copy. If the new copy lacks
+    the id too, the pair is not fetched again in this process.
+    """
     if not match_id or not _match_id_ok(match_id):
         return None
     cache_key = f"match:v5:{match_id}"
     return _cached_or_fetch("match_v5_detail", cache_key, lambda: (
         f"https://{region}.api.riotgames.com"
         f"/lol/match/v5/matches/{urllib.parse.quote(match_id, safe='')}"
-    ))
+    ), want_puuid=want_puuid)
 
 
 def get_match_timeline(
@@ -1310,7 +1348,9 @@ def summarize_recent(
 
     Cache-leveraged: every match is fetched via get_match() which caches
     immutably. Re-running this for the same PUUID after the first
-    cold-fill is O(N) cache reads with no API calls.
+    cold-fill is O(N) cache reads with no API calls. After an API key change
+    the stored matches carry the old key's player ids, so each one is fetched
+    again once (S144-R-247).
 
     Soft-fail: missing data -> counted as zero contribution; the result
     keys always exist with sensible defaults so the dashboard renderer
@@ -1331,7 +1371,7 @@ def summarize_recent(
     seen = 0
     # Match IDs are returned newest-first - first 7 are the streak window.
     for idx, mid in enumerate(match_ids):
-        match = get_match(mid, region=region)
+        match = get_match(mid, region=region, want_puuid=puuid)
         if not isinstance(match, dict):
             continue
         info = match.get("info") or {}

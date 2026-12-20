@@ -60,6 +60,7 @@ import json
 import logging
 import math
 import os
+import statistics
 import threading
 import time
 from dataclasses import dataclass
@@ -156,15 +157,34 @@ def _live_data_rows() -> list | None:
         return None
 
 
+def _champion_names(champ_id: int) -> tuple[str, str]:
+    """Return the DDragon id and the display name of a numeric champion key.
+
+    ("MonkeyKing", "Wukong") for 62; a pair of "" when it is unknown.
+    """
+    try:
+        from core.archetype_picks import canonical_champion_id, champion_name_by_key
+        display = str(champion_name_by_key(champ_id) or "")
+        return str(canonical_champion_id(display) or ""), display
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
 def _name_fallback(champ_id: int) -> str:
     """Resolve a champion numeric key the static id_map does not cover
-    (live rows may include champs added after the May-25 capture). Fail-soft
-    to "" so the row is skipped rather than mis-rendered."""
-    try:
-        from core.archetype_picks import champion_name_by_key
-        return str(champion_name_by_key(champ_id) or "")
-    except Exception:  # noqa: BLE001
-        return ""
+    (live rows may include champs added after the May-25 capture) to its
+    DDragon id. Fail-soft to "" so the row is skipped rather than
+    mis-rendered."""
+    return _champion_names(champ_id)[0]
+
+
+def _fold_name(name: str) -> str:
+    """Fold a champion name to lower-case letters and digits.
+
+    "Kai'Sa" and "Kaisa" are one champion, as are "Tahm Kench" and
+    "TahmKench" (S144-T-3225).
+    """
+    return "".join(c for c in name if c.isalnum()).lower()
 
 
 @dataclass(frozen=True)
@@ -255,6 +275,10 @@ def _as_int(value) -> int | None:
 def _as_rate(value) -> float | None:
     """Tolerant win-rate coercion, percent-aware. Twin of `_as_int`.
 
+    A value outside 0..1 is None too (S144-T-3230): 56.53 is a percentage
+    sent without its sign, and taken as a share it ranked above every real
+    pairing.
+
     `itemp1` already arrives as "4.78%", so a sibling rate field could
     arrive that way too. A trailing '%' divides by 100; a bare numeric
     string is already a decimal share (0.5653 = 56.53%) and is taken
@@ -271,7 +295,7 @@ def _as_rate(value) -> float | None:
             f = float(value)
         except (OverflowError, ValueError):
             return None
-        return f if math.isfinite(f) else None
+        return f if 0.0 <= f <= 1.0 else None
     if isinstance(value, str):
         s = value.strip()
         pct = s.endswith("%")
@@ -281,23 +305,23 @@ def _as_rate(value) -> float | None:
             f = float(s)
         except (TypeError, ValueError):
             return None
-        if not math.isfinite(f):
-            return None
-        return f / 100.0 if pct else f
+        if pct:
+            f /= 100.0
+        # NaN fails both comparisons, an infinity fails one.
+        return f if 0.0 <= f <= 1.0 else None
     return None
 
 
 def _parse_itemp(raw: str | float | None) -> float:
-    """Parse "4.78%" -> 0.0478 (decimal share). Returns 0.0 on garbage."""
-    if raw is None:
-        return 0.0
-    if isinstance(raw, (int, float)):
-        return float(raw)
-    s = str(raw).strip().rstrip("%")
-    try:
-        return float(s) / 100.0
-    except (TypeError, ValueError):
-        return 0.0
+    """Parse "4.78%" -> 0.0478 (decimal share). Returns 0.0 on garbage.
+
+    Garbage includes a bool, a non-finite number and a share outside 0..1
+    (S144-T-3230). A string is a percentage with or without its sign; a
+    number is already a share.
+    """
+    if isinstance(raw, str):
+        raw = raw.strip().rstrip("%").strip() + "%"
+    return _as_rate(raw) or 0.0
 
 
 def _rows_to_records(data, id_to_name: dict[int, str]) -> list[dict]:
@@ -364,6 +388,37 @@ def _rows_to_records(data, id_to_name: dict[int, str]) -> list[dict]:
     return records
 
 
+def _load_id_map() -> dict[int, str]:
+    """Read the numeric key -> DDragon name map; {} when it is unusable."""
+    try:
+        raw_map = json.loads(_ID_MAP_PATH.read_text(encoding="utf-8"))
+    # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        return {}
+    if not isinstance(raw_map, dict):
+        return {}
+    out: dict[int, str] = {}
+    for k, v in raw_map.items():
+        cid = _as_int(k)
+        if cid and isinstance(v, str) and v:
+            out[cid] = v
+    return out
+
+
+def _index_names(id_to_name: dict[int, str]) -> dict[str, int]:
+    """Index champion ids by folded name, display names included.
+
+    The display name matters where folding cannot reach it: "Wukong" is
+    MonkeyKing. A DDragon name always wins over a display name.
+    """
+    out = {_fold_name(name): cid for cid, name in id_to_name.items()}
+    for cid in id_to_name:
+        display = _fold_name(_champion_names(cid)[1])
+        if display:
+            out.setdefault(display, cid)
+    return out
+
+
 def _build_snapshot() -> dict:
     """Read + index both seeds and return a self-contained snapshot.
 
@@ -375,23 +430,7 @@ def _build_snapshot() -> dict:
     Silent on missing files (yields an empty snapshot); the API layer
     surfaces that as "no data" rather than 500.
     """
-    # ID map: numeric-string keys -> DDragon names
-    id_to_name: dict[int, str] = {}
-    name_to_id: dict[str, int] = {}
-    try:
-        raw_map = json.loads(_ID_MAP_PATH.read_text(encoding="utf-8"))
-        for k, v in raw_map.items():
-            try:
-                cid = int(k)
-            except (TypeError, ValueError):
-                continue
-            if not isinstance(v, str) or not v:
-                continue
-            id_to_name[cid] = v
-            name_to_id[v.lower()] = cid
-    # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        pass
+    id_to_name = _load_id_map()
 
     # Records source (item 277): live Tencent rows first, static seed
     # fallback. Both are the same row schema; the indexer is shared.
@@ -421,7 +460,7 @@ def _build_snapshot() -> dict:
             d = raw_env.get("data") if isinstance(raw_env, dict) else None
             static_rows = d if isinstance(d, list) else []
         # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             static_rows = []
         records = _rows_to_records(static_rows, id_to_name)
         if records:
@@ -433,6 +472,10 @@ def _build_snapshot() -> dict:
     bots_by_sup: dict[int, list[dict]] = {}
     sups_by_bot: dict[int, list[dict]] = {}
     for r in records:
+        # S144-T-3228: a champion the static map lacks was named by the
+        # fallback; without these it was indexed but reachable by no name.
+        id_to_name.setdefault(r["bot_id"], r["bot"])
+        id_to_name.setdefault(r["sup_id"], r["sup"])
         pair_index[(r["bot_id"], r["sup_id"])] = r
         bots_by_sup.setdefault(r["sup_id"], []).append(r)
         sups_by_bot.setdefault(r["bot_id"], []).append(r)
@@ -444,7 +487,7 @@ def _build_snapshot() -> dict:
 
     return {
         "id_to_name": id_to_name,
-        "name_to_id": name_to_id,
+        "name_to_id": _index_names(id_to_name),
         "records": records,
         "pair_index": pair_index,
         "bots_by_sup": bots_by_sup,
@@ -501,13 +544,24 @@ def _publish(snapshot: dict, gen: int) -> None:
     one that wiped a good cache, blanking /api/duo-synergy for a full TTL.
     The TTL stamp is still refreshed so the retry lands one TTL later rather
     than on every single read.
+
+    And drops the static seed over a live snapshot while the live source is
+    enabled (S144-T-3229): the seed is one dated capture, so it is always
+    older than live data however long that has been frozen. It used to replace
+    the live snapshot and report itself as fresh.
     """
     global _LOADED, _LOADED_AT, _SOURCE, _ID_TO_NAME, _NAME_TO_ID, _DUO_RECS, _PAIR_INDEX, _BOTS_BY_SUP, _SUPS_BY_BOT, _LAST_GOOD_AT, _FAILED_REFRESHES, _DEGRADED_SINCE
     with _CACHE_LOCK:
         if gen != _CACHE_GEN:
             return
+        reason = ""
         if not snapshot["records"] and _DUO_RECS:
-            _mark_frozen_locked("rebuild yielded 0 records")
+            reason = "rebuild yielded 0 records"
+        elif (snapshot["source"] == "static" and _SOURCE == "live"
+                and _live_enabled()):
+            reason = "live source down, only the static seed left"
+        if reason:
+            _mark_frozen_locked(reason)
             _LOADED_AT = _clock()
             return
         _ID_TO_NAME = snapshot["id_to_name"]
@@ -667,13 +721,14 @@ def _reset_cache() -> None:
 
 
 def _resolve_id(champ: str) -> int:
-    """Champion name -> DDragon numeric id, case-insensitive. 0 if not in
-    the 101.qq seed coverage (65 unique IDs)."""
+    """Champion name -> DDragon numeric id. 0 if neither the id map nor the
+    served records know it. DDragon and display names both work; case,
+    spaces and punctuation are ignored."""
     if not champ:
         return 0
     _load_once()
     with _CACHE_LOCK:
-        return _NAME_TO_ID.get(str(champ).strip().lower(), 0)
+        return _NAME_TO_ID.get(_fold_name(str(champ)), 0)
 
 
 def _rec_to_duo(rec: dict) -> DuoRec:
@@ -768,8 +823,7 @@ def top_solo_picks(role: Literal["bot", "sup"], top_n: int = 4) -> list[SoloRec]
         name = id_to_name.get(cid, "")
         if not name:
             continue
-        ranks = sorted(x["irank"] for x in recs)
-        median_rank = float(ranks[len(ranks) // 2])
+        median_rank = float(statistics.median(x["irank"] for x in recs))
         # Per-role solo iwinrate is constant for a given champ across
         # the seed (it's the champion's own ranked WR), so mean = the
         # value any record carries. Defensive mean handles edge cases.

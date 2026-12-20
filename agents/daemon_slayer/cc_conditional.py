@@ -124,12 +124,15 @@ Future entries populate when a Meraki-verifiable mechanic surfaces.
 At initial ship (ENGINE 1.37.0) no consumer wires were attached and the
 module was a strict forward marker. The first consumer wire ships via
 ``compute_cc_pressure(include_conditional=False)`` (item 142 / ENGINE
-1.38.0); the kwarg defaults to False so the 4 prior consumers
-(compute_ehp / enemy_cc_threat_line / compute_hybrid /
-routes_cc_blended_ehp_threat) are byte-identical. Future consumers
-opt in by passing include_conditional=True to credit (probability *
-duration) per conditional entry alongside the unconditional first-
-order entries already in ``_PER_SPELL_CC_DURATIONS``.
+1.38.0); the kwarg defaults to False, and passing True credits
+(probability * duration) per conditional entry alongside the
+unconditional first-order entries in ``_PER_SPELL_CC_DURATIONS``.
+
+Its entries are read by ``agents/daemon_slayer/cc_pressure.py``,
+``agents/daemon_slayer/cc_pairing.py`` and ``dashboard/routes_pickban.py``.
+The flag is passed as True by ``core/cc_conditional_impact_context.py`` and
+``dashboard/routes_cc_conditional_pressure.py``, and a caller's own flag is
+passed on by ``agents/daemon_slayer/ehp.py``.
 
 Mirrors the empty-seam pattern shipped at:
   * ENGINE 1.22.0 - ``STAT_GRANT_CALC_KEYS`` empty registry in
@@ -139,9 +142,8 @@ Mirrors the empty-seam pattern shipped at:
     to 95 entries across 82 champions.
 
 Closes item 140 carry (h) - the conditional CC axis schema lift was
-operator-gated through prior waves; this ships the schema + initial
-seed without any consumer wire, so the registry can be populated
-incrementally as future consumer logic ships.
+operator-gated through prior waves; ENGINE 1.37.0 shipped the schema
+and the first seed, and the readers named above came later.
 
 Schema:
   * ``ConditionalCcEntry`` frozen dataclass per spell entry with
@@ -158,7 +160,8 @@ Schema:
     entries for a champion (empty tuple if absent).
   * ``get_total_conditional_cc_seconds(champion, ...)`` returns the
     probability-weighted (or raw) total of max-rank durations for the
-    champion. This is the seam shape future consumers read.
+    champion. No production code calls it: ``cc_pressure.py`` sums the
+    entries itself, because it applies the coexistence MAX rule.
 
 The condition-tag constants (``COND_NTH_HIT``, ``COND_GOLD_CARD``,
 etc.) are the public taxonomy; future entries should pick from this
@@ -194,7 +197,7 @@ _OVERRIDES_PATH = (
 # Each condition tag is a string constant. Future entries must use one
 # of these or extend ``_DEFAULT_CONDITION_PROBABILITY`` with a new tag.
 COND_NTH_HIT = "nth_hit"
-# Brand passive 3-stack Blaze stun, Xin Zhao Q 3rd-attack knockup,
+# Brand R 3-stack Blaze stun, Xin Zhao Q 3rd-attack knockup,
 # Yasuo Q 3rd-cast knock-up. Probability that a 6s fight window
 # accumulates enough hits to trigger.
 
@@ -203,64 +206,61 @@ COND_GOLD_CARD = "gold_card"
 # requires the operator to pre-set the card before the fight.
 
 COND_TERRAIN = "terrain"
-# Volibear Q wall-knockaside, Jarvan IV EQ flag-knockup, Ornn Q
-# post-Brittle stun. Requires specific positioning vs map geometry.
+# Volibear Q knockback, Maokai Q wall stun, Ornn E wall stun. Requires
+# specific positioning vs map geometry or a placed object.
 
 COND_CHANNEL_COMPLETION = "channel"
 # Karma W full-channel root, Warwick R full-channel suppression,
-# Lucian R full-channel. CC duration = channel time; cleanseable +
-# interruptible mid-channel.
+# Sion R charged stun. The CC needs the channel, charge or tether to
+# run long enough, so breaking it early can deny the CC.
 
 COND_DREAM_STACK = "dream_stack"
 # Lillia E mark + R sleep on marked enemies. Dream stacks accumulate
 # slowly across the fight; not all stacked enemies survive to R cast.
+# No registry entry uses this tag.
 
 COND_DEVOUR_TARGET = "devour"
 # Tahm Kench R devour-on-enemy (requires 3 Q stacks to enable, then
 # the enemy must be in range when R is cast).
 
 COND_TARGET_HP_BELOW = "low_hp_target"
-# Reserved for future execute-like CC entries (no current example).
+# Reserved for execute-like CC entries. No registry entry uses this tag.
 # Probability depends on fight progression; the target must be below
 # the execute threshold when the CC fires.
 
 COND_TARGET_DEBUFFED = "debuffed_target"
-# Vex E mark-detonation fear, Lissandra E shard root. Requires a
+# Vex E mark-detonation fear, Brand Q stun on a Blaze stack. Requires a
 # pre-applied debuff or mark on the target.
 
 COND_DUAL_ENEMY = "dual_enemy"
 # Sett E Facebreaker stun (requires 2+ enemies pulled together),
-# Zac Q. Team-fight conditional.
+# Neeko E empowered root. Team-fight conditional.
 
 COND_MODE_GATED = "mode_gated"
-# Mode-specific (Arena / ARAM only). Probability is 1.0 in the
-# matching mode and 0.0 elsewhere; consumers gate by mode separately
-# but the tag exists for documentation completeness.
+# Reserved for mode-specific CC, but no consumer reads the tag to gate on
+# the mode. Its one row, Mordekaiser R, is not mode-specific: it carries
+# probability 1.0 and is credited in every mode.
 
 COND_FRENZY_STATE = "frenzy_state"
-# Champion enters a self-empowered state (Briar W Blood Frenzy,
-# Renekton Fury threshold, Volibear R passive form, Aatrox post-R
-# passive) that gates an empowered variant of another spell with
-# first-order CC. Probability midpoint reflects the fraction of fight
-# windows in which the operator has entered the empowered state
-# before the gated CC fires. Forward-marker tag added at ENGINE
-# 1.44.0 (item 148 schema lift) closing item 147 carry (l); no
-# registry entry consumes this tag at ship time. Future entries
-# populate when a Meraki-verifiable frenzy-gated CC mechanic
-# surfaces.
+# Champion enters a self-empowered state (Mega form for Gnar W, Mantra
+# for Karma W, the Fury threshold for Renekton W) that gates an
+# empowered variant of a spell with first-order CC. Probability midpoint
+# reflects the fraction of fight windows in which the operator has
+# entered the empowered state before the gated CC fires. Forward-marker
+# tag added at ENGINE 1.44.0 (item 148 schema lift) closing item 147
+# carry (l); its rows came in later waves.
 
 COND_RANGE_GATED = "range_gated"
-# CC fires only when the cast lands within a specific range band
-# (close-range or max-range). Distinct from COND_TERRAIN (positioning
-# vs map geometry) and COND_NTH_HIT (stack accumulation). Probability
-# midpoint reflects the fraction of fights where the operator
-# achieves the required range band. Forward-marker tag added at
-# ENGINE 1.44.0 (item 148 schema lift) closing item 147 carry (l);
-# no registry entry consumes this tag at ship time. The item 142
-# REJECT note attaching this tag to Sylas E2 Abduct was incorrect
-# (the Abduct stun fires on hook hit regardless of cast range per
-# 16.10.1 Riot spec). Future entries populate when a Meraki-
-# verifiable range-gated CC mechanic surfaces.
+# The credited CC needs the cast to land in a specific range band: Ashe
+# R, Hecarim R and Maokai R all hold their max-distance duration.
+# Distinct from COND_TERRAIN (positioning vs map geometry) and
+# COND_NTH_HIT (stack accumulation). Probability midpoint reflects the
+# fraction of fights where the operator achieves the required range
+# band. Forward-marker tag added at ENGINE 1.44.0 (item 148 schema lift)
+# closing item 147 carry (l); its rows came in later waves. The item 142
+# REJECT note attaching this tag to Sylas E2 Abduct was incorrect (the
+# Abduct stun fires on hook hit regardless of cast range per 16.10.1
+# Riot spec).
 
 COND_TRAVERSE = "traverse"
 # CC fires only when an enemy champion DASHES through or IS DISPLACED
@@ -489,39 +489,34 @@ class ConditionalCcEntry:
         form root). Backward-compat: all wave 0-9 entries omit the
         field and default to ``form_index=None``.
       * ``coexists_with_unconditional``: ENGINE 1.55.0 (wave 18 schema
-        lift, 2026-05-24) flag. ``False`` (the default) for all wave
-        0-17 entries means the entry stands ALONE on its (champion,
-        spell) slot: the consumer credits the conditional contribution
-        directly via ``include_conditional=True``. ``True`` declares
-        that the same (champion, spell) slot ALSO has an unconditional
-        entry in ``_PER_SPELL_CC_DURATIONS`` and the consumer MUST
-        avoid double-crediting. When ``True``, the consumer treats the
-        ``durations_s`` here as the FULL conditional-window duration
-        (typically the MAX-condition payoff, e.g. Maokai R max-distance
-        root 2.25s) and SUBTRACTS the unconditional contribution from
-        the same spell slot via ``_PER_SPELL_CC_DURATIONS``. Net effect
-        at ``include_conditional=True``: max(unconditional rank, prob *
-        conditional duration) credited per spell - never both summed.
-        Wave 18 lands a single consumer: Maokai R (unconditional rank-
-        based mid-distance root 1.2/1.6/2.0s in the legacy registry
-        coexists with the cc_conditional COND_RANGE_GATED max-distance
-        2.25s entry). Backward-compat: all wave 0-17 entries omit the
-        field and default to ``False``.
+        lift, 2026-05-24) flag for a (champion, spell) slot that ALSO
+        holds an unconditional entry in ``_PER_SPELL_CC_DURATIONS``.
+        ``True``: at ``include_conditional=True`` the consumer credits
+        the LARGER of the unconditional max-rank value and this entry's
+        probability-weighted credit, never both. ``durations_s`` then
+        holds the FULL conditional duration (e.g. Maokai R max-distance
+        root 2.25s), not the part above the unconditional value. Rows
+        that set it: Ashe R, Hecarim R, Maokai R, Vayne E.
+        ``False`` (the default): the entry's credit is added as is. Most
+        such rows have no unconditional entry on their slot. Three do,
+        so their credit is credited on top of the unconditional one:
+        Neeko E, Renekton W, Singed E.
       * ``durations_floor_s``: ENGINE 1.150.0 (R14 schema lift,
         2026-06-22) optional guaranteed-minimum CC floor (seconds) for
         distance / channel-scaled CC. ``None`` (the default) for every
         entry whose CC has no scaled floor band. A float declares the
         GUARANTEED minimum duration the CC lands at the close-range /
-        min-channel end, while ``durations_s`` continues to hold the
-        MAX-payoff (far-distance / full-channel) value. Only the
+        min-channel end. Only the
         default-OFF ``apply_cc_floor`` seam in ``cc_pressure`` reads it;
         when that seam is ON the credited conditional duration becomes
         ``floor + probability * (max - floor)`` (a guaranteed floor plus
         a probability-weighted top-up) instead of ``max * probability``.
-        Default OFF is byte-identical to the pre-1.150.0 consumer. Seeded
-        vs Meraki 16.12.1 minimums: Maokai R 0.75 : 2.25, Hecarim R
-        0.75 : 1.5, Ashe R 1.0 : 3.5 (distance traveled); KSante W
-        0.5 : 1.75, Sion R 0.25 : 1.75 (channel time). Must be in
+        Default OFF is byte-identical to the pre-1.150.0 consumer. Floor
+        / stored ``durations_s`` value, seeded vs Meraki 16.12.1: Maokai
+        R 0.75 / 2.25, Hecarim R 0.75 / 1.5, Ashe R 1.0 / 3.5 (distance
+        traveled, stored at the maximum); KSante W 0.5 / 1.0, Sion R
+        0.25 / 1.0 (channel time, stored at a midpoint of a range that
+        reaches 1.75). Must be in
         ``[0.0, max(durations_s)]`` or ``__post_init__`` raises.
     """
 
@@ -881,13 +876,11 @@ def get_total_conditional_cc_seconds(
 ) -> float:
     """Sum conditional CC seconds for a champion, optionally weighted.
 
-    Forward-marker contract for future consumers (cc_pressure / fight-
-    sim / EHP-vs-CC blended scorer):
+    No production code calls it; the tests do. ``compute_cc_pressure``
+    sums the entries itself. Contract:
 
       * ``apply_probability=True`` (default): each entry contributes
-        ``duration * entry.probability`` to the sum. This is the
-        probability-weighted contribution that the operator expects
-        the EHP scorer to credit.
+        ``duration * entry.probability`` to the sum.
       * ``apply_probability=False``: each entry contributes raw
         ``duration`` (max-rank or rank-indexed). Used for diagnostic
         / test fixtures.
@@ -900,8 +893,8 @@ def get_total_conditional_cc_seconds(
     CONDITIONAL registry alone. It deliberately does NOT know about
     game mode, does NOT apply build / ARAM tenacity, and does NOT
     consult the unconditional ``_PER_SPELL_CC_DURATIONS`` registry. So
-    for an entry with ``coexists_with_unconditional=True`` (Hecarim R /
-    Maokai R / Vayne E at the active patch) it still credits the
+    for an entry with ``coexists_with_unconditional=True`` (Ashe R /
+    Hecarim R / Maokai R / Vayne E) it still credits the
     conditional contribution in full, whereas the live consumer credits
     MAX(same-slot unconditional, conditional) for that slot and never
     sums both (see ``compute_cc_pressure`` ENGINE 1.55.0 wave-18 MAX
@@ -912,10 +905,9 @@ def get_total_conditional_cc_seconds(
     must read ``compute_cc_pressure(champion, mode,
     include_conditional=True).conditional_cc_seconds`` (the
     authoritative MAX-applied consumer), NOT this helper. This helper
-    stays raw so diagnostic / test fixtures and any future consumer that
-    wants the un-MAX'd conditional ceiling have one context-free
-    primitive. See ``test_cc_conditional_consumer_parity`` for the
-    pinned divergence.
+    stays raw so diagnostics and test fixtures have one context-free
+    primitive for the un-MAX'd conditional ceiling. See
+    ``test_cc_conditional_consumer_parity`` for the pinned divergence.
 
     Returns 0.0 for unknown champions / no conditional entries / blank
     champion. Never raises.

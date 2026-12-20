@@ -308,9 +308,9 @@ def test_2250_miss_replies_without_holding_any_lock(fake_data):
 
 def test_2251_future_stamped_entry_is_not_served(fake_data):
     import time
-    key = ("Aatrox", "SR")
-    rt._CACHE[key] = (time.time() + 3600.0, {"ok": True, "champion": "Aatrox",
-                                             "mode": "SR", "stale": True})
+    key = ("Aatrox", "SR", rt._load_snapshot()[1])
+    rt._CACHE[key] = (time.monotonic() + 3600.0, {"ok": True, "champion": "Aatrox",
+                                                  "mode": "SR", "stale": True})
     h = _do("/api/ds-skill-order?champion=Aatrox")
     body = h.parsed()
     assert body["cached"] is False
@@ -319,7 +319,7 @@ def test_2251_future_stamped_entry_is_not_served(fake_data):
 
 def test_2251_future_stamped_entry_is_swept_on_write(fake_data):
     import time
-    rt._CACHE[("Ghost", "SR")] = (time.time() + 3600.0, {"ok": True})
+    rt._CACHE[("Ghost", "SR")] = (time.monotonic() + 3600.0, {"ok": True})
     _do("/api/ds-skill-order?champion=Aatrox")
     assert ("Ghost", "SR") not in rt._CACHE
 
@@ -328,7 +328,7 @@ def test_2251_future_stamped_entry_is_swept_on_write(fake_data):
 
 def test_2252_non_finite_payload_is_a_fixed_500_and_never_cached(
         fake_data, monkeypatch):
-    monkeypatch.setattr(rt, "_compute", lambda c, m: {
+    monkeypatch.setattr(rt, "_compute", lambda c, m, _champions: {
         "ok": True, "champion": c, "mode": m, "skill_order": [],
         "weird": float("nan")})
     h = _do("/api/ds-skill-order?champion=Aatrox")

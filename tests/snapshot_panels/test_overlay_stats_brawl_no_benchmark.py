@@ -27,17 +27,26 @@ the route's documented body shape, so before the fix the Brawl render read
 harness: the SR and unset-mode renders DO request the route and paint that
 cell (so the fetch spy and the fulfilment are live), and Arena keeps its
 "no benchmark" path.
+
+S144-Q-524: the read waits for the answer, not a fixed time; the SR control
+also runs with it kept back 1500 ms ("held").
 """
 import json
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    settle_answers,
+)
 from tests.snapshot_panels.test_overlay_view import _open_overlay
 
 _LC = {"hp_max": 1000, "level": 9, "cs": 61, "kda": "4/2/6",
        "game_time_s": 600, "kill_participation_pct": "55%"}
 
 # Spies window.fetch, sets a benchmark rank tier, renders the REAL panel for
-# `mode`, waits for any fetch to settle, then reads the rendered panel.
+# `mode`. _render waits for its answer before _READ reads the panel.
 _RENDER = """
 async ([lc, mode]) => {
   window.__benchCalls = [];
@@ -53,7 +62,10 @@ async ([lc, mode]) => {
   const opts = mode === null ? undefined : { mode };
   if (mode === null) document.body.dataset.mode = '';
   m.renderStatsPanel(lc, opts);
-  await new Promise(r => setTimeout(r, 600));
+}
+"""
+_READ = """
+() => {
   const mount = document.getElementById('am-statspanel');
   const q = s => Array.from(mount.querySelectorAll(s)).map(e => e.textContent);
   return {
@@ -73,24 +85,30 @@ async ([lc, mode]) => {
 _GOLD_SR = {"cs": {"avg": 205}, "kda": {"avg": 2.5}, "kp": {"avg": 58}}
 
 
-def _fulfil_bench(route):
+def _fulfil_bench(route, page, hold_ms):
     qs = parse_qs(urlparse(route.request.url).query)
     body = {"ok": True, "tier": qs.get("tier", [""])[0],
             "mode": qs.get("mode", [""])[0],
             "bracket": qs.get("bracket", ["mid"])[0], "role": "all",
             "source": "static", "n": 3, "stats": _GOLD_SR,
             "cached": False, "elapsed_ms": 0}
+    if hold_ms:
+        page.wait_for_timeout(hold_ms)
     route.fulfill(status=200, content_type="application/json",
                   body=json.dumps(body))
 
 
-def _render(pw_browser, mock_server, mode):
+def _render(pw_browser, mock_server, mode, hold_ms=0):
     # quiet_state: the page's own state envelope re-runs the SR mock dispatch and
-    # would repaint this panel during the 600 ms settle (s184 C6b).
+    # would repaint this panel before it is read (s184 C6b).
     ctx, page, errors = _open_overlay(pw_browser, mock_server, quiet_state=True)
     try:
-        page.route("**/api/rank-tier-bench*", _fulfil_bench)
-        res = page.evaluate(_RENDER, [_LC, mode])
+        page.route("**/api/rank-tier-bench*",
+                   lambda route: _fulfil_bench(route, page, hold_ms))
+        page.evaluate(WATCH_ANSWERS)
+        page.evaluate(_RENDER, [_LC, mode])
+        settle_answers(page, "/api/rank-tier-bench")
+        res = page.evaluate(_READ)
         return res, errors
     finally:
         ctx.close()
@@ -111,10 +129,12 @@ def test_brawl_game_says_no_benchmark_and_never_fetches_sr(mock_server, pw_brows
     assert not errors, errors
 
 
-def test_sr_game_still_requests_its_benchmark(mock_server, pw_browser):
+@pytest.mark.parametrize("hold_ms", [0, 1500], ids=["at_once", "held"])
+def test_sr_game_still_requests_its_benchmark(
+        mock_server, pw_browser, hold_ms):
     """Positive control: the spy sees the SR request, so an empty call list
     in the Brawl case is a real absence."""
-    res, errors = _render(pw_browser, mock_server, "sr")
+    res, errors = _render(pw_browser, mock_server, "sr", hold_ms)
     assert res["spMode"] == "SR", res
     assert len(res["calls"]) == 1 and "mode=SR" in res["calls"][0], res
     assert res["src"] == "Gold estimate", res

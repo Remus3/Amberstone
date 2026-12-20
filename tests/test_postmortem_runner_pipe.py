@@ -25,6 +25,8 @@ import sys
 
 import pytest
 
+from tests._timing_budget import fleet_test_guard
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "ops" / "run_postmortem_with_restart.ps1"
 
@@ -205,7 +207,7 @@ def test_old_wait_then_read_pattern_deadlocks(tmp_path):
         if proc.poll() is None:
             _kill_tree(proc.pid)
             proc.kill()
-            proc.wait(timeout=30)
+            proc.wait(timeout=fleet_test_guard.budget(30))
 
     assert wedged, (
         "the old WaitForExit-then-ReadToEnd ordering completed, so this control "

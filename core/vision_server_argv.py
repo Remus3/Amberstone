@@ -20,6 +20,20 @@ launch (dashboard/_vision_watchdog.spawn_vision runs [sys.executable,
 the package has no __main__.py, so `-m vision_server` cannot start a server.
 The `py.exe` launcher is deliberately NOT matched: it only waits on a real
 interpreter child, which is matched itself.
+
+Two refinements from the second pass (s144 true-audit cycle 701), each
+measured against CPython 3.14 on Windows:
+- An EXIT option before the program (-h, -?, -V in any cluster, or --help,
+  --version, --help-env, --help-xoptions, --help-all) makes CPython print and
+  exit without running anything, so that argv is not a launch (False). After
+  the program the same letters belong to the program's own argv.
+- Win32 path normalisation drops trailing dots and spaces from the last path
+  component, so `python.exe.` and `moon_vision_server.py. ` both RUN; the
+  basename is compared with those trimmed. A leading dot or space is kept,
+  and the `-m` module name is never trimmed (an import name is not a path).
+Unknown options are still tolerated (CPython rejects them and exits 2): a
+false positive on a process that is already exiting costs nothing, while a
+strict parser would go blind to a real server on a newer CPython.
 """
 from __future__ import annotations
 
@@ -37,9 +51,20 @@ _INTERPRETER_RE = re.compile(r"\Apythonw?(\d+(\.\d+)*)?t?(_d)?(\.exe)?\Z",
 # Short options that take an argument (glued, "-Xutf8", or as the next token).
 _OPTS_WITH_ARG = frozenset("XWQ")
 
+# Tokens that end the scan with "no server": "-" (the program is stdin, what
+# follows is ITS argv) and the long options that print help / version and
+# exit before any program runs.
+_NO_SERVER_TOKENS = frozenset({"-", "--help", "--version", "--help-env",
+                               "--help-xoptions", "--help-all"})
+
+# Short options that end the scan with "no server": -c (the program is a code
+# string) and -h / -? / -V (print and exit, run nothing).
+_NO_SERVER_SHORT = frozenset("chV?")
+
 
 def _basename(path: str) -> str:
-    return re.split(r"[\\/]", path)[-1]
+    """Return the last path component as Win32 opens it (trailing . and space dropped)."""
+    return re.split(r"[\\/]", path)[-1].rstrip(". ")
 
 
 def is_vision_server_argv(argv) -> bool:
@@ -48,7 +73,10 @@ def is_vision_server_argv(argv) -> bool:
     argv[0] must be a Python interpreter; the first non-option argument must
     be moon_vision_server.py / .pyw (any directory, any case), or the module
     option must be exactly ``-m vision_server``. Anything else - a non-list,
-    an empty list, a non-string element, ``-c`` code - is False. Never raises.
+    an empty list, a non-string element, ``-c`` code, an exit option (``-h``,
+    ``-?``, ``-V``, ``--help``, ``--version``, ``--help-*``) before the
+    program - is False. Path basenames are compared as Win32 opens them,
+    trailing dots and spaces dropped. Never raises.
     """
     if not isinstance(argv, (list, tuple)) or not argv:
         return False
@@ -62,8 +90,8 @@ def is_vision_server_argv(argv) -> bool:
         if tok == "--check-hash-based-pycs":
             i += 2          # the one long option that takes a separate value
             continue
-        if tok == "-":
-            return False    # the program is stdin; what follows is ITS argv
+        if tok in _NO_SERVER_TOKENS:
+            return False    # stdin program, or help / version then exit
         if tok == "--":
             # Option parsing ends; the next token is the script, dash or not.
             return (i + 1 < len(argv)
@@ -80,8 +108,8 @@ def is_vision_server_argv(argv) -> bool:
             if ch == "m":
                 target = rest or (argv[i + 1] if i + 1 < len(argv) else "")
                 return target == MODULE
-            if ch == "c":
-                return False
+            if ch in _NO_SERVER_SHORT:
+                return False    # -c code, or -h / -? / -V then exit
             if ch in _OPTS_WITH_ARG:
                 consumed_next = not rest
                 break

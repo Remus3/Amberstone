@@ -424,3 +424,19 @@ test("isLayerOpen: asks only the layers of that name, a throwing isOpen reads cl
   assert.strictEqual(isLayerOpen("u366-b"), false);
   assert.strictEqual(isLayerOpen("u366-none"), false);
 });
+
+// S144-T-3129: a layer whose el() throws, or gives something hasBox cannot
+// measure, reads as closed; it never stops the layers after it.
+test("openEntries / strandedLayers / modalShowing: a throwing el or hasBox skips that layer only", () => {
+  const badEl = { ...modal("bad-el", true, "n"), el: () => { throw new Error("x"); } };
+  const badBox = modal("bad-box", true, "no-rects");
+  const shown = (n) => { if (n === "no-rects") throw new TypeError("x"); return n === "shown"; };
+  const good = modal("good", true, "shown");
+  const gone = lay("gone", true, "hidden-node");
+  assert.deepStrictEqual(names(openEntries([badEl, badBox, good], shown)), ["good"]);
+  assert.deepStrictEqual(strandedLayers([badEl, badBox, good, gone], shown).map((l) => l.name), ["gone"]);
+  assert.strictEqual(modalShowing([badEl, badBox], shown), false);
+  assert.strictEqual(modalShowing([badEl, badBox, good], shown), true);
+  const badAnchor = { ...lay("bad-anchor", true, "shown"), anchor: () => "no-rects" };
+  assert.deepStrictEqual(strandedLayers([badAnchor, gone], shown).map((l) => l.name), ["gone"]);
+});

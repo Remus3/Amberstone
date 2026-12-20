@@ -5,7 +5,8 @@
 // writes data/screen_read.json -> the state-builder stamps it onto
 // /api/state.screen_read -> this module renders it on a DEDICATED pill
 // (separate from #rn-immediate, so an on-demand read the operator wants
-// to dwell on is NOT clobbered by the next ~2s coach tick).
+// to dwell on is NOT clobbered by the next ~2s coach tick). Button and pill
+// sit in the Active Match view head (S144-Q-517).
 //
 // Mirrors the s184.1 archetype-nudge chip pattern: a self-contained
 // state-fed pill with a one-time-bound action, called from the same
@@ -111,6 +112,16 @@ function _paint(cls, text, title) {
   SR.pill.className = cls;
   SR.pill.textContent = text;
   SR.pill.title = title;
+  _showAge(0);
+}
+
+// A read stays on the pill until the next click, so its age is printed
+// after the text (right_now.css, from data-age). An attribute, not text: the
+// pill is a status line, and a ticking age must not be announced again.
+function _showAge(ts) {
+  const a = _age(ts);
+  if (!a) delete SR.pill.dataset.age;
+  else if (SR.pill.dataset.age !== a) SR.pill.dataset.age = a;
 }
 
 function _showPending() {
@@ -229,7 +240,10 @@ export function renderScreenRead(stateObj) {
     if (sig === _awaitSig) return;   // still the doc shown at click time
     _awaitSig = null;
   }
-  if (sig === _lastSig) return;
+  if (sig === _lastSig) {
+    if (!_localError && d.status !== "pending") _showAge(d.ts);
+    return;
+  }
   _lastSig = sig;
   _localError = false;
 
@@ -244,11 +258,13 @@ export function renderScreenRead(stateObj) {
   if (d.status === "ok" && d.text) {
     const a = _age(d.ts);
     _paint("rn-sr-pill is-ok", d.text, `VLM coach${a ? " - " + a : ""}`);
+    _showAge(d.ts);
     _setReading(false);
     return;
   }
   const code = d.error || (d.status === "ok" ? "empty_note" : "");
   _showError(_errText(code));
+  _showAge(d.ts);
 }
 
 // Test/diagnostic seam - reset the dedup signature so the next render

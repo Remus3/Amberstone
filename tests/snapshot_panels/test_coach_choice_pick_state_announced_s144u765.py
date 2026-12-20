@@ -136,7 +136,8 @@ def test_a_click_pick_is_announced(pw_browser, mock_server, surface):
 
 
 def test_an_alt_hotkey_pick_is_announced(pw_browser, mock_server):
-    ctx, page, errors = _open(pw_browser, mock_server, "dashboard")
+    # S144-U-1040: only the overlay shows the chips, so only there the key acts.
+    ctx, page, errors = _open(pw_browser, mock_server, "overlay")
     try:
         page.keyboard.press("Alt+3")
         page.wait_for_function(

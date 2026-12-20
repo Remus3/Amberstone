@@ -44,18 +44,25 @@ DDR       = ROOT / "data" / "meta" / "ddragon_champions.json"
 
 
 def _champ_name_index() -> dict[int, str]:
-    """champ_id -> display-name lookup."""
-    if not DDR.exists():
-        return {}
+    """champ_id -> display-name lookup.
+
+    The names are labels: the recommender reads only the counts. So a name
+    file that cannot be read gives {} and a warning, and each champion is
+    labelled with its id, instead of ending the build (S144-P-1352).
+    """
     try:
-        data = json.loads(DDR.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        data = json.loads(DDR.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        data = None
+    champions = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(champions, dict):
+        print(f"warning: no champion names in {DDR}; using ids", file=sys.stderr)
         return {}
     out: dict[int, str] = {}
-    for slug, entry in (data.get("data") or {}).items():
+    for slug, entry in champions.items():
         try:
             cid = int(entry.get("key"))
-        except (TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError):
             continue
         out[cid] = entry.get("name") or slug
     return out

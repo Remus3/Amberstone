@@ -131,6 +131,23 @@ def _open_home(pw_browser, mock_server, snapshot_calls=None, w=1920, h=1080,
     return ctx, page, errors
 
 
+def _wait_graded(page):
+    """Wait for the stubbed model in the card, not for the card alone: a tab
+    pick draws the card's "loading..." state at once, in the same mount and
+    over a hidden copy of the dial (S144-U-1001, S144-U-1115)."""
+    page.wait_for_function(
+        """(want) => {
+          const c = document.querySelector(
+            '#home-snapshot-card[data-testid="player-snapshot"]');
+          const v = c && !c.classList.contains('ps-is-empty')
+            && c.querySelector('.ps-dial-value');
+          return !!v && v.textContent.trim() === want;
+        }""",
+        arg=str(_SNAPSHOT_MODEL["dial"]["value"]),
+        timeout=10_000,
+    )
+
+
 def test_snapshot_card_present_in_home_mount(mock_server, pw_browser):
     """The card mounts into #home-snapshot-card and renders the model's
     dial band/value once a real mode tab (SR) is active - proves
@@ -143,10 +160,7 @@ def test_snapshot_card_present_in_home_mount(mock_server, pw_browser):
     try:
         # renderPlayerSnapshot stamps data-testid on the mount element
         # itself (#home-snapshot-card IS the card, no wrapper child).
-        page.wait_for_selector(
-            '#home-snapshot-card[data-testid="player-snapshot"]',
-            timeout=10_000,
-        )
+        _wait_graded(page)
         card = page.locator(
             '#home-snapshot-card[data-testid="player-snapshot"]'
         )
@@ -178,10 +192,7 @@ def test_snapshot_card_refetches_on_mode_tab_switch(mock_server, pw_browser):
     calls: list[str] = []
     ctx, page, errors = _open_home(pw_browser, mock_server, calls)
     try:
-        page.wait_for_selector(
-            '#home-snapshot-card[data-testid="player-snapshot"]',
-            timeout=10_000,
-        )
+        _wait_graded(page)
         calls.clear()
         page.locator('.home-mode-tab[data-hmode="ARAM"]').click()
         page.wait_for_function(
@@ -199,6 +210,7 @@ def test_snapshot_card_refetches_on_mode_tab_switch(mock_server, pw_browser):
         assert "mode=aram" in calls[-1], (
             f"ARAM tab refetch missing mode=aram: {calls[-1]!r}"
         )
+        _wait_graded(page)
     finally:
         page.close()
         ctx.close()
@@ -214,10 +226,7 @@ def test_absorbed_rank_tier_hidden_no_duplicate(mock_server, pw_browser):
     REFACTOR, not absorb)."""
     ctx, page, errors = _open_home(pw_browser, mock_server)
     try:
-        page.wait_for_selector(
-            '#home-snapshot-card[data-testid="player-snapshot"]',
-            timeout=10_000,
-        )
+        _wait_graded(page)
         rank_box = page.locator("#home-hero-rank")
         assert not rank_box.is_visible(), (
             "absorbed #home-hero-rank still visible (duplicate rank)"

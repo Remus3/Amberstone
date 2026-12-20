@@ -28,6 +28,9 @@ import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'session-hygiene-card';
 const _TTL_MS = 5 * 60 * 1000;
+// S144-T-3048: how old a good card may be and still outlive a failed refresh.
+// The read is about queueing now; past about one game it may be wrong.
+const _KEEP_MS = 15 * 60 * 1000;
 let _cache = null;
 let _ts = 0;
 const _GUARD = createGuardedFetch();
@@ -255,8 +258,10 @@ function sessionHygieneHtml(payload) {
   const factors = _factorRows(rd).map((f) => _factorRow(f, minGames)).join('');
   const tilt = _tiltStrip(payload.wr_by_session_position);
   const ow = _wr(payload.overall_wr);
-  const overall = ow === null ? '' : ` ${(ow * 100).toFixed(1)}%`;
   const n = _count(payload.n);
+  // S144-T-3049: over 0 games the route's smoothed rate is 0.5, not a
+  // measured win rate, so the caption names no baseline percent.
+  const overall = (ow === null || n === 0) ? '' : ` ${(ow * 100).toFixed(1)}%`;
   const basis = _text(rd.basis)
     || (unknown ? 'Unknown: not enough games in any context bucket yet.' : '');
   const flagList = _list(rd.flags).filter(_flagText);
@@ -285,6 +290,24 @@ function sessionHygieneHtml(payload) {
   );
 }
 
+// S144-U-1099: the card before its first answer. Its body is the card of a
+// store with no games, which the stylesheet hides and which only keeps the
+// room, so nothing below the card moves when the answer lands. The two numbers
+// only give the last line its usual length; they are never shown.
+const _NO_DATA = {
+  n: 1000, overall_wr: 0.5,
+  readiness: {
+    factors: ['session_position', 'rust', 'hour', 'weekday']
+      .map((factor) => ({ factor })),
+  },
+  wr_by_session_position: [{ position: 1 }],
+};
+function waitingHtml() {
+  const head = '<div class="session-card-head">SHOULD I QUEUE</div>';
+  return sessionHygieneHtml(_NO_DATA)
+    .replace(head, `${head}<div class="sh-wait">loading...</div>`);
+}
+
 // S144-U-424: the repaint key is the painted card, so a refetch that moves
 // only a shown value (the baseline, a tilt bar, a note, the basis, a flag
 // line, a factor count) repaints instead of leaving the stale text up.
@@ -303,11 +326,18 @@ function _signature(payload) {
 // back. Now a request settles as failed after 15 s (the degraded line
 // paints), the card is held off 15 s, then asks again on its own, at most
 // 3 times in a row.
+// True-audit: only ok: true is an answer (S144-T-3046); one stamped in the
+// future, the wall clock having stepped back, is stale (S144-T-3047); a good
+// card under _KEEP_MS old outlives a failed refresh (S144-T-3048).
 export function renderSessionHygiene() {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
-  const now = Date.now();
-  if (_cache && (now - _ts) < _TTL_MS) { _paint(mount, _cache); return; }
+  if (_cachedWithin(_TTL_MS)) { _paint(mount, _cache); return; }
+  if (mount.hidden) {
+    mount.innerHTML = waitingHtml();
+    mount.setAttribute('aria-busy', 'true');
+    mount.hidden = false;
+  }
   // ?ui_mock=1 audit path: the Session view's mock fixture carries, under
   // `session_hygiene`, what core.session_hygiene computes for the fixture's
   // own six games (S144-U-469); the UNKNOWN branch (Y-04) is driven by the
@@ -319,7 +349,7 @@ export function renderSessionHygiene() {
   };
   _GUARD.get(mock ? 'mock' : 'live',
     mock ? '/data/ui_mock/session.json' : '/api/session-hygiene',
-    (d) => { const x = pick(d); return !!x && x.ok !== false; },
+    (d) => { const x = pick(d); return !!x && x.ok === true; },
     (d) => {
       const data = pick(d);
       _cache = data; _ts = Date.now();
@@ -327,7 +357,12 @@ export function renderSessionHygiene() {
       try { _paint(mount, data); } catch (_e) { _degraded(mount); }
     },
     renderSessionHygiene,
-    () => { _degraded(mount); });
+    () => { if (!_cachedWithin(_KEEP_MS)) _degraded(mount); });
+}
+
+function _cachedWithin(ms) {
+  const age = Date.now() - _ts;
+  return !!_cache && age >= 0 && age < ms;
 }
 
 function _paint(mount, data) {
@@ -335,12 +370,14 @@ function _paint(mount, data) {
   if (sig === _sig) return;
   _sig = sig;
   mount.hidden = false;
+  mount.removeAttribute('aria-busy');
   mount.innerHTML = sig;
 }
 
 function _degraded(mount) {
   _sig = '';
   mount.hidden = false;
+  mount.removeAttribute('aria-busy');
   mount.innerHTML = '<div class="session-card-head">SHOULD I QUEUE</div>' +
     '<div class="sh-empty">Session readiness unavailable.</div>';
 }

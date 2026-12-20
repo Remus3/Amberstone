@@ -10,7 +10,7 @@
      loads tokens.css - an undefined CSS var fails SILENTLY, inheriting
      instead of erroring, so referencing the token without defining it here
      would have looked correct and done nothing. */
-  :root { --bg:#12151b; --panel:#1b2029; --line:#2c3440; --fg:#d7dde6;
+  :root { color-scheme:dark; --bg:#12151b; --panel:#1b2029; --line:#2c3440; --fg:#d7dde6;
           --cyan:#6cf; --gold:#e8b84b; --dim:#8a94a3; --hit-min:42px; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg);

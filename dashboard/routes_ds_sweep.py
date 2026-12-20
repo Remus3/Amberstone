@@ -63,15 +63,19 @@ Failure modes:
          {armor, mr, level}, mode not in {SR, ARAM, ARENA, BRAWL}, or an
          item_ids list that is too long or holds a non-id token (fixed text,
          never the caller's value).
-  - 200  ok=false reason=no_points when the sweep resolves zero points
-         (unknown champion / degenerate build - compute_dps_sweep fail-softs).
-  - 503  dps_sweep import fails or the DS snapshot is unloadable.
+  - 200  ok=false reason=no_points when the DS patch does not carry the
+         champion or one of the items.
+  - 503  dps_sweep import fails, the DS snapshot is unloadable, or the engine
+         failed on any sample of a champion and build the patch carries
+         (S144-T-3178); none of these is cached.
   - 500  fixed ``{"ok": false, "error": "ds-sweep failed - see logs"}`` when
          the payload holds a non-finite number (every reply is dumped with
          ``allow_nan=False``, S144-R-37); such a payload is never cached.
 
 5-min TTL in-process cache keyed on
-(champion, axis, sorted_item_ids, mode, level, max, step). Mirrors
+(champion, axis, sorted_item_ids, mode, level, max, step), where an omitted
+item_ids is the resolved archetype build, so an archetype change is a miss
+(S144-T-3179). Aged on the monotonic clock (S144-T-3180). Mirrors
 routes_cc_conditional_pressure cache discipline, bounded at ``_CACHE_MAX`` entries
 with expired entries dropped on write (RM-1327). The level axis ignores
 max/step in the sweep but they still participate in the key (a no-op vary).
@@ -153,6 +157,9 @@ _CHAMPION_KEY_RE = re.compile(r"[0-9]{1,6}", re.ASCII)
 # reaches, and a 3000-token list was echoed in full and cached.
 _ITEM_ID_RE = re.compile(r"[0-9]{1,8}", re.ASCII)
 _MAX_ITEMS = 6
+# level / max / step: an ASCII decimal. ``int()`` alone also took non-ASCII
+# digits and underscores (S144-T-3181).
+_INT_RE = re.compile(r"[+-]?[0-9]+", re.ASCII)
 
 # Canonical per-archetype 6-item builds used when the caller omits item_ids:
 # routes_spike_curve's table, imported above, not a hand-synced copy
@@ -264,7 +271,10 @@ def _load_id_to_slug() -> dict[int, str]:
     Re-read when the file's (mtime_ns, size) differs from the read the map
     came from (S144-Q-236), so a missing file is retried once it appears and
     a mirror refresh adds a new champion without a restart. A read that
-    fails or yields no entries keeps an already-loaded non-empty map.
+    fails or yields no entries keeps an already-loaded non-empty map. An
+    ``OSError`` (a writer holding the file) says nothing about the content,
+    so it is retried on the next call even when the file does not change
+    (S144-T-3170).
     """
     global _ID_TO_SLUG, _ID_TO_SLUG_SIG
     with _ID_MAP_LOCK:
@@ -280,6 +290,8 @@ def _load_id_to_slug() -> dict[int, str]:
                 mapping = dict(filter(None, map(_id_map_entry, entries)))
             except Exception as exc:  # noqa: BLE001
                 log.warning("ds-sweep: id_to_slug load failed: %s", exc)
+                if isinstance(exc, OSError):
+                    sig = None
         _ID_TO_SLUG_SIG = sig
         if mapping or not _ID_TO_SLUG:
             _ID_TO_SLUG = mapping
@@ -321,6 +333,12 @@ def _resolve_archetype(slug: str) -> str:
     return _FALLBACK_ARCHETYPE
 
 
+def _default_build(slug: str) -> list[str]:
+    """Return the canonical build of ``slug``'s current archetype."""
+    return list(_ARCHETYPE_BUILDS.get(_resolve_archetype(slug),
+                                      _ARCHETYPE_BUILDS[_FALLBACK_ARCHETYPE]))
+
+
 def _parse_item_ids(raw: str) -> list[str] | None:
     """Split a comma-separated item-id list, skipping blank tokens.
 
@@ -340,12 +358,12 @@ def _parse_item_ids(raw: str) -> list[str] | None:
 
 
 def _parse_int(raw: str, default: int, lo: int, hi: int) -> int:
-    """Parse an int query arg; clamp to [lo, hi]; fall to default."""
-    if not raw:
+    """Parse an ASCII decimal query arg; clamp to [lo, hi]; fall to default."""
+    if not _INT_RE.fullmatch(raw):
         return default
     try:
         n = int(raw)
-    except (TypeError, ValueError):
+    except ValueError:  # past the int string limit
         return default
     return max(lo, min(n, hi))
 
@@ -396,34 +414,55 @@ def _cache_put(key: tuple, now: float, payload: dict, tag: object) -> None:
             _CACHE.pop(oldest, None)
 
 
+class _IncompleteCurveError(Exception):
+    """The engine failed on a champion and build the DS patch carries.
+
+    Args are the champion, the axis, and the samples got and wanted.
+    """
+
+
+def _is_known_build(snapshot: object, champion: str,
+                    item_ids: list[str]) -> bool:
+    """Return True when the snapshot carries the champion and every item."""
+    items = getattr(snapshot, "items", {})
+    return (champion in getattr(snapshot, "champions", {})
+            and all(i in items for i in item_ids))
+
+
 def _compute(
     champion: str, axis: str, item_ids: list[str], mode: str,
     level: int, max_v: int, step: int,
 ) -> dict:
-    """Build the response payload from scratch (no cache)."""
+    """Build the response payload from scratch (no cache).
+
+    Raises:
+        _IncompleteCurveError: samples are missing for a known build.
+
+    """
     from agents.daemon_slayer.dps_sweep import compute_dps_sweep
 
     snapshot = _load_snapshot()
-    # Resolve a canonical build when the caller omitted item_ids so a
-    # marksman's armor curve actually scales (an itemless body is near-flat).
-    used_items: list[str] = list(item_ids)
-    if not used_items:
-        arch = _resolve_archetype(champion)
-        used_items = list(_ARCHETYPE_BUILDS.get(arch, _ARCHETYPE_BUILDS[_FALLBACK_ARCHETYPE]))
-
+    values = _axis_values(axis, max_v, step)
     result = compute_dps_sweep(
         snapshot,
         champion,
-        item_ids=used_items,
+        item_ids=item_ids,
         mode=mode,
         axis=axis,
-        axis_values=_axis_values(axis, max_v, step),
+        axis_values=values,
         level=level,
     )
     points = [
         {"x": p.x, "dps": round(float(p.weighted_dps), 2), "phase": p.phase}
         for p in result.points
     ]
+    # compute_dps_sweep drops a sample whose engine call raised, and answers an
+    # empty curve for any KeyError, with no word of either. That is an honest
+    # "no data" only for a champion or an item the snapshot does not carry;
+    # anything else missing is an engine fault (S144-T-3178).
+    want = 1 if values is None else len(values)
+    if len(points) < want and _is_known_build(snapshot, champion, item_ids):
+        raise _IncompleteCurveError(champion, axis, len(points), want)
     if not points:
         return {
             "ok":       False,
@@ -432,7 +471,7 @@ def _compute(
             "axis":     axis,
             "mode":     mode,
             "level":    level,
-            "item_ids": used_items,
+            "item_ids": list(item_ids),
             "points":   [],
             "count":    0,
         }
@@ -442,7 +481,7 @@ def _compute(
         "axis":     axis,
         "mode":     mode,
         "level":    result.level,
-        "item_ids": used_items,
+        "item_ids": list(item_ids),
         "points":   points,
         "count":    len(points),
     }
@@ -493,69 +532,75 @@ def _parse_request(qs: dict) -> tuple[tuple | None, dict | None]:
     return (champion, axis, mode, item_ids, level, max_v, step), None
 
 
-def _serve_ds_sweep(h) -> None:
-    """GET /api/ds-sweep handler."""
-    t0 = time.time()
+def _reply(h: object, status: int, payload: dict) -> None:
+    """Send ``payload`` as strict JSON; a client that has gone is not an error.
+
+    ``allow_nan=False`` (S144-R-37): a non-finite engine number raises here
+    and becomes the route's fixed 500, never a 200 whose bare NaN token the
+    browser's JSON.parse rejects. An ``OSError`` from the socket ends the
+    request: a second reply cannot reach the client either (S144-T-3182).
+    """
+    body = json.dumps(payload, allow_nan=False).encode("utf-8")
     try:
-        qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        params, refusal = _parse_request(qs)
-        if params is None:
-            h._send(400, json.dumps(refusal, allow_nan=False).encode("utf-8"),
-                    "application/json")
-            return
-        champion, axis, mode, item_ids, level, max_v, step = params
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("api/ds-sweep: client gone: %s", type(exc).__name__)
 
-        # Load the DS snapshot BEFORE the cache lookup (S144-Q-236): a cached
-        # answer is served only while the snapshot is still the patch it was
-        # computed from. With nothing loadable the route answers its 503.
-        try:
-            tag = _snapshot_tag(_load_snapshot())
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/ds-sweep snapshot: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine unavailable",
-            }, allow_nan=False).encode("utf-8"), "application/json")
-            return
 
-        key = _cache_key(champion, axis, item_ids, mode, level, max_v, step)
-        now = time.time()
-        payload = _cache_get(key, now, tag)
-        if payload is not None:
-            payload["cached"] = True
-            payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-            body = json.dumps(payload, allow_nan=False).encode("utf-8")
-            h._send(200, body, "application/json")
-            return
+def _unavailable(h: object, stage: str, exc: Exception, public: str) -> None:
+    """Log the cause and send the fixed 503 line ``public``."""
+    log.warning("api/ds-sweep %s: %s: %s", stage, type(exc).__name__, exc)
+    _reply(h, 503, {"ok": False, "error": public})
 
+
+def _answer(h: object, params: tuple, t0: float) -> None:
+    """Serve a validated request from the cache or the engine."""
+    champion, axis, mode, item_ids, level, max_v, step = params
+    # Load the DS snapshot BEFORE the cache lookup (S144-Q-236): a cached
+    # answer is served only while the snapshot is still the patch it was
+    # computed from. With nothing loadable the route answers its 503.
+    try:
+        tag = _snapshot_tag(_load_snapshot())
+    except Exception as exc:  # noqa: BLE001
+        _unavailable(h, "snapshot", exc, "DS engine unavailable")
+        return
+
+    # Resolved before the key: a marksman's armor curve needs a build to
+    # scale, and a changed archetype must not be answered from the old one.
+    item_ids = item_ids or _default_build(champion)
+    key = _cache_key(champion, axis, item_ids, mode, level, max_v, step)
+    now = time.monotonic()
+    payload = _cache_get(key, now, tag)
+    cached = payload is not None
+    if payload is None:
         try:
             payload = _compute(champion, axis, item_ids, mode,
                                level, max_v, step)
         except ImportError as exc:
-            log.warning("api/ds-sweep import: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine unavailable",
-            }, allow_nan=False).encode("utf-8"), "application/json")
+            _unavailable(h, "import", exc, "DS engine unavailable")
             return
         except Exception as exc:  # noqa: BLE001
-            log.warning("api/ds-sweep compute: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine compute failed",
-            }, allow_nan=False).encode("utf-8"), "application/json")
+            _unavailable(h, "compute", exc, "DS engine compute failed")
             return
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        # allow_nan=False (S144-R-37): a non-finite engine number raises here
-        # and becomes the fixed 500 below, never a 200 whose bare NaN token the
-        # browser's JSON.parse rejects. Serialise BEFORE caching, so only a
-        # payload that serialised is replayed for the TTL.
-        body = json.dumps(payload, allow_nan=False).encode("utf-8")
+        # Only a payload that serialises is replayed for the TTL.
+        json.dumps(payload, allow_nan=False)
         _cache_put(key, now, payload, tag)
-        h._send(200, body, "application/json")
 
+    payload["cached"] = cached
+    payload["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
+    _reply(h, 200, payload)
+
+
+def _serve_ds_sweep(h) -> None:
+    """GET /api/ds-sweep handler."""
+    t0 = time.monotonic()
+    try:
+        qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
+        params, refusal = _parse_request(qs)
+        if params is None:
+            _reply(h, 400, refusal)
+        else:
+            _answer(h, params, t0)
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
         # once, scrubbed, with its type name.

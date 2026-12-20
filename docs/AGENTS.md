@@ -20,7 +20,7 @@ Both coexist on Legion. Neither kills the other.
 | **2** | Backend Ingest | `agent2_backend/game_ingest.py` | `game-summary` tasks -> mode DB rows. WebSocket server. Win/loss detection. (SMB push retired, ADR-011/012; its module was deleted 2026-10-22, C6 F4 / phase3-d026.) |
 | **3** | Testing | `agent3_testing/suite/` | Pytest suite covering all agents + core modules. |
 | **4** | Coach Mentor | `agent4_coach_mentor/analyzer.py` | Replays matches -> per-champion `adaptation_buckets` + `matchup_modifiers`. Activates modifiers at `MATCHUP_ACTIVATE_THRESHOLD` samples. |
-| **5** | UI Agent | `agent5_ui/champion_fallback.py` | Champion fallback when Live Client API is down. Three-signal: (1) LCU champ-select, (2) last match_history.db row, (3) last user-input task. Served at `/api/locked-champion`. |
+| **5** | UI Agent | `agent5_ui/` | Charter only. Its champion fallback for when Live Client API is down is `core/champion_fallback.py`, shared with the packaged dashboard (RM-2176). Three-signal: (1) LCU champ-select, (2) last match_history.db row, (3) last user-input task. Served at `/api/locked-champion`. |
 | **6** | Auditor | `agent6_auditor/_audit_probes.py` | Security audit probes - path traversal, subdir substring, dotfiles. `source_quality.json` ratings. |
 | **7** | Context / NL Parser | `agent7_context/input_parser.py` | User strings -> tasks via Agent 1 scheduler. Two-stage: rule-based fast path (~80%), Haiku LLM fallback. Never dispatches agents directly - only files tasks. Warm session during play windows. |
 
@@ -42,7 +42,7 @@ agents/
   agent2_backend/         Live-match DB ingest, file ingest, WS server
   agent3_testing/         Pytest suite
   agent4_coach_mentor/    Per-champion analyzer: adaptation_buckets, matchup_modifiers
-  agent5_ui/              Champion fallback (/api/locked-champion)
+  agent5_ui/              Charter only; its champion fallback is core/champion_fallback.py
   agent6_auditor/         Security audit probes
   agent7_context/         NL input parser -> Agent 1
   state/                  task_queue.jsonl, lockfile, resolved_decisions.json

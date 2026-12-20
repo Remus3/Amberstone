@@ -47,11 +47,13 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.jsonl_append import append_lines
 from core.polled_json import _replace_with_retry, atomic_write_bytes
 from ops.loop import fleet_route, slots, winmutex
 from tools.inbox_responder import (
     Cycle,
     _sender_code,
+    answered_record_unreadable,
     is_stopped,
     pending_notes,
     record_responded,
@@ -724,8 +726,10 @@ def load_agreement(root, participants: Mapping[str, Any], *, now: datetime):
     if not path.exists():
         return None, "no_agreement"
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        # utf-8-sig: a hand-saved (BOM) record is judged, not disarmed, as the
+        # inbox tick judges the same record (S144-P-1290)
+        record = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return None, "malformed:json"
     if not isinstance(record, dict):
         return None, "malformed:json"
@@ -809,7 +813,7 @@ def _delivery_entries(root) -> Optional[list]:
             continue
         try:
             entry = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
         if not isinstance(entry, dict):
             return None
@@ -856,7 +860,7 @@ def attempts_of(root) -> dict:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -880,6 +884,15 @@ def _record_attempt(root, sha: str) -> int:
     return count
 
 
+def _nothing_pending(root: Path) -> tuple[str, str]:
+    """Return (termination, detail) of a cycle whose listing gave no note."""
+    # An unreadable answered record also lists nothing. Calling that tick empty
+    # would hide every waiting note until somebody repaired the file (S144-P-02).
+    if answered_record_unreadable(root):
+        return "runner-failed", "answered-record-unreadable"
+    return "empty", "none_pending"
+
+
 def held_notes_of(root) -> Optional[dict]:
     """The refused/exhausted hold record, or None when it is unreadable.
 
@@ -893,7 +906,7 @@ def held_notes_of(root) -> Optional[dict]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -959,7 +972,7 @@ def _drop_fleet_skips(root, names, ts: str) -> list:
         try:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 data = {}
             if not isinstance(data, dict):
                 data = {}
@@ -1014,7 +1027,7 @@ def bounces_of(root) -> Optional[dict]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -1122,8 +1135,10 @@ def load_participants(repo_root) -> tuple:
     # working tree's gitignored copy instead of resolving zero participants.
     path = resolve_config_path(Path(repo_root))
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        # utf-8-sig: a hand-saved (BOM) config is read, as the inbox tick, the
+        # poller and the sibling-name sweep read it (S144-P-1290)
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return {}, ""
     raw = data.get("participants") if isinstance(data, dict) else None
     if not isinstance(raw, dict):
@@ -1182,7 +1197,7 @@ def _append_line(path: Path, payload: dict) -> None:
 def _row_of(line: str) -> Optional[dict]:
     try:
         row = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return row if isinstance(row, dict) else None
 
@@ -1217,8 +1232,9 @@ def _recorded_agreement_id(path: Path) -> tuple:
     try:
         if not record_path.exists():
             return True, None
-        record = json.loads(record_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        # utf-8-sig, the same record load_agreement reads (S144-P-1290)
+        record = json.loads(record_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return False, None
     if not isinstance(record, dict):
         return False, None
@@ -1285,8 +1301,7 @@ def _rotate_metrics(path: Path) -> None:
         return
     dest = path.with_name(f"{path.stem}.{_archive_stamp(archive[-1])}{path.suffix}")
     with contextlib.suppress(OSError):
-        with dest.open("ab") as handle:
-            handle.write("".join(archive).encode("utf-8", "replace"))
+        append_lines(dest, "".join(archive))
         atomic_write_bytes(path, "".join(carry).encode("utf-8"))
 
 
@@ -1658,7 +1673,7 @@ def trial_rows(path, agreement_id: str) -> list:
             continue
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(row, dict):
             continue
@@ -1827,7 +1842,7 @@ def run_once(*, cycle_id: str, root, repo_root, inbox, participants: Mapping[str
         codes = tuple(sorted(set(agreement["counterparties"]) & set(participants)))
         names = pending_notes(inbox, root, participants=codes)  # GATE:pending
         if not names:
-            return _terminate(result, "empty", "none_pending")
+            return _terminate(result, *_nothing_pending(root))
 
         # FLEET-KIT-v1 (MAIN order 2026-10-03): never spawn on this tree's own
         # notes or on a TERMINAL / no-reply note. The kit's `should_skip` judges
@@ -2233,8 +2248,9 @@ def _load_config(parent_env: Mapping[str, str]) -> RunnerConfig:
 
 def _load_max_slots(repo_root) -> int:
     try:
-        data = json.loads((Path(repo_root) / "ops" / "loop" / "config.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        # utf-8-sig: a hand-saved (BOM) config is read (S144-P-1290)
+        data = json.loads((Path(repo_root) / "ops" / "loop" / "config.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return 2
     value = data.get("max_concurrent_lanes") if isinstance(data, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 2
@@ -2383,12 +2399,17 @@ def child_session_of(recorder: "RecordingSpawner"):
         return frozenset()
     try:
         loaded = json.loads(bytes(result.stdout or b"").decode("utf-8", "replace"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     sid = loaded.get("session_id") if isinstance(loaded, dict) else None
     if isinstance(sid, str) and sid.strip():
         return frozenset({sid})
     return None
+
+
+def _hook_log_lines(raw: bytes | None) -> list:
+    """Split the log into lines, less the blank ones two fires ending one half row leave."""
+    return [line for line in (raw or b"").splitlines(keepends=True) if line != b"\n"]
 
 
 def hook_log_violations(before: Optional[bytes], after: Optional[bytes],
@@ -2404,7 +2425,9 @@ def hook_log_violations(before: Optional[bytes], after: Optional[bytes],
 
     - append one compact-JSON row carrying `pid` = the WRITING process, via one
       `_append_atomic` call, so a reader may briefly see an unterminated tail
-      beginning with `HOOK_ROW_PREFIX`;
+      beginning with `HOOK_ROW_PREFIX`. The call first ends a half row already
+      in the log, so that half may gain its newline, and two fires doing so at
+      once leave a blank line;
     - trim the HEAD once the file passes `rc_facts._LOG_KEEP` rows.
 
     Everything else is a violation: a row whose pid is in `own_pids`, a row whose
@@ -2442,10 +2465,12 @@ def hook_log_violations(before: Optional[bytes], after: Optional[bytes],
     sessions = set() if unknown_child else {str(s)[:_FIELD_MAX] for s in own_sessions}
     if after is None:
         return ["the log was deleted"] if before is not None else []
-    old = (before or b"").splitlines(keepends=True)
-    if old and not old[-1].endswith(b"\n"):
-        old = old[:-1]  # a foreign row mid-write when the first snapshot was taken
-    new = after.splitlines(keepends=True)
+    old = _hook_log_lines(before)
+    # A row mid-write, or cut short for good, when the first snapshot was taken.
+    half = old.pop() if old and not old[-1].endswith(b"\n") else None
+    new = _hook_log_lines(after)
+    if half is not None and half + b"\n" in new:
+        new.remove(half + b"\n")
     problems: list = []
     remaining = Counter(old)
     appended = []
@@ -2471,7 +2496,7 @@ def hook_log_violations(before: Optional[bytes], after: Optional[bytes],
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             problems.append(f"non-record line {line[:60]!r}")
             continue
         if not isinstance(rec, dict):
@@ -2638,7 +2663,7 @@ def _jsonl(path) -> list:
             continue
         try:
             payload = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(payload, dict):
             out.append(payload)
@@ -2700,7 +2725,7 @@ def dry_cycle_report(*, result: CycleResult, config: RunnerConfig, world: Mappin
     request = recorder.request
     parsed: dict = {}
     if recorder.result is not None:
-        with contextlib.suppress(ValueError):
+        with contextlib.suppress(ValueError, RecursionError):
             loaded = json.loads(recorder.result.stdout.decode("utf-8", "replace"))
             parsed = loaded if isinstance(loaded, dict) else {}
 

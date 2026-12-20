@@ -28,7 +28,9 @@ import { releaseBody } from "../lib/helpers.js";
 
 const MOUNT_ID = "pgr-winprob-mount";
 
-// SVG viewBox geometry (unitless; CSS scales it responsively).
+// SVG geometry (unitless). Only the curve's box stretches to the card; the
+// labels, dots and flag marks are placed beside it by percentage, so nothing
+// scales them (S144-U-1060).
 const VB_W = 600;
 const VB_H = 180;
 const PAD_L = 40; // y-axis labels
@@ -158,6 +160,41 @@ function _point(t, prob, tMin, tSpan) {
   return { x, y };
 }
 
+/** The same point as percentages of the plot box, for the unscaled marks. */
+function _pct(p) {
+  return {
+    x: `${(((p.x - PAD_L) / PLOT_W) * 100).toFixed(2)}%`,
+    y: `${(((p.y - PAD_T) / PLOT_H) * 100).toFixed(2)}%`,
+  };
+}
+
+/**
+ * S144-U-1077: the fill between the curve and the 50% line, cut at that line,
+ * so the part above it takes the "ahead" colour and the part below it the
+ * "behind" colour, as the legend says. One polygon took the colour of the last
+ * value, and painted a lost lead as behind from the first minute.
+ */
+function _areaHtml(pts, yMid) {
+  const edge = [{ x: PAD_L, y: yMid }, ...pts, { x: PAD_L + PLOT_W, y: yMid }];
+  const cut = [];
+  edge.forEach((p, i) => {
+    const o = edge[i - 1];
+    if (o && (o.y - yMid) * (p.y - yMid) < 0) {
+      const k = (yMid - o.y) / (p.y - o.y);
+      cut.push({ x: o.x + (p.x - o.x) * k, y: yMid });
+    }
+    cut.push(p);
+  });
+  const part = (cls, pick) => {
+    const ps = cut.map((p) => ({ x: p.x, y: pick(p.y, yMid) }));
+    if (ps.every((p) => p.y === yMid)) return "";
+    const at = ps.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    return `<polygon class="pwp-area ${cls}" points="${at}"></polygon>`;
+  };
+  // y grows downward: the smaller y is the part above the line.
+  return part("pwp-area-ally", Math.min) + part("pwp-area-enemy", Math.max);
+}
+
 /**
  * Build the SVG markup string for the win-prob curve.
  * `events` is the ascending-by-time event list; operatorTeam 100/200/0.
@@ -168,23 +205,23 @@ const FLAG_LABEL = "you flagged";
  * RM-638: one vertical marker per in-game "mark this moment" press
  * (payload.you_flagged, core/moment_marks.py) at its game_time_s, clamped
  * into the plotted time range. A <title> carries the "you flagged M:SS"
- * label (same hover contract as the swing dots). Pure string build.
+ * label (same hover contract as the swing dots); .pwp-flag-hit is the
+ * unpainted strip that makes the thin line easy to hover. Pure string build.
  */
 function _flagMarksHtml(flags, tMin, tMax, tSpan) {
-  const yTop = PAD_T;
-  const yBot = PAD_T + PLOT_H;
   return (flags || [])
     .filter((f) => f && isFinite(Number(f.game_time_s)))
     .map((f) => {
       const t = Math.max(tMin, Math.min(tMax, Number(f.game_time_s)));
-      const x = _point(t, 0.5, tMin, tSpan).x.toFixed(1);
+      const { x } = _pct(_point(t, 0.5, tMin, tSpan));
       const title = `${FLAG_LABEL} ${_fmtMmSs(f.game_time_s)}`;
       return (
         `<g class="pwp-flag-mark"><title>${_escHtml(title)}</title>` +
-        `<line class="pwp-flag" x1="${x}" y1="${yTop}" x2="${x}" y2="${yBot}"></line>` +
-        `<polygon class="pwp-flag-head" points="${x},${yTop + 6} ` +
-        `${(Number(x) - 4).toFixed(1)},${yTop} ${(Number(x) + 4).toFixed(1)},${yTop}">` +
-        `</polygon></g>`
+        `<svg x="${x}" aria-hidden="true">` +
+        `<rect class="pwp-flag-hit" x="-6" y="0" width="12" height="100%"></rect>` +
+        `<line class="pwp-flag" x1="0" y1="0" x2="0" y2="100%"></line>` +
+        `<polygon class="pwp-flag-head" points="0,6 -4,0 4,0"></polygon>` +
+        `</svg></g>`
       );
     })
     .join("");
@@ -209,18 +246,6 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
 
   // 50% baseline.
   const yMid = PAD_T + 0.5 * PLOT_H;
-
-  // Two area fills - above 50% (ally-favoured) and below (enemy-favoured)
-  // are split by clipping the polyline area against the midline. We
-  // approximate with one filled area to the baseline tinted by the final
-  // value, plus the midline; a precise crossing-split is overkill for the
-  // single-match read.
-  const lastProb = _myWinProb(evs[evs.length - 1].p, side);
-  const areaCls = lastProb >= 0.5 ? "pwp-area-ally" : "pwp-area-enemy";
-  const areaPts =
-    `${PAD_L},${yMid.toFixed(1)} ` +
-    polyPts +
-    ` ${(PAD_L + PLOT_W).toFixed(1)},${yMid.toFixed(1)}`;
 
   // Swing dots: top_phases first, then any extra big swing not already in.
   // A phase row is plotted only with a finite game_time AND prob_after
@@ -249,7 +274,7 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
     .map((d) => {
       const e = d.row;
       const t = Math.max(tMin, Math.min(tMax, d.t));
-      const p = _point(t, _myWinProb(d.p, side), tMin, tSpan);
+      const p = _pct(_point(t, _myWinProb(d.p, side), tMin, tSpan));
       // good for us when our prob rose: ally-killed or enemy-objective
       // is already encoded in the wpa sign from team-100 perspective.
       const wpa = _num(e.wpa) || 0;
@@ -258,22 +283,22 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
       const label = _typeLabel(e.type, e.subtype);
       const title = `${label} ${_fmtMmSs(d.t)} ${_fmtSignedPP(wpaMine)}`;
       return (
-        `<circle class="pwp-dot pwp-dot-${sign}" cx="${p.x.toFixed(1)}" ` +
-        `cy="${p.y.toFixed(1)}" r="4"><title>${_escHtml(title)}</title></circle>`
+        `<circle class="pwp-dot pwp-dot-${sign}" cx="${p.x}" ` +
+        `cy="${p.y}" r="5"><title>${_escHtml(title)}</title></circle>`
       );
     })
     .join("");
 
-  // y-axis gridline labels at 0 / 50 / 100.
   const yTop = PAD_T;
   const yBot = PAD_T + PLOT_H;
   // x-axis end-time label.
   const tMaxLabel = _fmtMmSs(tMax);
 
   return (
-    `<svg class="pwp-svg" viewBox="0 0 ${VB_W} ${VB_H}" ` +
-    `preserveAspectRatio="none" role="img" ` +
+    `<svg class="pwp-svg" role="img" ` +
     `aria-label="win probability over game time">` +
+    `<svg class="pwp-plot" viewBox="${PAD_L} ${PAD_T} ${PLOT_W} ${PLOT_H}" ` +
+    `preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">` +
     // axis frame
     `<line class="pwp-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="pwp-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
@@ -281,21 +306,22 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
     `<line class="pwp-baseline" x1="${PAD_L}" y1="${yMid.toFixed(1)}" ` +
     `x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     // shaded area
-    `<polygon class="pwp-area ${areaCls}" points="${areaPts}"></polygon>` +
+    _areaHtml(pts, yMid) +
     // the curve
     `<polyline class="pwp-line" points="${polyPts}"></polyline>` +
+    `</svg>` +
     // RM-638 "you flagged" markers (under the dots so a dot stays hoverable)
     _flagMarksHtml(flags, tMin, tMax, tSpan) +
     // swing dots
     dots +
     // y labels
-    `<text class="pwp-ylab" x="4" y="${(yTop + 4).toFixed(0)}">100%</text>` +
-    `<text class="pwp-ylab" x="4" y="${(yMid + 4).toFixed(0)}">50%</text>` +
-    `<text class="pwp-ylab" x="4" y="${(yBot).toFixed(0)}">0%</text>` +
+    `<text class="pwp-ylab" x="-6" y="0%" dy="0.35em">100%</text>` +
+    `<text class="pwp-ylab" x="-6" y="50%" dy="0.35em">50%</text>` +
+    `<text class="pwp-ylab" x="-6" y="100%" dy="0.35em">0%</text>` +
     // x labels
-    `<text class="pwp-xlab" x="${PAD_L}" y="${(VB_H - 6).toFixed(0)}">0:00</text>` +
-    `<text class="pwp-xlab pwp-xlab-end" x="${(PAD_L + PLOT_W).toFixed(0)}" ` +
-    `y="${(VB_H - 6).toFixed(0)}">${_escHtml(tMaxLabel)}</text>` +
+    `<text class="pwp-xlab" x="0%" y="100%" dy="1.3em">0:00</text>` +
+    `<text class="pwp-xlab pwp-xlab-end" x="100%" y="100%" dy="1.3em">` +
+    `${_escHtml(tMaxLabel)}</text>` +
     `</svg>`
   );
 }
@@ -326,7 +352,7 @@ function _cardHtml(payload, operatorTeam) {
     `<div class="pwp-card">` +
     `<div class="pwp-head">` +
     `<span class="pwp-title">WIN PROBABILITY - PHASES THAT MATTERED</span>` +
-    `<span class="pwp-sub">${_escHtml(sideNote)} over the match . ${_escHtml(evCount)} events . ${_escHtml(modelTag)}</span>` +
+    `<span class="pwp-sub">${_escHtml(sideNote)} over the match . ${_escHtml(evCount)} event${evCount === 1 ? "" : "s"} . ${_escHtml(modelTag)}</span>` +
     `</div>` +
     `<div class="pwp-chart pwp-${side ? "sided" : "neutral"}">` +
     svg +
@@ -348,6 +374,7 @@ function _cardHtml(payload, operatorTeam) {
 export function renderWinprob(payload, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
+  mount.ariaBusy = null;
   const ok = payload && payload.ok;
   const events = Array.isArray(payload && payload.events) ? payload.events : [];
   if (!ok || events.length < 2) {
@@ -377,13 +404,25 @@ export function renderWinprob(payload, operatorTeam) {
 // the latest, so a slow answer for an earlier match (or one that lands after
 // a mode switch cleared the panel) never redraws or hides the newer state.
 let _gen = 0;
+// S144-U-1089: the last graph drawn and its match id. A request that fails
+// (refused, a 5xx, a body that is not JSON) says nothing about the match, so
+// a failed refresh of the same match draws this again instead of hiding it.
+let _kept = null;
 
 export function renderPgrWinprob(matchId, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
   const gen = ++_gen;
+  if (_kept && _kept.matchId !== matchId) {
+    _kept = null;
+    // S144-U-1090: the graph on the page is another game's. Until this game's
+    // answer lands it only holds the room (pgr_winprob.css, aria-busy).
+    mount.ariaBusy = "true";
+  }
   const renderIfCurrent = (data) => {
-    if (gen === _gen) renderWinprob(data, operatorTeam);
+    if (gen !== _gen) return;
+    _kept = { matchId, data };
+    renderWinprob(data, operatorTeam);
   };
   if (_isMock()) {
     fetch("/data/ui_mock/pgr_winprob.json", { cache: "no-store" })
@@ -399,20 +438,37 @@ export function renderPgrWinprob(matchId, operatorTeam) {
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { Accept: "application/json" } })
     // S144-T-1829: a non-2xx answer is a failure, never a payload to draw.
-    .then((r) => (r && r.ok ? r.json() : (releaseBody(r), { ok: false })))
+    .then((r) => {
+      if (r && r.ok) return r.json();
+      releaseBody(r);
+      if (r && r.status >= 500) throw new Error(`HTTP ${r.status}`);
+      return { ok: false };
+    })
     .then((data) => renderIfCurrent(data))
     .catch((err) => {
       if (gen !== _gen) return;
       try {
         console.warn("[pgr-winprob] fetch failed:", err);
       } catch (_) {}
-      renderWinprob({ ok: false }, operatorTeam);
+      renderWinprob(_kept ? _kept.data : { ok: false }, operatorTeam);
     });
+}
+
+/** S144-U-1101: the graph before its first answer, a full card that is hidden
+ *  but for its title and "loading..." (pgr_winprob.css, aria-busy), so the
+ *  lists under it do not drop when the answer lands. */
+export function waitWinprob() {
+  const at = (game_time) => ({ game_time, prob_after: 0.5 });
+  renderWinprob({ ok: true, events: [at(0), at(60)], event_count: 10,
+                  model: "trained", model_version: 1 }, 100);
+  const mount = document.getElementById(MOUNT_ID);
+  if (mount) mount.ariaBusy = "true";
 }
 
 /** Hide the panel (non-SR modes / no timeline) and void any in-flight fetch. */
 export function clearWinprob() {
   _gen += 1;
+  _kept = null;
   renderWinprob({ ok: false }, 0);
 }
 

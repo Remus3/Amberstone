@@ -162,7 +162,9 @@ class WiringTests(unittest.TestCase):
         while idx >= 0:
             calls.append(js[idx:js.index(");", idx)])
             idx = js.find("renderObjectiveGauges({", idx + 1)
-        live = [c for c in calls if "state.latest.liveclient" in c]
+        # S144-U-1006: the live site draws from the held live block.
+        self.assertIn("const lcNow = liveFeedBlock(state.latest);", js)
+        live = [c for c in calls if "liveclient: lcNow" in c]
         self.assertEqual(len(live), 1, calls)
         self.assertIn("state.mode", live[0])
         helper = js[js.index("function _amMockDispatch()"):]

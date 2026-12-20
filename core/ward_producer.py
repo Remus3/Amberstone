@@ -9,7 +9,8 @@ each inferred placement.
 CONTRACT (Live Client API, 2026-05):
   ``GET /liveclientdata/allgamedata`` -> ``allPlayers`` is a list of 10
   player dicts. Per the Riot Live Client documentation, each player has
-  an ``items`` array; each item entry carries::
+  an ``items`` array (a missing, null or non-list one is UNKNOWN, not empty:
+  the player keeps the previous inventory); each item entry carries::
 
       {itemID, slot, count, displayName, canUse, consumable, ...}
 
@@ -68,9 +69,12 @@ CONTRACT (Live Client API, 2026-05):
 
   CAVEAT 4 (side mapping):
     Live Client emits ``team`` as ORDER / CHAOS. The operator's side is
-    derived from ``activePlayer.summonerName`` matching against
-    ``allPlayers[i].summonerName`` to find the operator's team; everyone
-    on the operator's team becomes ``ally``, everyone else ``enemy``.
+    derived by matching ``activePlayer`` (riotId, then summonerName, then
+    riotIdGameName) against the same fields of ``allPlayers[i]`` to find the
+    operator's team; everyone on it becomes ``ally``, everyone else
+    ``enemy``. An exact match wins; else the name without its ``#TAG``
+    matches, unless both sides carry a tag and the tags differ. A name that
+    matches players on both teams resolves nothing.
     If the operator's team can't be resolved (e.g. spectator-mode polls)
     we degrade to ``ally`` for ORDER and ``enemy`` for CHAOS - the most
     common solo-queue case.
@@ -92,7 +96,12 @@ DESIGN:
   (operator) summoner name or a smaller player set after we already had
   a baseline. We detect this via ``_signature(allplayers)`` - the sorted
   tuple of summoner names - and call ``reset()`` automatically when it
-  changes. Callers can also call ``reset()`` explicitly.
+  changes. A next game with the SAME roster (a practice-tool restart, a
+  custom rematch) is caught by ``tick_from_snapshot``: a ``no_game``
+  snapshot drops the player state, and a game clock that goes back by more
+  than _CLOCK_BACKSTEP_S also clears the old game's wards from
+  ``ward_events``. A plain fetch failure keeps the state. Callers can also
+  call ``reset()`` explicitly.
 
 PUBLIC API:
   - tick(allplayers_now, ts=None, *, active_summoner=None) -> int
@@ -119,12 +128,15 @@ INTEGRATION:
 """
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
 from typing import Optional
 
 from core import ward_events
+
+_log = logging.getLogger("rc.ward_producer")
 
 # Riot item ids of placeable wards. NOT a frozenset - small and fixed.
 WARD_ITEM_IDS: dict[int, str] = {
@@ -140,6 +152,13 @@ _CONTROL_WARD_ID = 2055
 # (control wards stack to 2): a junk count of 10**6 dropping to 0 used to
 # make 10**6 record_ward calls in one tick, and a negative one a burst.
 _MAX_WARD_COUNT = 10
+
+# A game clock this far behind the last one is a new game. Our choice: wide
+# enough that a late or repeated relay snapshot is not one.
+_CLOCK_BACKSTEP_S = 5.0
+
+# Where a Live Client player carries its name, most specific first.
+_NAME_KEYS = ("riotId", "summonerName", "riotIdGameName")
 
 # Lane mapping from Live Client ``position`` strings.
 _POSITION_TO_LANE: dict[str, str] = {
@@ -157,6 +176,8 @@ _state: dict[tuple[str, str], dict[int, tuple[int, bool]]] = {}
 # _signature is the sorted tuple of summoner names from the last tick;
 # used to auto-reset on game shape change.
 _signature: Optional[tuple[str, ...]] = None
+# {"game_time": s} of the newest snapshot that carried a usable clock.
+_clock: dict[str, float] = {}
 
 
 def _player_signature(allplayers: list) -> tuple[str, ...]:
@@ -265,6 +286,36 @@ def _player_key(player: dict) -> Optional[tuple[str, str]]:
     return name, team if isinstance(team, str) else ""
 
 
+def _same_player(a: str, b: str) -> bool:
+    """Whether two unequal names agree but for a ``#TAG`` only one side has."""
+    name_a, _, tag_a = a.partition("#")
+    name_b, _, tag_b = b.partition("#")
+    return bool(name_a) and name_a == name_b and not (tag_a and tag_b)
+
+
+def _find_active_team(allplayers: list, active_summoner: object) -> Optional[str]:
+    """Return the team of the player named ``active_summoner``, else None.
+
+    An exact name match beats a tag-insensitive one; a name matching players
+    on more than one team is ambiguous and resolves nothing.
+    """
+    if not isinstance(active_summoner, str) or not active_summoner:
+        return None
+    exact: set[str] = set()
+    loose: set[str] = set()
+    for p in allplayers:
+        team = p.get("team") if isinstance(p, dict) else None
+        if not isinstance(team, str) or not team:
+            continue
+        names = [n for n in map(p.get, _NAME_KEYS) if isinstance(n, str)]
+        if active_summoner in names:
+            exact.add(team)
+        elif any(_same_player(active_summoner, n) for n in names):
+            loose.add(team)
+    teams = exact or loose
+    return next(iter(teams)) if len(teams) == 1 else None
+
+
 def _resolve_side(player: dict, active_summoner: Optional[str],
                   active_team: Optional[str]) -> str:
     """Resolve ally / enemy for ``player``.
@@ -356,14 +407,7 @@ def tick(allplayers_now: list, ts: Optional[float] = None,
         _signature = sig_now
 
         # Resolve operator's team if we can.
-        active_team: Optional[str] = None
-        if active_summoner:
-            for p in allplayers_now:
-                if isinstance(p, dict) and p.get("summonerName") == active_summoner:
-                    t = p.get("team")
-                    if isinstance(t, str):
-                        active_team = t
-                    break
+        active_team = _find_active_team(allplayers_now, active_summoner)
 
         first_tick = not _state
 
@@ -382,11 +426,11 @@ def tick(allplayers_now: list, ts: Optional[float] = None,
                 _state.pop(key, None)  # ambiguous: re-baseline when unique
 
         for key, player in players:
-            if seen[key] > 1:
-                continue
+            items = player.get("items")
+            if seen[key] > 1 or not isinstance(items, list):
+                continue  # ambiguous, or unknown: the previous state stands
             prev_inv = _state.get(key, {})
-            curr_inv = _extract_ward_inventory(player.get("items") or [],
-                                               prev_inv)
+            curr_inv = _extract_ward_inventory(items, prev_inv)
 
             if not first_tick:
                 events = _detect_placements(prev_inv, curr_inv)
@@ -408,6 +452,30 @@ def reset() -> None:
     with _state_lock:
         _state = {}
         _signature = None
+        _clock.clear()
+
+
+def _note_game_boundary(snap: object, data: object) -> None:
+    """Drop the old game's state when ``snap`` shows that game is over.
+
+    ``no_game`` drops the player state only: it can be a relay blip, so the
+    recorded wards stay until a clock step back proves a new game.
+    """
+    if getattr(snap, "no_game", False) is True:
+        with _state_lock:
+            _state.clear()
+        return
+    game = data.get("gameData") if isinstance(data, dict) else None
+    now = _usable_ts(game.get("gameTime")) if isinstance(game, dict) else None
+    if now is None or now < 0:
+        return
+    with _state_lock:
+        new_game = now < _clock.get("game_time", 0.0) - _CLOCK_BACKSTEP_S
+        _clock["game_time"] = now
+        if new_game:
+            _state.clear()
+    if new_game:
+        ward_events.reset()
 
 
 def snapshot_size() -> int:
@@ -421,11 +489,13 @@ def tick_from_snapshot(snap: object) -> int:
 
     Pulls ``allPlayers`` and the active summoner from a Snapshot's
     ``data`` dict (the parsed /allgamedata payload) and calls ``tick``.
-    Fail-soft - any missing field returns 0 with no state change.
+    Fail-soft - any missing field returns 0. A snapshot that ends the old
+    game (see _note_game_boundary) drops that game's state first.
 
     Returns the number of placements recorded on this tick.
     """
     data = getattr(snap, "data", None)
+    _note_game_boundary(snap, data)
     if not isinstance(data, dict):
         return 0
     allplayers = data.get("allPlayers")
@@ -434,9 +504,8 @@ def tick_from_snapshot(snap: object) -> int:
     active = None
     ap = data.get("activePlayer")
     if isinstance(ap, dict):
-        nm = ap.get("summonerName")
-        if isinstance(nm, str) and nm:
-            active = nm
+        active = next((n for n in map(ap.get, _NAME_KEYS)
+                       if _find_active_team(allplayers, n)), None)
     ts = getattr(snap, "ts", None) or None
     return tick(allplayers, ts=ts, active_summoner=active)
 
@@ -448,7 +517,8 @@ def install_liveclient_listener() -> bool:
     """Idempotent: register tick_from_snapshot on liveclient_cache.
 
     Returns True on first install, False if already installed (or if
-    liveclient_cache could not be imported for any reason - fail-soft).
+    liveclient_cache could not be imported for any reason - fail-soft,
+    warned here because main.py does not read the return value).
     """
     global _LISTENER_INSTALLED
     if _LISTENER_INSTALLED:
@@ -458,5 +528,7 @@ def install_liveclient_listener() -> bool:
         liveclient_cache.add_listener(tick_from_snapshot)
         _LISTENER_INSTALLED = True
         return True
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ward_producer listener not installed, so no wards will "
+                     "be recorded: %s", type(exc).__name__)
         return False

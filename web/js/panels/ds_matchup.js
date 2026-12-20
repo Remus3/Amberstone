@@ -81,6 +81,8 @@ const _DSM_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 // remembered per pairing for _DSM_FAIL_TTL_MS and keeps any last good answer
 // of the same pairing, and only the request the in-flight slot still names
 // may settle it. Same timings as the S144-U-436 / 437 / 439 DS cards.
+// S144-T-2985: a JSON object that is not an answer (_isAnswer) is a failure
+// too, and a stamp after now is not trusted (_within).
 const _DSM_FAIL_TTL_MS = 30 * 1000;
 const _DSM_TIMEOUT_MS = 15 * 1000;
 
@@ -413,6 +415,22 @@ function _severity(payload) {
   return _severityOfView(dsMatchupView(payload));
 }
 
+// S144-T-2985: is a stamp less than ttl old? No stamp is not, and neither is
+// one after now: the wall clock stepped back, and trusting it would hold the
+// pairing until the clock caught up.
+function _within(stamp, ttl) {
+  const age = Date.now() - stamp;      // NaN when never stamped
+  return age >= 0 && age < ttl;
+}
+
+// S144-T-2985: a body the route means (routes_ds_matchup.py _compute): a
+// reading the card can paint, or the engine's no_matchup verdict. Any other
+// 200 is a failure: cached, it would blank a good pairing for _DSM_TTL_MS.
+function _isAnswer(data) {
+  return dsMatchupView(data) !== null
+    || (_isRow(data) && data.ok === false && data.reason === "no_matchup");
+}
+
 // Fetch + memoize. Returns nothing - caller re-renders on next tick when the
 // cache lands. ``onLand`` is an optional re-render callback, fired only when
 // an answer lands: a failed pairing paints exactly what a pending one paints
@@ -421,13 +439,9 @@ function _severity(payload) {
 export function fetchDsMatchup(champA, champB, mode, onLand) {
   if (!champA || !champB) return;
   const key = _cacheKey(champA, champB, mode);
-  const now = Date.now();
-  const fresh = _DSM_CACHE[key] && _DSM_TS[key]
-                && (now - _DSM_TS[key]) < _DSM_TTL_MS;
-  const failedAt = _DSM_FAIL[key];
-  const backingOff = typeof failedAt === "number"
-                     && (now - failedAt) < _DSM_FAIL_TTL_MS;
-  if (fresh || backingOff || _DSM_INFLIGHT[key]) return;
+  if (_within(_DSM_TS[key], _DSM_TTL_MS)
+      || _within(_DSM_FAIL[key], _DSM_FAIL_TTL_MS)
+      || _DSM_INFLIGHT[key]) return;
   const ctl = (typeof AbortController === "function")
     ? new AbortController() : null;
   const req = { timer: null };
@@ -440,7 +454,7 @@ export function fetchDsMatchup(champA, champB, mode, onLand) {
       clearTimeout(req.timer);
       req.timer = null;
     }
-    if (data && typeof data === "object" && !Array.isArray(data)) {
+    if (_isAnswer(data)) {
       _DSM_CACHE[key] = data;
       _DSM_TS[key] = Date.now();
       delete _DSM_FAIL[key];

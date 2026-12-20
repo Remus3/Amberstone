@@ -46,7 +46,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # (rule, repo-relative file) -> exact production finding count.
 _CENSUS = {
     ("ANN002", "coaches/adaptation_hint_digest.py"): 1,
-    ("ANN002", "core/aftergame_summary.py"): 3,
     ("ANN002", "core/aram_deterministic_coach.py"): 1,
     ("ANN002", "core/aram_fight_risk.py"): 1,
     ("ANN002", "core/arena_deterministic_coach.py"): 1,
@@ -87,7 +86,6 @@ _CENSUS = {
     ("ANN003", "agents/daemon_slayer/rune_procs.py"): 17,
     ("ANN003", "agents/daemon_slayer/summoners.py"): 6,
     ("ANN003", "coaches/adaptation_hint_digest.py"): 1,
-    ("ANN003", "core/aftergame_summary.py"): 3,
     ("ANN003", "core/branch_review.py"): 1,
     ("ANN003", "core/hot_reload.py"): 1,
     ("ANN003", "core/log_setup.py"): 1,
@@ -199,10 +197,10 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 129
-    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN002") == 53
-    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN003") == 76
-    assert len({rel for _, rel in _CENSUS}) == 64
+    assert sum(_CENSUS.values()) == 123
+    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN002") == 50
+    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN003") == 73
+    assert len({rel for _, rel in _CENSUS}) == 63
 
 
 def test_every_site_is_an_unannotated_star_parameter():
@@ -221,15 +219,15 @@ def test_every_site_is_an_unannotated_star_parameter():
         per_def[(rel, fn.lineno)] += 1
         private += arg.arg.startswith("_")
         checked += 1
-    assert checked == 129
-    assert len(per_def) == 111
-    assert Counter(per_def.values()) == {1: 93, 2: 18}, "the one-or-both star parameters split moved"
-    assert dict(where) == {"Module": 61, "ClassDef": 34, "FunctionDef": 24, "ExceptHandler": 8, "Try": 2}, (
+    assert checked == 123
+    assert len(per_def) == 108
+    assert Counter(per_def.values()) == {1: 93, 2: 15}, "the one-or-both star parameters split moved"
+    assert dict(where) == {"Module": 61, "ClassDef": 34, "FunctionDef": 24, "ExceptHandler": 2, "Try": 2}, (
         f"the def placement split moved: {dict(where)}"
     )
     assert private == 34
     assert names[("ANN002", "args")] == 38
-    assert names[("ANN003", "kwargs")] + names[("ANN003", "kw")] + names[("ANN003", "_kw")] == 58
+    assert names[("ANN003", "kwargs")] + names[("ANN003", "kw")] + names[("ANN003", "_kw")] == 55
 
 
 def test_probe_is_live():

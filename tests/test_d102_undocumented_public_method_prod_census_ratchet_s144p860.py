@@ -197,7 +197,7 @@ _CENSUS = {
     'tft/rounds/store.py': 4,
     'tft/sources/eog_file.py': 3,
     'tft/sources/tft_log.py': 1,
-    'tft/tft_coach_engine.py': 3,
+    'tft/tft_coach_engine.py': 2,
     'tft/tft_live_analysis.py': 5,
     'tft/tft_ocr_reader.py': 1,
     'tft/tft_prompt.py': 1,
@@ -224,13 +224,13 @@ _CENSUS = {
     'tools/replay_matchup_validate.py': 3,
     'tools/replay_pickban_validate.py': 3,
     'tools/replay_session.py': 3,
-    'tools/rewrite_sha_citations.py': 1,
     'tools/rofl_archiver.py': 3,
     'tools/sibling_name_sweep.py': 1,
 }
 
-_TOTAL = 536
-_FILES = 167
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_TOTAL = 534
+_FILES = 166
 _TOP_DIRS = {
     'agents': 122,
     'app': 8,
@@ -244,12 +244,12 @@ _TOP_DIRS = {
     'modules': 3,
     'ops': 81,
     'scripts': 1,
-    'tft': 59,
-    'tools': 60,
+    'tft': 58,
+    'tools': 59,
 }
 _SPLITS = {
-    "name_token": 536, "method": 536, "async": 9, "decorated": 93, "property": 71, "static_or_class": 22,
-    "dunder": 2, "yield": 0, "annotated_return": 491,
+    "name_token": 534, "method": 534, "async": 9, "decorated": 92, "property": 71, "static_or_class": 21,
+    "dunder": 2, "yield": 0, "annotated_return": 489,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.

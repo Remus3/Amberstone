@@ -19,7 +19,8 @@
 // champion name (p.champion, e.g. "Tahm Kench"), not a numeric LCU id,
 // so canonicalization goes display name -> DDragon slug ("TahmKench")
 // against the CHAMPS.byId slug set with the same lowercase + strip
-// normalization active_match.js uses for _SPK_NAME_TO_KEY. Mode is the
+// normalization active_match.js uses for _SPK_NAME_TO_KEY, then through the
+// shared alias map for a name that is not its slug ("Wukong"). Mode is the
 // lowercase rc mode string (ctx.mode), not a queue id.
 //
 // Discipline: pure ESM, ASCII only, GPU-light (no canvas, no
@@ -31,10 +32,10 @@ import {
   fetchDsKnobs, getCachedDsKnobs, knobRowParts, knobRowsSig, markKnobRowsList,
   dsKnobsFailed, knobRowsState, KNOB_EMPTY_LINES,
 } from './ds_knobs.js';
-import { CHAMPS, _resolveItemId } from '../lib/items_index.js';
+import { CHAMPS, _resolveChampId, _resolveItemId } from '../lib/items_index.js';
 import {
   readOverlaySettings, writeOverlaySettings, hydrateOverlaySettings, sendOverlayAction,
-  writeBenchmarkRankTier, writeRoleOverride,
+  writeBenchmarkRankTier, writeRoleOverride, PGR_RANK_KEY,
 } from '../lib/overlay_settings.js';
 import { clearItemOverrides } from '../lib/item_overrides.js';
 
@@ -117,7 +118,11 @@ function _canonicalChamp(displayName) {
     _OVDS_SLUGS.version = CHAMPS.version;
     _OVDS_SLUGS.ready = true;
   }
-  return _OVDS_SLUGS.map[_norm(displayName)] || "";
+  // S144-T-2989: "Wukong", "Nunu & Willump" and "Renata Glasc" are not their
+  // slugs (MonkeyKing, Nunu, Renata), so those players got no fight model.
+  // Not memoized: the alias map may land after the champion index.
+  return _OVDS_SLUGS.map[_norm(displayName)]
+    || _resolveChampId(displayName) || "";
 }
 
 function _clampLevel(raw) {
@@ -161,11 +166,6 @@ function _signature(payload, knobs, failed) {
   // S144-U-414: rows keyed on what they paint and speak (shared with the
   // dashboard card), not on item_id plus the rounded gain alone.
   return head + "#" + knobRowsSig(payload.rows);
-}
-
-function _goldLabel(g) {
-  const n = +g || 0;
-  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
 // HTML-escape free-form strings (item names) before innerHTML. Mirrors the
@@ -218,11 +218,20 @@ function _rowsHtml(payload) {
   }).join("");
 }
 
-function _stripHtml(knobs, resolved) {
-  // Override shown as the value; resolved auto value as the placeholder
-  // so an untouched field reads "auto 80" (mirrors ds_knobs.js).
-  const ra = resolved && resolved.target_armor != null ? ` ${resolved.target_armor}` : "";
-  const rm = resolved && resolved.target_mr != null ? ` ${resolved.target_mr}` : "";
+// S144-T-2989: the "auto 80" placeholder of one resist field, or null when
+// there is no auto value to show: the knob is overridden (the route then
+// answers with the override itself) or the resolved value is not a number.
+// Only a finite number is ever written.
+function _autoText(override, resolved) {
+  if (override !== null) return null;
+  if (typeof resolved !== "number" && typeof resolved !== "string") return null;
+  const n = _numOrNull(resolved);
+  return n === null ? null : `auto ${n}`;
+}
+
+function _stripHtml(knobs) {
+  // Override shown as the value; _refreshPlaceholders then fills the resolved
+  // auto value in, so an untouched field reads "auto 80".
   const av = knobs.armor === null ? "" : knobs.armor;
   const mv = knobs.mr === null ? "" : knobs.mr;
   const bv = knobs.budget === null ? "" : knobs.budget;
@@ -235,10 +244,10 @@ function _stripHtml(knobs, resolved) {
     `<div class="ovds-strip" role="group" aria-label="Fight model">`
     + `<label class="ovds-knob"><span>Enemy armor</span>`
     + `<input type="number" id="ovds-armor" min="0" max="500" step="5"`
-    + ` value="${av}" placeholder="auto${ra}" aria-label="Enemy armor"></label>`
+    + ` value="${av}" placeholder="auto" aria-label="Enemy armor"></label>`
     + `<label class="ovds-knob"><span>Enemy MR</span>`
     + `<input type="number" id="ovds-mr" min="0" max="500" step="5"`
-    + ` value="${mv}" placeholder="auto${rm}" aria-label="Enemy MR"></label>`
+    + ` value="${mv}" placeholder="auto" aria-label="Enemy MR"></label>`
     + `<label class="ovds-knob"><span>Gold cap</span>`
     + `<input type="number" id="ovds-budget" min="0" max="20000" step="250"`
     + ` value="${bv}" placeholder="none" aria-label="Gold cap"></label>`
@@ -253,12 +262,10 @@ function _stripHtml(knobs, resolved) {
 function _refreshPlaceholders(body, resolved, knobs) {
   const a = body.querySelector("#ovds-armor");
   const m = body.querySelector("#ovds-mr");
-  if (a && knobs.armor === null && resolved.target_armor != null) {
-    a.placeholder = `auto ${resolved.target_armor}`;
-  }
-  if (m && knobs.mr === null && resolved.target_mr != null) {
-    m.placeholder = `auto ${resolved.target_mr}`;
-  }
+  const armor = _autoText(knobs.armor, resolved.target_armor);
+  const mr = _autoText(knobs.mr, resolved.target_mr);
+  if (a && armor !== null && a.placeholder !== armor) a.placeholder = armor;
+  if (m && mr !== null && m.placeholder !== mr) m.placeholder = mr;
 }
 
 function _wireInputs(body, champ) {
@@ -526,6 +533,23 @@ function _wireSettings(body) {
   }
 }
 
+// S144-T-2989: the rank tier is shared with the Post Game Review page and the
+// desktop Settings row, which run in another window of the origin. The stats
+// panel follows their pick through the native storage event; this select kept
+// the old tier. Bound once per page; it reads the pane on screen at the time.
+let _ovdsStorageBound = false;
+function _bindSharedRank() {
+  if (_ovdsStorageBound || typeof window === "undefined"
+      || typeof window.addEventListener !== "function") return;
+  _ovdsStorageBound = true;
+  window.addEventListener("storage", (e) => {
+    // A null key is localStorage.clear().
+    if (!e || (e.key !== null && e.key !== PGR_RANK_KEY)) return;
+    const body = document.getElementById("ovds-body");
+    if (body) _applySettingsToDom(body, readOverlaySettings());
+  });
+}
+
 // Build the pane scaffold once: the settings strip + an empty knob-strip wrap.
 // data-ovds-init guards the 1Hz tick from re-mounting (stacking settings
 // handlers + wiping the knob strip).
@@ -535,6 +559,7 @@ function _ensureScaffold(body) {
   body.setAttribute("data-ovds-init", "1");
   body.removeAttribute("data-ovds-champ"); // knob strip is (re)built below
   _wireSettings(body);
+  _bindSharedRank();
   _applySettingsToDom(body, readOverlaySettings());
   _markActivePanelset(body, _currentPanelset()); // RC2 4.4: reflect the live set
   // Hydrate from the rc-shell config (authoritative across launches), then
@@ -602,12 +627,15 @@ export function renderOverlayDsControls(p, ctx) {
   // every tick would stack input handlers. It mounts into #ovds-knobwrap so the
   // settings strip above it survives a champion change.
   if (body.getAttribute("data-ovds-champ") !== champ && knobwrap) {
-    const resolved = payload && payload.knobs ? payload.knobs : null;
-    knobwrap.innerHTML = _stripHtml(knobs, resolved);
+    knobwrap.innerHTML = _stripHtml(knobs);
     body.setAttribute("data-ovds-champ", champ);
     _wireInputs(body, champ);
     _ovdsSig = null;  // force first rows paint for this champion
   }
+
+  // Before the rows gate: two answers can paint the same rows and still
+  // resolve different resists (S144-T-2989).
+  if (payload && payload.knobs) _refreshPlaceholders(body, payload.knobs, knobs);
 
   const sig = _signature(payload, knobs, failed);
   if (_ovdsSig === sig) return;
@@ -628,7 +656,6 @@ export function renderOverlayDsControls(p, ctx) {
     }
     markKnobRowsList(rowsEl, !!rowsEl.querySelector(".ovds-row"));
   }
-  if (payload && payload.knobs) _refreshPlaceholders(body, payload.knobs, knobs);
 }
 
 // Reset helper for tests (knob overrides + slug memo + sig + timer).
@@ -651,6 +678,5 @@ export const __test = {
   _norm,
   _numOrNull,
   _clampLevel,
-  _goldLabel,
   _itemIds,
 };

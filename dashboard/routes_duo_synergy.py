@@ -76,6 +76,10 @@ Cell shape:
 
 Cache: 5s TTL keyed on the full query tuple, timed on the monotonic
 clock (a wall clock stepped back must not extend it).
+
+One reply per request, sent with no lock held (S144-T-3164): a slow client
+cannot block another one, and a client that left mid-reply is logged at
+DEBUG, never answered twice or logged as a route fault (S144-T-3222).
 """
 from __future__ import annotations
 
@@ -89,6 +93,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from core import smoothed_rates_101qq as _ssq
+from core.failed_load_gate import FailedLoadGate
 from core.log_scrub import scrub_log
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
@@ -130,39 +135,70 @@ def _cache_put(key: tuple, now: float, payload: dict) -> None:
             for k, _ in victims:
                 _CACHE.pop(k, None)
 
+
+def _cache_get(key: tuple, now: float) -> dict | None:
+    """Return a copy of the live entry for ``key``, or None."""
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit is None or not 0.0 <= (now - hit[0]) < _CACHE_TTL_S:
+            return None
+        return dict(hit[1])
+
+
 # Laning tips file (operator-tunable).
 _TIPS_PATH = Path(__file__).resolve().parent.parent / "data" / "laning_tips_duo.json"
 _TIPS_CACHE: dict | None = None
 _TIPS_LOCK = threading.RLock()
+# S144-T-3223: backs off a failing read; a failure is never cached.
+_TIPS_GATE = FailedLoadGate()
+# UnicodeDecodeError (RM-291A) and JSONDecodeError are both ValueErrors.
+_TIPS_ERRORS = (OSError, ValueError, TypeError, RecursionError)
+
+
+def _read_tips() -> dict:
+    """Read and clean the tips file; any failure is one of ``_TIPS_ERRORS``.
+
+    Raises:
+        TypeError: the file holds JSON that is not an object.
+
+    """
+    raw = json.loads(_TIPS_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError(type(raw).__name__)
+    default = raw.get("default")
+    pairs = raw.get("pairs")
+    return {
+        "default": default if isinstance(default, str) else "",
+        "pairs": {k: v for k, v in pairs.items() if isinstance(v, str)}
+                 if isinstance(pairs, dict) else {},
+    }
 
 
 def _load_tips() -> dict:
     """Lazy-load + cache the laning tips JSON. Returns
     {default: str, pairs: {key: str}}. Empty defaults on missing/garbage.
 
-    Read once per process: an edit to the file takes effect on the next
-    RC restart. A non-string "default" reads as no default (it used to be
-    rendered with str(), so a list showed as "['x', 1]"); a non-string
-    pair value is dropped."""
+    A good read is kept for the process: an edit to the file takes effect on
+    the next RC restart. A failed read is logged once per streak and tried
+    again after the gate's backoff (S144-T-3223: it used to be kept, unlogged,
+    as "no tips" until a restart). A non-string "default" reads as no default
+    and a non-string pair value is dropped."""
     global _TIPS_CACHE
     with _TIPS_LOCK:
         if _TIPS_CACHE is not None:
             return _TIPS_CACHE
-        out = {"default": "", "pairs": {}}
-        try:
-            raw = json.loads(_TIPS_PATH.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                default = raw.get("default")
-                out["default"] = default if isinstance(default, str) else ""
-                pairs = raw.get("pairs")
-                if isinstance(pairs, dict):
-                    out["pairs"] = {str(k): str(v) for k, v in pairs.items()
-                                    if isinstance(v, str)}
-        # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            pass
-        _TIPS_CACHE = out
-        return out
+        if _TIPS_GATE.should_attempt():
+            try:
+                _TIPS_CACHE = _read_tips()
+            except _TIPS_ERRORS as exc:
+                if _TIPS_GATE.record_failure():
+                    # The type only: an OSError's text carries the path.
+                    log.warning("api/duo-synergy: laning tips unreadable: %s",
+                                type(exc).__name__)
+            else:
+                _TIPS_GATE.record_success()
+                return _TIPS_CACHE
+        return {"default": "", "pairs": {}}
 
 
 def _reset_caches() -> None:
@@ -172,6 +208,7 @@ def _reset_caches() -> None:
         _CACHE.clear()
     with _TIPS_LOCK:
         _TIPS_CACHE = None
+        _TIPS_GATE.reset()
 
 
 def _qs_str(qs: dict, key: str, default: str = "") -> str:
@@ -318,15 +355,29 @@ def _duo_to_cell(rec, *, partner_side: str) -> dict:
     }
 
 
+def _tip_key(key: str) -> str:
+    """Fold a "bot:sup" key to lower-case letters, digits and the colon.
+
+    "Senna:Tahm Kench" and "senna:TahmKench" are one pair.
+    """
+    return "".join(c for c in key if c.isalnum() or c == ":").lower()
+
+
 def _laning_tips_for(bot: str, sup: str) -> str | None:
     """Lookup hardcoded tips for a bot+sup pair. Falls through to the
-    'default' field if the specific pair isn't mapped."""
+    'default' field if the specific pair isn't mapped.
+
+    An exact key wins; else the spelling is ignored (S144-T-3224), because a
+    pair outside the seed is looked up by the caller's own spelling.
+    """
     tips = _load_tips()
     key = f"{bot}:{sup}"
     specific = tips["pairs"].get(key)
-    if specific:
-        return specific
-    return tips["default"] or None
+    if not specific:
+        wanted = _tip_key(key)
+        specific = next((text for name, text in tips["pairs"].items()
+                         if text and _tip_key(name) == wanted), None)
+    return specific or tips["default"] or None
 
 
 def _health_block() -> dict:
@@ -446,53 +497,52 @@ def _build_payload(my_role: str, bot_lock: str, bot_hover: str,
     }
 
 
+def _reply(h: object, status: int, body: bytes) -> None:
+    """Send the one reply of a request.
+
+    An ``OSError`` here is a client that left; a second reply cannot reach it
+    either, so it is logged at DEBUG and dropped (S144-T-3222).
+    """
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("api/duo-synergy: client gone: %s", type(exc).__name__)
+
+
+def _answer(args: tuple, t0: float) -> bytes:
+    """Return the 200 body for checked ``_build_payload`` args, cached or built."""
+    now = time.monotonic()
+    payload = _cache_get(args, now)
+    cached = payload is not None
+    if payload is None:
+        payload = _build_payload(*args)
+        # allow_nan=False: a non-finite number the cell helpers did not see
+        # raises here and becomes the route's fixed 500 (and is not cached),
+        # instead of a 200 whose bare NaN token the browser rejects.
+        json.dumps(payload, allow_nan=False)
+        _cache_put(args, now, dict(payload))
+    payload["cached"] = cached
+    payload["elapsed_ms"] = _elapsed_ms(t0)
+    return json.dumps(payload, allow_nan=False).encode("utf-8")
+
+
 def _serve_duo_synergy(h) -> None:
     """GET /api/duo-synergy - route entry point."""
     # Monotonic clocks: a wall clock stepped back used to keep a cached grid
     # alive for the whole step and could report a negative elapsed_ms.
     t0 = time.perf_counter()
+    status = 200
     try:
         qs = parse_qs(urlparse(h.path).query or "")
         my_role = _qs_str(qs, "my_role", "bot").lower()
         if my_role not in ("bot", "sup"):
             my_role = "bot"
-        try:
-            bot_lock, bot_hover, sup_lock, sup_hover = (
-                _qs_champ(qs, key) for key in _CHAMP_PARAMS)
-            top_n = _qs_top_n(qs)
-        except _BadQueryError as bad:
-            # A fixed code, never the value; nothing cached, seed untouched.
-            h._send(400, json.dumps({"ok": False, "error": bad.code})
-                    .encode("utf-8"), "application/json")
-            return
-
-        cache_key = (my_role, bot_lock, bot_hover, sup_lock, sup_hover, top_n)
-        now = time.monotonic()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(cache_key)
-            if cached and 0.0 <= (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = _elapsed_ms(t0)
-                h._send(200, json.dumps(payload, allow_nan=False)
-                        .encode("utf-8"), "application/json")
-                return
-
-        payload = _build_payload(my_role, bot_lock, bot_hover, sup_lock,
-                                 sup_hover, top_n)
-        payload["cached"] = False
-        payload["elapsed_ms"] = _elapsed_ms(t0)
-        # allow_nan=False: a non-finite number the cell helpers did not see
-        # raises here and becomes the fixed 500 below (and is not cached),
-        # instead of a 200 whose bare NaN token the browser rejects.
-        body = json.dumps(payload, allow_nan=False).encode("utf-8")
-
-        cacheable = dict(payload)
-        cacheable.pop("cached", None)
-        cacheable.pop("elapsed_ms", None)
-        _cache_put(cache_key, now, cacheable)
-
-        h._send(200, body, "application/json")
+        champs = [_qs_champ(qs, key) for key in _CHAMP_PARAMS]
+        body = _answer((my_role, *champs, _qs_top_n(qs)), t0)
+    except _BadQueryError as bad:
+        # A fixed code, never the value; nothing cached, seed untouched.
+        status = 400
+        body = json.dumps({"ok": False, "error": bad.code}).encode("utf-8")
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed body; send_error logs the cause once, scrubbed,
         # with its type name and the traceback.
@@ -500,6 +550,8 @@ def _serve_duo_synergy(h) -> None:
             send_error(h, exc, fields={"ok": False}, log_traceback=True)
         except Exception:  # noqa: BLE001
             pass
+        return
+    _reply(h, status, body)
 
 
 def _elapsed_ms(t0: float) -> int:

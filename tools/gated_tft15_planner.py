@@ -32,7 +32,8 @@ PREDICATES (stated in docs/LIVE_GAME_GATED_SYNC.md TFT-15 before any game):
           judged). FAIL iff H1 does not parse it, a slot is unknown, the
           round trip differs, or the units differ. No ``--expect`` = INCOMPLETE.
   diff    INCOMPLETE unless both snapshots read a recognised planner shape
-          holding at least one team, both were taken ``InProgress``, and (for
+          holding at least one team (a file that cannot be read is named,
+          with exit 1), both were taken ``InProgress``, and (for
           game-to-lcu) ``--edit-at`` is given. Then PROPAGATED_LOG iff the LCU
           planner changed between the snapshots and a signal line for
           ``--direction`` is stamped after the BEFORE snapshot and the edit
@@ -70,6 +71,8 @@ from typing import Any, Callable
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+from tools.hand_saved_text import read_hand_saved
 
 META_DIR = _ROOT / "data" / "meta"
 CONTEXT_EP = "/lol-tft-team-planner/v1/previous-context"
@@ -268,7 +271,7 @@ def scan_log_lines(lines, since: float | None = None) -> list[dict[str, Any]]:
             km = rx.match(tail)
             if km:
                 ts = _stamp_epoch(m)
-                if since is None or ts >= since:
+                if 0 <= ts < _EPOCH_MAX_S and (since is None or ts >= since):
                     ev = {"kind": kind, "ts": ts, "iso": _iso(ts)}
                     if kind == "set_loaded":
                         ev["set"] = km.group(1)
@@ -367,10 +370,35 @@ def diff(before: dict, after: dict, direction: str,
                     f"planner changed; no {sorted(signal)} line after BEFORE and the edit time")
 
 
+def _read_snapshot(path: Path) -> tuple[dict, str]:
+    """Return the saved snapshot, or an empty one and why it cannot be used."""
+    try:
+        snap = json.loads(read_hand_saved(path))
+    except (OSError, ValueError, RecursionError) as exc:
+        return {}, type(exc).__name__
+    return (snap, "") if isinstance(snap, dict) else ({}, "not a JSON object")
+
+
+def diff_files(before: Path, after: Path, direction: str, edit_at: float | None) -> dict[str, Any]:
+    """Run ``diff`` on two saved snapshots; an unreadable one is INCOMPLETE."""
+    (snap_b, bad_b), (snap_a, bad_a) = _read_snapshot(before), _read_snapshot(after)
+    bad = [f"{side} unreadable: {why}" for side, why in (("before", bad_b), ("after", bad_a)) if why]
+    if bad:
+        res = {"tool": "gated_tft15_planner", "mode": "diff", "read_at": _now_iso(),
+               "direction": direction}
+        return _verdict(res, "INCOMPLETE", "; ".join(bad))
+    return diff(snap_b, snap_a, direction, edit_at)
+
+
 # -- shared ----------------------------------------------------------------------
 
 _EXIT = {"PASS": 0, "PROPAGATED_LOG": 0, "SNAPSHOT": 0, "INCOMPLETE": 1, "NO_CHANGE": 1,
          "NO_LCU": 1, "FAIL": 2, "NO_LOG_SIGNAL": 2}
+
+
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
 
 
 def _verdict(res: dict, verdict: str, why: str) -> dict:
@@ -390,9 +418,14 @@ def _since(text: str | None) -> float | None:
     if not text:
         return None
     dt = datetime.fromisoformat(text)
-    if dt.tzinfo is None:
-        dt = dt.astimezone()
-    return dt.timestamp()
+    msg = "outside 1970-01-01 .. 3000-01-01"
+    try:
+        ts = (dt if dt.tzinfo else dt.astimezone()).timestamp()
+    except (OverflowError, OSError) as exc:  # Windows; main catches ValueError
+        raise ValueError(msg) from exc
+    if not 0 <= ts < _EPOCH_MAX_S:
+        raise ValueError(msg)
+    return ts
 
 
 def _print(res: dict, as_json: bool) -> None:
@@ -440,8 +473,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "snapshot":
         res = snapshot(None, a.log, since)
     else:
-        res = diff(json.loads(a.before.read_text(encoding="utf-8")),
-                   json.loads(a.after.read_text(encoding="utf-8")), a.direction, since)
+        res = diff_files(a.before, a.after, a.direction, since)
     _print(res, a.json)
     return _EXIT[res["verdict"]]
 

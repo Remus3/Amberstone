@@ -23,7 +23,12 @@ Rules:
 - the stored snapshot advances only after delivery is confirmed, so a failed
   delivery re-offers the same change next run (exit 1);
 - if the feed or the index cannot be fetched or parsed the run FAILS with exit
-  2 and writes nothing - it never passes quietly;
+  2 and writes nothing - it never passes quietly. The same holds for a newest
+  version that is not dotted digits (it is spliced into a CDN url and into the
+  state; S144-T-2854), for a feed whose newest version is OLDER than the
+  stored one (a stale CDN edge, never a "downgrade" fact; S144-T-2855), and
+  for a stored state that cannot be read or has the wrong shape (outcome
+  ``state-unreadable``; S144-T-2856);
 - a manual run is a DRY RUN unless ``--apply`` is given. The daily
   RC-UpstreamDriftCheck task runs it with apply via
   ``upstream_drift_check.py --spec-watch``.
@@ -37,6 +42,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,10 +58,20 @@ from lib.game_data.sources import DDRAGON_VERSIONS_URL, SourceParseError, parse_
 STATE_PATH = ROOT / "ops" / "runtime" / "spec_watch_state.json"
 EVENTS_PATH = ROOT / "ops" / "runtime" / "spec_watch_events.jsonl"
 _INDEX = "https://ddragon.leagueoflegends.com/cdn/{v}/data/en_US/{name}.json"
+# A patch version as Data Dragon publishes it ("16.19.1"). Anything else would be
+# spliced into the CDN url and the stored state (S144-T-2854).
+_VERSION_RE = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}")
 
 
 class SpecUnavailable(RuntimeError):
     """The upstream document could not be fetched or parsed."""
+
+
+def _version_key(version: object) -> tuple[int, ...] | None:
+    """Return the numeric ordering key of a dotted-digit version, else None."""
+    if not isinstance(version, str) or _VERSION_RE.fullmatch(version) is None:
+        return None
+    return tuple(int(part) for part in version.split("."))
 
 
 def _get_json(client: Any, url: str) -> Any:
@@ -65,8 +81,12 @@ def _get_json(client: Any, url: str) -> Any:
         raise SpecUnavailable(f"fetch failed: {url}: {exc.__class__.__name__}") from exc
     if getattr(resp, "status", 200) != 200:
         raise SpecUnavailable(f"HTTP {resp.status}: {url}")
+    body = getattr(resp, "body", None)
+    if not isinstance(body, (bytes, bytearray)):  # S144-T-2859: not a traceback
+        msg = f"body is not bytes ({type(body).__name__}): {url}"
+        raise SpecUnavailable(msg)
     try:
-        return json.loads(resp.body.decode("utf-8"))
+        return json.loads(bytes(body).decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise SpecUnavailable(f"not JSON: {url}") from exc
 
@@ -96,6 +116,9 @@ def take_snapshot(client: Any) -> dict:
         raise
     except Exception as exc:  # transport failure
         raise SpecUnavailable(f"fetch failed: {DDRAGON_VERSIONS_URL}: {exc.__class__.__name__}") from exc
+    if _version_key(version) is None:  # refuse before it reaches a url (S144-T-2854)
+        msg = f"newest version is not dotted digits: {version[:40]!r}"
+        raise SpecUnavailable(msg)
     snap: dict[str, Any] = {"version": version, "fields": {}}
     for kind, name in (("champion", "champion"), ("item", "item")):
         blob = _get_json(client, _INDEX.format(v=version, name=name))
@@ -136,7 +159,9 @@ def _tracked_markers(events_path: Path) -> set[str]:
     out: set[str] = set()
     if not events_path.is_file():
         return out
-    for line in events_path.read_text(encoding="utf-8").splitlines():
+    # A stray non-UTF-8 byte cannot carry a marker; it must not hide the others
+    # behind a UnicodeDecodeError traceback (S144-T-2857).
+    for line in events_path.read_bytes().decode("utf-8", errors="replace").splitlines():
         try:
             rec = json.loads(line)
         except ValueError:
@@ -144,6 +169,63 @@ def _tracked_markers(events_path: Path) -> set[str]:
         if isinstance(rec, dict) and isinstance(rec.get("marker"), str):
             out.add(rec["marker"])
     return out
+
+
+def _str_list(val: object) -> bool:
+    return isinstance(val, list) and all(isinstance(x, str) for x in val)
+
+
+def _snapshot_fault(snap: object) -> str | None:
+    """Name what is wrong with a stored snapshot, or None when its shape holds."""
+    # A snapshot may predate a key (items, fields, one kind in fields): that
+    # reads as empty, as diff_snapshots always did. A key that IS present must
+    # have the right type, so corruption fails loudly here, not deep in a diff.
+    if not isinstance(snap, dict):
+        return "snapshot is not an object"
+    if not isinstance(snap.get("version"), str):
+        return "snapshot version is not a string"
+    if not all(_str_list(snap[k]) for k in ("champions", "items") if k in snap):
+        return "snapshot champions / items is not a list of strings"
+    fields = snap.get("fields", {})
+    if not isinstance(fields, dict) or not all(_str_list(v) for v in fields.values()):
+        return "snapshot fields is not a map of string lists"
+    return None
+
+
+def _read_state(path: Path) -> tuple[dict, str | None]:
+    """Return (state, fault); an absent file is ``({}, None)``, a bad one has a fault (S144-T-2856)."""
+    if not path.is_file():
+        return {}, None
+    try:
+        state = json.loads(path.read_bytes().decode("ascii"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return {}, f"{path.name}: {exc.__class__.__name__}"
+    if not isinstance(state, dict):
+        fault: str | None = "not an object"
+    elif not isinstance(state.get("posted", {}), dict):
+        fault = "posted is not an object"
+    elif state.get("snapshot") is not None:
+        fault = _snapshot_fault(state["snapshot"])
+    else:
+        fault = None
+    return (state, None) if fault is None else ({}, f"{path.name}: {fault}")
+
+
+def _gather(client: object, state_path: Path) -> tuple[dict, dict, tuple[str, str] | None]:
+    """Return (snapshot, state, refusal); refusal is (outcome, detail) for an exit-2 run."""
+    try:
+        cur = take_snapshot(client)
+    except SpecUnavailable as exc:
+        return {}, {}, ("fetch-failed", str(exc))
+    state, fault = _read_state(state_path)
+    if fault is not None:
+        return cur, {}, ("state-unreadable", fault)
+    prev = state.get("snapshot")
+    old_key = _version_key(prev["version"]) if prev is not None else None
+    if old_key is not None and _version_key(cur["version"]) < old_key:
+        # S144-T-2855: a stale CDN edge, never posted as a "downgrade" fact.
+        return cur, {}, ("fetch-failed", f"feed version {cur['version']} is older than the stored {prev['version']}")
+    return cur, state, None
 
 
 def _write_state(path: Path, state: dict) -> None:
@@ -157,8 +239,15 @@ def _write_state(path: Path, state: dict) -> None:
 def append_event(events_path: Path, record: dict) -> dict:
     """Default delivery: one JSON line appended to the tracking feed."""
     events_path.parent.mkdir(parents=True, exist_ok=True)
-    with events_path.open("a", encoding="ascii", newline="\n") as fh:
-        fh.write(json.dumps(record, sort_keys=True) + "\n")
+    line = json.dumps(record, sort_keys=True) + "\n"
+    with events_path.open("a+b") as fh:
+        # A last line torn by a crash mid-append gets a line break first, so the
+        # new record is not glued onto the fragment and lost (S144-T-2858).
+        if fh.seek(0, 2) > 0:
+            fh.seek(-1, 2)
+            if fh.read(1) != b"\n":
+                line = "\n" + line
+        fh.write(line.encode("ascii"))
     return {"ok": True, "detail": str(events_path.name)}
 
 
@@ -171,21 +260,18 @@ def run(
     deliver: Optional[Callable[[dict], dict]] = None,
     now: Optional[str] = None,
 ) -> tuple[int, dict]:
-    """Returns (exit_code, summary). 0 ok, 1 delivery failed, 2 spec unavailable."""
+    """Returns (exit_code, summary). 0 ok, 1 delivery failed, 2 spec or state unreadable."""
     if client is None:
         from lib.game_data.fetch import live_client
 
         client = live_client()
     summary: dict[str, Any] = {"dry_run": not apply}
-    try:
-        cur = take_snapshot(client)
-    except SpecUnavailable as exc:
-        summary.update(outcome="fetch-failed", detail=str(exc))
+    cur, state, refusal = _gather(client, state_path)
+    if cur:
+        summary["version"] = cur["version"]
+    if refusal is not None:
+        summary.update(outcome=refusal[0], detail=refusal[1])
         return 2, summary
-    summary["version"] = cur["version"]
-    state: dict = {}
-    if state_path.is_file():
-        state = json.loads(state_path.read_text(encoding="ascii"))
     prev = state.get("snapshot")
     if prev is None:
         summary["outcome"] = "baseline"

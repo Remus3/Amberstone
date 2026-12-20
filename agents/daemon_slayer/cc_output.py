@@ -14,12 +14,11 @@ worth the same to a team fight. This module adds the missing schema: a
 hand-authored per-(champion, spell) CC-KIND registry plus a kind -> weight table
 that converts weighted CC-seconds into a single ``lockdown_score``.
 
-Purely ADDITIVE: a new standalone scorer and a new ``/cc-output`` route. It reads
-no existing scorer and is read by none, so every existing route is byte-identical
-(the opt-in is the new endpoint itself - inert until a caller invokes it, the
-section-5 "default inert" contract for a brand-new surface). Flipping it into a
-live coach surface (the auto-pairing consumer that credits a champion's lockdown
-into a team-fight verdict) is the separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/cc-output`` route
+that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``agents/daemon_slayer/boot_utility.py`` and
+``core/comp_coverage.py``. The ``boot_utility.py`` read sits behind its
+default-OFF seam.
 
 Schema (mirrors the AbilitySpellDps / CcSpellEntry surface):
   * ``CcOutputEntry`` - one registry row: spell_key, cc_kind, max-rank duration,

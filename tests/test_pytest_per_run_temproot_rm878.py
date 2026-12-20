@@ -41,6 +41,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from tests import _basetemp_guard as guard  # noqa: E402
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 
 CF = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
 INI = "[pytest]\ntmp_path_retention_policy = failed\ntmp_path_retention_count = 1\n"
@@ -134,22 +135,25 @@ def _hold_while(tmp_path: Path, probe: Path, env: dict, during, a_args=()):
                          env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, creationflags=CF)
     out = ""
+    # Both capped: together they stay under the suite's 300 s per-test limit,
+    # which kills the worker.
+    ready_s, exit_s = min(fleet_test_guard.budget(90), 120), min(fleet_test_guard.budget(120), 150)
     try:
-        deadline = time.time() + 90
+        deadline = time.time() + ready_s
         while not (sig / "ready").exists():
             if a.poll() is not None or time.time() > deadline:
                 break
             time.sleep(0.05)
         if not (sig / "ready").exists():
             (sig / "go").write_text("go", encoding="ascii")
-            out, _ = a.communicate(timeout=120)
+            out, _ = a.communicate(timeout=exit_s)
             pytest.fail("run A never reached its hold:\n" + out)
         a_bt = Path((sig / "ready").read_text(encoding="utf-8"))
         during(a_bt)
     finally:
         if a.returncode is None:
             (sig / "go").write_text("go", encoding="ascii")
-            out, _ = a.communicate(timeout=120)
+            out, _ = a.communicate(timeout=exit_s)
     return a.returncode, out, a_bt
 
 
@@ -340,9 +344,9 @@ def test_a_killed_runs_root_is_reaped_but_not_while_its_owner_lives(tmp_path):
         assert root.is_dir()
     finally:
         p.kill()
-        p.wait(timeout=30)
+        p.wait(timeout=fleet_test_guard.budget(30))
         p.stdout.close()
-    deadline = time.time() + 10
+    deadline = time.time() + fleet_test_guard.budget(10)
     removed = []
     while time.time() < deadline:
         removed = guard.sweep_dead_roots(base, keep_dead=0)

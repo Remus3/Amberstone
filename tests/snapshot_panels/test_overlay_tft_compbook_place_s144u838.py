@@ -27,9 +27,10 @@ WHAT IS MEASURED (headless Chromium, the painted widget), for five source
 mixes at both scales:
   - the card sample reads the exact full line, on one line, inside its row
     and its card;
-  - the planner clips neither way;
-  - the card is never taller than the OWN-HISTORY + INFERRED thin case (the
-    shape the slot fit of test_tft_overlay_active_match.py pins).
+  - the planner clips neither way. Since S144-U-1017 the Final line takes the
+    height a card has left, so every card may be as tall as the slot and this
+    is the height bound (it was "never taller than the OWN-HISTORY + INFERRED
+    thin case", a stand-in for the slot).
 NEGATIVE control: a sample with no average place paints "7 games" alone,
 never a dangling ", avg place" or a "-".
 """
@@ -53,9 +54,8 @@ _CASES = {
                     "455 games, avg place 4.1"),
 }
 _SCALES = ("1080p", "1440p")
-# Anchors: an empty table would make every check below vacuous, and the
-# height bound needs its reference case.
-assert len(_CASES) == 5 and "own_thin_inf" in _CASES and len(_SCALES) == 2
+# Anchor: an empty table would make every check below vacuous.
+assert len(_CASES) == 5 and len(_SCALES) == 2
 
 _READ = """(sel) => {
   const w = document.querySelector(sel);
@@ -69,7 +69,7 @@ _READ = """(sel) => {
     hidden: card.hidden,
     text: s.textContent,
     lines: new Set([...g.getClientRects()].map(q => Math.round(q.top))).size,
-    sample: box(s), row: box(id), card: box(card), cardH: r(card).height,
+    sample: box(s), row: box(id), card: box(card),
     clipX: w.scrollWidth - w.clientWidth, clipY: w.scrollHeight - w.clientHeight,
   };
 }"""
@@ -99,10 +99,8 @@ def _measure(pw_browser, mock_server, scale: str, book: dict) -> dict:
 
 @pytest.mark.parametrize("scale", _SCALES)
 def test_pick_card_says_games_and_average_place(scale, mock_server, pw_browser):
-    ref = _measure(pw_browser, mock_server, scale, _book("own_thin_inf"))
     for case, (_o, _l, _i, _s, want) in sorted(_CASES.items()):
-        m = ref if case == "own_thin_inf" else _measure(
-            pw_browser, mock_server, scale, _book(case))
+        m = _measure(pw_browser, mock_server, scale, _book(case))
         tag = f"[{scale} {case}]"
         assert m["text"] == want, f"{tag} the pick card says {m['text']!r}, not {want!r}"
         assert m["lines"] == 1, f"{tag} the sample breaks inside itself: {m}"
@@ -110,10 +108,6 @@ def test_pick_card_says_games_and_average_place(scale, mock_server, pw_browser):
             f"{tag} the sample is cut: sample {m['sample']} row {m['row']} card {m['card']}"
         )
         assert m["clipX"] <= 0 and m["clipY"] <= 0, f"{tag} the planner clips: {m}"
-        assert m["cardH"] <= ref["cardH"] + 0.5, (
-            f"{tag} the card is {m['cardH']:.1f}px, taller than the OWN-HISTORY + "
-            f"INFERRED case ({ref['cardH']:.1f}px) the slot fit pins"
-        )
 
 
 def test_no_average_place_paints_games_alone(mock_server, pw_browser):

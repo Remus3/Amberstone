@@ -98,11 +98,12 @@ _CENSUS = {
     "dashboard/routes_coach.py": 4,
     "dashboard/routes_diag.py": 1,
     "dashboard/routes_ds_shape.py": 1,
-    "dashboard/routes_loadout.py": 7,
+    "dashboard/routes_loadout.py": 6,
     "dashboard/routes_pickban.py": 1,
     "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_skins.py": 1,
     "dashboard/routes_sr_draft.py": 1,
+    "game_reader/snapshot_normalizer.py": 8,
     "item_advisor.py": 1,
     "lcu/lcu_client.py": 1,
     "lcu/lcu_postgame_collector.py": 1,
@@ -114,7 +115,7 @@ _CENSUS = {
     "ops/phase3_file_audit.py": 1,
     "performance_tracker.py": 1,
     "scripts/cache_ddragon_assets.py": 2,
-    "scripts/data_pipeline.py": 1,
+    "scripts/data_pipeline.py": 2,
     "scripts/probe_missing_codes.py": 4,
     "tft/assets/icon_cache.py": 2,
     "tft/cv/ocr_fields.py": 1,
@@ -270,8 +271,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 265
-    assert len(_CENSUS) == 114
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 273
+    assert len(_CENSUS) == 115
     assert max(_CENSUS.values()) == 33 and _CENSUS["web_dashboard.py"] == 33
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 56
     assert sum(v for rel, v in _CENSUS.items() if rel.startswith("tools/")) == 133
@@ -297,9 +299,9 @@ def test_every_site_is_a_private_name_or_private_module_import():
         external[is_external] += 1
         statements.add((rel, statement))
         assert is_external != (rel in _BARE_PRIVATE_MODULE_FILES), f"{rel}:{row} external-module wording moved"
-    assert dict(kinds) == {"alias": 187, "module": 78}
-    assert dict(scopes) == {"module": 180, "function": 85}
-    assert dict(external) == {True: 262, False: 3}
+    assert dict(kinds) == {"alias": 195, "module": 78}
+    assert dict(scopes) == {"module": 189, "function": 84}
+    assert dict(external) == {True: 270, False: 3}
     assert len(statements) == 168
 
 

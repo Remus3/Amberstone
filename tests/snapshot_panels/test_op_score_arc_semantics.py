@@ -36,6 +36,9 @@ from tests.snapshot_panels.conftest import _WS_STUB
 _FIXTURE = Path(__file__).resolve().parents[2] / "web/data/ui_mock/op_score.json"
 _VIEWPORTS = [(1920, 920), (923, 1280)]
 _IDS = [f"{w}x{h}" for w, h in _VIEWPORTS]
+# S144-U-953: the loading line wears .op-empty too (.op-empty.op-loading), so a
+# wait for the answered empty state names it apart from the loading one.
+_EMPTY = "#bi-opscore-mount .op-empty:not(.op-loading)"
 
 _READ = """() => {
   const host = document.getElementById('bi-opscore-mount');
@@ -202,9 +205,9 @@ def test_the_no_line_sentinel_is_spoken_not_available(mock_server, pw_browser,
     ctx, page, errors = _open(mock_server, pw_browser, body=_thin(),
                               width=width, height=height)
     try:
-        page.wait_for_selector("#bi-opscore-mount .op-empty", timeout=10_000)
+        page.wait_for_selector(_EMPTY, timeout=10_000)
         r = page.evaluate(_READ)
-        snap = page.locator("#bi-opscore-mount .op-empty").aria_snapshot()
+        snap = page.locator(_EMPTY).aria_snapshot()
     finally:
         page.close()
         ctx.close()
@@ -227,7 +230,7 @@ def test_the_empty_and_degraded_states_carry_no_hidden_text(mock_server, pw_brow
     body["n_games"] = 0
     ctx, page, errors = _open(mock_server, pw_browser, body=body)
     try:
-        page.wait_for_selector("#bi-opscore-mount .op-empty", timeout=10_000)
+        page.wait_for_selector(_EMPTY, timeout=10_000)
         r = page.evaluate(_READ)
     finally:
         page.close()

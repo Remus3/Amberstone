@@ -340,3 +340,121 @@ test("the About page carries a Manage ad privacy button for every user (no gate)
   assert.equal(/isCMPRequired|consentStatus/.test(about), false, "the button is not gated");
   assert.equal(src.includes('data-action="consent"'), false, "the old note toggle is gone");
 });
+
+// --- s144 true-audit (S144-T-2754..2756) -----------------------------------
+
+test("S144-T-2754: a non-boolean CMP answer is an error, never consent (no fail-open)", async () => {
+  // isCMPRequired / shouldShowCMPFirstLayer are documented Promise<boolean>.
+  // Anything else used to read as "not required" / "already answered" and
+  // allowed ads with no first layer.
+  const odd = [undefined, null, "true", "false", 1, 0, {}, { required: true }];
+  for (const v of odd) {
+    for (const o of [{ required: v, show: true }, { required: true, show: v }]) {
+      const api = fakeApi(o);
+      const logger = recLogger();
+      const res = await runLaunchConsentCheck(api, { logger });
+      assert.equal(res.status, CONSENT_STATUS.ERROR, JSON.stringify(o));
+      assert.equal(res.adsAllowed, false, JSON.stringify(o));
+      assert.equal(api.calls.includes("openCMPFirstLayerWindow"), false);
+      assert.equal(logger.lines.length, 1);
+      assert.match(logger.lines[0], /^warn: CMP launch check failed/);
+    }
+  }
+  // The real booleans still take their documented branches.
+  assert.equal((await runLaunchConsentCheck(fakeApi({ required: false }))).status, CONSENT_STATUS.NOT_REQUIRED);
+  assert.equal(
+    (await runLaunchConsentCheck(fakeApi({ required: true, show: false }))).status,
+    CONSENT_STATUS.ALREADY_ANSWERED,
+  );
+});
+
+test("S144-T-2755: the check and Manage never throw on an unprintable error, a throwing logger or null opts", async () => {
+  const unprintable = Object.create(null); // String(x) throws TypeError
+  const throwing = {
+    info() {
+      throw new Error("log sink down");
+    },
+    warn() {
+      throw new Error("log sink down");
+    },
+    error() {
+      throw new Error("log sink down");
+    },
+  };
+  const api = fakeApi({ required: unprintable });
+  api.isCMPRequired = () => Promise.reject(unprintable);
+  const res = await runLaunchConsentCheck(api, { logger: recLogger() });
+  assert.equal(res.status, CONSENT_STATUS.ERROR);
+  assert.equal(res.adsAllowed, false);
+
+  const res2 = await runLaunchConsentCheck(fakeApi({ required: new Error("x") }), { logger: throwing });
+  assert.equal(res2.status, CONSENT_STATUS.ERROR);
+  const res3 = await runLaunchConsentCheck(fakeApi({ required: false }), null);
+  assert.equal(res3.status, CONSENT_STATUS.NOT_REQUIRED);
+
+  const gate = createConsentGate({ api: null, logger: throwing });
+  assert.equal((await gate.resolved).status, CONSENT_STATUS.API_MISSING);
+  assert.deepEqual(await gate.openManage(), { ok: false, reason: "cmp-api-missing" });
+  const api2 = fakeApi({});
+  api2.openAdPrivacySettingsWindow = () => Promise.reject(unprintable);
+  const gate2 = createConsentGate({ api: api2, logger: throwing });
+  assert.deepEqual(await gate2.openManage(), { ok: false, reason: "cmp-open-failed" });
+  assert.equal((await createConsentGate(null).resolved).status, CONSENT_STATUS.API_MISSING);
+});
+
+test("S144-T-2756: IPC trust fails closed on a missing event and on a destroyed window", async () => {
+  const api = fakeApi({ required: true, show: false });
+  const destroyed = {
+    isDestroyed: () => true,
+    get webContents() {
+      throw new TypeError("Object has been destroyed");
+    },
+  };
+  const gate = createConsentGate({ api, getParent: () => destroyed, logger: recLogger() });
+  const ipcMain = fakeIpcMain();
+  wireConsentIpc({ ipcMain, gate, window: destroyed, logger: recLogger() });
+  assert.deepEqual(await ipcMain.handlers[IPC_OPEN_AD_PRIVACY]({ sender: {} }), {
+    ok: false,
+    reason: "untrusted-sender",
+  });
+  assert.deepEqual(await ipcMain.handlers[IPC_CONSENT_STATUS]({ sender: {} }), {
+    adsAllowed: false,
+    status: "untrusted-sender",
+  });
+
+  // A window whose webContents read throws (no isDestroyed to ask first),
+  // and a destroyed window whose stale webContents still matches the sender:
+  // both are dropped, each on its own guard.
+  const throwingWin = {
+    get webContents() {
+      throw new TypeError("Object has been destroyed");
+    },
+  };
+  const staleContents = { id: 7 };
+  const staleWin = { webContents: staleContents, isDestroyed: () => true };
+  for (const [w, sender] of [[throwingWin, {}], [staleWin, staleContents]]) {
+    const ipcW = fakeIpcMain();
+    wireConsentIpc({ ipcMain: ipcW, gate: createConsentGate({ api: fakeApi({ required: false }) }), window: w });
+    assert.deepEqual(await ipcW.handlers[IPC_OPEN_AD_PRIVACY]({ sender }), { ok: false, reason: "untrusted-sender" });
+    assert.deepEqual(await ipcW.handlers[IPC_CONSENT_STATUS]({ sender }), {
+      adsAllowed: false,
+      status: "untrusted-sender",
+    });
+  }
+
+  const win = { webContents: { id: 1 }, isDestroyed: () => false };
+  const ipc2 = fakeIpcMain();
+  wireConsentIpc({ ipcMain: ipc2, gate: createConsentGate({ api: fakeApi({ required: false }) }), window: win });
+  for (const ev of [undefined, null]) {
+    assert.deepEqual(await ipc2.handlers[IPC_OPEN_AD_PRIVACY](ev), { ok: false, reason: "untrusted-sender" });
+    assert.deepEqual(await ipc2.handlers[IPC_CONSENT_STATUS](ev), {
+      adsAllowed: false,
+      status: "untrusted-sender",
+    });
+  }
+  // The window's own sender is still answered.
+  assert.deepEqual(await ipc2.handlers[IPC_CONSENT_STATUS]({ sender: win.webContents }), {
+    adsAllowed: true,
+    status: CONSENT_STATUS.NOT_REQUIRED,
+  });
+});

@@ -24,12 +24,12 @@ Hermetic: every DB is an in-memory sqlite built here.
 from __future__ import annotations
 
 import logging
-import sqlite3
 from pathlib import Path
 
 import pytest
 
 from core import player_gpi
+from tests._tracked_db import tracked_db
 
 _MATCH_COLS = (
     "match_id TEXT PRIMARY KEY, game_duration_s INTEGER, game_creation_ts INTEGER, "
@@ -53,7 +53,7 @@ class _Db:
     """In-memory rewind DB; ``add`` inserts one operator game, newest last."""
 
     def __init__(self, surrender_col: bool = False) -> None:
-        self.conn = sqlite3.connect(":memory:")
+        self.conn = tracked_db()
         part = _PART_COLS
         if surrender_col:
             part += ", game_ended_in_early_surrender INTEGER"

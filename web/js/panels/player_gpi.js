@@ -7,7 +7,7 @@
 // aggregate; no compute lives here.
 //
 // Backend wire:
-//   GET /api/player-profile?mode=<sr|aram>
+//   GET /api/player-profile?mode=<sr|aram|arena>
 //   Response: {
 //     ok, mode, champion, n_games, window, min_games,
 //     confidence: "high" | "low" | "insufficient",
@@ -32,6 +32,12 @@
 // gate so an unchanged payload skips the innerHTML+SVG rebuild, and no DOM
 // writes outside renderPlayerGpi(). The radar is SVG so the polygon scales
 // crisply at the 1920x1080 baseline with no raster blur.
+//
+// S144-T-3107..3111 (true-audit): the repaint signature is the whole answer
+// minus its transport keys; a failed key keeps its mode's champion picker; a
+// null list entry never throws and a score with no reading paints "-", never
+// "0"; an answer stamped after now is asked again; a legend shows only with
+// the shape it names.
 
 import { CHAMPS, champDisplayName } from '../lib/items_index.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
@@ -52,7 +58,9 @@ const _GPI_LAST = Object.create(null);
 const _GPI_TTL_MS = 5 * 60 * 1000;
 
 const _DEFAULT_MOUNT = "player-gpi-panel";
-const _MODES = ["sr", "aram"];
+// S144-U-1084: the modes the route serves. Arena was missing, so an Arena card's
+// "View Profile" opened the Rift radar.
+const _MODES = ["sr", "aram", "arena"];
 
 // Cache key: one profile per (mode, champion-filter). An empty champion is the
 // all-games profile; keeping both in the key lets the drilldown selector switch
@@ -80,11 +88,27 @@ function _mode(mode) {
   return _MODES.indexOf(m) >= 0 ? m : "sr";
 }
 
+// S144-T-3109: a score that can be read (a finite number, or its text), else
+// null. +null, +"", +true and +[] are numbers, so a bare cast painted a
+// missing score as a real one.
+function _num(v) {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && isFinite(n) ? n : null;
+}
+
+// S144-T-3109: the entries of an axis list that are objects; [] for any
+// other value.
+function _axisList(v) {
+  return Array.isArray(v)
+    ? v.filter((a) => a && typeof a === "object" && !Array.isArray(a)) : [];
+}
+
 // Clamp a score into 0..100 so a stray out-of-range value never pushes a
-// vertex outside the grid. Non-numeric collapses to 0 (fail-soft).
+// vertex outside the grid. An unreadable one is 0; callers that paint ask
+// _num() first.
 function _clampScore(score) {
-  const n = +score;
-  if (!isFinite(n)) return 0;
+  const n = _num(score);
+  if (n === null) return 0;
   if (n < 0) return 0;
   if (n > 100) return 100;
   return n;
@@ -123,9 +147,9 @@ function _round(x) {
 // row), and a failed refresh keeps the cached answer.
 export function fetchPlayerProfile(mode, champion, onLand, onRetry) {
   const key = _key(mode, champion);
-  const fresh = _GPI_CACHE[key] && _GPI_TS[key]
-                && (Date.now() - _GPI_TS[key]) < _GPI_TTL_MS;
-  if (fresh) return;
+  // S144-T-3110: a negative age (the clock stepped back) is not fresh.
+  const age = Date.now() - _GPI_TS[key];      // NaN when never answered
+  if (_GPI_CACHE[key] && age >= 0 && age < _GPI_TTL_MS) return;
   const params = { mode: _mode(mode) };
   if (champion != null && champion !== "") params.champion = String(champion);
   const qs = new URLSearchParams(params);
@@ -148,10 +172,14 @@ export function fetchPlayerProfile(mode, champion, onLand, onRetry) {
     });
 }
 
+// S144-T-3108: a failed key's envelope carries the mode's champion pool, as
+// the loading one does, so a champion whose profile failed keeps the picker
+// it was picked in.
 export function getCachedPlayerProfile(mode, champion) {
   const key = _key(mode, champion);
   if (_GPI_CACHE[key]) return _GPI_CACHE[key];
-  return _GPI_UNAVAIL[key] ? { ok: false, reason: "unavailable" } : null;
+  return _GPI_UNAVAIL[key]
+    ? { ok: false, reason: "unavailable", champions: _championPool(mode) } : null;
 }
 
 export function getPlayerProfileCacheCount() {
@@ -168,54 +196,37 @@ function _esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Round a score for display (one decimal, trailing-zero trimmed).
+// Round a score for display (one decimal, trailing-zero trimmed); "-" when it
+// has no reading (S144-T-3109).
 function _fmtScore(score) {
+  if (_num(score) === null) return "-";
   const n = _clampScore(score);
   return String(Math.round(n * 10) / 10);
 }
 
 // Pick a tier class from a 0..100 score so the polygon + overall chip tint
 // reads strong / mid / weak at a glance. Thresholds match the operator's
-// at-a-glance read: >=60 strong, >=40 mid, else weak.
+// at-a-glance read: >=60 strong, >=40 mid, else weak; no class (the neutral
+// tint) without a reading.
 function _scoreTier(score) {
+  if (_num(score) === null) return "";
   const n = _clampScore(score);
   if (n >= 60) return "gpi-tier-high";
   if (n >= 40) return "gpi-tier-med";
   return "gpi-tier-low";
 }
 
-// Signature for the sig-dedup gate. Anything that changes the rendered radar
-// (mode, confidence, overall, or any axis key/score) changes the sig.
+// Signature for the sig-dedup gate: the whole answer, minus the two keys the
+// route adds per request, plus the last-game legend (its age moves with the
+// clock). S144-T-3107: it used to name the scores and the match id only, so a
+// refresh that moved the game count, window, confidence, tip, champion pool or
+// a label kept the old text. A new game that posts the same scores still
+// repaints: its match_id is in the answer.
 function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? "_" + payload.reason : "_empty";
-  }
-  if (payload.confidence === "insufficient") {
-    return "_insufficient|" + (payload.n_games | 0) + "/" + (payload.min_games | 0);
-  }
-  const axes = Array.isArray(payload.axes) ? payload.axes : [];
-  const body = axes
-    .map((a) => (a.key || "") + ":" + _fmtScore(a.score))
-    .join(",");
-  // this_match participates in the sig. match_id inclusion is load-bearing:
-  // a NEW game can post the same axis scores, and only the id flip forces the
-  // repaint that clears a stale overlay (cache-staleness guard).
-  const tm = payload.this_match;
-  const tmSig = (tm && Array.isArray(tm.axes))
-    ? (tm.match_id || "") + ":" + tm.axes
-        .map((a) => a.key + "=" + (a.score == null ? "-" : a.score))
-        .join(",")
-    : "none";
-  // The reference polygon participates too: it moves only when the operator's
-  // winning-games profile moves, which is exactly a repaint-worthy change.
-  const ref = payload.reference;
-  const refSig = (ref && Array.isArray(ref.axes))
-    ? (ref.n | 0) + ":" + ref.axes
-        .map((a) => a.key + "=" + (a.score == null ? "-" : a.score))
-        .join(",")
-    : "none";
-  return _mode(payload.mode) + "|" + _fmtScore(payload.overall) + "|" + body
-       + "|tm:" + tmSig + "|ref:" + refSig;
+  if (!payload || typeof payload !== "object") return "_empty";
+  return JSON.stringify(payload, (k, v) =>
+    (k === "elapsed_ms" || k === "cached" ? undefined : v))
+    + "|" + _matchLegend(payload.this_match);
 }
 
 // Build the grid rings (concentric octagons) + radial spokes as one SVG string.
@@ -237,17 +248,20 @@ function _gridSvg(n) {
   return out;
 }
 
-// Build the filled data polygon + per-vertex dots from the axis scores.
+// Build the filled data polygon + per-vertex dots from the axis scores. An
+// axis with no reading gets no dot, and then no polygon either: a partial
+// shape would read as a real one (the _refPolySvg rule, S144-T-3109).
 function _dataSvg(axes, tierCls) {
   const n = axes.length;
   const pts = [];
   let dots = "";
   for (let i = 0; i < n; i++) {
-    const frac = _clampScore(axes[i] && axes[i].score) / 100;
-    const [x, y] = _vertex(i, n, frac);
+    if (_num(axes[i].score) === null) continue;
+    const [x, y] = _vertex(i, n, _clampScore(axes[i].score) / 100);
     pts.push(x + "," + y);
     dots += '<circle class="gpi-dot" cx="' + x + '" cy="' + y + '" r="1.6" />';
   }
+  if (pts.length < n) return dots;
   return '<polygon class="gpi-area ' + tierCls + '" points="'
        + pts.join(" ") + '" />' + dots;
 }
@@ -258,17 +272,17 @@ function _dataSvg(axes, tierCls) {
 // draw nothing. Returns "" when the payload carries no this_match block so
 // the shipped radar renders byte-identical without it.
 function _matchDotsSvg(axes, thisMatch) {
-  if (!thisMatch || !Array.isArray(thisMatch.axes)) return "";
+  if (!thisMatch) return "";
   const byKey = Object.create(null);
-  for (const a of thisMatch.axes) {
-    if (a && a.key != null) byKey[String(a.key)] = a;
+  for (const a of _axisList(thisMatch.axes)) {
+    if (a.key != null) byKey[String(a.key)] = a;
   }
   const n = axes.length;
   let out = "";
   for (let i = 0; i < n; i++) {
     const key = axes[i] && axes[i].key;
     const entry = key == null ? null : byKey[String(key)];
-    if (!entry || entry.score == null) continue;
+    if (!entry || _num(entry.score) === null) continue;
     const [x, y] = _vertex(i, n, _clampScore(entry.score) / 100);
     out += '<circle class="gpi-match-dot" cx="' + x + '" cy="' + y
          + '" r="2.4" />';
@@ -285,10 +299,10 @@ function _matchDotsSvg(axes, thisMatch) {
 // shape while silently dropping vertices. Returns "" without a reference block
 // so the shipped radar renders byte-identical without it.
 function _refPolySvg(axes, reference) {
-  if (!reference || !Array.isArray(reference.axes)) return "";
+  if (!reference) return "";
   const byKey = Object.create(null);
-  for (const a of reference.axes) {
-    if (a && a.key != null) byKey[String(a.key)] = a;
+  for (const a of _axisList(reference.axes)) {
+    if (a.key != null) byKey[String(a.key)] = a;
   }
   const n = axes.length;
   if (n < 3) return "";
@@ -296,7 +310,7 @@ function _refPolySvg(axes, reference) {
   for (let i = 0; i < n; i++) {
     const key = axes[i] && axes[i].key;
     const entry = key == null ? null : byKey[String(key)];
-    if (!entry || entry.score == null || !isFinite(+entry.score)) return "";
+    if (!entry || _num(entry.score) === null) return "";
     const [x, y] = _vertex(i, n, _clampScore(entry.score) / 100);
     pts.push(x + "," + y);
   }
@@ -342,7 +356,7 @@ function _labelsSvg(axes) {
   return out;
 }
 
-// Build the mode toggle. Two buttons (SR / ARAM); the active mode is pressed.
+// Build the mode toggle. One button per mode (SR / ARAM / ARENA); the active mode is pressed.
 // Each button is --hit-min tall (CSS) so the click target clears the floor.
 function _toggleSvgless(activeMode) {
   const m = _mode(activeMode);
@@ -541,8 +555,7 @@ function _paintBody(blockEl, payload, mode, champ, loading) {
   }
 
   // Insufficient sample -> empty-state with the games/min_games read.
-  if (payload.confidence === "insufficient"
-      || !Array.isArray(payload.axes) || payload.axes.length === 0) {
+  if (payload.confidence === "insufficient") {
     const have = payload.n_games | 0;
     const need = payload.min_games | 0;
     blockEl.innerHTML = head
@@ -551,18 +564,26 @@ function _paintBody(blockEl, payload, mode, champ, loading) {
     return;
   }
 
-  const axes = payload.axes;
+  // S144-T-3109: enough games but no radar to draw is not "not enough games".
+  const axes = _axisList(payload.axes);
   const n = axes.length;
-  const overall = _clampScore(payload.overall);
-  const overallTier = _scoreTier(overall);
+  if (n < 3) {
+    blockEl.innerHTML = head
+      + '<div class="gpi-msg gpi-msg-dim">profile unavailable</div>';
+    return;
+  }
+  const overallTier = _scoreTier(payload.overall);
+  // S144-T-3111: each legend names a shape, so it shows only with its shape.
+  const refPoly = _refPolySvg(axes, payload.reference);
+  const matchDots = _matchDotsSvg(axes, payload.this_match);
 
   const svg = '<svg class="gpi-radar" viewBox="0 0 ' + _VB_W + " " + _VB_H
     + '" preserveAspectRatio="xMidYMid meet" role="img"'
     + ' aria-label="eight-axis player profile radar">'
     + _gridSvg(n)
-    + _refPolySvg(axes, payload.reference)
+    + refPoly
     + _dataSvg(axes, overallTier)
-    + _matchDotsSvg(axes, payload.this_match)
+    + matchDots
     + _labelsSvg(axes)
     + "</svg>";
 
@@ -579,7 +600,7 @@ function _paintBody(blockEl, payload, mode, champ, loading) {
     + "</div>";
 
   const overallBlock = '<div class="gpi-overall ' + overallTier + '">'
-    + '<span class="gpi-overall-num">' + _fmtScore(overall) + "</span>"
+    + '<span class="gpi-overall-num">' + _fmtScore(payload.overall) + "</span>"
     + '<span class="gpi-overall-lbl">overall</span>'
     + "</div>";
 
@@ -601,8 +622,8 @@ function _paintBody(blockEl, payload, mode, champ, loading) {
     + overallBlock
     + "</div>"
     + caption
-    + _refLegend(payload.reference)
-    + _matchLegend(payload.this_match)
+    + (refPoly ? _refLegend(payload.reference) : "")
+    + (matchDots ? _matchLegend(payload.this_match) : "")
     + tipBlock;
 }
 
@@ -637,9 +658,15 @@ export function showPlayerGpi(mode, blockId, champion) {
 }
 
 // S144-U-695: the loading stand-in for a key with no answer. It carries the
-// mode's champion pool from any answer already held for that mode (the pool
-// is mode-wide), so a picked champion keeps the picker it was picked in.
+// mode's champion pool, so a picked champion keeps the picker it was picked in.
 function _loadingPayload(mode) {
+  return { ok: false, reason: "loading", mode: _mode(mode),
+    champions: _championPool(mode) };
+}
+
+// The mode's champion pool from any answer already held for that mode (the
+// pool is mode-wide), [] when none is.
+function _championPool(mode) {
   const prefix = _mode(mode) + "|";
   let champions = [];
   const all = _GPI_CACHE[prefix];
@@ -654,7 +681,7 @@ function _loadingPayload(mode) {
       }
     }
   }
-  return { ok: false, reason: "loading", mode: _mode(mode), champions };
+  return champions;
 }
 
 // Read the currently-active mode back from the rendered toggle so the champion

@@ -140,7 +140,7 @@ def test_schema_documents_why_and_validates_the_payload():
     js = (ROOT / "web" / "js" / "lib" / "state_schema.js").read_text(encoding="utf-8")
     block = js[js.index("@typedef {Object} HealthAllResponse"):]
     block = block[:block.index("*/")]
-    assert "@property {Array} why" in block
+    assert "@property {Array<string>} why" in block
 
 
 # -- client dot --------------------------------------------------------------

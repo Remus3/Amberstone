@@ -7,10 +7,9 @@ timeline_frames), so the suite is clean-checkout / CI safe (the db is
 gitignored; reference_clean_checkout_probe). Asserts on computed quantities,
 not data-fragile cross-row comparisons (Testing Discipline).
 """
-import sqlite3
-
 from core import smoothed_rates
 from core import snowball_elasticity as se
+from tests._tracked_db import tracked_db
 
 
 def _conn(matches, participants, frames):
@@ -20,7 +19,7 @@ def _conn(matches, participants, frames):
     participants:    (match_id, participant_id, team_id)
     frames:          (match_id, timestamp_ms, participant_id, total_gold)
     """
-    c = sqlite3.connect(":memory:")
+    c = tracked_db()
     c.execute("CREATE TABLE matches (match_id TEXT, map_id INTEGER, "
               "has_timeline INTEGER, tracked_team_id INTEGER, tracked_win INTEGER)")
     c.execute("CREATE TABLE participants (match_id TEXT, participant_id INTEGER, "

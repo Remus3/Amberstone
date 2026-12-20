@@ -27,10 +27,13 @@ KEY MAPPING (live game state -> the table's discrete keys)
 FAIL-SOFT
     A missing table, an uncovered ``(champ, enemy)`` pair, or any malformed cell
     yields ``[]`` - the caller degrades to "no precomputed choice" (it keeps its
-    existing path). Never raises.
+    existing path). Never raises: a number that is a bool, NaN, infinite or not
+    numeric reads as unknown, and an unexpected error is logged at debug level.
 """
 from __future__ import annotations
 
+import logging
+import math
 from typing import Optional, Sequence, Tuple
 
 from core.archetype_picks import canonical_champion_id
@@ -41,6 +44,8 @@ from core.laning_scenario_precompute import (
     load_laning_scenarios,
     lookup,
 )
+
+log = logging.getLogger("rc.precomputed_laning_coach")
 
 # Above this fraction of the mana pool you can fire the full rotation (the
 # table's "full" cell); below it you are on the affordable-prefix "low" cell.
@@ -108,15 +113,11 @@ _SPIKE_LABELS: dict[str, str] = {
 _MANA_WORD: dict[str, str] = {"full": "full mana", "low": "low mana"}
 _CD_WORD: dict[str, str] = {"all_up": "ult up", "no_ult": "ult down"}
 
-# RC2 5.4 - condition-change branching. The aggression ladder ranks the 5 bands
-# so a payload probe can tell whether an adjacent (ult-up / full-mana) cell is
-# MORE aggressive than the current verdict (i.e. whether waiting on that axis
-# actually unlocks a trade). Verdicts the operator should keep playing
-# aggressively (the rec already IS the all-in/trade) vs the cautious set.
+# RC2 5.4 - condition-change branching. The verdicts the operator should play
+# aggressively; the rest are the cautious set. Waiting on an axis unlocks the
+# aggressive B chip only when the adjacent cell lands in this set: a back_off
+# that merely softens to hold / even is still a "do not trade" (s144).
 _AGGRESSIVE_VERDICTS: frozenset = frozenset({"all_in", "trade"})
-_AGGRESSION_RANK: dict[str, int] = {
-    "back_off": 0, "hold": 1, "even": 2, "trade": 3, "all_in": 4,
-}
 # Human clause for the axis whose change unlocks aggression (the rebranch_when).
 _REBRANCH_AXIS_WORD: dict[str, str] = {
     "ult": "when your ult comes up",
@@ -124,9 +125,20 @@ _REBRANCH_AXIS_WORD: dict[str, str] = {
 }
 
 
-def _more_aggressive(a: object, b: object) -> bool:
-    """True when verdict ``a`` outranks verdict ``b`` on the aggression ladder."""
-    return _AGGRESSION_RANK.get(str(a), -1) > _AGGRESSION_RANK.get(str(b), -1)
+def _num(value: object) -> float | None:
+    """A finite number (or numeric string) as a float, else ``None``.
+
+    A bool is not a number here. An int too large for a float, NaN and +-inf
+    are unreadable: ``int()`` and ``round()`` raise on the last two, and NaN
+    fails every comparison, which silently picks whichever branch comes last.
+    """
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def laning_rebranch(
@@ -148,7 +160,7 @@ def laning_rebranch(
       enemy laner roams or goes missing - the dominant real CV downgrade (spec
       2.3 bullet 1; the WS1 override layer flips the served chip, this names it).
     * CAUTIOUS rec (back_off / hold / even): re-branch to the aggressive B option
-      WHEN an adjacent axis unlocks a more aggressive verdict (ult comes up /
+      WHEN an adjacent axis unlocks a trade or all-in verdict (ult comes up /
       full mana). Skipped when B is an economy recall directive (no aggressive
       alt to point at) or no axis unlocks (the cautious rec is stable)."""
     name = str(enemy or "").strip() or "enemy"
@@ -188,10 +200,9 @@ def laning_trigger(
     cd = _CD_WORD.get(str(cd_state or "").strip().lower())
     if cd:
         clauses.append(cd)
-    try:
-        clauses.append(f"lvl {int(level)}")
-    except (TypeError, ValueError):
-        pass
+    lvl = _num(level)
+    if lvl is not None:
+        clauses.append(f"lvl {int(lvl)}")
     return name + ", " + ", ".join(clauses) if clauses else name
 
 
@@ -201,9 +212,8 @@ def band_for_level(level: object) -> str:
     Bands partition the level axis at phase boundaries: 1-3 -> L2 (early
     skirmish), 4-8 -> L6 (first ult spike), 9-13 -> L11 (2-item mid),
     14-18 -> L16 (late lane / roam)."""
-    try:
-        lvl = int(level)
-    except (TypeError, ValueError):
+    lvl = _num(level)
+    if lvl is None:
         return "L2"
     if lvl < 4:
         return "L2"
@@ -217,13 +227,10 @@ def band_for_level(level: object) -> str:
 def mana_state_for(mana_fraction: Optional[float]) -> str:
     """``full`` when at/above half pool (or unknown), else ``low``.
 
-    Unknown mana (None / non-numeric) defaults to ``full`` - the full-rotation
+    Unknown mana (None / not a finite number) defaults to ``full`` - the full-rotation
     cell is the honest baseline read when we cannot see the pool."""
-    if mana_fraction is None:
-        return "full"
-    try:
-        frac = float(mana_fraction)
-    except (TypeError, ValueError):
+    frac = _num(mana_fraction)
+    if frac is None:
         return "full"
     return "full" if frac >= _FULL_MANA_FRACTION else "low"
 
@@ -243,15 +250,10 @@ def item_state_for(item_count: Optional[int]) -> str:
     ``none``; 1 -> ``one_item``; >=2 -> ``two_item`` (the table caps the axis at
     two completed legendaries). Fail-soft to ``none`` (the itemless baseline) -
     the table always has a ``none`` cell, and lookup descends to it anyway."""
-    if item_count is None:
+    n = _num(item_count)
+    if n is None or n < 1:
         return "none"
-    try:
-        n = int(item_count)
-    except (TypeError, ValueError):
-        return "none"
-    if n <= 0:
-        return "none"
-    if n == 1:
+    if int(n) == 1:
         return "one_item"
     return "two_item"
 
@@ -261,10 +263,10 @@ def _confidence_for(net_swing: object) -> str:
 
     The verdict is deterministic; the confidence reflects how lopsided the
     trade math is. |swing| >= 0.20 -> high, >= 0.08 -> mid, else low."""
-    try:
-        mag = abs(float(net_swing))
-    except (TypeError, ValueError):
+    swing = _num(net_swing)
+    if swing is None:
         return "mid"
+    mag = abs(swing)
     if mag >= 0.20:
         return "high"
     if mag >= 0.08:
@@ -288,18 +290,13 @@ def laning_band(cell: dict) -> str:
     one who dies -> back_off; mild-negative swing -> hold (NEW); firm-negative ->
     back_off; firm-positive -> trade; dead-zone -> even. Fail-soft to ``even``
     on any malformed scalar (the coach hot path must never raise)."""
-    try:
-        swing = float(cell.get("net_swing"))
-    except (TypeError, ValueError, AttributeError):
+    if not isinstance(cell, dict):
         return "even"
-    try:
-        my_removed = float(cell.get("pct_my_removed"))
-    except (TypeError, ValueError, AttributeError):
-        my_removed = 0.0
-    try:
-        enemy_removed = float(cell.get("pct_enemy_removed"))
-    except (TypeError, ValueError, AttributeError):
-        enemy_removed = 0.0
+    swing = _num(cell.get("net_swing"))
+    if swing is None:
+        return "even"
+    my_removed = _num(cell.get("pct_my_removed")) or 0.0
+    enemy_removed = _num(cell.get("pct_enemy_removed")) or 0.0
 
     if enemy_removed >= 1.0 and my_removed < 1.0:
         return "all_in"
@@ -316,36 +313,32 @@ def laning_band(cell: dict) -> str:
 
 def _pct(value: object) -> str:
     """Format a 0..1 fraction as a whole-percent string (fail-soft ``0%``)."""
-    try:
-        return f"{round(float(value) * 100)}%"
-    except (TypeError, ValueError):
-        return "0%"
+    return f"{round((_num(value) or 0.0) * 100)}%"
 
 
 def _combat_outcome(cell: dict, enemy: str) -> str:
     """DS-backed expected-outcome line for the combat choice."""
-    swing = cell.get("net_swing")
-    try:
-        swing_s = f"{float(swing):+.2f}"
-    except (TypeError, ValueError):
-        swing_s = "+0.00"
+    swing = _num(cell.get("net_swing")) or 0.0
     return (
-        f"net swing {swing_s}; you remove "
+        f"net swing {swing:+.2f}; you remove "
         f"{_pct(cell.get('pct_enemy_removed'))} of {enemy}, "
         f"they remove {_pct(cell.get('pct_my_removed'))} of you"
     )
 
 
 def _recall_outcome(economy: dict, next_item: Optional[Tuple[str, int]]) -> str:
-    """DS-backed expected-outcome line for the economy/recall choice."""
+    """DS-backed expected-outcome line for the economy/recall choice.
+
+    An item with no readable cost keeps its name and drops the price; one with
+    no name (or a ``next_item`` that is not a pair) reads as no item.
+    """
     spike = str(economy.get("next_spike") or "spike")
-    gold = economy.get("gold_at_band")
-    try:
-        gold_s = f"{round(float(gold))}g"
-    except (TypeError, ValueError):
-        gold_s = "gold"
-    if next_item and next_item[0]:
-        return f"buy {next_item[0]} ({int(next_item[1])}g) toward {spike}"
+    if isinstance(next_item, (tuple, list)) and next_item and next_item[0]:
+        cost = _num(next_item[1]) if len(next_item) > 1 else None
+        price = "" if cost is None else f" ({int(cost)}g)"
+        return f"buy {next_item[0]}{price} toward {spike}"
+    gold = _num(economy.get("gold_at_band"))
+    gold_s = "gold" if gold is None else f"{round(gold)}g"
     return f"{gold_s} banked; next spike {spike}"
 
 
@@ -369,10 +362,7 @@ def _threat_chip(cell: dict, trigger: str) -> Optional[CoachChoice]:
     if not tpl:
         return None
     spell = str(ct.get("enemy_threat_spell") or "ability")
-    try:
-        cc_s = float(ct.get("enemy_cc_s"))
-    except (TypeError, ValueError):
-        cc_s = 0.0
+    cc_s = _num(ct.get("enemy_cc_s")) or 0.0
     return CoachChoice(
         key="C",
         label=tpl.format(spell=spell),
@@ -490,7 +480,7 @@ def resolve_enemy(
     Coverage-first: the seed table holds a champion SAMPLE, so most live games
     will not be covered; this returns the first lane opponent that has a cell
     (any band), else None. ``payload`` overrides the loaded table (test seam)."""
-    if not my_champion or not enemy_comp:
+    if not my_champion or not isinstance(enemy_comp, (list, tuple)):
         return None
     data = payload if payload is not None else load_laning_scenarios(mode)
     scen = data.get("scenarios") if isinstance(data, dict) else None
@@ -580,8 +570,8 @@ def _resolve_rebranch(cell: dict, ctx: dict, enemy: str, verdict: str) -> Tuple[
     """Probe the adjacent cell + derive the A-chip rebranch (RC2 5.4).
 
     Impure glue: reads the SAME loaded payload (no engine call, no network) to
-    decide whether the axis currently limiting aggression (ult down, then low
-    mana) would unlock a more aggressive verdict, then defers the wording to the
+    decide whether the axis currently limiting aggression (ult down, else low
+    mana) would unlock a trade or an all-in, then defers the wording to the
     pure ``laning_rebranch``. Fail-soft to ``("", "")`` on any lookup miss."""
     economy = cell.get("economy") if isinstance(cell.get("economy"), dict) else {}
     b_is_recall = str(economy.get("recall") or "") in _RECALL_LABELS
@@ -600,8 +590,7 @@ def _resolve_rebranch(cell: dict, ctx: dict, enemy: str, verdict: str) -> Tuple[
             ctx["data"], ctx["my_id"], ctx["enemy_id"], ctx["band"],
             "full", ctx["cd"], istate)
 
-    upgrade_unlocks = bool(probe_cell) and _more_aggressive(
-        laning_band(probe_cell), verdict)
+    upgrade_unlocks = laning_band(probe_cell) in _AGGRESSIVE_VERDICTS
     return laning_rebranch(
         verdict, enemy=enemy, upgrade_axis=upgrade_axis,
         upgrade_unlocks=upgrade_unlocks, b_is_recall=b_is_recall,
@@ -637,8 +626,13 @@ def precomputed_choices(
         )
         if not cell:
             return []
+        # An unread state picks the full-rotation cell as a baseline but is not
+        # a live fact, so the trigger leaves it out. RC has no ult-cooldown
+        # feed: every live tick used to say "ult up", below level 6 included.
         trigger = laning_trigger(
-            enemy, level, mana_state=ctx["mana"], cd_state=ctx["cd"],
+            enemy, level,
+            mana_state=ctx["mana"] if _num(mana_fraction) is not None else None,
+            cd_state=ctx["cd"] if ult_up is not None else None,
         )
         # RC2 5.4: derive the condition-change branch from the recalibrated
         # verdict + an adjacent-cell probe over the same loaded payload.
@@ -649,7 +643,8 @@ def precomputed_choices(
             cell, enemy, next_item=next_item, trigger=trigger,
             rebranch_when=rebranch_when, rebranch_to=rebranch_to,
         )
-    except Exception:  # noqa: BLE001 - the coach hot path must never raise
+    except Exception:  # the coach hot path must never raise
+        log.debug("precomputed_choices failed", exc_info=True)
         return []
 
 
@@ -680,7 +675,8 @@ def resolve_band(
             ult_up=ult_up, mode=mode, payload=payload, item_count=item_count,
         )
         return laning_band(cell) if cell else None
-    except Exception:  # noqa: BLE001 - the coach hot path must never raise
+    except Exception:  # the coach hot path must never raise
+        log.debug("resolve_band failed", exc_info=True)
         return None
 
 

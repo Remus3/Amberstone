@@ -46,6 +46,12 @@ button name); they paint, so they are held at 4.5:1 like the sigil
 RM-2212: the GAP chip (SR fixture only) paints when its own fetch lands; the
 sweep now waits for it, so its three lines are graded on every run. Measured
 over the six themes: 7.75:1 live, 5.46:1 idle worst (the badge).
+RM-2216: the chip is graded in every mode that can paint it. The ARAM, Mayhem,
+Arena and Brawl fixtures carry no capability_gap block (and other tests pin
+that), so a second sweep serves each of them with one through a page route,
+with BUILD dragged to where the chip has room: at the default place the full
+Mayhem and Arena panes drop the chip by design (S144-U-377). TFT cannot paint
+it: overlay.css hides the BUILD widget there.
 S144-U-301 (s144 uiux cycle 293) extends the sweep to the w-call objective
 respawn chips, which ?ui_mock=1 never paints: a synthetic live SR envelope
 (every chip pending, then every chip up), six themes, live and idle. The chips
@@ -56,9 +62,11 @@ live, 4.71:1 idle worst. The bare 0.58 frame under w-stats, w-nextbuy and
 w-objgauges is the DS3 see-through question (operator-gated), not swept here.
 """
 import json
+import re
 
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB, WEB_DIR
 from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_overlay_hotkey_hint_contrast import _worst
@@ -79,11 +87,27 @@ _WIDGETS = {"w-build", "w-call", "w-launcher", "w-ovds"}
 _DS3_GATED = {"w-stats", "w-nextbuy", "w-objgauges"}
 # RM-2212: the ui_mock modes whose fixture carries a capability_gap block, so
 # the GAP chip is up in w-build (read from the fixtures, never a literal list).
-_GAP_MODES = {m for m, f in (("sr", "sr"), ("aram", "aram"),
-                            ("mayhem", "aram_mayhem"), ("arena", "arena"))
-              if json.loads((WEB_DIR / "data" / "ui_mock"
-                             / f"active_match_{f}.json").read_text(
-                                 encoding="utf-8")).get("capability_gap")}
+_FIXTURE = {"sr": "active_match_sr.json", "aram": "active_match_aram.json",
+            "mayhem": "active_match_aram_mayhem.json",
+            "arena": "active_match_arena.json",
+            "brawl": "active_match_brawl.json"}
+
+
+def _fixture(mode):
+    return json.loads((WEB_DIR / "data" / "ui_mock" / _FIXTURE[mode])
+                      .read_text(encoding="utf-8"))
+
+
+_GAP_MODES = {m for m in _MODES if _fixture(m).get("capability_gap")}
+# RM-2216: the modes whose own fixture has no such block. They are served with
+# _GAP, the answer core.ds_capability_gap.build_capability_gap gives for the
+# Mayhem fixture's own roster (2026-12-18), so the chip paints there too.
+_GAP_SERVED = ["aram", "mayhem", "arena", "brawl"]
+_GAP_VERDICT = "Enemy comp tanky (2); itemize anti-tank (%max-HP / armor pen)."
+_GAP = {"applies": True, "top_gap": "anti_tank", "verdict": _GAP_VERDICT}
+# BUILD dragged out of w-call's column: no floor over it, so the chip has room
+# in every mode (test_overlay_capgap_yields_bottom_anchored_build.py).
+_GAP_LAYOUT = {"w-build": {"x": 700, "y": 800}}
 
 # One synchronous read per idle state: every visible widget, every visible
 # element holding a text node (SVG text by its fill and fill-opacity).
@@ -138,12 +162,20 @@ def measured():
     return {}
 
 
-def _measure(mock_server, pw_browser, theme, mode):
-    mock_server._store["data"] = {}
+def _measure(mock_server, pw_browser, theme, mode, serve_gap=False):
+    mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if serve_gap:
+        body = json.dumps({**_fixture(mode), "capability_gap": _GAP})
+        page.route(f"**/data/ui_mock/{_FIXTURE[mode]}*",
+                   lambda route: route.fulfill(
+                       status=200, content_type="application/json", body=body))
+        page.add_init_script(
+            "localStorage.setItem('rc-overlay-layout', "
+            + json.dumps(json.dumps(_GAP_LAYOUT)) + ");")
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     try:
@@ -152,6 +184,7 @@ def _measure(mock_server, pw_browser, theme, mode):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "() => document.body.dataset.shell === 'overlay'", timeout=10_000)
+        wait_for_mode(page, mode)
         page.wait_for_selector(
             '.ovx-widget[data-ovx-id="w-call"] #am-call-body > div',
             state="visible", timeout=10_000)
@@ -175,7 +208,7 @@ def _measure(mock_server, pw_browser, theme, mode):
                 " return !!p && !!p.dataset.abSig"
                 " && p.dataset.abSig !== '__loading__'; }",
                 timeout=10_000)
-        if mode in _GAP_MODES:
+        if serve_gap or mode in _GAP_MODES:
             # RM-2212: the GAP chip paints when its own fetch lands, after the
             # build body. A read before it never graded the chip (every local
             # run), a read after it found two lines the aria set did not name
@@ -206,11 +239,7 @@ def _get(measured, mock_server, pw_browser, theme, mode):
     return measured[key]
 
 
-@pytest.mark.parametrize("mode", _MODES)
-@pytest.mark.parametrize("theme", _THEMES)
-def test_every_league_overlay_line_reaches_aa_live_and_idle(
-        theme, mode, measured, mock_server, pw_browser):
-    got = _get(measured, mock_server, pw_browser, theme, mode)
+def _lines_under_floor(got, gap):
     low = []
     for state in ("live", "idle"):
         widgets = got[state]
@@ -245,17 +274,83 @@ def test_every_league_overlay_line_reaches_aa_live_and_idle(
                         ("w-build", "bm-shaper-label"),
                         ("w-build", "capability-gap-badge"),
                         ("w-build", "capability-gap-axis")}, (state, aria)
-        if mode in _GAP_MODES:
+        if gap:
             # RM-2212: the whole chip was graded, not skipped by a race.
             cls = {ln["cls"] for ln in widgets["w-build"]}
             assert {"capability-gap-badge", "capability-gap-axis",
                     "capability-gap-verdict"} <= cls, (state, sorted(cls))
+    return low
+
+
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize("theme", _THEMES)
+def test_every_league_overlay_line_reaches_aa_live_and_idle(
+        theme, mode, measured, mock_server, pw_browser):
+    got = _get(measured, mock_server, pw_browser, theme, mode)
+    low = _lines_under_floor(got, mode in _GAP_MODES)
+    assert not low, f"{theme} {mode}: {low}"
+
+
+@pytest.mark.parametrize("mode", _GAP_SERVED)
+@pytest.mark.parametrize("theme", _THEMES)
+def test_the_gap_chip_reaches_aa_in_the_modes_whose_fixture_has_none(
+        theme, mode, mock_server, pw_browser):
+    # RM-2216: the same whole-widget sweep, with the chip up.
+    got = _measure(mock_server, pw_browser, theme, mode, serve_gap=True)
+    for state in ("live", "idle"):
+        # Anchor: the chip graded is the one served, painted by this page.
+        verdict = [ln["text"] for ln in got[state]["w-build"]
+                   if ln["cls"] == "capability-gap-verdict"]
+        assert verdict == [_GAP_VERDICT[:28]], (state, verdict)
+    low = _lines_under_floor(got, True)
     assert not low, f"{theme} {mode}: {low}"
 
 
 def test_a_mode_with_the_gap_chip_is_swept():
     # RM-2212 anchor: an empty _GAP_MODES would drop the chip from the sweep.
     assert "sr" in _GAP_MODES
+
+
+def test_every_mock_mode_is_graded_with_the_chip_or_cannot_paint_it():
+    # RM-2216: a mode added to the one fixture map must be classified here.
+    js = (WEB_DIR / "js" / "panels" / "active_match.js").read_text(
+        encoding="utf-8")
+    table = re.search(r"const AM_MOCK_FIXTURES = \{(.*?)\n\};", js,
+                      re.DOTALL)
+    assert table, "AM_MOCK_FIXTURES not found"
+    modes = dict(re.findall(
+        r'^\s*(\w+):\s*"/data/ui_mock/([\w.]+)"', table.group(1),
+        re.MULTILINE))
+    for mode, name in _FIXTURE.items():
+        assert modes.get(mode) == name, (mode, modes.get(mode))
+    # Second fixtures of a mode swept above: a finished SR game, a live Arena.
+    twins = {"complete", "arena_live"}
+    tft = {"tft", "tft_live", "tft_round"}
+    assert set(modes) == _GAP_MODES | set(_GAP_SERVED) | twins | tft, modes
+
+
+def test_tft_hides_the_widget_the_chip_lives_in(mock_server, pw_browser):
+    # RM-2216: why TFT has no row in the sweep.
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(
+        ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    try:
+        page.goto(mock_server.url + "/?ui_mock=1&mode=tft&overlay=1",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(
+            "() => document.body.dataset.shell === 'overlay'"
+            " && document.body.dataset.mode === 'tft'", timeout=10_000)
+        got = page.evaluate(
+            "() => { const c = document.getElementById("
+            "'am-sugg-capability-gap');"
+            " const w = c.closest('.am-pane-build'); c.hidden = false;"
+            " return [getComputedStyle(w).display, c.checkVisibility()]; }")
+    finally:
+        page.close()
+        ctx.close()
+    assert got == ["none", False], got
 
 
 @pytest.mark.parametrize("mode", _MODES)

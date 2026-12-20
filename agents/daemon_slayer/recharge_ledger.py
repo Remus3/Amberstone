@@ -10,8 +10,11 @@ charges_at_start + floor(T / recharge_s) total casts. The simultaneous-burst
 cap (max_charges) binds only on a single instant, not on the running total.
 
 Source resolution priority:
-  1. CDragon spell_ammo (slot-keyed, authoritative ~22 ammo champs).
-  2. Wiki ability_recharge (name-keyed, supplementary 19 abilities CDragon misses).
+  1. CDragon spell_ammo (slot-keyed, authoritative: 24 slots on 22 champions).
+  2. Wiki ability_recharge (name-keyed cross-source). At 16.24.1 it returns a
+     per-rank list for 13 slots, all of which CDragon has; Taric Q, the one slot
+     CDragon lacks, is a bare number the accessor refuses. No production caller
+     passes ability_name, so this source is never reached live.
   3. "none" when neither source provides data for the given champion/slot.
 
 The module is self-contained. Do NOT edit __init__.py or ENGINE_VERSION when
@@ -123,7 +126,7 @@ def compute_recharge_ledger(
     ability_name : str | None
         Wiki ability name fragment (the part after "Champion/" in the page
         title key). Used only as a fallback when CDragon has no ammo data for
-        this slot. Example: "Void Rift" for Vel'Koz E.
+        this slot. Example: "Void Rift" for Vel'Koz W.
 
     Returns
     -------

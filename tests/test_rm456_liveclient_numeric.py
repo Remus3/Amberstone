@@ -13,7 +13,8 @@ leaves, the six ``stats`` leaves, and ``allPlayers[].scores.creepScore``
 (the ``players`` slice). The roster ``_as_int`` caught TypeError/ValueError
 but not OverflowError, so an infinite ``level`` / ``kills`` blanked it too.
 
-DEGRADE VALUE is 0, the same default a MISSING leaf already produced.
+DEGRADE VALUE is 0, the same default a MISSING leaf already produced. Later
+exceptions, each None: creep_score (RM-461), gold (S144-T-894), hp (S144-T-3374).
 JS consumer census (web/js), grepped before the change:
   * ``game_time_s``: main.js / map_state.js gate on ``typeof === "number"``;
     next_buy_model.js / objective_gauges.js read ``Number(...)``;
@@ -97,7 +98,8 @@ def test_current_gold_bad_degrades_that_field_only(bad):
     f["activePlayer"]["currentGold"] = bad
     out = _summary(f)
     _assert_rest_intact(out)
-    assert out["gold"] == 0
+    # S144-T-894 superseded the RM-456 degrade value: 0 is an empty purse.
+    assert out["gold"] is None
     assert out["game_time_s"] == 600
 
 
@@ -112,7 +114,8 @@ def test_champion_stat_bad_degrades_that_field_only(bad, src, dst):
     f["activePlayer"]["championStats"][src] = bad
     out = _summary(f)
     _assert_rest_intact(out)
-    assert out[dst] == 0
+    # S144-T-3374 superseded the RM-456 degrade value for hp: 0 is a dead player.
+    assert out[dst] == (None if dst == "hp" else 0)
     others = {"hp": 800, "hp_max": 1000, "mana": 300, "mana_max": 400}
     del others[dst]
     assert {k: out[k] for k in others} == others

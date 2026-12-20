@@ -50,7 +50,33 @@ GetRecordStatus must report outputActive, and its outputPath (when the server
 supplies one) must equal the token; when it does not, the recording's
 outputDuration must match the wall time since RC's own STARTED within
 ``REVERIFY_TOLERANCE_S`` (an operator stop + restart resets the duration).
-Anything that cannot be confirmed is treated as NOT owned.
+Anything that cannot be confirmed is treated as NOT owned. No answer at all
+proves nothing either way: RC keeps the claim, sends nothing, and asks again
+(S144-T-3346, S144-T-3347).
+
+Operator identity (S144-T-3337): the operator is found by full Riot ID, and
+kill events carry only the game name. When another player shares that game
+name, an unresolvable death has ``own_death`` null, never a guess.
+
+Stop rule (S144-T-3340): a StopRecord with no answer is tried once more after
+ownership is re-verified. A recording RC could not stop is logged as a warning
+and the sidecar's ``diagnostics.stop_failed`` says why.
+
+Late stop (S144-T-3341): that stop stays owed after the game is finalized. RC
+retries it, ever more slowly, until the same ownership proof holds, or OBS
+shows the recording already ended, or the proof fails (then RC lets go). The
+sidecar gets ``obs_output_path`` and ``diagnostics.late_stop``: ``stopped``,
+``already_ended`` or ``unconfirmed``. An owed stop does not survive an RC exit.
+
+Lost start (S144-T-3348): when the connection drops before RC sees the STARTED
+event, OBS may be recording. RC warns, then claims that recording only if OBS
+was idle just before and its outputDuration fits RC's own StartRecord.
+``diagnostics.lost_start`` is ``claimed``, ``not_recording``, ``unconfirmed``,
+or ``unanswered`` while OBS has not settled it. A STARTED event counts as RC's
+only within ``REVERIFY_TOLERANCE_S`` of that request (S144-T-3363). A start
+still ``unanswered`` when the game ends is asked about afterwards like an owed
+stop; once claimed it is stopped, and the sidecar says owner ``rc``
+(S144-T-3365).
 
 Wiring: ``install_if_enabled()`` is called from the default-off optional-tap
 hook in ``core/liveclient_cache.py`` (non-frozen). With the flag off it reads
@@ -100,6 +126,9 @@ CHAPTER_MIN_WS = (5, 5, 0)
 # normal; 10 s still rejects an operator restart unless it landed within
 # 10 s of RC's own start (documented residual risk).
 REVERIFY_TOLERANCE_S = 10.0
+# Our own choice: a recording longer than the time since RC's StartRecord was
+# there first. One second allows for a small step of the wall clock.
+_CLAIM_SLACK_S = 1.0
 HYBRID_FORMATS = frozenset({"hybrid_mp4"})
 GAME_CAPTURE_KIND = "game_capture"
 
@@ -117,11 +146,29 @@ _DEFAULTS = {"liveclient_failures_to_stop": 20, "obs_failures_to_stop": 5,
 # run once per tick), and Infinity would never tick again.
 _MIN_POLL_S = 0.2
 _MAX_POLL_S = 60.0
+# Owed-stop retries, in ticks: soon at first, then every 60 (a minute at 1 s),
+# so an OBS that stays closed costs next to nothing.
+_OWED_FIRST_TICKS = 5
+_OWED_MAX_TICKS = 60
+
+# What a late claim or a late stop can change in a finalized sidecar.
+_LATE_KEYS = ("owner", "obs_output_path", "ownership_token", "game_time_offset_s",
+              "alignment", "start_game_time_s", "wall", "bookmarks", "diagnostics")
 
 # Events that mark no moment worth a chapter.
 _NOT_BOOKMARKS = frozenset({"GameStart", "MinionsSpawning"})
 
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
+# Windows opens a device, not a file, for these names even with ".json" added.
+_DEVICE_NAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])", re.IGNORECASE)
+
+# Marks a game without a usable id as already attempted.
+_NO_GAME_ID = "__nogid__"
+
+# Our own bounds: no game runs a day, and no real event id or death count comes
+# near a million. One absurd EventID would otherwise hide every later event.
+_MAX_GAME_S = 86_400.0
+_MAX_COUNT = 1_000_000
 
 
 # -- config ------------------------------------------------------------------
@@ -184,7 +231,77 @@ def _version_tuple(v: Any) -> tuple:
 
 
 def _ok(d: Any) -> bool:
-    return isinstance(d, dict) and (d.get("requestStatus") or {}).get("result") is True
+    status = d.get("requestStatus") if isinstance(d, dict) else None
+    return isinstance(status, dict) and status.get("result") is True
+
+
+def _finite(v: object) -> float | None:
+    """Return ``v`` as a finite float, else None (a bool is not a number)."""
+    if isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _count(v: object) -> int | None:
+    """Return ``v`` as an int in 0.._MAX_COUNT, else None."""
+    f = _finite(v)
+    return int(f) if f is not None and 0 <= f <= _MAX_COUNT else None
+
+
+def _game_s(v: object) -> float | None:
+    """Return a game clock value in seconds, or None when it is not one."""
+    f = _finite(v)
+    return f if f is not None and 0 <= f <= _MAX_GAME_S else None
+
+
+def _duration_s(status: dict) -> float | None:
+    """Return GetRecordStatus outputDuration in seconds, or None."""
+    ms = _finite(status.get("outputDuration"))
+    return ms / 1000.0 if ms is not None and ms >= 0 else None
+
+
+def _names(row: dict) -> tuple[set[str], set[str]]:
+    """Return a player's (full "name#tag" ids, bare game names)."""
+    vals = [v for k in ("riotId", "summonerName", "riotIdGameName")
+            if isinstance(v := row.get(k), str) and v]
+    return {v for v in vals if "#" in v}, {v.rpartition("#")[0] or v for v in vals}
+
+
+# Who the operator is in one Live Client frame (S144-T-3337).
+class _Operator:
+    def __init__(self, data: dict) -> None:
+        """Find the operator's roster row and whether the name is shared."""
+        ap = data.get("activePlayer")
+        self.full, self.bare = _names(ap if isinstance(ap, dict) else {})
+        players = data.get("allPlayers")
+        rows = [p for p in players if isinstance(p, dict)] if isinstance(players, list) else []
+        exact, loose, named = [], [], []
+        for p in rows:
+            full, bare = _names(p)
+            if bare & self.bare:
+                named.append(p)
+            if full & self.full:
+                exact.append(p)
+            elif bare & self.bare and not (full and self.full):
+                loose.append(p)
+        found = exact or loose
+        self.row: dict | None = found[0] if len(found) == 1 else None
+        self.shared = any(p is not self.row for p in named)
+
+    def is_victim(self, event: dict) -> bool | None:
+        """Return whether the event's victim is the operator; None = unknown."""
+        victim = event.get("VictimName")
+        if not isinstance(victim, str):
+            return False
+        if victim in self.full:
+            return True
+        if victim not in self.bare:
+            return False
+        return None if self.shared else True
 
 
 def _rdata(d: Any) -> dict:
@@ -210,9 +327,19 @@ def _default_policy(mode: str, queue_id: Any) -> bool:
         return False
 
 
+def _game_key(raw: object) -> str | None:
+    """Return a game id as a safe file stem, or None when there is no id."""
+    # 0 is no id, 7001.0 is game 7001, and a Windows device name is no file stem.
+    if isinstance(raw, float):
+        raw = int(raw) if raw.is_integer() else None
+    if raw is None or isinstance(raw, bool):
+        return None
+    s = _SAFE_ID.sub("", str(raw))[:64]
+    return None if not s.strip("0") or _DEVICE_NAME.fullmatch(s) else s
+
+
 def _safe_match_id(raw: Any, wall: float) -> str:
-    s = _SAFE_ID.sub("", str(raw if raw is not None else ""))[:64]
-    return s or f"unknown-{int(wall)}"
+    return _game_key(raw) or f"unknown-{int(wall)}"
 
 
 def _atomic_write_json(path: Path, data: dict) -> None:
@@ -317,9 +444,14 @@ class _Game:
         self.record_stop_wall: Optional[float] = None
         self.game_end_wall: Optional[float] = None
         self.start_game_time: Optional[float] = None
+        self.idle_before = False
+        self.start_asked_wall = attach_wall
         self.pending_start = False
+        self.doubt: _Retry | None = None  # a start nobody confirmed
+        self.by_duration = False  # claimed from a status, not a STARTED event
         self.owned = False
         self.stopping = False
+        self.final_reason: str | None = None  # set once the game is finalized
         self.token: Optional[str] = None
         self.output_path: Optional[str] = None
         self.record_dir: Optional[str] = None
@@ -340,10 +472,36 @@ class _Game:
             "output_mode": None, "record_format": None,
             "chapters_supported": False, "chapters_created": 0,
             "chapters_failed": 0, "stall_count": 0, "ownership_lost": None,
-            "started_event_missing": False, "obs_transport_failures": 0,
+            "started_event_missing": False, "stop_failed": None, "late_stop": None,
+            "lost_start": None,
+            "obs_transport_failures": 0,
             "liveclient_transport_failures": 0, "start_free_bytes": None,
             "start_rc_recorded_bytes": None, "output_path_mismatch": False,
         }
+
+
+# A question to OBS that is asked again, ever more slowly.
+class _Retry:
+    def __init__(self) -> None:
+        """Wait the first interval before the first retry."""
+        self.interval = self.wait = _OWED_FIRST_TICKS
+
+    def due(self) -> bool:
+        """Count one tick; True when it is time to try again."""
+        self.wait -= 1
+        if self.wait > 0:
+            return False
+        self.interval = self.wait = min(self.interval * 2, _OWED_MAX_TICKS)
+        return True
+
+
+# A finalized game whose recording RC could not stop (S144-T-3341), or whose
+# start is still in doubt (S144-T-3365).
+class _OwedStop(_Retry):
+    def __init__(self, game: _Game) -> None:
+        """Remember the game."""
+        super().__init__()
+        self.game = game
 
 
 # -- the recorder --------------------------------------------------------------
@@ -381,6 +539,7 @@ class ObsRecorder:
         self._obs_fail = 0
         self._sess: Any = None
         self._game: Optional[_Game] = None
+        self._owed: _OwedStop | None = None
         self._done: set[str] = set()
         self._disk_trip = False
         self._stop = asyncio.Event()
@@ -392,7 +551,15 @@ class ObsRecorder:
             return
         if isinstance(payload, str):
             with self._lock:
-                self._phase = payload
+                self._set_phase(payload)
+
+    def _set_phase(self, phase: str) -> None:
+        """Store the phase; leaving a game re-arms a game without an id."""
+        self._phase = phase
+        if phase in END_PHASES or phase in OUT_OF_GAME_PHASES:
+            # S144-T-3338: this mark used to stay for the process lifetime, so
+            # only the first game without an id was ever recorded.
+            self._done.discard(_NO_GAME_ID)
 
     def on_gameflow_session(self, payload: Any) -> None:
         if not self.enabled or not isinstance(payload, dict):
@@ -405,7 +572,7 @@ class ObsRecorder:
                                   "game_mode": q.get("gameMode")}
             ph = payload.get("phase")
             if isinstance(ph, str):
-                self._phase = ph
+                self._set_phase(ph)
 
     def on_liveclient_snapshot(self, snap: Any) -> None:
         if not self.enabled:
@@ -445,24 +612,12 @@ class ObsRecorder:
 
     @staticmethod
     def _event_id(e: dict) -> Optional[int]:
-        v = e.get("EventID")
-        if isinstance(v, bool):
-            return None
-        try:
-            return int(v)
-        except (TypeError, ValueError):
-            return None
+        return _count(e.get("EventID"))
 
     @staticmethod
     def _game_time(data: dict) -> Optional[float]:
         gd = data.get("gameData") if isinstance(data.get("gameData"), dict) else {}
-        v = gd.get("gameTime")
-        if isinstance(v, bool):
-            return None
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return None
+        return _game_s(gd.get("gameTime"))
 
     def _baseline(self, g: _Game, data: Optional[dict]) -> None:
         """Attach: capture the EventID high-water mark; emit nothing."""
@@ -478,30 +633,19 @@ class ObsRecorder:
             g.death_count = self._deaths(data, g.death_count)
         g.event_hw = hw
 
-    @staticmethod
-    def _own_ids(data: dict) -> set:
-        ap = data.get("activePlayer") if isinstance(data.get("activePlayer"), dict) else {}
-        return {str(ap[k]) for k in ("riotId", "summonerName", "riotIdGameName")
-                if ap.get(k)}
-
     def _deaths(self, data: dict, prev: Optional[int]) -> Optional[int]:
-        ids = self._own_ids(data)
-        if not ids:
+        me = _Operator(data)
+        if not me.bare:
             return prev
-        players = data.get("allPlayers")
-        if isinstance(players, list):
-            for p in players:
-                if not isinstance(p, dict):
-                    continue
-                if ids & {str(p.get(k)) for k in ("riotId", "summonerName") if p.get(k)}:
-                    sc = p.get("scores") if isinstance(p.get("scores"), dict) else {}
-                    try:
-                        return int(sc.get("deaths"))
-                    except (TypeError, ValueError):
-                        break
-        n = sum(1 for e in self._events(data)
-                if e.get("EventName") == "ChampionKill" and str(e.get("VictimName")) in ids)
-        return max(n, prev or 0)
+        scores = me.row.get("scores") if me.row is not None else None
+        deaths = _count(scores.get("deaths")) if isinstance(scores, dict) else None
+        if deaths is not None:
+            return deaths
+        own = [me.is_victim(e) for e in self._events(data)
+               if e.get("EventName") == "ChampionKill"]
+        if None in own and not any(own):
+            return prev  # a shared name: unknown, not zero
+        return max(own.count(True), prev or 0)
 
     def _ingest(self, g: _Game, data: dict, wall: float) -> None:
         if g.event_hw is None:
@@ -511,28 +655,25 @@ class ObsRecorder:
         if gt is not None:
             g.tracker.observe(Poll(wall=wall, game_time=gt))
         g.death_count = self._deaths(data, g.death_count)
-        ids = self._own_ids(data)
+        me = _Operator(data)
         for e in sorted(self._events(data), key=lambda x: self._event_id(x) or -1):
             eid = self._event_id(e)
             if eid is None or eid <= g.event_hw:
                 continue
             g.event_hw = eid
             name = str(e.get("EventName") or "")
-            try:
-                et = float(e.get("EventTime"))
-            except (TypeError, ValueError):
-                continue
-            if name == "GameEnd":
+            if name == "GameEnd":  # ends the game whatever its EventTime says
                 g.game_end_seen = True
                 g.game_end_wall = wall
                 continue
-            if name in _NOT_BOOKMARKS:
+            et = _game_s(e.get("EventTime"))
+            if et is None or name in _NOT_BOOKMARKS:
                 continue
             m = g.tracker.mark(game_time=et, wall=wall, key=eid, label=name)
             bm = {"event_id": eid, "name": name, "game_time": et,
                   "video_time": m["video_time"], "provisional": m["provisional"]}
             if name == "ChampionKill":
-                bm["own_death"] = str(e.get("VictimName")) in ids
+                bm["own_death"] = me.is_victim(e)
             g.bookmarks.append(bm)
             if g.chapters_supported and not g.chapters_off and g.owned:
                 g.pending_chapters.append(f"{name} {_fmt_clock(et)}"[:96])
@@ -552,15 +693,13 @@ class ObsRecorder:
             if state == STARTED:
                 if g.pending_start:
                     g.pending_start = False
-                    g.owned = True
-                    g.owner = "rc"
-                    g.token = path
-                    g.diag["started_event_missing"] = False
                     now = float(self._clock())
-                    g.record_start_wall = now
-                    g.tracker = AlignmentTracker(record_start_wall=now)
-                    if isinstance(self._lc_data, dict):
-                        g.start_game_time = self._game_time(self._lc_data)
+                    # S144-T-3363: long after RC asked, it is the operator's.
+                    if now - g.start_asked_wall <= REVERIFY_TOLERANCE_S:
+                        g.diag["started_event_missing"] = False
+                        self._claim(g, path, now)
+                elif g.by_duration and g.token is None and g.owned and not g.reverify:
+                    g.token = path  # the event of the start RC just claimed
                 elif g.owned and path != g.token:
                     g.owned = False
                     g.diag["ownership_lost"] = "restarted_externally"
@@ -569,6 +708,19 @@ class ObsRecorder:
                 g.output_path = path or g.token
                 if not g.stopping:
                     g.diag["ownership_lost"] = "stopped_externally"
+
+    def _claim(self, g: _Game, token: str | None, start_wall: float) -> None:
+        """Take the recording that began at ``start_wall`` as RC's own."""
+        g.owned = True
+        g.owner = "rc"
+        g.token = token
+        g.record_start_wall = start_wall
+        g.tracker.rebase(start_wall)
+        if g is not self._game:
+            return  # the Live Client shows another game by now
+        gt = self._game_time(self._lc_data) if isinstance(self._lc_data, dict) else None
+        if gt is not None:
+            g.start_game_time = max(0.0, gt - (float(self._clock()) - start_wall))
 
     # -- OBS requests -------------------------------------------------------------
 
@@ -606,29 +758,101 @@ class ObsRecorder:
         self._obs_fail = 0
         return d
 
+    async def _probe_ownership(self, g: _Game) -> str | None:
+        """Return ours, ended, replaced or unproven; None when OBS gave no status."""
+        st = await self._req("GetRecordStatus")
+        if not _ok(st):
+            return None
+        sd = _rdata(st)
+        active, path = sd.get("outputActive"), sd.get("outputPath")
+        if active is False:
+            return "ended"
+        if active is not True or not (g.token or g.by_duration):
+            return "unproven"
+        if g.token and isinstance(path, str) and path:
+            # OBS writes one recording at a time: another path means RC's ended.
+            return "ours" if path == g.token else "replaced"
+        dur = _duration_s(sd)
+        if dur is None or g.record_start_wall is None:
+            return "unproven"
+        skew = abs(dur - (float(self._clock()) - g.record_start_wall))
+        return "ours" if skew <= REVERIFY_TOLERANCE_S else "unproven"
+
     async def _reverify(self, g: _Game) -> None:
         """Re-prove ownership after a reconnect; unconfirmed = not owned."""
-        st = await self._req("GetRecordStatus")
-        sd = _rdata(st) if _ok(st) else {}
-        now = float(self._clock())
-        confirmed = False
-        if sd.get("outputActive") is True and g.token:
-            path = sd.get("outputPath")
-            if isinstance(path, str) and path:
-                confirmed = path == g.token
-            elif g.record_start_wall is not None:
-                try:
-                    dur = float(sd.get("outputDuration")) / 1000.0
-                    confirmed = abs(dur - (now - g.record_start_wall)) <= REVERIFY_TOLERANCE_S
-                except (TypeError, ValueError):
-                    confirmed = False
+        verdict = await self._probe_ownership(g)
         with self._lock:
-            g.reverify = False
-            if not confirmed and g.owned:
-                g.owned = False
-                g.diag["ownership_lost"] = "unconfirmed_after_reconnect"
-                _log.warning("OBS recorder: ownership not confirmed after reconnect; "
-                             "RC will not stop this recording")
+            # No answer proves nothing: keep the claim and ask again.
+            g.reverify = verdict is None
+            if verdict in {None, "ours"} or not g.owned:
+                return
+            g.owned = False
+            if verdict in {"ended", "replaced"}:
+                g.output_path = g.token
+            if verdict == "ended" and g.stopping:
+                return  # OBS took RC's stop; only the answer was lost
+            g.diag["ownership_lost"] = "unconfirmed_after_reconnect"
+        _log.warning("OBS recorder: ownership not confirmed after reconnect; "
+                     "RC will not stop this recording")
+
+    async def _may_control(self, g: _Game) -> bool:
+        """Return whether RC may act on the recording, re-proving it if needed."""
+        # _req reconnects by itself, so without this the request that reopened
+        # the connection reached a recording nobody had checked (S144-T-3346).
+        if g.owned and (g.reverify or self._sess is None):
+            await self._reverify(g)
+        return g.owned and not g.reverify
+
+    async def _lose_start(self, g: _Game) -> None:
+        """Note that the connection died before RC saw its recording start."""
+        with self._lock:
+            # A STARTED event on a new connection may be the operator's.
+            g.pending_start = False
+            g.doubt = _Retry()
+        g.diag["lost_start"] = "unanswered"
+        _log.warning("OBS recorder: the connection was lost while starting; "
+                     "OBS may be recording")
+        await self._settle_start(g)
+
+    async def _check_start(self, g: _Game) -> None:
+        """Follow up, once per tick, a start OBS has not confirmed."""
+        if g.pending_start and self._sess is None:
+            await self._lose_start(g)
+        elif g.doubt is not None and g.doubt.due():
+            await self._settle_start(g)
+
+    async def _settle_start(self, g: _Game) -> None:
+        """Ask OBS once whether RC's unconfirmed start took, and claim it if so."""
+        st = await self._req("GetRecordStatus")
+        if not _ok(st):
+            return
+        sd = _rdata(st)
+        active, path, dur = sd.get("outputActive"), sd.get("outputPath"), _duration_s(sd)
+        now = float(self._clock())
+        since = now - g.start_asked_wall
+        if active is False and since <= REVERIFY_TOLERANCE_S:
+            return  # OBS may still be starting
+        ours = (active is True and g.idle_before and dur is not None
+                and -_CLAIM_SLACK_S <= since - dur <= REVERIFY_TOLERANCE_S)
+        with self._lock:
+            g.doubt = None
+            if ours:
+                g.by_duration = True
+                g.diag["refused"] = None
+                self._claim(g, path if isinstance(path, str) and path else None, now - dur)
+                if g.final_reason is not None:
+                    g.diag["stop_failed"] = "obs_unreachable"  # until the late stop
+        if ours:
+            outcome = "claimed"
+        else:
+            outcome = "not_recording" if active is False else "unconfirmed"
+        g.diag["lost_start"] = outcome
+        if outcome == "unconfirmed":
+            _log.warning("OBS recorder: the running recording is not proven RC's; "
+                         "RC will not stop it")
+        else:
+            _log.info("OBS recorder: lost start of %s: %s", g.match_id, outcome)
+        self._save(g)
 
     async def _pump(self, timeout_s: float = 0.05) -> None:
         if self._sess is not None and not await self._sess.pump(timeout_s):
@@ -692,11 +916,11 @@ class ObsRecorder:
 
     async def _begin(self, info: dict, data: Optional[dict]) -> None:
         now = float(self._clock())
+        gd = data.get("gameData") if isinstance(data, dict) else None
         mode = _mode_key(info.get("game_mode") or
-                         ((data or {}).get("gameData") or {}).get("gameMode"))
+                         (gd.get("gameMode") if isinstance(gd, dict) else None))
         queue = info.get("queue_id")
         mid = _safe_match_id(info.get("game_id"), now)
-        self._done.add(mid)
         try:
             allowed = bool(self._policy(mode, queue))
         except Exception:  # noqa: BLE001
@@ -718,12 +942,12 @@ class ObsRecorder:
             self._write_sidecar(g, "recording")
             return
         sd = _rdata(st)
+        g.idle_before = sd.get("outputActive") is False
+        if g.idle_before:
+            self._settle_owed("already_ended")
         if sd.get("outputActive") is True:
             g.owner = "operator"
-            try:
-                dur = float(sd.get("outputDuration") or 0) / 1000.0
-            except (TypeError, ValueError):
-                dur = 0.0
+            dur = _duration_s(sd) or 0.0
             with self._lock:
                 g.record_start_wall = now - dur
                 g.tracker = AlignmentTracker(record_start_wall=now - dur)
@@ -763,13 +987,23 @@ class ObsRecorder:
             self._write_sidecar(g, "recording")
             return
 
+        await self._start_recording(g)
+
+    async def _start_recording(self, g: _Game) -> None:
+        """Send StartRecord and wait for the STARTED event that proves it RC's."""
         with self._lock:
             g.pending_start = True
+            g.start_asked_wall = float(self._clock())
         r = await self._req("StartRecord")
-        if not _ok(r):
+        if r is not None and not _ok(r):
             with self._lock:
-                g.pending_start = False
-            g.diag["refused"] = "start_failed" if r is not None else "start_no_ack"
+                # S144-T-3364: a STARTED event read before the refusal was the
+                # operator's recording, not RC's.
+                g.pending_start = g.owned = False
+                g.owner, g.token = "none", None
+                g.record_start_wall = g.start_game_time = None
+                g.tracker.rebase(g.attach_wall)
+            g.diag["refused"] = "start_failed"
             self._write_sidecar(g, "recording")
             return
         deadline = time.monotonic() + self._started_timeout
@@ -783,7 +1017,11 @@ class ObsRecorder:
                 # Late STARTED events still claim ownership; until then RC
                 # owns nothing and will never stop anything.
                 g.diag["started_event_missing"] = True
-        _log.info("OBS recorder: started (owner=%s token=%s)", g.owner, g.token)
+                if r is None:
+                    g.diag["refused"] = "start_no_ack"
+        if g.pending_start and self._sess is None:
+            await self._lose_start(g)
+        _log.info("OBS recorder: start requested (owner=%s token=%s)", g.owner, g.token)
         self._write_sidecar(g, "recording")
 
     async def _poll_status(self, g: _Game) -> None:
@@ -793,9 +1031,8 @@ class ObsRecorder:
         sd = _rdata(st)
         g.last_status = sd
         now = float(self._clock())
-        try:
-            dur = float(sd.get("outputDuration")) / 1000.0
-        except (TypeError, ValueError):
+        dur = _duration_s(sd)
+        if dur is None:
             return
         prev, g.prev_duration = g.prev_duration, (now, dur)
         if prev is None:
@@ -816,7 +1053,7 @@ class ObsRecorder:
         with self._lock:
             names, g.pending_chapters = g.pending_chapters, []
         for name in names:
-            if g.chapters_off or not g.owned:
+            if g.chapters_off or not await self._may_control(g):
                 return
             d = await self._req("CreateRecordChapter", {"chapterName": name})
             if _ok(d):
@@ -846,29 +1083,114 @@ class ObsRecorder:
     async def _finish(self, g: _Game, reason: str) -> None:
         g.diag["liveclient_transport_failures"] = self._lc_fail
         g.diag["obs_transport_failures"] = self._obs_fail
-        if g.owner == "rc" and g.owned and g.reverify:
-            await self._reverify(g)
-        if g.owner == "rc" and g.owned and reason != "obs_transport_failures":
-            g.stopping = True
-            r = await self._req("StopRecord")
-            if _ok(r):
-                p = _rdata(r).get("outputPath")
-                if isinstance(p, str) and p:
-                    if g.token and p != g.token:
-                        g.diag["output_path_mismatch"] = True
-                    g.output_path = p
-                await self._pump(0.2)
-                with self._lock:
-                    g.owned = False
+        if g.doubt is not None:
+            await self._settle_start(g)
+        if g.owner == "rc" and g.owned:
+            await self._stop_recording(g, reason)
+        elif g.doubt is not None:
+            self._owed = _OwedStop(g)
         g.record_stop_wall = float(self._clock())
         self._write_sidecar(g, "final", reason)
+        g.final_reason = reason
         with self._lock:
             self._game = None
+            if g.match_id.startswith("unknown-") and self._phase == PHASE_IN_GAME:
+                # The id can arrive after the start: never record this game twice.
+                self._done.add(_game_key(self._session_info.get("game_id")) or _NO_GAME_ID)
         self._disk_trip = False
         await self._drop_session()
         _log.info("OBS recorder: finalized %s (%s)", g.match_id, reason)
 
+    async def _stop_recording(self, g: _Game, reason: str) -> None:
+        """Stop RC's recording, or keep the stop owed when OBS does not confirm."""
+        r, why = None, "obs_unreachable"
+        # S144-T-3340: one lost connection must not leave OBS recording with
+        # nobody to stop it, so an unanswered stop is sent once more.
+        for _ in range(0 if reason == "obs_transport_failures" else 2):
+            if not await self._may_control(g):
+                break
+            g.stopping = True
+            r = await self._req("StopRecord")
+            if r is not None:
+                break
+            why = "no_answer"
+        if _ok(r):
+            p = _rdata(r).get("outputPath")
+            if isinstance(p, str) and p:
+                if g.token and p != g.token:
+                    g.diag["output_path_mismatch"] = True
+                g.output_path = p
+            await self._pump(0.2)
+            with self._lock:
+                g.owned = False
+        elif g.owned:
+            g.diag["stop_failed"] = why if r is None else "refused"
+            self._owed = _OwedStop(g)
+            _log.warning("OBS recorder: OBS did not confirm the stop (%s); it may "
+                         "still be recording", g.diag["stop_failed"])
+
+    async def _retry_owed_stop(self) -> None:
+        """Try the owed stop once; a recording not proven RC's is let go."""
+        owed = self._owed
+        if owed is None:
+            return
+        if owed.game.doubt is not None:
+            await self._settle_start(owed.game)
+            if not owed.game.owned:
+                if owed.game.doubt is None:
+                    self._owed = None
+                return
+        verdict = await self._probe_ownership(owed.game)
+        if verdict in {"ended", "replaced"}:
+            self._settle_owed("already_ended")
+        elif verdict == "unproven":
+            self._settle_owed("unconfirmed")
+        elif verdict == "ours":
+            r = await self._req("StopRecord")
+            if _ok(r):
+                p = _rdata(r).get("outputPath")
+                self._settle_owed("stopped", p if isinstance(p, str) else None)
+
+    def _settle_owed(self, outcome: str, path: str | None = None) -> None:
+        """Record how the owed stop ended and forget it."""
+        owed, self._owed = self._owed, None
+        if owed is None:
+            return
+        g = owed.game
+        if g.doubt is not None:  # the next game found OBS idle
+            g.doubt = None
+            g.diag["lost_start"] = "not_recording"
+            self._save(g)
+            return
+        g.diag["late_stop"] = outcome
+        if outcome == "unconfirmed":
+            _log.warning("OBS recorder: the recording of %s is not proven RC's any more; "
+                         "RC will not stop it", g.match_id)
+        else:
+            g.output_path = path or g.token
+            g.diag["stop_failed"] = None
+            if outcome == "stopped":
+                g.record_stop_wall = float(self._clock())
+            _log.info("OBS recorder: late stop of %s: %s", g.match_id, outcome)
+        self._save(g)
+
     # -- sidecar -------------------------------------------------------------------
+
+    def _save(self, g: _Game) -> None:
+        """Write the sidecar of a game that may already be finalized."""
+        self._write_sidecar(g, "recording" if g.final_reason is None else "final",
+                            g.final_reason)
+
+    def _merge_finalized(self, g: _Game, body: dict) -> dict:
+        """Return the sidecar on disk with only what RC learned since."""
+        try:
+            doc = json.loads((self._sidecar_dir / f"{g.match_id}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return body
+        if not isinstance(doc, dict):
+            return body
+        # Others add to a finalized sidecar (the death reel): keep that.
+        return {**doc, **{k: body[k] for k in _LATE_KEYS}}
 
     def _write_sidecar(self, g: _Game, status: str, stop_reason: Optional[str] = None) -> None:
         with self._lock:
@@ -900,6 +1222,8 @@ class ObsRecorder:
                 "bookmarks": bms,
                 "diagnostics": dict(g.diag),
             }
+        if g.final_reason is not None:
+            body = self._merge_finalized(g, body)
         try:
             _atomic_write_json(self._sidecar_dir / f"{g.match_id}.json", body)
         except OSError as exc:
@@ -915,19 +1239,22 @@ class ObsRecorder:
             info = dict(self._session_info)
             data = self._lc_data
             g = self._game
+        key = _game_key(info.get("game_id")) or _NO_GAME_ID
+        starting = (g is None and phase == PHASE_IN_GAME and isinstance(data, dict)
+                    and key not in self._done)
+        # A new game cannot be recorded while the old recording still runs.
+        if self._owed is not None and (self._owed.due() or starting):
+            await self._retry_owed_stop()
+            if g is None:
+                await self._drop_session()
         if g is None:
-            if phase != PHASE_IN_GAME or not isinstance(data, dict):
+            if not starting:
                 return
-            mid = _safe_match_id(info.get("game_id"), float(self._clock()))
-            if info.get("game_id") is not None and mid in self._done:
-                return
-            if info.get("game_id") is None and self._done and "__nogid__" in self._done:
-                return
-            if info.get("game_id") is None:
-                self._done.add("__nogid__")
+            self._done.add(key)
             await self._begin(info, data)
             return
         await self._pump()
+        await self._check_start(g)
         if g.owner == "rc" and g.owned:
             await self._poll_status(g)
             if g.reverify:

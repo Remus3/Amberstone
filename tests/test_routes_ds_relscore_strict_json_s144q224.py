@@ -111,7 +111,8 @@ def engine(monkeypatch):
     monkeypatch.setattr(R, "_resolve_target", _resolve_target)
     monkeypatch.setattr(rank_mod, "rank_items", _rank_items)
     # A module-local clock, never a process-wide stdlib fake: elapsed_ms is 0.
-    monkeypatch.setattr(R, "time", types.SimpleNamespace(time=lambda: 1000.0))
+    monkeypatch.setattr(R, "time",
+                        types.SimpleNamespace(monotonic=lambda: 1000.0))
     yield calls, box
     R._reset_caches()
 

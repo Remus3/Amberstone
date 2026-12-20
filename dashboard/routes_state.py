@@ -212,8 +212,8 @@ def _payload_int(payload: dict, key: str, default: int,
 def _as_str(value: object) -> str:
     """RM-456 sibling of ``_as_list``: ``value`` when it is a str, else ``""``.
 
-    Same rule as ``core.enemy_aware_stats._as_str``, which the name matcher in
-    ``_resolve_my_champion`` mirrors; kept module-local like ``_as_list``.
+    Same rule as ``core.enemy_aware_stats._as_str``, which the name matcher behind
+    ``_resolve_my_champion`` uses; kept module-local like ``_as_list``.
     """
     return value if isinstance(value, str) else ""
 
@@ -330,29 +330,17 @@ _capgap_last_log = float("-inf")  # never logged; monotonic stamp (S144-P-371)
 
 
 def _resolve_my_champion(liveclient_data) -> str:
-    """Active player's DDragon championName from a liveclient snapshot ("" if
-    absent). Mirrors enemy_aware_stats.active_player_team's name-matching."""
-    if not isinstance(liveclient_data, dict):
-        return ""
-    ap = liveclient_data.get("activePlayer")
-    if not isinstance(ap, dict):
-        return ""
-    # RM-456: coerce both names exactly as active_player_team does (``or`` first,
-    # THEN the string check) and skip an empty roster name. A non-string name
-    # used to raise at ``.startswith`` / ``rid + "#"``; the caller caught it,
-    # so it degraded, but through the except rather than by design.
-    me_name = _as_str(ap.get("summonerName") or ap.get("riotIdGameName"))
-    if not me_name:
-        return ""
-    for p in _as_list(liveclient_data.get("allPlayers")):
-        if not isinstance(p, dict):
-            continue
-        rid = _as_str(p.get("riotIdGameName") or p.get("summonerName"))
-        if not rid:
-            continue
-        if rid == me_name or me_name.startswith(rid + "#") or rid == me_name.split("#", 1)[0]:
-            return _as_str(p.get("championName"))
-    return ""
+    """Active player's DDragon championName from a liveclient snapshot, else "".
+
+    The rows come from ``enemy_aware_stats.active_player_rows``, the matcher
+    behind ``active_player_team``, so champion and team describe one player. A
+    full Riot ID wins; rows that share only the game name and disagree on the
+    champion are ambiguous and give "", never the first row (S144-T-3304).
+    """
+    from core.enemy_aware_stats import active_player_rows
+
+    champs = {_as_str(p.get("championName")) for p in active_player_rows(liveclient_data)}
+    return champs.pop() if len(champs) == 1 else ""
 
 
 def _capgap_shadow_eval(liveclient_data, mode: str = "SR"):
@@ -417,11 +405,13 @@ def _capgap_shadow_log():
 
 def _serve_state(h) -> None:
     try:
-        payload = _state_payload_cached()
-        h._send(200, payload, "application/json")
+        code, body = 200, _state_payload_cached()
     except Exception as exc:  # noqa: BLE001
         log.warning("api/state: %s", exc)
-        h._send(500, b'{"error":"state_build_failed"}', "application/json")
+        code, body = 500, b'{"error":"state_build_failed"}'
+    # Outside the try: a client lost mid-reply is not a failed build and must
+    # not get a second response (S144-T-3234).
+    h._send(code, body, "application/json")
     # Shadow telemetry side-effect - never affects the response (default OFF).
     try:
         _capgap_shadow_log()
@@ -473,19 +463,30 @@ def _restore_timeout(armed) -> None:
         pass
 
 
+def _claim_sse_slot() -> bool:
+    # Takes one subscriber slot; False (nothing taken) when the house is full.
+    global _sse_count
+    with _sse_count_lock:
+        if _sse_count >= _SSE_MAX_SUBSCRIBERS:
+            return False
+        _sse_count += 1
+        return True
+
+
 def _serve_state_stream(h) -> None:
     r"""Long-lived SSE response. Streams /api/state payloads as `data: ...\n\n`
     events whenever the JSON hash changes, plus a periodic heartbeat so a
     closed connection drops within ~15s instead of accumulating silently.
     A client that stays connected but stops reading is dropped once one
     write stalls past _SSE_WRITE_STALL_S. Lifetime and heartbeat run on the
-    monotonic clock, so a wall-clock step cannot stretch either."""
+    monotonic clock, so a wall-clock step cannot stretch either. A peer lost
+    at any write, the headers included, ends the stream quietly."""
     global _sse_count
-    with _sse_count_lock:
-        if _sse_count >= _SSE_MAX_SUBSCRIBERS:
-            h._send(503, b'{"error":"too_many_subscribers"}', "application/json")
-            return
-        _sse_count += 1
+    if not _claim_sse_slot():
+        # Sent with the lock free: a refused client that does not read must not
+        # block other requests or an ending stream's slot release.
+        h._send(503, b'{"error":"too_many_subscribers"}', "application/json")
+        return
     armed = None
     try:
         armed = _arm_write_stall(h)
@@ -503,13 +504,13 @@ def _serve_state_stream(h) -> None:
                 h.send_header("Strict-Transport-Security", "max-age=31536000")
         except Exception:  # noqa: BLE001
             pass
-        h.end_headers()
 
         last_hash: bytes | None = None
         last_emit = 0.0
         start = time.monotonic()
         # Suggested retry delay if the connection drops (browsers honor this).
         try:
+            h.end_headers()  # the first socket write
             h.wfile.write(b"retry: 2000\n\n")
             h.wfile.flush()
         except OSError:
@@ -1357,11 +1358,13 @@ def _resolve_enemy_champions(payload: dict) -> list:
         if not my_team:
             return []
         players = _as_list((snap.data or {}).get("allPlayers"))
-        return [str(p.get("championName") or "")
+        # A non-string name is skipped, never stringified into a fake enemy
+        # (the RM-461 rule _capgap_shadow_eval already follows).
+        return [p["championName"]
                 for p in players
                 if isinstance(p, dict)
                 and p.get("team") != my_team
-                and p.get("championName")]
+                and _as_str(p.get("championName"))]
     except Exception as exc:  # noqa: BLE001
         log.debug("_resolve_enemy_champions: %s", exc)
         return []
@@ -1374,7 +1377,7 @@ def _enemy_champions_for_target(liveclient_data: dict, exclude_team) -> list:
     MUST mirror that function's player iteration exactly so
     ``enemy_champions[i]`` is the champion whose items are
     ``enemy_items[i]``: same ``allPlayers`` order, skip non-dict, skip
-    ``exclude_team``, one entry per remaining player. A missing
+    ``exclude_team``, one entry per remaining player. A missing or non-string
     ``championName`` yields ``""`` (the base layer treats unknown as
     zero base, degrading to item-only for that one enemy).
     """
@@ -1386,7 +1389,7 @@ def _enemy_champions_for_target(liveclient_data: dict, exclude_team) -> list:
             continue
         if exclude_team and p.get("team") == exclude_team:
             continue
-        out.append(str(p.get("championName") or ""))
+        out.append(_as_str(p.get("championName")))
     return out
 
 
@@ -1397,7 +1400,8 @@ def _resolve_ds_target_stats(payload: dict, mode: str, level: int) -> dict:
       1. Explicit ``target_armor`` / ``target_mr`` / etc. in the request
          body - caller has pre-computed (e.g. champ-select preview with
          a synthetic profile).
-      2. Live enemy items from the liveclient relay (in-game).
+      2. Live enemy items from the liveclient relay (in-game), only when the
+         operator's own team is known.
       3. ``compute_enemy_stats(mode, level)`` mode/level scaled curve
          (s170) - used when no live data + no explicit overrides.
 
@@ -1445,8 +1449,11 @@ def _resolve_ds_target_stats(payload: dict, mode: str, level: int) -> dict:
         if snap.data is not None and snap.age_s < 8.0:
             my_team = active_player_team(snap.data)
             # ``enemy_items_from_liveclient(data, exclude_team=my_team)``
-            # filters to opponents.
-            enemy_items = enemy_items_from_liveclient(snap.data, exclude_team=my_team)
+            # filters to opponents. With no known own team it would filter
+            # nobody and average BOTH teams as "live enemies", so that case
+            # takes the curve, as _resolve_enemy_champions returns [].
+            enemy_items = (enemy_items_from_liveclient(snap.data, exclude_team=my_team)
+                           if my_team else [])
             if enemy_items:
                 # P1-L4 fix: pass the enemy champions + level so the
                 # champion base resist/HP-by-level is added (the engine

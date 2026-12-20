@@ -26,6 +26,7 @@ import ctypes
 import functools
 import importlib
 import json
+import math
 import os
 import sys
 import time
@@ -44,6 +45,8 @@ MB = 1024 * 1024
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _GR_GDIOBJECTS = 0
 _GR_USEROBJECTS = 1
+# A pid is a DWORD on Windows; nothing above this can name a process.
+_PID_MAX = 0xFFFFFFFF
 
 
 def load_psutil() -> ModuleType:
@@ -201,6 +204,12 @@ class Sampler:
     ) -> None:
         """Select by root_pid, match and / or exe_dir (ps, probe: test seams)."""
         match = tuple(match)
+        if root_pid is not None and not _is_pid(root_pid):
+            # 0 roots the walk at the idle / System pid, whose descendants
+            # are most of the machine; a negative or non-int picks nothing
+            # and samples empty rows for the whole run (S144-T-2709).
+            msg = f"root_pid must be an int in 1..{_PID_MAX}"
+            raise ValueError(msg)
         if root_pid is None and not match and not exe_dir:
             msg = "no selector: give root_pid, match or exe_dir"
             raise ValueError(msg)
@@ -297,6 +306,38 @@ class Sampler:
         }
 
 
+def _is_pid(value: object) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 1 <= value <= _PID_MAX
+    )
+
+
+def _is_real(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_schedule(duration_s: float, interval_s: float) -> None:
+    """Refuse a run() schedule that would never end.
+
+    interval_s must be a finite number above 0 and duration_s a finite number
+    at or above 0. An interval of 0, a negative or a NaN one never reaches
+    the stop test and a NaN or infinite duration never satisfies it, so run()
+    appended rows flat out until the disk filled (S144-T-2708).
+
+    Raises:
+        ValueError: the schedule is not finite and positive as above.
+
+    """
+    if not _is_real(interval_s) or not math.isfinite(interval_s) or interval_s <= 0:
+        msg = f"--interval must be a finite number of seconds above 0, got {interval_s!r}"
+        raise ValueError(msg)
+    if not _is_real(duration_s) or not math.isfinite(duration_s) or duration_s < 0:
+        msg = f"--duration must be a finite number of seconds at or above 0, got {duration_s!r}"
+        raise ValueError(msg)
+
+
 def _safe(fn: Callable) -> object:
     """Return fn(), or None on any psutil / OS read failure for ONE field."""
     with contextlib.suppress(Exception):
@@ -317,8 +358,13 @@ def run(
     """Sample every interval_s for duration_s (at least one row).
 
     Each row is appended to out_path as it is read, so a killed run keeps
-    its samples.
+    its samples. The schedule is checked before anything is opened.
+
+    Raises:
+        ValueError: check_schedule refused duration_s / interval_s.
+
     """
+    check_schedule(duration_s, interval_s)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     start = mono()
@@ -340,8 +386,28 @@ def run(
     return n
 
 
+def _is_sample_row(row: object) -> bool:
+    """True for a row soak can read: a finite "t" and "procs" a list of dicts.
+
+    soak.series_by_process and soak.totals iterate row["procs"] and call
+    .get on every entry, and fit slopes over "t"; a row that breaks either
+    crashed the whole judgement (S144-T-2710).
+    """
+    if not isinstance(row, dict):
+        return False
+    procs = row.get("procs")
+    if not isinstance(procs, list) or not all(isinstance(p, dict) for p in procs):
+        return False
+    t = row.get("t")
+    return _is_real(t) and math.isfinite(t)
+
+
 def load_jsonl(path: Path) -> list:
-    """Every parseable row of a samples file; a torn last line is skipped."""
+    """Every readable sample row of a samples file.
+
+    A torn last line, a non-JSON line and a row soak could not judge (see
+    _is_sample_row) are skipped. An unreadable file raises OSError.
+    """
     rows = []
     for raw in Path(path).read_text(encoding="ascii", errors="replace").splitlines():
         line = raw.strip()
@@ -349,18 +415,31 @@ def load_jsonl(path: Path) -> list:
             continue
         with contextlib.suppress(ValueError):
             row = json.loads(line)
-            if isinstance(row, dict) and "procs" in row:
+            if _is_sample_row(row):
                 rows.append(row)
     return rows
 
 
 def parse_pid(value: str | None) -> int | None:
-    """Return the --pid value as an int; 'self' is this process."""
+    """Return the --pid value as an int; 'self' is this process.
+
+    Only plain ASCII digits naming a pid in 1.._PID_MAX are taken (surrounding
+    blanks ignored). int() alone also took 0, negatives, "+5", "1_000" and
+    full-width digits (S144-T-2709).
+
+    Raises:
+        ValueError: the value is neither 'self' nor such a pid.
+
+    """
     if value is None:
         return None
-    if str(value).lower() == "self":
+    text = str(value).strip()
+    if text.lower() == "self":
         return os.getpid()
-    return int(value)
+    if not (text.isascii() and text.isdigit()) or not _is_pid(int(text)):
+        msg = f"--pid must be 'self' or a whole number in 1..{_PID_MAX}"
+        raise ValueError(msg)
+    return int(text)
 
 
 def add_selector_args(ap: argparse.ArgumentParser) -> None:
@@ -384,7 +463,12 @@ def split_match(value: str) -> tuple:
 
 
 def main(argv: list | None = None) -> int:
-    """CLI: sample the selection to a JSONL file; exit 0, or 2 with no selector."""
+    """CLI: sample the selection to a JSONL file.
+
+    Exit 0 when the run completes; 2 on a usage error (no selector, a bad
+    --pid, --interval or --duration, argparse's own errors) and when --out
+    cannot be written, with one stderr line, never a traceback.
+    """
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_selector_args(ap)
     ap.add_argument("--interval", type=float, default=10.0)
@@ -392,6 +476,7 @@ def main(argv: list | None = None) -> int:
     ap.add_argument("--out", required=True, help="JSONL output path")
     args = ap.parse_args(argv)
     try:
+        check_schedule(args.duration, args.interval)
         sampler = Sampler(
             parse_pid(args.pid),
             match=split_match(args.match),
@@ -400,7 +485,14 @@ def main(argv: list | None = None) -> int:
     except ValueError as exc:
         sys.stderr.write(f"sampler: {exc}\n")
         return 2
-    n = run(sampler, Path(args.out), args.duration, args.interval)
+    try:
+        n = run(sampler, Path(args.out), args.duration, args.interval)
+    except OSError as exc:
+        # An unwritable --out was a traceback and exit 1 (S144-T-2711).
+        sys.stderr.write(
+            f"sampler: cannot write --out: {exc.strerror or type(exc).__name__}\n",
+        )
+        return 2
     sys.stdout.write(f"sampler: {n} rows -> {args.out}\n")
     return 0
 

@@ -228,10 +228,14 @@ def test_f2_unloadable_model_falls_back_instead_of_500(db, tmp_path, doc):
 def test_f2_bad_model_is_logged_once_per_file_version(db, tmp_path, caplog):
     model_path = tmp_path / "model.json"
     model_path.write_text("[1]", encoding="utf-8")
-    with caplog.at_level(logging.WARNING, logger="rc.web_dashboard"):
+    with caplog.at_level(logging.WARNING, logger="rc.web_dashboard"), \
+            caplog.at_level(logging.WARNING, logger="rc.post_game_score"):
         for q in ("min_n=1", "min_n=2", "min_n=3"):
             _serve(f"/api/rune-wpa?{q}", db, model_path)
-    hits = [r for r in caplog.records if r.name == "rc.web_dashboard"
+    # Exactly one WARNING about the model, from the route or (since
+    # S144-P-1298, which made load_model own the non-object case) the loader.
+    hits = [r for r in caplog.records
+            if r.name in ("rc.web_dashboard", "rc.post_game_score")
             and "model" in r.getMessage().lower()]
     assert len(hits) == 1, [r.getMessage() for r in hits]
 

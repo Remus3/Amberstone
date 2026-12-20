@@ -27,7 +27,12 @@
 // Mirrors the cc_conditional_pressure.js / spike_curve.js patterns.
 
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
-const _SPM_CACHE = Object.create(null);     // cacheKey -> response JSON
+// cacheKey -> { data, at, ask }: the answer, when it landed, and the call that
+// asks the same question again. A Map, so eviction drops the oldest first.
+const _SPM_CACHE = new Map();
+// S144-T-3105: the key carries the owned ids, so every buy is a new entry; a
+// dashboard left open for days must not keep them all.
+const _SPM_CACHE_MAX = 32;
 // S144-U-642: the fetch runs through the shared guarded GET
 // (web/js/lib/guarded_fetch.js). Before, an in-flight flag was cleared only
 // when the request answered, and active_match.js asks only from a render:
@@ -39,7 +44,6 @@ const _SPM_CACHE = Object.create(null);     // cacheKey -> response JSON
 // 15 s, the key is held off 15 s, then the strip re-renders from its newest
 // inputs (onLand) on its own, at most 3 times in a row.
 const _SPM_GUARD = createGuardedFetch();
-const _SPM_TS = Object.create(null);
 const _SPM_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _SPM_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 
@@ -66,6 +70,21 @@ function _cacheKey(champion, level, itemCount, mode, itemIds) {
   ].join("|");
 }
 
+// An answer counts as fresh for the TTL; one stamped in the future (the wall
+// clock stepped back) does not.
+function _isFresh(hit) {
+  const age = Date.now() - hit.at;
+  return age >= 0 && age < _SPM_TTL_MS;
+}
+
+function _store(key, data, ask) {
+  _SPM_CACHE.delete(key);
+  _SPM_CACHE.set(key, { data, at: Date.now(), ask });
+  while (_SPM_CACHE.size > _SPM_CACHE_MAX) {
+    _SPM_CACHE.delete(_SPM_CACHE.keys().next().value);
+  }
+}
+
 // Fetch + memoize the operator's spike markers. champion is a DDragon
 // slug; level is the live champion level; itemIds is the owned-item-id
 // list (threaded to the DS curve for dps_at); itemCount is the finished-
@@ -76,9 +95,8 @@ function _cacheKey(champion, level, itemCount, mode, itemIds) {
 export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onLand) {
   if (!champion) return;
   const key = _cacheKey(champion, level, itemCount, mode, itemIds);
-  const fresh = _SPM_CACHE[key] && _SPM_TS[key]
-                && (Date.now() - _SPM_TS[key]) < _SPM_TTL_MS;
-  if (fresh) return;
+  const hit = _SPM_CACHE.get(key);
+  if (hit && _isFresh(hit)) return;
   const params = {
     champion: String(champion),
     level: String(+level || 1),
@@ -96,33 +114,65 @@ export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onL
   // no_markers body is a settled state the strip hides on. A non-2xx (the
   // route's 503 / 400 / 500), a network error, a non-object body or no
   // answer in 15 s is a failure.
-  _SPM_GUARD.get(key, "/api/spike-markers?" + qs.toString(),
+  const ask = () => _SPM_GUARD.get(key, "/api/spike-markers?" + qs.toString(),
     () => true,
     (data) => {
-      _SPM_CACHE[key] = data;
-      _SPM_TS[key] = Date.now();
+      _store(key, data, ask);
       if (land) land();
     },
     land ? () => land() : null);
+  ask();
 }
 
 // itemIds: the same owned-id list the fetch was given (order-free).
+// S144-T-3104: an answer past the TTL is still returned, so the strip does not
+// blink out, and the same question is asked again in the background with the
+// onLand of the fetch that brought it. Callers fetch only when this returns
+// null, so without the re-ask an answer lasted the life of the page. A key in
+// flight or backing off after a failure is not asked twice.
 export function getCachedSpikeMarkers(champion, level, itemCount, mode, itemIds) {
-  return _SPM_CACHE[_cacheKey(champion, level, itemCount, mode, itemIds)] || null;
+  const hit = _SPM_CACHE.get(_cacheKey(champion, level, itemCount, mode, itemIds));
+  if (!hit) return null;
+  if (!_isFresh(hit)) hit.ask();
+  return hit.data;
 }
 
 export function getSpikeMarkersCacheCount() {
-  return Object.keys(_SPM_CACHE).length;
+  return _SPM_CACHE.size;
+}
+
+// A threshold is a level or an item count: a finite number above zero.
+function _isThreshold(v) {
+  return Number.isFinite(v) && v > 0;
+}
+
+// S144-T-3102: a marker is drawable when it is an object of a known kind with
+// a readable threshold. Anything else is dropped, never thrown on: this render
+// runs inside the whole Active Match render.
+function _isMarker(m) {
+  return !!m && (m.kind === "level" || m.kind === "item")
+    && _isThreshold(m.threshold);
+}
+
+function _markers(payload) {
+  return Array.isArray(payload.markers) ? payload.markers.filter(_isMarker) : [];
+}
+
+// The spike the caption names: the answer's own next, else the marker flagged
+// next, else null (S144-T-3103).
+function _nextOf(payload, markers) {
+  if (_isMarker(payload.next)) return payload.next;
+  return markers.find((m) => _state(m) === "next") || null;
 }
 
 function _signature(payload) {
   if (!payload || !payload.ok) {
     return payload && payload.reason ? `_${payload.reason}` : "_empty";
   }
-  const markers = Array.isArray(payload.markers) ? payload.markers : [];
+  const markers = _markers(payload);
   // S144-U-615: the sig carries every painted field - the rounded dps_at
   // and the label too - so an answer whose DPS figures moved repaints.
-  const nx = payload.next || null;
+  const nx = _nextOf(payload, markers);
   const nxSig = nx ? `>${nx.kind}${nx.threshold}:${nx.label}` : "";
   return (markers
     .map((m) => `${m.kind}${m.threshold}:${m.crossed ? 1 : 0}${m.next ? "n" : ""}`
@@ -142,10 +192,9 @@ function _esc(s) {
 }
 
 // The painted DPS figure for one marker: rounded, "" when absent or
-// non-finite. Shared by the cell and the sig so the two cannot drift.
+// not a finite number. Shared by the cell and the sig so the two cannot drift.
 function _dpsText(m) {
-  const n = Number(m && m.dps_at);
-  return (m && m.dps_at != null && Number.isFinite(n)) ? `${Math.round(n)}` : "";
+  return Number.isFinite(m.dps_at) ? `${Math.round(m.dps_at)}` : "";
 }
 
 // State word for one marker: crossed | next | future.
@@ -153,14 +202,6 @@ function _state(m) {
   if (m.crossed) return "crossed";
   if (m.next) return "next";
   return "future";
-}
-
-// Short cell glyph for a level marker (the threshold number) or item
-// marker (a filled / hollow pip count surrogate - we show the number).
-// Coerced numeric so a non-finite threshold renders "" not "NaN".
-function _cellLabel(m) {
-  const n = Number(m.threshold);
-  return Number.isFinite(n) ? `${n}` : "";
 }
 
 // Render the spike-markers strip into the provided element. payload is
@@ -182,7 +223,7 @@ export function renderSpikeMarkers(blockEl, payload) {
     blockEl.innerHTML = "";
     return;
   }
-  const markers = Array.isArray(payload.markers) ? payload.markers : [];
+  const markers = _markers(payload);
   if (!markers.length) {
     blockEl.hidden = true;
     blockEl.innerHTML = "";
@@ -192,7 +233,7 @@ export function renderSpikeMarkers(blockEl, payload) {
 
   const levelMarks = markers.filter((m) => m.kind === "level");
   const itemMarks = markers.filter((m) => m.kind === "item");
-  const next = payload.next || null;
+  const next = _nextOf(payload, markers);
 
   const cell = (m) => {
     const st = _state(m);
@@ -201,7 +242,7 @@ export function renderSpikeMarkers(blockEl, payload) {
     const lbl = _esc(m.label || "");
     return (
       `<div class="spm-cell" data-spm-state="${st}" title="${lbl}">`
-      + `<span class="spm-mark">${_cellLabel(m)}</span>`
+      + `<span class="spm-mark">${m.threshold}</span>`
       + `<span class="spm-lbl">${lbl}</span>`
       + dps
       + `</div>`
@@ -223,16 +264,16 @@ export function renderSpikeMarkers(blockEl, payload) {
 
   let nextLine = "";
   if (next) {
-    const kindWord = next.kind === "level" ? "level" : "item";
-    const nextThr = Number(next.threshold);
-    const thrStr = Number.isFinite(nextThr) ? `${nextThr}` : "";
+    const lbl = _esc(next.label);
     const what = next.kind === "level"
-      ? `level ${thrStr} (${_esc(next.label)})`
-      : `${_esc(next.label)}`;
+      ? `level ${next.threshold}${lbl ? ` (${lbl})` : ""}`
+      : (lbl || `item ${next.threshold}`);
     nextLine = (
-      `<div class="spm-next">NEXT SPIKE: ${what} - ${kindWord} threshold</div>`
+      `<div class="spm-next">NEXT SPIKE: ${what} - ${next.kind} threshold</div>`
     );
-  } else {
+  } else if (markers.every((m) => m.crossed)) {
+    // Only when every spike on the strip is crossed (S144-T-3103); a spike
+    // still ahead with no readable next gets no caption.
     nextLine = `<div class="spm-next spm-next-done">all spikes online</div>`;
   }
 
@@ -252,9 +293,8 @@ export function renderSpikeMarkers(blockEl, payload) {
 
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetSpikeMarkers() {
-  for (const k of Object.keys(_SPM_CACHE))    delete _SPM_CACHE[k];
+  _SPM_CACHE.clear();
   _SPM_GUARD.reset();
-  for (const k of Object.keys(_SPM_TS))       delete _SPM_TS[k];
   for (const k of Object.keys(_SPM_SIG))      delete _SPM_SIG[k];
 }
 
@@ -262,6 +302,6 @@ export const __test = {
   _cacheKey,
   _signature,
   _state,
-  _cellLabel,
   _SPM_TTL_MS,
+  _SPM_CACHE_MAX,
 };

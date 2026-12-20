@@ -11,12 +11,11 @@ on-screen cards (the GATE 5 DRAIN CARD G5-01 predicate). This tool reads all
 four at once, after the game, from the MAIN checkout's ``data/``.
 
 THE CUTOFF IS COMPARED AS A TIME, NEVER AS A STRING. The shadow writer stamps
-``ts`` as UTC ``isoformat()`` (``core/arena_coach_shadow.py`` ``log_arena_coach``)
-and ``arena_shadow_report._since_filter`` compares ``ts >= since`` as STRINGS, so
-a ``--since`` written in local time with an offset (``11:00-05:00``) admits every
-UTC row stamped 11:00-16:00Z, five hours of pre-restart rows. This tool parses
-the cutoff, converts it to UTC, and hands the report the UTC ``isoformat()``,
-the one spelling its string compare orders correctly. The default cutoff is
+``ts`` as UTC ``isoformat()`` (``core/arena_coach_shadow.py`` ``log_arena_coach``),
+so as STRINGS a cutoff in local time with an offset (``11:00-05:00``) would admit
+every UTC row stamped 11:00-16:00Z, five hours of pre-restart rows. This tool
+parses the cutoff and converts it to UTC; ``arena_shadow_report._since_filter``
+compares times too (S144-P-1307), so both cut one cohort. The default cutoff is
 ``ops/runtime/health.json`` ``started_at`` (UTC isoformat, written at RC boot).
 
 PREDICATES (stated in docs/LIVE_GAME_GATED_SYNC.md G7-17 before any game):
@@ -69,6 +68,7 @@ if str(_ROOT) not in sys.path:
 
 from tools import arena_shadow_report as asr  # noqa: E402
 from tools.gated_frame_readback import main_checkout  # noqa: E402
+from tools.shadow_jsonl import load_jsonl  # noqa: E402
 
 SHADOW_REL = Path("data") / "arena_coach_shadow.jsonl"
 ANVIL_REL = Path("data") / "anvil_shadow.jsonl"
@@ -88,30 +88,11 @@ def parse_utc(text: Any) -> datetime | None:
         return None
     try:
         dt = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
-    except ValueError:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):  # overflow: an offset past year 1 / 9999
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    """The dict rows of a jsonl file; a missing file or a bad line is skipped."""
-    rows: list[dict] = []
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return rows
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            rows.append(rec)
-    return rows
 
 
 def after(rows: list[dict], cutoff: datetime) -> list[dict]:
@@ -149,8 +130,8 @@ def snapshot_coach(path: Path) -> dict[str, Any]:
     """One read of the coaching file: mode, camp_phase, round, game time, mtime."""
     try:
         mtime = path.stat().st_mtime
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return {"present": False}
     if not isinstance(data, dict):
         return {"present": False}
@@ -246,8 +227,8 @@ def resolve_cutoff(since: str | None, data_root: Path) -> tuple[datetime | None,
     if since:
         return parse_utc(since), "--since"
     try:
-        h = json.loads((data_root / HEALTH_REL).read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+        h = json.loads((data_root / HEALTH_REL).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return None, "health.json unreadable"
     return parse_utc(h.get("started_at") if isinstance(h, dict) else None), "health.json started_at"
 

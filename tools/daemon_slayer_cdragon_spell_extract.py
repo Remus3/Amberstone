@@ -59,8 +59,9 @@ passive slot is NOT in spellNames so it is not emitted; documented in ``_note``)
 
 NOT a live dependency: this is an OFFLINE patch-refresh tool, the SAME contract
 as ``daemon_slayer_abilities_extract.py`` + ``daemon_slayer_wiki_stats_extract.py``.
-The DS engine reads the committed sidecar JSON, never the network. No consumer
-wires it yet (DATA-ONLY this session); it is INERT until a consumer opts in.
+The DS engine reads the committed sidecar JSON, never the network. Read
+through ``DataSnapshot`` by ``geometry.py``, ``missile.py``, ``mana_sim.py``,
+``recharge_ledger.py`` and ``fight_report.py``; an absent sidecar is a no-op.
 
 Run from any host that reaches raw.communitydragon.org:
   $env:LOCALAPPDATA/Programs/Python/Python314/python.exe tools/daemon_slayer_cdragon_spell_extract.py             # current.txt patch

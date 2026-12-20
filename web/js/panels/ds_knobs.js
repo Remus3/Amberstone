@@ -56,6 +56,8 @@ const _DSK_DEBOUNCE_MS = 350;
 // ds_relscore.js: both run the in-process rank_items compute, and the route
 // caches its answer before it writes it, so a retry after an aborted
 // compute lands from the server cache.
+// S144-T-2987: a JSON object that is not an answer (_isAnswer) is a failure
+// too, and a stamp after now is not trusted (_within).
 const _DSK_FAIL_TTL_MS = 30 * 1000;
 const _DSK_TIMEOUT_MS = 15 * 1000;
 
@@ -138,15 +140,28 @@ function _isPayload(data) {
   return !!data && typeof data === "object" && !Array.isArray(data);
 }
 
+// S144-T-2987: is a stamp less than ttl old? No stamp is not, and neither is
+// one after now: the wall clock stepped back, and trusting it would hold the
+// key until the clock caught up.
+function _within(stamp, ttl) {
+  const age = Date.now() - stamp;      // NaN when never stamped
+  return age >= 0 && age < ttl;
+}
+
+// S144-T-2987: a body the route means (routes_ds_knobs.py _compute): a rows
+// list with at least one row that names an item, a list with no rows in it,
+// or a known terminal reason. Any other 200 is a failure: cached, it would
+// replace good rows on both fight-model cards for _DSK_TTL_MS.
+function _isAnswer(data) {
+  const state = knobRowsState(data, false);
+  if (state === "rows") return data.rows.some(_namesItem);
+  if (state === "no_rows") return data.ok === false || Array.isArray(data.rows);
+  return state === "build_complete";
+}
+
 export function fetchDsKnobs(champ, mode, items, knobs, level, onLand) {
   if (!champ) return;
   const key = _cacheKey(champ, mode, items, knobs, level);
-  const now = Date.now();
-  const fresh = _DSK_CACHE[key] && _DSK_TS[key]
-                && (now - _DSK_TS[key]) < _DSK_TTL_MS;
-  const failedAt = _DSK_FAIL[key];
-  const backingOff = typeof failedAt === "number"
-                     && (now - failedAt) < _DSK_FAIL_TTL_MS;
   const open = _DSK_INFLIGHT[key];
   if (open) {
     if (typeof onLand === "function" && !open.onLands.includes(onLand)) {
@@ -154,7 +169,8 @@ export function fetchDsKnobs(champ, mode, items, knobs, level, onLand) {
     }
     return;
   }
-  if (fresh || backingOff) return;
+  if (_within(_DSK_TS[key], _DSK_TTL_MS)
+      || _within(_DSK_FAIL[key], _DSK_FAIL_TTL_MS)) return;
   const ctl = (typeof AbortController === "function")
     ? new AbortController() : null;
   const req = { timer: null, onLands: [] };
@@ -168,7 +184,7 @@ export function fetchDsKnobs(champ, mode, items, knobs, level, onLand) {
       clearTimeout(req.timer);
       req.timer = null;
     }
-    if (_isPayload(data)) {
+    if (_isAnswer(data)) {
       _DSK_CACHE[key] = data;
       _DSK_TS[key] = Date.now();
       delete _DSK_FAIL[key];
@@ -291,6 +307,19 @@ function _finite(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+// A row's item name, else "Item <id>", else "" when it names no item.
+function _rowItemName(row) {
+  if (typeof row.name === "string" && row.name.trim()) return row.name.trim();
+  const id = typeof row.item_id === "string" ? row.item_id.trim()
+    : (typeof row.item_id === "number" && Number.isFinite(row.item_id)
+      ? String(row.item_id) : "");
+  return id ? `Item ${id}` : "";
+}
+
+function _namesItem(r) {
+  return !!r && typeof r === "object" && _rowItemName(r) !== "";
+}
+
 // The list name both fight-model cards give their ranked rows (S144-U-413).
 export const KNOB_ROWS_LABEL = "Items ranked by DPS gain for this fight model";
 
@@ -304,11 +333,7 @@ export const KNOB_ROWS_LABEL = "Items ranked by DPS gain for this fight model";
 // "3333 gold" where the cell reads "3.3kg").
 export function knobRowParts(r) {
   const row = r && typeof r === "object" ? r : {};
-  const id = typeof row.item_id === "string" ? row.item_id.trim()
-    : (typeof row.item_id === "number" && Number.isFinite(row.item_id)
-      ? String(row.item_id) : "");
-  const name = typeof row.name === "string" && row.name.trim()
-    ? row.name.trim() : (id ? `Item ${id}` : "Unknown item");
+  const name = _rowItemName(row) || "Unknown item";
   const d = _finite(row.delta_dps);
   const n = d === null ? null : Math.round(d);
   let delta = "-";
@@ -379,8 +404,9 @@ function _rowsHtml(payload, failed) {
 function _stripHtml(champ, knobs, resolved) {
   // Inputs show the operator override when set, else the resolved auto
   // value as a placeholder so the field reads as "auto: 80".
-  const ra = resolved && resolved.target_armor != null ? resolved.target_armor : "";
-  const rm = resolved && resolved.target_mr != null ? resolved.target_mr : "";
+  // S144-T-2987: only a finite number is written into the markup.
+  const ra = (resolved ? _finite(resolved.target_armor) : null) ?? "";
+  const rm = (resolved ? _finite(resolved.target_mr) : null) ?? "";
   const av = knobs.armor === null ? "" : knobs.armor;
   const mv = knobs.mr === null ? "" : knobs.mr;
   const bv = knobs.budget === null ? "" : knobs.budget;
@@ -480,12 +506,10 @@ export function renderDsKnobs(blockEl, cs) {
 function _refreshPlaceholders(blockEl, resolved, knobs) {
   const a = blockEl.querySelector("#dsk-armor");
   const m = blockEl.querySelector("#dsk-mr");
-  if (a && knobs.armor === null && resolved.target_armor != null) {
-    a.placeholder = `auto ${resolved.target_armor}`;
-  }
-  if (m && knobs.mr === null && resolved.target_mr != null) {
-    m.placeholder = `auto ${resolved.target_mr}`;
-  }
+  const armor = _finite(resolved.target_armor);
+  const mr = _finite(resolved.target_mr);
+  if (a && knobs.armor === null && armor !== null) a.placeholder = `auto ${armor}`;
+  if (m && knobs.mr === null && mr !== null) m.placeholder = `auto ${mr}`;
 }
 
 function _wireStrip(blockEl, cs, champ) {

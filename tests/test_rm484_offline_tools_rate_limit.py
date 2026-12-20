@@ -179,6 +179,68 @@ def test_throttled_ladder_does_not_overwrite_the_role_file(tmp_path, monkeypatch
     assert out.read_text(encoding="utf-8") == '{"keep": true}'
 
 
+def _ladders_stub(ladders, asked):
+    """`_call` answering each tier from *ladders*; *asked* records endpoints."""
+    def _call(endpoint, url, rate_limit_timeout_s=5.0):
+        asked.append(endpoint)
+        RA._record_outcome("ok")
+        if endpoint == "league_v4":
+            return ladders[url.split("/v4/")[1].split("leagues/")[0]]
+        return ["M1"]
+    return _call
+
+
+@pytest.mark.parametrize("answer", [
+    {"tier": "CHALLENGER", "entries": []},
+    {"tier": "CHALLENGER"},
+    {},
+])
+@pytest.mark.parametrize("tiers", ["challenger", "challenger,grandmaster"])
+def test_an_empty_ladder_leaves_the_role_file_alone(tmp_path, monkeypatch,
+                                                    tiers, answer):
+    """S144-R-240: a ladder with no players (a fresh season) is a good answer,
+    but five empty roles are no replacement for the stored list."""
+    out = tmp_path / "ladder_role_mains.json"
+    before = b'{"roles": {"TOP": [{"riot_id": "A#NA1"}]}}\r\n'
+    out.write_bytes(before)
+    asked = []
+    monkeypatch.setattr(RA, "_call", _ladders_stub(
+        {"challenger": answer, "grandmaster": answer}, asked))
+    with redirect_stdout(io.StringIO()) as buf:
+        code = lrs.main(["--out", str(out), "--tiers", tiers])
+    assert code == 1
+    assert out.read_bytes() == before
+    assert asked == ["league_v4"] * len(tiers.split(","))
+    last = buf.getvalue().splitlines()[-1]
+    assert last.startswith("ABORT") and "left untouched" in last
+
+
+def test_an_empty_ladder_creates_no_role_file(tmp_path, monkeypatch):
+    out = tmp_path / "new" / "ladder_role_mains.json"
+    monkeypatch.setattr(RA, "_call", _ladders_stub(
+        {"challenger": {"entries": []}}, []))
+    with redirect_stdout(io.StringIO()):
+        code = lrs.main(["--out", str(out)])
+    assert code == 1
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("filled", ["challenger", "grandmaster"])
+def test_one_filled_ladder_is_enough_to_write(tmp_path, monkeypatch, filled):
+    ladders = {"challenger": {"entries": []}, "grandmaster": {"entries": []}}
+    ladders[filled] = {"entries": [{"puuid": "P1", "leaguePoints": 900}]}
+    out = tmp_path / "ladder_role_mains.json"
+    out.write_bytes(b'{"keep": true}')
+    monkeypatch.setattr(RA, "_call", _ladders_stub(ladders, []))
+    monkeypatch.setattr(RA, "get_match", _throttled_then(_SCOUT_MATCH, throttles=0))
+    with redirect_stdout(io.StringIO()):
+        code = lrs.main(["--out", str(out), "--min-share", "0.5",
+                         "--tiers", "challenger,grandmaster"])
+    assert code == 0
+    blob = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["riot_id"] for r in blob["roles"]["TOP"]] == ["A#NA1"]
+
+
 def test_scout_retries_throttled_ids_and_matches(tmp_path, monkeypatch):
     out = tmp_path / "ladder_role_mains.json"
     monkeypatch.setattr(RA, "_call",

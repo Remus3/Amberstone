@@ -3,6 +3,7 @@ import { el, safe } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
 import { ITEM_COSTS } from '../lib/items_index.js';
 import { teamItemValueDiff } from '../lib/item_value.js';
+import { liveFeedBlock } from '../lib/live_directive_gate.js';
 
 // S144-U-264: the Map State panel shell and its MM handle are retired; the
 // panel rendered in no view and every part it held was already gone.
@@ -54,18 +55,24 @@ function _tickSpellCooldowns() {
     const rem = _currentSpellCd(key);
     const label = cell.querySelector(".cd-label");
     const baseTitle = String(cell.title || "").split(" - ")[0];
+    // S144-U-985: every write is a change-only write. classList.add /
+    // remove rewrite the class attribute even when nothing moves, and a
+    // textContent set swaps the text node for the same words; toggle with a
+    // force argument is a no-op when the class is already right.
     if (rem > 0) {
-      cell.classList.add("on-cd");
-      if (label) label.textContent = rem >= 60 ? Math.round(rem / 60) + "m" : String(rem);
-      cell.title = baseTitle + ` - ${rem}s`;
+      cell.classList.toggle("on-cd", true);
+      const words = rem >= 60 ? Math.round(rem / 60) + "m" : String(rem);
+      if (label && label.textContent !== words) label.textContent = words;
+      const title = baseTitle + ` - ${rem}s`;
+      if (cell.title !== title) cell.title = title;
     } else {
       // If the cell was on cooldown last tick, briefly flash "ready".
       if (cell.classList.contains("on-cd")) {
         cell.classList.add("cd-ready-flash");
         setTimeout(() => cell.classList.remove("cd-ready-flash"), 1100);
       }
-      cell.classList.remove("on-cd");
-      if (label) label.textContent = "";
+      cell.classList.toggle("on-cd", false);
+      if (label && label.textContent !== "") label.textContent = "";
       if (cell.title !== baseTitle) cell.title = baseTitle;
     }
   });
@@ -130,16 +137,27 @@ function _bubbleKernel(d2) {
 // drops body[data-zone]. Adding .hidden alone kept the last call ("DEEP
 // ENEMY") on the static pill and in its aria-live region, and the
 // no-positions return kept the pill lit and the red zone tint on.
+// S144-U-983: the zone pill's words and class are written only on change
+// (a same-value write is still a mutation every tick in an aria-live pill).
+const _putText = (n, w) => { if (n.textContent !== w) n.textContent = w; };
+const _putClass = (n, c) => { if (n.className !== c) n.className = c; };
+// S144-U-984: body[data-zone] / [data-myteam] and the ?debug=1 readout too
+// (a same-value dataset write and DOMTokenList.add / remove each rewrite
+// the attribute; toggle(name, force) writes only on a real change).
+// Guard: tests/snapshot_panels/test_zone_body_attrs_write_once_s144u984.py.
+const _putData = (k, v) => {
+  if (document.body.dataset[k] !== v) document.body.dataset[k] = v;
+};
 function _clearZone() {
   delete document.body.dataset.zone;
   const zonePill = el("zone-pill"), zoneLabel = el("zone-label");
-  if (zonePill) zonePill.className = "zone-pill hidden";
-  if (zoneLabel) zoneLabel.textContent = "-";
+  if (zonePill) _putClass(zonePill, "zone-pill hidden");
+  if (zoneLabel) _putText(zoneLabel, "-");
   // S144-U-245: the ?debug=1 readout explains the pill, so it goes with it.
   const dbg = el("zoi-debug");
   if (dbg) {
-    dbg.classList.add("hidden");
-    dbg.textContent = "";
+    dbg.classList.toggle("hidden", true);
+    _putText(dbg, "");
   }
 }
 
@@ -187,7 +205,7 @@ function renderZonePill(p) {
     return;
   }
   const myTeam = _teamSide(p.my_team);
-  document.body.dataset.myteam = myTeam;
+  _putData("myteam", myTeam);
 
   // Drop positions for dead champions - they're not exerting pressure.
   // *_respawns keys -> remaining seconds; >0 = dead, skip contribution.
@@ -233,32 +251,32 @@ function _updateZone(p, allies, enemies, myTeam, selfKey, selfPos) {
   if (/[?&]debug=1/.test(location.search)) {
     const dbg = el("zoi-debug");
     if (dbg) {
-      dbg.classList.remove("hidden");
-      dbg.textContent =
+      dbg.classList.toggle("hidden", false);
+      _putText(dbg,
         `R=${_zoiRadius(p.game_time_s).toFixed(2)} \u00B7 baseline ${ZOI.baselineStrength}` +
-        ` \u00B7 deadband ${ZOI.deadband} \u00B7 self-pressure ${netAtSelf.toFixed(2)}`;
+        ` \u00B7 deadband ${ZOI.deadband} \u00B7 self-pressure ${netAtSelf.toFixed(2)}`);
     }
   }
   const zonePill = el("zone-pill"), zoneLabel = el("zone-label");
   if (zonePill && zoneLabel) {
-    zonePill.classList.remove("hidden");
+    // S144-U-983: each branch's className drops .hidden; no separate remove.
     if (netAtSelf < -ZOI.deadband) {
       // Deep-enemy-territory escalation: < -3*DB is the "you are
       // clearly deeper than just adjacent to enemy influence" bar.
       // Empirically: sr_gank_scenario (3 enemies stacked, 1 isolated ally)
       // clears the bar; teamfight (5v5) does NOT.
       const deep = netAtSelf < -ZOI.deadband * 3;
-      zoneLabel.textContent = deep ? "\u26D4 DEEP ENEMY" : "\u26A0 ENEMY ZONE";
-      zonePill.className = "zone-pill zone-enemy" + (deep ? " zone-deep" : "");
-      document.body.dataset.zone = deep ? "deep" : "enemy";
+      _putText(zoneLabel, deep ? "\u26D4 DEEP ENEMY" : "\u26A0 ENEMY ZONE");
+      _putClass(zonePill, "zone-pill zone-enemy" + (deep ? " zone-deep" : ""));
+      _putData("zone", deep ? "deep" : "enemy");
     } else if (netAtSelf > ZOI.deadband) {
-      zoneLabel.textContent = "\u2713 SAFE";
-      zonePill.className = "zone-pill zone-safe";
-      document.body.dataset.zone = "safe";
+      _putText(zoneLabel, "\u2713 SAFE");
+      _putClass(zonePill, "zone-pill zone-safe");
+      _putData("zone", "safe");
     } else {
-      zoneLabel.textContent = "- DMZ";
-      zonePill.className = "zone-pill zone-dmz";
-      document.body.dataset.zone = "dmz";
+      _putText(zoneLabel, "- DMZ");
+      _putClass(zonePill, "zone-pill zone-dmz");
+      _putData("zone", "dmz");
     }
   }
 }
@@ -272,7 +290,8 @@ function renderItemValueDiff(p) {
   // is activePlayer-only over the Live Client API - so repurpose it as the
   // item-value differential, the one economy lens computable from the public
   // allPlayers[].items roster. Honest user-facing label is "item value".
-  const lc = (state.latest && state.latest.liveclient) || (p && p.liveclient) || null;
+  // S144-U-1006: held through a dropped tick, like the other live-block panels.
+  const lc = liveFeedBlock(state.latest) || (p && p.liveclient) || null;
   // S144-U-255: the bar now renders (Active Match MAP pane), so gate it to the
   // two-team modes. Arena pits your duo against every other duo and TFT has no
   // League items, so an ally-vs-rest sum there is not a team lead.
@@ -283,24 +302,17 @@ function renderItemValueDiff(p) {
     return;
   }
   wrap.classList.remove("hidden");
-  // Clamp to +/-10k for the fill bar scale.
-  const clamp = Math.max(-10000, Math.min(10000, diff));
-  const pct = Math.abs(clamp) / 10000;
+  // S144-U-1074: only the bar is capped, at +/-10k; the number is the whole
+  // lead (one ranked solo game in ten ends further apart). A level board is
+  // nobody's lead: no fill, a plain "0".
+  const half = Math.min(1, Math.abs(diff) / 10000) * 50;
   // Left edge is 50% (center). Fill extends right (ahead) or left (behind).
-  if (clamp >= 0) {
-    fill.style.left = "50%";
-    fill.style.right = `${50 - pct * 50}%`;
-    fill.classList.remove("behind");
-    fill.classList.add("ahead");
-  } else {
-    fill.style.right = "50%";
-    fill.style.left = `${50 - pct * 50}%`;
-    fill.classList.remove("ahead");
-    fill.classList.add("behind");
-  }
-  const signed = clamp >= 0 ? `+${clamp.toLocaleString()}` : clamp.toLocaleString();
-  lbl.textContent = signed;
-  lbl.className = clamp >= 0 ? "gd-ahead" : "gd-behind";
+  fill.style.left = diff < 0 ? `${50 - half}%` : "50%";
+  fill.style.right = diff > 0 ? `${50 - half}%` : "50%";
+  fill.classList.toggle("ahead", diff > 0);
+  fill.classList.toggle("behind", diff < 0);
+  lbl.textContent = (diff > 0 ? "+" : "") + diff.toLocaleString("en-US");
+  lbl.className = diff > 0 ? "gd-ahead" : diff < 0 ? "gd-behind" : "gd-level";
 }
 
 function renderMinimap(p) {

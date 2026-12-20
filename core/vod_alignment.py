@@ -32,6 +32,7 @@ Rules (ADR-016 "Alignment"):
         not run 1:1 with the wall (a replay at 2x) moved the offset every
         poll and grew the list without bound; past the cap the mapping stays
         on the last anchor and ``resolve()`` reports ``anchors_capped``;
+      - ``rebase()`` with an unusable start changes nothing;
       - a marker whose game_time is unusable is stored with game_time None
         and keeps its wall-stamp video_time through ``resolve()`` (it stays
         provisional: no mapping can prove it). It used to be stored as game
@@ -107,6 +108,19 @@ class AlignmentTracker:
     @property
     def proven(self) -> bool:
         return bool(self._anchors)
+
+    def rebase(self, record_start_wall: object) -> None:
+        """Move the recording start and keep what the polls already proved."""
+        start = _num(record_start_wall)
+        if start is None:
+            return
+        old, self._start = self._start, start
+        if old is None:
+            return
+        shift = old - start
+        self._anchors = [(gt, off + shift) for gt, off in self._anchors]
+        for m in self._markers:
+            m["video_time"] = max(0.0, m["video_time"] + shift)
 
     def observe(self, poll: Any) -> bool:
         """Feed one poll. Returns True when this poll created an anchor."""

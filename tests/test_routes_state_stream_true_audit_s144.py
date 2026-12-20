@@ -12,6 +12,15 @@ Two findings, each pinned here (synthetic payloads only, no live game):
       wall clock stepped back (an NTP correction, a resume from sleep) kept a
       stream open past its 600 s cap by the size of the step and suppressed
       the heartbeat for as long. Both now run on time.monotonic.
+
+Second pass, three more:
+  S144-T-3164  the 503 of a full house was sent while holding the subscriber
+      lock, so one refused client that did not read blocked every later
+      stream request and every ending stream's slot release.
+  S144-T-14  a peer that stalled or left while the 200 headers went out raised
+      out of the route and was logged as an uncaught route failure.
+  S144-T-3234  GET /api/state treated a client lost during the 200 as a failed
+      state build: it logged one and wrote a second response.
 """
 from __future__ import annotations
 
@@ -22,6 +31,10 @@ import sys
 import threading
 from pathlib import Path
 from unittest import mock
+
+import pytest
+
+from tests._timing_budget import fleet_test_guard
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -260,3 +273,124 @@ def test_wall_clock_step_back_does_not_suppress_the_heartbeat():
     # Unchanged payload: one emit at start, then one per 15 s heartbeat.
     emits = req.wfile.getvalue().count(b'data: {"x":4}')
     assert emits >= 120 // int(rs._SSE_HEARTBEAT_S), emits
+
+
+# -- S144-T-3164: the 503 is sent with the subscriber lock free -------------
+
+def test_refused_client_that_does_not_read_blocks_nobody():
+    sending, release = threading.Event(), threading.Event()
+
+    class Stuck(_H):
+        def _send(self, status, payload, ctype):
+            sending.set()
+            assert release.wait(fleet_test_guard.budget(30.0))
+            super()._send(status, payload, ctype)
+
+    stuck, other = Stuck(), _H()
+    with mock.patch.object(rs, "_sse_count", rs._SSE_MAX_SUBSCRIBERS):
+        first = threading.Thread(target=rs._serve_state_stream, args=(stuck,), daemon=True)
+        second = threading.Thread(target=rs._serve_state_stream, args=(other,), daemon=True)
+        first.start()
+        try:
+            assert sending.wait(fleet_test_guard.budget(10.0))
+            second.start()
+            second.join(3.0)
+            blocked = second.is_alive()
+            lock_free = rs._sse_count_lock.acquire(timeout=0.5)
+            if lock_free:
+                rs._sse_count_lock.release()
+        finally:
+            release.set()
+            first.join(10.0)
+            if second.ident is not None:
+                second.join(10.0)
+        assert not blocked, "a second request waited on the refused client"
+        assert lock_free, "an ending stream could not have released its slot"
+        assert stuck.sent[0] == other.sent[0] == 503
+        assert stuck.code is other.code is None             # no stream headers
+        assert rs._sse_count == rs._SSE_MAX_SUBSCRIBERS     # a refusal takes no slot
+
+
+def test_last_free_slot_is_served_and_given_back():
+    req = _H()
+    with mock.patch.object(rs, "_sse_count", rs._SSE_MAX_SUBSCRIBERS - 1), \
+            mock.patch.object(rs, "_state_payload_cached", return_value=b'{"x":6}'), \
+            mock.patch.object(rs, "_SSE_MAX_DURATION_S", 0.05), \
+            mock.patch.object(rs, "_SSE_TICK_S", 0.01):
+        rs._serve_state_stream(req)
+        assert rs._sse_count == rs._SSE_MAX_SUBSCRIBERS - 1
+    assert req.code == 200
+    assert req.sent is None
+    assert req.wfile.getvalue().startswith(b'retry: 2000\n\ndata: {"x":6}\n\n')
+
+
+# -- S144-T-14: a peer lost during the headers ends the stream quietly -------
+
+class _PlainConn:
+    def __init__(self):
+        self.t = None
+
+    def gettimeout(self):
+        return self.t
+
+    def settimeout(self, v):
+        self.t = v
+
+
+@pytest.mark.parametrize("exc", [TimeoutError, ConnectionResetError, OSError])
+def test_peer_lost_during_headers_returns_and_frees_the_slot(exc):
+    class Gone(_H):
+        def end_headers(self):
+            assert rs._sse_count == 1
+            assert self.connection.t == rs._SSE_WRITE_STALL_S
+            raise exc("synthetic")
+
+    req = Gone(connection=_PlainConn())
+    with mock.patch.object(rs, "_sse_count", 0), \
+            mock.patch.object(rs, "_state_payload_cached") as build:
+        rs._serve_state_stream(req)          # must not raise
+        assert rs._sse_count == 0
+    build.assert_not_called()
+    assert req.connection.t is None
+    assert req.sent is None                  # no second reply
+    assert req.wfile.getvalue() == b""       # nothing written after the failure
+
+
+# -- S144-T-3234: /api/state, a lost client is not a failed build ------------
+
+@pytest.mark.parametrize("exc", [ConnectionResetError, TimeoutError])
+def test_state_client_lost_mid_reply_gets_no_second_response(exc):
+    sends = []
+
+    class Gone(_H):
+        def _send(self, status, payload, ctype):
+            sends.append(status)
+            raise exc("synthetic")
+
+    with mock.patch.object(rs, "_state_payload_cached", return_value=b"{}"), \
+            mock.patch.object(rs, "_capgap_shadow_log"), \
+            mock.patch.object(rs.log, "warning") as warn:
+        with pytest.raises(exc):             # Handler._guarded_dispatch owns it
+            rs._serve_state(Gone())
+    assert sends == [200]
+    warn.assert_not_called()
+
+
+def test_state_failed_build_still_answers_one_generic_500():
+    req = _H()
+    with mock.patch.object(rs, "_state_payload_cached",
+                           side_effect=RuntimeError("secret detail")), \
+            mock.patch.object(rs, "_capgap_shadow_log") as shadow, \
+            mock.patch.object(rs.log, "warning") as warn:
+        rs._serve_state(req)
+    assert req.sent == (500, b'{"error":"state_build_failed"}', "application/json")
+    warn.assert_called_once()
+    shadow.assert_called_once()
+
+
+def test_state_good_build_is_sent_once_and_shadow_failure_is_contained():
+    req = _H()
+    with mock.patch.object(rs, "_state_payload_cached", return_value=b'{"x":7}'), \
+            mock.patch.object(rs, "_capgap_shadow_log", side_effect=RuntimeError):
+        rs._serve_state(req)
+    assert req.sent == (200, b'{"x":7}', "application/json")

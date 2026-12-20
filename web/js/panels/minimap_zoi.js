@@ -19,10 +19,11 @@
 //   NEVER intercept a move / ping / minimap-cast click - every click passes
 //   straight through to League. There is deliberately no interactive element.
 //
-//   ALPHA CAP. ctx.globalAlpha is hard-clamped so the fill NEVER exceeds 0.25
-//   (_clampAlpha + MAX_ALPHA); the ally-side tint is fainter still (ALLY_TINT_MAX
-//   <= 0.12). The minimap underneath stays fully readable - the ZOI is an ambient
-//   hint, not an opaque heatmap.
+//   ALPHA CAP. ctx.globalAlpha is hard-clamped so the fill never exceeds
+//   MAX_ALPHA (_clampAlpha); the ally-side tint is fainter still (ALLY_TINT_MAX
+//   <= 0.12). The minimap underneath stays readable - the ZOI is an ambient
+//   hint, not an opaque heatmap. Only the champion-dot outline and letter, which
+//   are small marks and not fills, are drawn stronger.
 //
 //   EMA SMOOTHING. The raw per-tick centroids / weights / control% / demarcation
 //   endpoints jitter at the 2Hz state cadence. A module-scope exponential moving
@@ -54,6 +55,11 @@ const ALLY_TINT_MAX = 0.1; // the ally-side flood tint - fainter than the bubble
 const ZOI_BLUR_PX = 12;
 const EMA_ALPHA = 0.35; // low-pass coefficient (~1s settle at 2Hz)
 const EMA_EPS = 0.002; // "settled" threshold; below this we stop redrawing
+// The farthest (box fraction) a bubble's new place may be from a smoothed one and
+// still be read as the same champion moving (S144-T-3265). A fast champion covers
+// about 0.05 of the map in a 2 s poll and the smoothed place trails it by about
+// 0.1; anything farther is a recall, a respawn or another champion.
+const MATCH_MAX_FRAC = 0.25;
 // Per-bubble core alpha inside the per-team OFFSCREEN buffer. The whole team
 // layer is flattened then blitted onto the minimap at MAX_ALPHA, so overlapping
 // same-team bubbles can never stack past the cap (a live CDP pixel sample caught
@@ -134,39 +140,50 @@ function teamColor(team, alpha) {
   return _rawTeamRgba(team, _clampAlpha(alpha));
 }
 
+// A JSON number as is, anything else NaN. Number() reads null, "", false and []
+// as 0, which painted a marker with a missing coordinate in the map's corner
+// (S144-T-3266). The producers send numbers only.
+function _num(v) {
+  return typeof v === "number" ? v : NaN;
+}
+
 // Coerce one raw bubble into a clean {team,cx,cy,r_frac,weight} or null.
 function _normBubble(b) {
   if (!b || typeof b !== "object") return null;
   const team = b.team === "red" ? "red" : b.team === "blue" ? "blue" : null;
   if (!team) return null;
-  const cx = Number(b.cx);
-  const cy = Number(b.cy);
-  const r = Number(b.r_frac);
+  const cx = _num(b.cx);
+  const cy = _num(b.cy);
+  const r = _num(b.r_frac);
   const w = Number(b.weight);
   if (![cx, cy, r].every(Number.isFinite)) return null;
   if (cx < 0 || cx > 1 || cy < 0 || cy > 1 || r <= 0 || r > 1) return null;
   return { team, cx, cy, r_frac: r, weight: Number.isFinite(w) ? w : 0 };
 }
 
+// The sides the ally flood can fill (core/zoi_influence.py _demarcation). Any other
+// value keeps the line and floods nothing: it used to flood the right side.
+const ALLY_SIDES = ["left", "right", "top", "bottom"];
+
 // Coerce one raw demarcation into a clean endpoints block or null.
 function _normDemarc(d) {
   if (!d || typeof d !== "object") return null;
-  const x1 = Number(d.x1);
-  const y1 = Number(d.y1);
-  const x2 = Number(d.x2);
-  const y2 = Number(d.y2);
+  const x1 = _num(d.x1);
+  const y1 = _num(d.y1);
+  const x2 = _num(d.x2);
+  const y2 = _num(d.y2);
   if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
   return {
     x1, y1, x2, y2,
-    ally_side: typeof d.ally_side === "string" ? d.ally_side : null,
+    ally_side: ALLY_SIDES.includes(d.ally_side) ? d.ally_side : null,
   };
 }
 
 // -- ADDITIVE key normalizers (spec G, unit-tested via __test) ----------
 
-// Box-fraction coord in [0,1] or null. Clamps finite in-range, rejects garbage.
+// Box-fraction coord in [0,1] or null. Off-box and non-numeric values are null.
 function _fracOrNull(v) {
-  const n = Number(v);
+  const n = _num(v);
   if (!Number.isFinite(n) || n < 0 || n > 1) return null;
   return n;
 }
@@ -349,9 +366,9 @@ function _sig(z, w, h) {
 }
 
 // -- module-scope render state -----------------------------------------
-// EMA state survives across ticks; keyed by a stable bubble identity (team +
-// index) so the same logical bubble low-passes tick to tick.
-let _ema_state = null; // { bubbles:[{cx,cy,r,w}], demarc:{x1,y1,x2,y2}, pct }
+// EMA state survives across ticks. Bubbles carry no identity, so _matchBubbles
+// pairs each one with the smoothed place it most likely came from.
+let _ema_state = null; // { bubbles:[{team,cx,cy,r,w}], demarc:{x1,y1,x2,y2}, pct }
 let _lastSig = "_unset_";
 let _nullStreak = 0; // consecutive renderMinimapZoi(null/invalid) ticks
 // Debounce a TRANSIENT absent-zoi frame: the server minimap-dots grab can
@@ -377,6 +394,32 @@ function _nullDebounceStep(streak, hasScene) {
   return { streak: next, clear: next >= _NULL_CLEAR_STREAK };
 }
 
+// For each bubble, the previous smoothed bubble it continues, or null to start at
+// its own place. The list is sorted by confidence across both teams
+// (core/minimap_blob_detect.py detect_team_dots), so an index is a rank that
+// reshuffles every poll; smoothing by index dragged bubbles toward other
+// champions, even enemy ones (S144-T-3265). Pairs are same-team only, nearest
+// first, within MATCH_MAX_FRAC, and each previous bubble is used once.
+function _matchBubbles(prev, next) {
+  const pairs = [];
+  next.forEach((b, i) => {
+    prev.forEach((p, j) => {
+      if (p.team !== b.team) return;
+      const dist = Math.hypot(p.cx - b.cx, p.cy - b.cy);
+      if (dist <= MATCH_MAX_FRAC) pairs.push({ i, j, dist });
+    });
+  });
+  pairs.sort((a, b) => a.dist - b.dist);
+  const out = next.map(() => null);
+  const used = new Set();
+  for (const { i, j } of pairs) {
+    if (out[i] || used.has(j)) continue;
+    out[i] = prev[j];
+    used.add(j);
+  }
+  return out;
+}
+
 // Advance the EMA state toward the freshly-normalized scene. Returns the smoothed
 // scene + a `settled` flag (true when every animated quantity is within EMA_EPS
 // of its target, i.e. nothing is still visibly moving).
@@ -388,9 +431,12 @@ function _advanceEma(z) {
     return v;
   };
 
-  const prevB = (_ema_state && _ema_state.bubbles) || [];
+  const from = _matchBubbles((_ema_state && _ema_state.bubbles) || [], z.bubbles);
+  // A bubble with no earlier place appears where it is, which the check above
+  // cannot see as movement - force a redraw.
+  if (from.includes(null)) settled = false;
   const bubbles = z.bubbles.map((b, i) => {
-    const p = prevB[i] || {};
+    const p = from[i] || {};
     return {
       team: b.team,
       cx: note(p.cx, b.cx),
@@ -453,6 +499,17 @@ function _offscreen(w, h) {
   }
 }
 
+// Run `draw` between save and restore, restoring also after a throw: the context
+// outlives a failed paint.
+function _withState(c, draw) {
+  c.save();
+  try {
+    draw();
+  } finally {
+    c.restore();
+  }
+}
+
 // Draw one team's radial presence bubbles into a 2d context at full strength
 // (the ON-SCREEN cap is applied by the caller's blit). Shared by the offscreen
 // and the headless-fallback paths. `rgba(team, a)` builds the fill color.
@@ -490,7 +547,7 @@ function _allySidePath(c, dem, w, h) {
   if (dem.side === "bottom") { c.lineTo(w, h); c.lineTo(0, h); }
   else if (dem.side === "top") { c.lineTo(w, 0); c.lineTo(0, 0); }
   else if (dem.side === "left") { c.lineTo(0, h); c.lineTo(0, 0); }
-  else { c.lineTo(w, h); c.lineTo(w, 0); } // right (default)
+  else { c.lineTo(w, h); c.lineTo(w, 0); } // right
   c.closePath();
 }
 
@@ -536,29 +593,29 @@ function _drawDmz(c, dmz, w, h) {
   const bandPx = Math.max(0, fracToPx(dmz.band_w_frac, w));
   // 1. soft flanking band (a thick, low-alpha stroke of the same polyline).
   if (bandPx > 0) {
-    c.save();
-    c.globalAlpha = _clampAlpha(DMZ_BAND_ALPHA);
+    _withState(c, () => {
+      c.globalAlpha = _clampAlpha(DMZ_BAND_ALPHA);
+      c.strokeStyle = "rgba(230, 230, 240, 1)";
+      c.lineWidth = bandPx;
+      c.lineJoin = "round";
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k += 1) c.lineTo(pts[k][0], pts[k][1]);
+      c.stroke();
+    });
+  }
+  // 2. crisp centerline.
+  _withState(c, () => {
+    c.globalAlpha = _clampAlpha(DMZ_STROKE_ALPHA);
     c.strokeStyle = "rgba(230, 230, 240, 1)";
-    c.lineWidth = bandPx;
+    c.lineWidth = 1.5;
     c.lineJoin = "round";
-    c.lineCap = "round";
     c.beginPath();
     c.moveTo(pts[0][0], pts[0][1]);
     for (let k = 1; k < pts.length; k += 1) c.lineTo(pts[k][0], pts[k][1]);
     c.stroke();
-    c.restore();
-  }
-  // 2. crisp centerline.
-  c.save();
-  c.globalAlpha = _clampAlpha(DMZ_STROKE_ALPHA);
-  c.strokeStyle = "rgba(230, 230, 240, 1)";
-  c.lineWidth = 1.5;
-  c.lineJoin = "round";
-  c.beginPath();
-  c.moveTo(pts[0][0], pts[0][1]);
-  for (let k = 1; k < pts.length; k += 1) c.lineTo(pts[k][0], pts[k][1]);
-  c.stroke();
-  c.restore();
+  });
 }
 
 // MIA reachability rings: dashed circle outlines at (cx,cy) radius r_frac (of the
@@ -572,25 +629,25 @@ function _drawMiaRings(c, mia, w, h) {
     const y = fracToPx(ring.cy, h);
     const r = Math.max(2, fracToPx(ring.r_frac, w));
     const a = _miaRingAlpha(ring.confidence);
-    c.save();
-    c.globalAlpha = a;
-    c.strokeStyle = "rgba(255, 214, 120, 1)"; // warm amber - reads as a fog/uncertainty cue
-    c.lineWidth = 1.5;
-    if (typeof c.setLineDash === "function") c.setLineDash(MIA_DASH);
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.stroke();
-    if (typeof c.setLineDash === "function") c.setLineDash([]);
-    // champion-initial label at the ring center (legible >= ~10px at 1x).
-    if (ring.champion) {
-      c.globalAlpha = _clampAlpha(Math.max(a, MIA_RING_ALPHA_MIN + 0.1));
-      c.fillStyle = "rgba(255, 232, 176, 1)";
-      c.font = `${MIA_LABEL_PX}px sans-serif`;
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      c.fillText(ring.champion.charAt(0).toUpperCase(), x, y);
-    }
-    c.restore();
+    _withState(c, () => {
+      c.globalAlpha = a;
+      c.strokeStyle = "rgba(255, 214, 120, 1)"; // warm amber - reads as a fog/uncertainty cue
+      c.lineWidth = 1.5;
+      if (typeof c.setLineDash === "function") c.setLineDash(MIA_DASH);
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.stroke();
+      if (typeof c.setLineDash === "function") c.setLineDash([]);
+      // champion-initial label at the ring center (legible >= ~10px at 1x).
+      if (ring.champion) {
+        c.globalAlpha = _clampAlpha(Math.max(a, MIA_RING_ALPHA_MIN + 0.1));
+        c.fillStyle = "rgba(255, 232, 176, 1)";
+        c.font = `${MIA_LABEL_PX}px sans-serif`;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(ring.champion.charAt(0).toUpperCase(), x, y);
+      }
+    });
   }
 }
 
@@ -603,37 +660,39 @@ function _drawMiaRings(c, mia, w, h) {
 function _drawChampionDots(c, dots, w, h) {
   if (!dots || !dots.length) return;
   const R = 9; // dot radius in px
-  c.save();
-  for (const d of dots) {
-    const cx = fracToPx(d.cx, w);
-    const cy = fracToPx(d.cy, h);
-    const alpha = _clampAlpha(0.45 + d.confidence * 0.40); // 0.45-0.85 based on match confidence
-    // Team-colored filled circle with a dark stroke for contrast on any minimap bg.
-    c.beginPath();
-    c.arc(cx, cy, R, 0, Math.PI * 2);
-    c.fillStyle = d.team === "red"
-      ? `rgba(244, 84, 84, ${alpha})`
-      : `rgba(72, 144, 240, ${alpha})`;
-    c.fill();
-    c.strokeStyle = "rgba(10, 14, 20, 0.90)";
-    c.lineWidth = 1.2;
-    c.stroke();
-    // Champion first initial, centered in the dot.
-    const initial = d.champion.charAt(0).toUpperCase();
-    if (!initial) continue;
-    c.fillStyle = "rgba(255, 255, 255, 0.95)";
-    c.font = "bold 8px sans-serif";
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.fillText(initial, cx, cy);
-  }
-  c.restore();
+  _withState(c, () => {
+    for (const d of dots) {
+      const cx = fracToPx(d.cx, w);
+      const cy = fracToPx(d.cy, h);
+      const alpha = _clampAlpha(0.45 + d.confidence * 0.40); // 0.45 up to MAX_ALPHA, by match confidence
+      // Team-colored filled circle with a dark stroke for contrast on any minimap bg.
+      c.beginPath();
+      c.arc(cx, cy, R, 0, Math.PI * 2);
+      c.fillStyle = d.team === "red"
+        ? `rgba(244, 84, 84, ${alpha})`
+        : `rgba(72, 144, 240, ${alpha})`;
+      c.fill();
+      c.strokeStyle = "rgba(10, 14, 20, 0.90)";
+      c.lineWidth = 1.2;
+      c.stroke();
+      // Champion first initial, centered in the dot.
+      const initial = d.champion.charAt(0).toUpperCase();
+      if (!initial) continue;
+      c.fillStyle = "rgba(255, 255, 255, 0.95)";
+      c.font = "bold 8px sans-serif";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(initial, cx, cy);
+    }
+  });
 }
 
 function _paint(ctx, scene, demarcRaw, w, h, extras) {
   ctx.clearRect(0, 0, w, h);
-  ctx.save();
+  _withState(ctx, () => _paintLayers(ctx, scene, demarcRaw, w, h, extras));
+}
 
+function _paintLayers(ctx, scene, demarcRaw, w, h, extras) {
   const mia = extras && extras.mia ? extras.mia : null;
   const dmz = extras && extras.dmz ? extras.dmz : null;
   const districts = extras && extras.districts ? extras.districts : null;
@@ -665,8 +724,8 @@ function _paint(ctx, scene, demarcRaw, w, h, extras) {
   //    alpha cap no matter how many bubbles overlap. Only the thin blue/red seam
   //    (the contested boundary) can read denser, which is apt.
   const off = _offscreen(w, h);
-  if (off && typeof off.getContext === "function") {
-    const octx = off.getContext("2d");
+  const octx = off && typeof off.getContext === "function" ? off.getContext("2d") : null;
+  if (octx) {
     for (const team of ["blue", "red"]) {
       octx.clearRect(0, 0, w, h);
       octx.globalAlpha = 1;
@@ -727,8 +786,6 @@ function _paint(ctx, scene, demarcRaw, w, h, extras) {
   //    rings, and demarcation. These are the most precise signal  -  a confident
   //    "this champion IS here"  -  so they render on top of everything.
   if (championDots) _drawChampionDots(ctx, championDots, w, h);
-
-  ctx.restore();
 }
 
 // -- dispatch entry ----------------------------------------------------
@@ -790,7 +847,9 @@ export function renderMinimapZoi(zoi) {
   // unchanged AND nothing is still animating. While converging we redraw every
   // tick.
   if (sig === _lastSig && settled) return;
-  _lastSig = sig;
+  // Not painted until _paint returns: a tick with no context, or a paint that
+  // throws, must be tried again even if nothing moves (S144-T-3267).
+  _lastSig = "_unset_";
 
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -801,6 +860,7 @@ export function renderMinimapZoi(zoi) {
     mia: z.mia, dmz: z.dmz, districts: z.districts,
     championDots: z.championDots,
   });
+  _lastSig = sig;
   if (DEBUG_ZOI) {
     // Ground-truth probe (DEBUG_ZOI ships OFF): a bright magenta border + fill
     // confirms the canvas is opaque + sized + painting (see the DEBUG_ZOI note).

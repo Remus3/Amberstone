@@ -408,7 +408,7 @@ def _make_rewind_db(conn, matches, participants, frames, events=None):
     """
     conn.execute(
         "CREATE TABLE matches (match_id TEXT, game_mode TEXT, has_timeline INTEGER, "
-        "game_creation_ts INTEGER)"
+        "game_creation_ts INTEGER, queue_id INTEGER DEFAULT 420)"
     )
     conn.execute(
         "CREATE TABLE participants (match_id TEXT, participant_id INTEGER, team_id INTEGER, "
@@ -422,7 +422,7 @@ def _make_rewind_db(conn, matches, participants, frames, events=None):
         "CREATE TABLE timeline_events (match_id TEXT, event_type TEXT, killer_id INTEGER, "
         "victim_id INTEGER, assisting_ids_json TEXT)"
     )
-    conn.executemany("INSERT INTO matches VALUES (?,?,?,?)", matches)
+    conn.executemany("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES (?,?,?,?)", matches)
     conn.executemany("INSERT INTO participants VALUES (?,?,?,?,?)", participants)
     conn.executemany("INSERT INTO timeline_frames VALUES (?,?,?,?)", frames)
     if events:

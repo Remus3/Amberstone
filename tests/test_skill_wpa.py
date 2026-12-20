@@ -11,6 +11,7 @@ import unittest
 
 from core import skill_wpa
 from core.smoothed_rates import shrink
+from tests._tracked_db import tracked_db
 
 AHRI = 103
 SYNDRA = 134
@@ -22,7 +23,7 @@ P100_BEHIND = 0.1824
 
 
 def _build_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

@@ -138,13 +138,14 @@ def test_non_str_game_mode_reads_as_aram():
     assert s["game_mode"] == "KIWI"
 
 
-def test_non_str_team_reads_as_default():
+def test_non_str_team_reads_as_unknown():
     raw = {
         "activePlayer": {"summonerName": "PlayerA"},
         "allPlayers": [_row("PlayerA", "Lux", ["CHAOS"])],
     }
     s = _parse_state(raw)
-    assert s["my_team"] == "ORDER"
+    # S144-T-3318: an unknown side is "", no longer a guessed ORDER.
+    assert s["my_team"] == ""
 
 
 # -- S144-T-2191: non-str championName ----------------------------------------

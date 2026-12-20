@@ -60,7 +60,7 @@ _COUNT_PENDING = """
 _HEALTH_OK = {
     "status": "green",
     "rc_version": "9.8.7",
-    "rc": {"pid": 4242},
+    "rc": {"alive": True, "pid": 4242},
     "supervisor": {"pid": 4141, "run_id": "abcdef0123", "oslock_present": True},
     "vision": {"alive": True, "uptime_s": 600},
     "daemon_slayer": {"alive": True, "engine_version": "1.2.3",

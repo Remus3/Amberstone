@@ -171,7 +171,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 
 const mod = await import(url.pathToFileURL(MODULE_FILE).href);
 const {
-  compCardModel, createCompsController, registerTftCompsPanel,
+  compCardModel, finalDropOrder, createCompsController, registerTftCompsPanel,
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
   INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE, COMPUTED_WORDS, COMPUTED_ITEM_WORD,
 } = mod;
@@ -1048,6 +1048,23 @@ test("the card paints a fixed Start / Final pair (S1), so a thin comp never refl
   const text = allText(t.body);
   assert.ok(text.includes("Start") && text.includes("Final"));
   assert.strictEqual(t.body.querySelectorAll(".ovc-item").length, 3);
+});
+
+test("S144-U-1017: Final gives up the units the card names elsewhere first, cheapest first", () => {
+  const names = ["Ahri", "Lillia", "Leona", "Annie", "Mel", "Rell"];
+  const costs = [4, 1, 4, 2, 4, 5];
+  const order = finalDropOrder(names, costs, new Set(["Lillia", "Annie", "Ahri"]));
+  assert.deepStrictEqual(order.map((i) => names[i]), ["Lillia", "Annie", "Ahri", "Mel", "Leona", "Rell"]);
+  assert.deepStrictEqual(finalDropOrder([], [], new Set()), []);
+});
+
+test("S144-U-1017: the model keeps every trait and the cost beside each Final unit", () => {
+  const p = withSelected(readMock(), "op-ahri-line");
+  const c = p.book.comps.find((x) => x.comp_id === "op-ahri-line");
+  c.trait_targets = ["A", "B", "C", "D", "E"].map((trait) => ({ trait, count: 2 }));
+  const s = compCardModel(p, {}).selected;
+  assert.strictEqual(s.traits_text, "A 2, B 2, C 2, D 2, E 2");
+  assert.deepStrictEqual(s.late_costs, c.boards.late.map((api) => c.units[api].cost));
 });
 
 // --- s182 C4c: INFERRED badge and the computed-item marker ---------------------------------

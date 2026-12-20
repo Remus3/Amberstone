@@ -59,7 +59,7 @@ _AOE_TARGET_CAP: int = 5
 _CONFLATED_RADIUS_SENTINELS: frozenset[float] = frozenset({210.0, 100.0})
 
 # CDragon fills these boilerplate values for cone_distance when the real cone
-# length is unknown (the 210 / 100 extractor conflation).  At 16.11.1
+# length is unknown (the 210 / 100 extractor conflation).  At 16.24.1
 # cone_distance=100.0 appears 487 times and 0.0 45 times, versus 23 spells with a
 # real length.  A sentinel is NOT a real cone reach and rejects to None.  Mirrors
 # the value of missile._CONE_DISTANCE_SENTINELS (kept local so this module is a

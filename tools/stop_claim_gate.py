@@ -1042,8 +1042,10 @@ def _written_content(name, data):
     if name == "edit":
         return str(data.get("new_string") or "")
     if name == "multiedit":
+        edits = data.get("edits")
         return "\n".join(str(e.get("new_string") or "")
-                         for e in (data.get("edits") or []) if isinstance(e, dict))
+                         for e in (edits if isinstance(edits, list) else [])
+                         if isinstance(e, dict))
     return ""
 
 # Everything below exists because the ARMED gate's first real session produced 9
@@ -1286,6 +1288,14 @@ def _blocks(row):
     return content if isinstance(content, list) else []
 
 
+def _input_object(block: dict) -> dict:
+    """Return a tool_use BLOCK's input, or {} when it is no object."""
+    # S144-P-1343: an AttributeError on one odd input would end the audit of
+    # this and every later Stop of the session.
+    data = block.get("input")
+    return data if isinstance(data, dict) else {}
+
+
 def _result_text(block):
     content = block.get("content")
     if isinstance(content, str):
@@ -1347,7 +1357,7 @@ def collect_evidence(rows):
                 ev["agent_results"].extend(_notification_results(block.get("text")))
             elif kind == "tool_use":
                 name = str(block.get("name", "")).lower()
-                data = block.get("input") or {}
+                data = _input_object(block)
                 if name in AGENT_TOOLS and isinstance(block.get("id"), str):
                     agent_calls.add(block["id"])
                 if name in ("bash", "powershell"):
@@ -1739,7 +1749,10 @@ def read_transcript(path):
                 continue
             try:
                 rows.append(json.loads(line))
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
+                # S144-P-1343: not only JSONDecodeError. A line nested too deep or
+                # holding an over-long integer would otherwise end the audit of
+                # this and every later Stop of the session.
                 continue
     return rows
 
@@ -22709,10 +22722,19 @@ def append_history(report, target, cap=HISTORY_MAX):
     try:
         target = Path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "a", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps(history_row(report)) + "\n")
+        data = (json.dumps(history_row(report)) + "\n").encode("ascii")
+        # End a half-written last row first, or this one is lost with it
+        # (S144-P-1378; core/jsonl_append.py, copied: this hook is stdlib-only).
+        with target.open("a+b") as handle:
+            if handle.seek(0, 2):
+                handle.seek(-1, 2)
+                if handle.read(1) != b"\n":
+                    data = b"\n" + data
+            handle.write(data)
         if cap > 0:
-            lines = [ln for ln in target.read_text(encoding="utf-8").splitlines() if ln]
+            # surrogateescape: one bad byte must not stop the roll for good.
+            text = target.read_text(encoding="utf-8", errors="surrogateescape")
+            lines = [ln for ln in text.splitlines() if ln]
             if len(lines) > cap:
                 _atomic_write(target, "\n".join(lines[-cap:]) + "\n")
     except (OSError, ValueError):
@@ -22748,7 +22770,7 @@ def _atomic_write(target, text):
     tmp = target.with_name(f"{target.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         with open(tmp, "wb") as handle:
-            handle.write(text.encode("utf-8"))
+            handle.write(text.encode("utf-8", "surrogateescape"))
             handle.flush()
             os.fsync(handle.fileno())
         _replace_with_retry(tmp, target)
@@ -22795,14 +22817,16 @@ def finding_key(finding):
     quote = " ".join(str(finding.get("quote", "")).split()).lower()
     raw = "\x1f".join((str(finding.get("check", "")), str(finding.get("claimed", "")),
                        str(finding.get("turn", "")), quote))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    # surrogatepass: a claim may hold half of a cut emoji (S144-P-1343); the key
+    # of any other text is the same as under plain UTF-8.
+    return hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()[:32]
 
 
 def seen_path(seen_dir, session_id):
     """SESSION_ID's seen-set file, always directly inside SEEN_DIR."""
     session_id = str(session_id or "")
     name = session_id if _SUBAGENT_LABEL.fullmatch(session_id) else (
-        "h-" + hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:32])
+        "h-" + hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:32])
     return Path(seen_dir) / (name + ".json")
 
 
@@ -22811,7 +22835,7 @@ def load_seen(path):
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         keys = data.get("keys") if isinstance(data, dict) else None
         return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
         return set()
 
 

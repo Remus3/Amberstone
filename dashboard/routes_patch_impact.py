@@ -40,14 +40,18 @@ Cache: 5min in-process keyed by (mode, top, min_games, old, new) - the diff
 walks two full snapshots, so a re-polling panel must not re-run it per tick.
 Timed on time.monotonic (a wall-clock step never keeps an entry fresh; an
 entry stamped in the future is never served). Only a payload with no stated
-reason is cached: a degraded answer (the diff failed, no readable match
-history yet, ...) is recomputed on the next request, so one transient
+reason is cached: a degraded answer (the diff failed, no match history db
+yet, ...) is recomputed on the next request, so one transient
 failure does not blank the card for the whole TTL. A response is written to
 the socket after the cache lock is released, so a client that stops reading
 never holds other requests behind the lock.
 
 Failure modes (a raw exception string is NEVER leaked to the client):
   - bad mode / top / min_games / patch name -> 400 with a short fixed error
+  - the core answers without ok True (the history db exists but cannot be
+    read) -> 503 with the core's fixed-text payload, never cached, so the
+    panel takes it as a failure and asks again (S144-T-3068: it used to be
+    a 200 "no readable match history yet")
   - any other exception -> the fixed 500 {"ok": false, "error": "internal
     error - see logs"} through dashboard._errors.send_error (cause logged
     once with its type name, scrubbed, with the traceback); not cached.
@@ -230,15 +234,16 @@ def _serve_patch_impact(h) -> None:
         payload = _json_safe(patch_impact.compute_patch_impact(
             mode=mode, old_patch=old, new_patch=new, top_n=top,
             min_games=min_games))
+        answered = payload.get("ok") is True
         cacheable = dict(payload)
         payload["cached"] = False
         payload["elapsed_ms"] = _elapsed_ms(t0)
         # Dumped before anything is cached: a body that is not strict JSON
         # goes to the fixed 500 below and is never stored.
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
-        if cacheable.get("reason") is None:
+        if answered and cacheable.get("reason") is None:
             _cache_put(key, now, cacheable)
-        h._send(200, body, "application/json")
+        h._send(200 if answered else 503, body, "application/json")
     except Exception as exc:  # noqa: BLE001 - last resort: fixed 500, cause logged
         try:
             send_error(h, exc, fields={"ok": False}, log_traceback=True)

@@ -2,8 +2,9 @@
 # reload the new PERSONAL CONTEXT block at module import time.
 #
 # Invoked by the RC-PostmortemAnalyze scheduled task. Exit code mirrors the
-# analyzer's exit (0=ok / 2=missing PUUIDs / 3=DB not found). The restart
-# trigger fires only on a clean analyzer run (exit 0).
+# analyzer's exit (0=ok / 2=missing PUUIDs / 3=DB not found / 4=no deaths found,
+# old report kept). The restart trigger fires only on a clean analyzer run
+# (exit 0).
 #
 # Idempotent + side-effect-only: writes data/coaching/death_patterns.json
 # atomically + writes restart_trigger.txt (supervisor clears + restarts RC

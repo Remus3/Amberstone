@@ -34,7 +34,8 @@ script therefore:
 * generates all three tables first and writes NONE of them unless every one has
   at least one non-empty order (EXIT_EMPTY_TABLE) and none has fewer non-empty
   orders than the table it would replace (EXIT_SHRINK; ``--allow-shrink`` for a
-  deliberate shrink). A table with no readable predecessor has no baseline;
+  deliberate shrink). Only a missing table has no baseline: one that is there
+  but cannot be counted is refused the same way (EXIT_SHRINK, S144-P-1328);
 * reports a write that fails part-way (EXIT_WRITE_FAILED), naming the tables
   already written and the one that failed, instead of a traceback.
 
@@ -48,7 +49,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -68,6 +68,7 @@ from ops.audit.p6g4_regen import (  # noqa: E402
     MIN_ROSTER,
     RegenRefused,
     count_nonempty_orders,
+    existing_cells,
     load_roster,
     roster_table_path,
 )
@@ -110,16 +111,6 @@ def _counter_for(label: str):
 def _champ_count(payload: dict) -> int:
     rows = payload.get("build_orders")
     return len(rows) if isinstance(rows, dict) else 0
-
-
-def _existing_cells(path: Path, counter) -> int | None:
-    """Non-empty orders in the table on disk, or None when there is no readable
-    table to compare against (absent, unreadable or not JSON)."""
-    try:
-        payload = json.loads(path.read_bytes().decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    return counter(payload)
 
 
 def load_flat_roster(flatgen) -> list[str]:
@@ -176,8 +167,10 @@ def check_tables(planned: list[tuple[str, Path, dict]], *,
                 f"{_champ_count(payload)} champions - refusing to write any "
                 "table (engine failure mid-sweep?)",
             )
-        old = _existing_cells(path, counter)
-        if old is not None and cells < old and not allow_shrink:
+        if allow_shrink:
+            continue
+        old = existing_cells(path, counter, f"{label} {path.name}")
+        if old is not None and cells < old:
             raise RegenRefused(
                 EXIT_SHRINK,
                 f"{label} {path.name}: sweep produced {cells} non-empty orders, "
@@ -197,7 +190,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                     help="Generate and check every table, write nothing.")
     ap.add_argument("--allow-shrink", action="store_true",
                     help="Write a table even when it has fewer non-empty "
-                         "orders than the table it replaces.")
+                         "orders than the table it replaces, or that table "
+                         "cannot be read.")
     return ap
 
 

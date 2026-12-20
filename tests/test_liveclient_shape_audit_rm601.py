@@ -187,6 +187,16 @@ def test_grub_callout_fails_soft(bad):
     assert event_callouts.voidgrub_callout(bad, 500.0) is None
 
 
+@pytest.mark.parametrize("team", [None, 7, ["ally"], {"ally": 1}, "unknown"])
+def test_grub_callout_counts_a_junk_killer_team_for_neither_side(team):
+    oes = [{"name": "voidgrub", "killer_team": team, "down_at_s": 490.0, "stolen": False}]
+    row = event_callouts.voidgrub_callout(oes, 500.0)
+    assert row is not None and row["line"] == "Voidgrubs taken: 1"
+    oes.append({"name": "voidgrub", "killer_team": "ally", "down_at_s": 491.0, "stolen": False})
+    row = event_callouts.voidgrub_callout(oes, 500.0)
+    assert row is not None and row["line"] == "Voidgrubs: ally 1 - enemy 0"
+
+
 def test_grub_callout_is_sr_only():
     oes = [{"name": "voidgrub", "killer_team": "ally", "down_at_s": 490.0,
             "stolen": False}]

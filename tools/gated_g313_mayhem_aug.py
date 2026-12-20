@@ -76,6 +76,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core.loopback_http import open_local
+from tools.hand_saved_text import read_hand_saved
 
 DASH_BASE = "https://127.0.0.1:8888"
 RELAY_BASE = "http://127.0.0.1:8889"  # plain HTTP and token-gated, never https
@@ -277,13 +278,13 @@ def render(result: dict) -> str:
 
 def load_samples(path: Path) -> list[dict]:
     out = []
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
+    for raw_line in read_hand_saved(path).split("\n"):
         line = raw_line.strip()
         if not line:
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(rec, dict):
             out.append(rec)
@@ -298,10 +299,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="print the grade as JSON")
     a = ap.parse_args(argv)
     if a.grade is not None:
-        if not a.grade.is_file():
-            print(f"no such sample file: {a.grade}", file=sys.stderr)
+        try:
+            samples = load_samples(a.grade)
+        except (OSError, ValueError) as exc:
+            print(f"cannot read {a.grade}: {exc}", file=sys.stderr)
             return 1
-        samples = load_samples(a.grade)
         out = sys.stdout
     else:
         samples = []

@@ -471,24 +471,25 @@ def _node_run(tmp_path, mode):
     names = "import { champDisplayName } from '../lib/items_index.js';"
     names_stub = "const champDisplayName = (id) => (id == null ? '' : String(id));"
     pbw_src = _src(PBW_JS)
-    assert names in src and names in pbw_src
-    # RM-2174 C56: ds_skill_order.js releases an unread body through
-    # helpers.js. personal_build.js no longer imports releaseBody (S144-U-936:
-    # its only GET is the guarded one, which releases a non-2xx body itself);
-    # S144-U-946 pins that instead of the import S144-U-936 removed.
-    rel = "import { releaseBody } from '../lib/helpers.js';"
-    rel_stub = "const releaseBody = () => null;"
-    assert rel in src and rel not in pbw_src
-    # personal_build.js asks through the shared guarded GET (S144-U-639);
-    # standalone, the real module sits beside pbw.mjs (it imports nothing).
-    guarded = "import { createGuardedFetch } from '../lib/guarded_fetch.js';"
-    assert guarded in pbw_src
+    # personal_build.js also names a usual item outside the ranked list from
+    # the items index (S144-T-2958); standalone, the index is empty.
+    pbw_names = "import { champDisplayName, ITEMS } from '../lib/items_index.js';"
+    pbw_names_stub = names_stub + " const ITEMS = { byId: {} };"
+    assert names in src and pbw_names in pbw_src
+    # Neither card imports releaseBody: the only GET of each is the shared
+    # guarded one, which releases a non-2xx body itself (personal_build.js
+    # S144-U-639 / U-936, ds_skill_order.js S144-T-2976).
+    assert "releaseBody" not in src and "releaseBody" not in pbw_src
+    # Standalone, the real guarded module sits beside them (it imports nothing).
+    guarded = "from '../lib/guarded_fetch.js';"
+    guarded_here = "from './guarded_fetch.mjs';"
+    assert guarded in src and guarded in pbw_src
     (tmp_path / "guarded_fetch.mjs").write_text(_src(GUARDED_JS), encoding="utf-8")
     (tmp_path / "dsso.mjs").write_text(
-        src.replace(imp, stub).replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
+        src.replace(imp, stub).replace(names, names_stub).replace(guarded, guarded_here),
+        encoding="utf-8")
     (tmp_path / "pbw.mjs").write_text(
-        pbw_src.replace(names, names_stub).replace(rel, rel_stub).replace(
-            guarded, "import { createGuardedFetch } from './guarded_fetch.mjs';"),
+        pbw_src.replace(pbw_names, pbw_names_stub).replace(guarded, guarded_here),
         encoding="utf-8")
     (tmp_path / "run.mjs").write_text(
         NODE_HARNESS % (json.dumps(DSSO_PAYLOAD), json.dumps(PBW_PAYLOAD)), encoding="utf-8")

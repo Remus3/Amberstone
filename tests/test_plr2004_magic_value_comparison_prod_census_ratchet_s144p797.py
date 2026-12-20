@@ -92,7 +92,7 @@ _CENSUS = {
     "app/_health_monitor.py": 2,
     "app/_state_authority.py": 7,
     "coach_integration/_coach.py": 5,
-    "coach_integration/_sr_prompt.py": 11,
+    "coach_integration/_sr_prompt.py": 10,
     "coach_integration/archetype_dispatch.py": 1,
     "coach_integration/enemy_stats.py": 1,
     "coaches/_arena_item_advisor.py": 3,
@@ -104,13 +104,12 @@ _CENSUS = {
     "coaches/brawl_coach.py": 3,
     "coaches/champ_pool_recommender.py": 1,
     "coaches/experimental_builder.py": 4,
-    "coaches/loadout_resolver.py": 4,
     "coaches/rune_pages.py": 1,
     "coaches/sr_draft_profile.py": 5,
     "coaches/sr_user_builds.py": 1,
     "coaches/tft_coach.py": 1,
     "composition_advisor.py": 13,
-    "core/aftergame_summary.py": 20,
+    "core/aftergame_summary.py": 16,
     "core/anthropic_client.py": 2,
     "core/aram_action_rule.py": 8,
     "core/aram_coach_shadow.py": 1,
@@ -136,7 +135,7 @@ _CENSUS = {
     "core/damage_mix.py": 1,
     "core/data_retention.py": 1,
     "core/death_patterns_loader.py": 1,
-    "core/decision_detector.py": 23,
+    "core/decision_detector.py": 14,
     "core/defensive_picks.py": 18,
     "core/district_fusion.py": 1,
     "core/draft_elo.py": 1,
@@ -165,6 +164,7 @@ _CENSUS = {
     "core/obs_publisher.py": 5,
     "core/obs_recorder.py": 3,
     "core/opening_tendency.py": 2,
+    "core/operator_notify.py": 1,
     "core/ops_panels.py": 4,
     "core/patch_impact.py": 3,
     "core/playstyle_labels.py": 1,
@@ -184,6 +184,7 @@ _CENSUS = {
     "core/riot_api.py": 7,
     "core/rofl_archive.py": 1,
     "core/rofl_stats_backfill.py": 1,
+    "core/runtime_paths.py": 1,
     "core/safe_coach_output.py": 1,
     "core/self_cast_log.py": 3,
     "core/session_hygiene.py": 2,
@@ -199,7 +200,7 @@ _CENSUS = {
     "core/vision_region_atlas.py": 1,
     "core/vision_routing.py": 1,
     "core/vision_template_match.py": 4,
-    "core/vision_tesseract.py": 38,
+    "core/vision_tesseract.py": 37,
     "core/vision_token.py": 2,
     "core/vision_tracker.py": 29,
     "core/vod_retention.py": 2,
@@ -224,7 +225,7 @@ _CENSUS = {
     "dashboard/routes_adaptive_summoners.py": 2,
     "dashboard/routes_build_plan.py": 1,
     "dashboard/routes_damage_mix.py": 1,
-    "dashboard/routes_diag.py": 2,
+    "dashboard/routes_diag.py": 1,
     "dashboard/routes_draft_score.py": 2,
     "dashboard/routes_ds_shape.py": 1,
     "dashboard/routes_last_match.py": 1,
@@ -253,7 +254,7 @@ _CENSUS = {
     "docs/_rsc_score/tally_ab.py": 5,
     "docs/_rsc_score/tally_cal.py": 5,
     "game_reader/poller.py": 6,
-    "game_reader/snapshot_normalizer.py": 58,
+    "game_reader/snapshot_normalizer.py": 59,
     "item_advisor.py": 12,
     "lcu/lcu_client.py": 3,
     "lcu/lcu_postgame_collector.py": 3,
@@ -312,12 +313,10 @@ _CENSUS = {
     "scripts/precommit_msg_check.py": 1,
     "scripts/precommit_pycompile.py": 2,
     "scripts/probe_missing_codes.py": 3,
-    "scripts/retrofill_match_metrics.py": 2,
     "scripts/rewind_catchup.py": 3,
     "scripts/rewind_scraper.py": 5,
     "scripts/team_planner_sync.py": 3,
     "scripts/tft_patch_delta.py": 1,
-    "scripts/validate_build_data.py": 1,
     "tft/assets/icon_cache.py": 1,
     "tft/compbook_files.py": 1,
     "tft/cv/layout.py": 2,
@@ -330,11 +329,11 @@ _CENSUS = {
     "tft/placement_aggregator.py": 1,
     "tft/rounds/ground_truth.py": 1,
     "tft/rounds/store.py": 13,
+    "tft/setdata_cache.py": 1,
     "tft/sources/eog_file.py": 1,
     "tft/sources/tft_log.py": 1,
-    "tft/tft_coach_engine.py": 17,
-    "tft/setdata_cache.py": 1,
-    "tft/tft_final_board.py": 5,
+    "tft/tft_coach_engine.py": 13,
+    "tft/tft_final_board.py": 4,
     "tft/tft_live_analysis.py": 9,
     "tft/tft_ocr_reader.py": 6,
     "tft/tft_placement.py": 5,
@@ -358,7 +357,7 @@ _CENSUS = {
     "tools/champion_loadout_invariants.py": 1,
     "tools/champion_loadout_validate_meta.py": 1,
     "tools/cost_health_watchdog.py": 1,
-    "tools/credential_history_scan.py": 3,
+    "tools/credential_history_scan.py": 2,
     "tools/credential_patterns.py": 3,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 5,
     "tools/daemon_slayer_cdragon_spell_extract.py": 3,
@@ -455,8 +454,7 @@ _CENSUS = {
     "tools/replay_matchup_validate.py": 3,
     "tools/replay_pickban_validate.py": 3,
     "tools/repo_insights.py": 1,
-    "tools/rewrite_sha_citations.py": 3,
-    "tools/rofl_dedupe.py": 2,
+    "tools/rofl_dedupe.py": 1,
     "tools/rofl_tracked_backfill.py": 4,
     "tools/run_packaged_smoke.py": 2,
     "tools/sanitize_agent6_reports.py": 1,
@@ -548,12 +546,13 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1421
-    assert len(_CENSUS) == 418
-    assert max(_CENSUS.values()) == 58
-    assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 319
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 130
+    # S144-R-99: tft/tft_coach_engine.py (the level clamp moved out of _parse_response, the round sanitiser removed): -4.
+    assert sum(_CENSUS.values()) == 1391  # S144-T-2869: -1 credential_history_scan; s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert len(_CENSUS) == 416
+    assert max(_CENSUS.values()) == 59
+    assert _CENSUS["game_reader/snapshot_normalizer.py"] == 59
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 314
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 129
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 28
     assert sum(1 for rel in _CENSUS if rel.startswith(_RESERVED)) == 10
 
@@ -582,9 +581,11 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1228, "float": 179, "signed": 14}
-    assert dict(side) == {"comparator": 1364, "left": 57}
-    assert dict(shape) == {"chained": 215, "equality": 281}
+    # S144-T-2869: -1 int comparator, tools/credential_history_scan.py
+    # `len(header) < 3` became a named-field check.
+    assert dict(kinds) == {"int": 1204, "float": 177, "signed": 10}
+    assert dict(side) == {"comparator": 1338, "left": 53}
+    assert dict(shape) == {"chained": 208, "equality": 273}
 
 
 def test_probe_is_live():

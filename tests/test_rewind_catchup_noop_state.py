@@ -41,6 +41,8 @@ import pytest
 
 from core import polled_json, riot_api
 from scripts import rewind_catchup as rc
+from scripts.rewind_scraper import SCHEMA
+from tests._tracked_db import tracked_db
 
 _OP_PUUID = "PUUID_OPERATOR_FIXTURE"
 
@@ -247,13 +249,14 @@ def test_dry_run_still_writes_nothing(env, monkeypatch):
 # --- 6. the state write is atomic -----------------------------------------
 
 def test_state_write_is_atomic(env, monkeypatch):
-    """No partial file is ever observable: the target holds the COMPLETE old
-    document right up to the rename, and the rename source is a fully-written
-    sibling tmp file."""
+    """No partial file is ever observable: the target holds the COMPLETE
+    previous document right up to each rename, and the rename source is a
+    fully-written sibling tmp file."""
     old = {"puuid": _OP_PUUID, "marker": "OLD"}
     env.state.write_text(json.dumps(old), encoding="utf-8")
 
     seen = []
+    previous = [old]
     # save_state routes through core.polled_json (RM-258), whose rename is
     # os.replace, so the spy sits there rather than on Path.replace.
     real_replace = polled_json.os.replace
@@ -262,9 +265,10 @@ def test_state_write_is_atomic(env, monkeypatch):
         src, target = pathlib.Path(src), pathlib.Path(target)
         if target == env.state:
             # The tmp source must already be complete and parseable.
-            json.loads(src.read_text(encoding="utf-8"))
+            incoming = json.loads(src.read_text(encoding="utf-8"))
             # The target must still be the COMPLETE previous document.
-            assert json.loads(target.read_text(encoding="utf-8")) == old
+            assert json.loads(target.read_text(encoding="utf-8")) == previous[-1]
+            previous.append(incoming)
             seen.append(src.name)
         return real_replace(src, target)
 
@@ -296,3 +300,93 @@ def test_logging_failure_does_not_abort_the_run(env, monkeypatch):
     assert rc.main([]) == 0
     state = json.loads(env.state.read_text(encoding="utf-8"))
     assert state["last_run_outcome"] == "no_new_matches"
+
+
+# --- 8. an unreadable state file is not an empty one (S144-P-1332) ---------
+# The state holds the operator's saved Riot ID. Read as {}, it was rewritten
+# without that ID and the walk went to whichever account fills most of the DB.
+
+_UNREADABLE = {
+    "cut_short": b'{"riot_id": "New#NA1", "puuid": "PU',
+    "empty": b"",
+    "not_utf8": b'{"riot_id": "\xff\xfe"}',
+    "not_an_object": b'["New#NA1"]',
+    "too_deep": b"[" * 200_000 + b"]" * 200_000,
+}
+
+
+def _no_riot_calls(monkeypatch):
+    calls = []
+
+    def _spy(*a, **_kw):
+        calls.append(a)
+        return []
+    monkeypatch.setattr(riot_api, "get_recent_matches", _spy)
+    monkeypatch.setattr(riot_api, "get_account_by_riot_id", _spy)
+    return calls
+
+
+@pytest.mark.parametrize("argv", [[], ["--dry-run"], ["--retry-only"],
+                                  ["--riot-id", "New#NA1"]])
+@pytest.mark.parametrize("raw", _UNREADABLE.values(), ids=_UNREADABLE.keys())
+def test_unreadable_state_refuses_the_run_and_stays_as_it_is(
+        env, monkeypatch, capsys, raw, argv):
+    env.state.write_bytes(raw)
+    calls = _no_riot_calls(monkeypatch)
+
+    assert rc.main(argv) == 5
+
+    assert env.state.read_bytes() == raw, "the unreadable state was replaced"
+    assert calls == [], "the run went on to an account it had to guess"
+    assert env.state.name in capsys.readouterr().out
+    assert env.state.name in env.log.read_text(encoding="utf-8")
+
+
+def test_a_state_that_cannot_be_opened_refuses_the_run(env, monkeypatch):
+    env.state.mkdir()  # opening a directory is an OSError on every platform
+    calls = _no_riot_calls(monkeypatch)
+    assert rc.main([]) == 5
+    assert calls == []
+
+
+def test_unreadable_state_without_an_api_key_is_not_replaced(env, monkeypatch):
+    raw = _UNREADABLE["cut_short"]
+    env.state.write_bytes(raw)
+    monkeypatch.setattr(riot_api, "is_configured", lambda: False)
+    assert rc.main([]) == 5
+    assert env.state.read_bytes() == raw
+
+
+def test_a_bom_state_keeps_the_saved_account(env, monkeypatch):
+    env.state.write_bytes(b"\xef\xbb\xbf" + json.dumps(
+        {"riot_id": "New#NA1"}).encode("ascii"))
+    looked_up, walked = [], []
+
+    def _account(name, tag, **_kw):
+        looked_up.append((name, tag))
+        return {"puuid": "PUUID_NEW_FIXTURE"}
+
+    def _matches(puuid, **_kw):
+        walked.append(puuid)
+        return []
+    monkeypatch.setattr(riot_api, "get_account_by_riot_id", _account)
+    monkeypatch.setattr(riot_api, "get_recent_matches", _matches)
+
+    assert rc.main([]) == 0
+
+    assert looked_up == [("New", "NA1")]
+    assert walked == ["PUUID_NEW_FIXTURE"]
+    assert json.loads(env.state.read_bytes())["riot_id"] == "New#NA1"
+
+
+@pytest.mark.parametrize("raw", _UNREADABLE.values(), ids=_UNREADABLE.keys())
+def test_a_match_is_still_written_beside_an_unreadable_state(env, raw):
+    """A fetched match is kept: a later one moves the window past it for good."""
+    env.state.write_bytes(raw)
+    conn = tracked_db()
+    conn.executescript(SCHEMA)
+    rc.write_match(conn, "NA1_KEPT", {"info": {"gameDuration": 1500}}, None)
+    rows = conn.execute("SELECT match_id FROM matches").fetchall()
+    conn.close()
+    assert rows == [("NA1_KEPT",)]
+    assert env.state.read_bytes() == raw

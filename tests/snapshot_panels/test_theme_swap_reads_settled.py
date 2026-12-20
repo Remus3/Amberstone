@@ -559,7 +559,61 @@ here:
   - test_replay_grid_scroll_stop_named_s144u880: flips data-theme in-page,
     then adds the same sheet before it reads the scoreboard box's ring. The
     box runs nothing on swap, focus or blur without it: belt and braces.
-This module pins all ninety-five verdicts at runtime with each test's own opener,
+Audit (2026-12-17, s144 uiux cycle 907, S144-U-972, the page-wide detector
+at each colour read plus the failed-class re-class probe, with and without
+the opener's sheet, and with the fixed sleep vs a wait for the class), the
+s144 uiux module of S144-U-955, landed on lane/uiux with no row here (the
+inventory test below was red from cycle 892):
+  - test_lobby_copy_buttons_tell_the_truth_s144u955: boot-stamped
+    (?theme=, or no theme for its --bad vs --good read), never swaps
+    in-page; each colour read clicks a MAINS or PARTY copy button under a
+    refused clipboard write and reads its failed ink, border and surface.
+    The buttons fade color, border-color and background over 0.12s
+    (web/css/panels/header.css), and with no sheet a read taken as soon as
+    the failed class lands DOES straddle that fade (color and all four
+    border colours on .lv-mc-copy, no theme, hextech and arcane measured;
+    a themed boot also still fades the Lobby mains tabs and Find Match).
+    Before this cycle the read slept 200 ms and nothing ran then: settled
+    by a sleep with an 80 ms margin. Now the opener adds the transitions-
+    and animations-off sheet and both colour reads wait for the failed
+    class, so the sheet is LOAD-BEARING and the sleep is gone. Not in the
+    contrast map: its opener takes the clipboard mode first, and the read
+    clicks inside the test, which only the re-class probe sees.
+Audit (2026-12-17, s144 uiux cycle 945, S144-U-1013, the page-wide detector
+at each colour read, arcane, with and without each opener's sheet), two s144
+uiux modules; the first landed in cycle 944 with no row here (the inventory
+test below was red from that cycle):
+  - test_augment_reco_text_contrast_s144u1012: boot-stamped (?theme=), never
+    swaps in-page; its reads re-render the card between states, and with no
+    sheet the card's background and border fade DOES run at a read. It had a
+    card-only transitions-off sheet; now the page-wide one. LOAD-BEARING.
+  - test_state_word_contrast_s144u1013: boot-stamped, never swaps in-page;
+    with no sheet the Lobby mains tabs, Find Match and the tooltip DO still
+    fade at a read. LOAD-BEARING.
+Audit (2026-12-17, s144 uiux cycle 946, S144-U-1014 and -1015, the page-wide
+detector at each colour read, arcane, with and without each opener's sheet),
+two s144 uiux modules, both boot-stamped (?theme=), neither swaps in-page:
+  - test_input_hint_contrast_s144u1014: with no sheet the Build Insights tabs
+    DO still fade at a read. LOAD-BEARING.
+  - test_lobby_full_party_name_contrast_s144u1015: with no sheet the Lobby
+    mains tabs and Find Match DO still fade at a read. LOAD-BEARING.
+Audit (2026-12-18, s144 uiux cycle 974, S144-U-1049, the same detector):
+  - test_native_controls_are_dark_s144u1049: flips data-theme in-page and reads
+    the painted pixels of a Settings checkbox, the slider and their card. No
+    sheet, and none needed: nothing it reads transitions on a swap.
+Audit (2026-12-19, s144 uiux cycle 993, S144-U-1074, the module's own read
+with and without its sheet, hextech, 1920x920):
+  - test_item_value_number_is_whole_s144u1074: boot-stamped (?theme=), never
+    swaps in-page. Its colour, size and text reads are the same without the
+    sheet, but the bar fill IS still sliding at a read. LOAD-BEARING.
+Audit (2026-12-18, s144 queue cycle 599), the S144-Q-517 module, landed with
+no row here:
+  - test_screen_read_active_match_mount_s144q517: boot-stamped (?theme=),
+    never swaps in-page; it re-classes the read pill through its three states
+    inside the evaluate. Its opener adds the transitions- and animations-off
+    sheet; with it dropped nothing runs at the read nor on a re-class (all six
+    themes), so it is belt and braces.
+This module pins all one hundred and three verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -648,11 +702,12 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The ninety-five modules audited above, keyed by file name.
+# The one hundred and three modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
     "test_am_map_roster_state_contrast.py",
+    "test_augment_reco_text_contrast_s144u1012.py",
     "test_build_insights_chart_text_contrast.py",
     "test_build_insights_sort_header_hover.py",
     "test_build_owned_next_s144u605.py",
@@ -685,10 +740,14 @@ _COVERED = {
     "test_home_history_nav_focus_ring.py",
     "test_home_muted_text_contrast.py",
     "test_home_pick_name_contrast.py",
+    "test_input_hint_contrast_s144u1014.py",
     "test_item_value_bar_relocated.py",
+    "test_item_value_number_is_whole_s144u1074.py",
     "test_last_match_build_wpa_contrast.py",
     "test_last_match_review_nav_hover.py",
     "test_lm_hero_stats_disclosure.py",
+    "test_lobby_copy_buttons_tell_the_truth_s144u955.py",
+    "test_lobby_full_party_name_contrast_s144u1015.py",
     "test_lobby_lane_popup_keyboard.py",
     "test_lobby_mains_placeholder_contrast.py",
     "test_lobby_mains_recent_cell.py",
@@ -701,6 +760,7 @@ _COVERED = {
     "test_lobby_top8_reorder_focus_ring_s144u881.py",
     "test_match_row_focus_ring.py",
     "test_match_row_grade_chip_contrast.py",
+    "test_native_controls_are_dark_s144u1049.py",
     "test_ops_page_state_text_contrast.py",
     "test_overlay_aram_balance_contrast.py",
     "test_overlay_build_delta_contrast.py",
@@ -722,9 +782,11 @@ _COVERED = {
     "test_pgr_text_contrast.py",
     "test_replay_grid_scroll_stop_named_s144u880.py",
     "test_replay_match_row_text_contrast.py",
+    "test_screen_read_active_match_mount_s144q517.py",
     "test_session_hygiene_inert_contrast.py",
     "test_session_text_contrast.py",
     "test_settings_checkbox_hit_targets.py",
+    "test_state_word_contrast_s144u1013.py",
     "test_tab_bars_selected_state.py",
     "test_tft_active_match_theme_contrast.py",
     "test_tft_last_match_baseline_contrast.py",
@@ -859,6 +921,8 @@ def test_settings_reads_are_settled(mock_server, pw_browser):
     try:
         page.keyboard.press("Tab")  # keyboard modality, as both tests do
         _check(page, "#panel-visibility-card .pv-tab", True, "pv tabs")
+        # test_native_controls_are_dark_s144u1049 reads the slider too.
+        _check(page, "#set-pgr-baseline", False, "slider")
         n = _check(page, "#view-settings input[type=checkbox]", True, "checkboxes")
         # Anchor against an empty read. S144-U-263 cut the PANEL VISIBILITY
         # card to the eight panels a view can show, which left the view
@@ -1557,10 +1621,10 @@ def test_lobby_mains_recent_cell_reads_are_settled(
     assert running == [], f"{theme} {tab}: {running}"
 
 
-# The forty-five contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
+# The forty-nine contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
 # U-242, U-243, U-245, U-250, U-251, U-253, U-255, U-269, U-272, U-275,
 # U-277, U-278, U-279, U-280, U-281, U-288, U-293, U-295, U-296, U-297,
-# U-298, U-299, U-302, U-303, U-304, U-384):
+# U-298, U-299, U-302, U-303, U-304, U-384, U-1012 to U-1015):
 # each one's _measure extra arguments after (mock_server, pw_browser, theme),
 # taken from its own constants (its first viewport, its first mode, the TFT
 # footer state, the mixed Session scenario, its first surface, its first size,
@@ -1568,6 +1632,7 @@ def test_lobby_mains_recent_cell_reads_are_settled(
 _CONTRAST = {
     "test_am_empty_line_contrast": ("mode", "vp"),
     "test_am_map_roster_state_contrast": (),
+    "test_augment_reco_text_contrast_s144u1012": (),
     "test_build_insights_chart_text_contrast": ("vp",),
     "test_champ_select_ban_phase_over_head_contrast": (),
     "test_champ_select_personal_build_contrast": (),
@@ -1578,8 +1643,10 @@ _CONTRAST = {
     "test_home_find_match_picker_contrast": (),
     "test_home_muted_text_contrast": ("vp",),
     "test_home_pick_name_contrast": ("vp",),
+    "test_input_hint_contrast_s144u1014": (),
     "test_item_value_bar_relocated": ("vp",),
     "test_last_match_build_wpa_contrast": (),
+    "test_lobby_full_party_name_contrast_s144u1015": (),
     "test_lobby_mains_placeholder_contrast": (),
     "test_lobby_mode_menu_current_contrast": (),
     "test_lobby_queue_fill_text_contrast": (),
@@ -1603,6 +1670,7 @@ _CONTRAST = {
     "test_replay_match_row_text_contrast": (),
     "test_session_hygiene_inert_contrast": ("vp", "scenario"),
     "test_session_text_contrast": ("vp",),
+    "test_state_word_contrast_s144u1013": (),
     "test_tft_active_match_theme_contrast": ("mode",),
     "test_tft_last_match_baseline_contrast": (),
     "test_tft_last_match_merged_view": (),
@@ -1612,9 +1680,10 @@ _CONTRAST = {
     "test_user_builds_text_contrast": ("vp",),
     "test_zoi_debug_readout": ("vp",),
 }
-# The thirty-eight whose opener adds the sheet before its first interaction.
+# The forty-two whose opener adds the sheet before its first interaction.
 _CONTRAST_SHEETED = (
     "test_am_empty_line_contrast",
+    "test_augment_reco_text_contrast_s144u1012",
     "test_build_insights_chart_text_contrast",
     "test_champ_select_ban_phase_over_head_contrast",
     "test_champ_select_personal_build_contrast",
@@ -1622,8 +1691,10 @@ _CONTRAST_SHEETED = (
     "test_header_placeholder_pill_contrast",
     "test_home_find_match_picker_contrast",
     "test_home_pick_name_contrast",
+    "test_input_hint_contrast_s144u1014",
     "test_item_value_bar_relocated",
     "test_last_match_build_wpa_contrast",
+    "test_lobby_full_party_name_contrast_s144u1015",
     "test_lobby_mains_placeholder_contrast",
     "test_lobby_mode_menu_current_contrast",
     "test_lobby_queue_fill_text_contrast",
@@ -1646,6 +1717,7 @@ _CONTRAST_SHEETED = (
     "test_pgr_text_contrast",
     "test_replay_match_row_text_contrast",
     "test_session_hygiene_inert_contrast",
+    "test_state_word_contrast_s144u1013",
     "test_tft_active_match_theme_contrast",
     "test_tft_last_match_baseline_contrast",
     "test_tft_last_match_merged_view",
@@ -1657,6 +1729,10 @@ _CONTRAST_SHEETED = (
 # (S144-U-298: U-295 and U-296 also stop animations; the exact-sheet check
 # was red on the lane from their registration in cycle 289 until this map).
 _SHEET_EXTRA = {
+    "test_augment_reco_text_contrast_s144u1012": "animation: none !important;",
+    "test_input_hint_contrast_s144u1014": "animation: none !important;",
+    "test_lobby_full_party_name_contrast_s144u1015": "animation: none !important;",
+    "test_state_word_contrast_s144u1013": "animation: none !important;",
     "test_tft_active_match_theme_contrast": "animation: none !important;",
     "test_tft_strip_hp_band_colour": "animation: none !important;",
 }
@@ -2780,3 +2856,110 @@ def test_replay_scoreboard_ring_reads_are_settled(mock_server, pw_browser):
         _check(page, ".replay-grid-wrap", True, "replay scoreboard box")
     finally:
         _close(ctx, page)
+
+
+# S144-U-972: the Lobby copy buttons of S144-U-955. Boot-stamped (?theme=,
+# or no theme for the --bad vs --good read), never swaps in-page; each read
+# clicks a copy button under a refused clipboard write and reads its failed
+# ink, border and surface. The buttons fade color / border / background
+# over 0.12s, so the opener's sheet is what makes the read settled.
+_COPY = "test_lobby_copy_buttons_tell_the_truth_s144u955"
+
+
+def _copy_mod():
+    import importlib
+
+    return importlib.import_module(f"tests.snapshot_panels.{_COPY}")
+
+
+def _copy_failed_reads(page, m955):
+    # Each colour read of the module: click, wait for the failed mark, then
+    # list what runs page-wide and what the failed re-class itself starts.
+    out = []
+    for sel in (m955._PARTY_MAINS, m955._PARTY_USER):
+        page.click(sel)
+        m955._wait_failed(page, sel)
+        out.extend(f"{sel} at read: {r}" for r in page.evaluate(_RUNNING_PAGE))
+        got = page.evaluate(_RECLASS_SEL_RUNNING,
+                            [sel, ["is-copy-failed"], []])
+        assert got["n"] == 1, f"{sel} matched nothing"
+        out.extend(got["running"])
+    return out
+
+
+@pytest.mark.parametrize("theme", [None, *_THEMES], ids=["no-theme", *_THEMES])
+def test_copy_failed_mark_reads_are_settled(mock_server, pw_browser, theme):
+    m955 = _copy_mod()
+    ctx, page, _errors = m955._open(pw_browser, mock_server, "reject", theme)
+    try:
+        running = _copy_failed_reads(page, m955)
+        assert not running, (
+            f"{theme}: a copy-failed colour read would straddle a "
+            f"transition (the opener's sheet): {running[:6]}")
+    finally:
+        _close(ctx, page)
+
+
+def test_copy_failed_probe_sees_the_fade_without_the_sheet(mock_server, pw_browser):
+    # Positive control: with the opener's sheet dropped the same probe sees
+    # the 0.12s colour fade, so an empty list above is the sheet's doing.
+    m955 = _copy_mod()
+    ctx, page, _errors = m955._open(pw_browser, mock_server, "reject", None)
+    try:
+        assert page.evaluate(_DROP_NO_MOTION) == 1
+        running = _copy_failed_reads(page, m955)
+        assert any(r.endswith(":: color") for r in running), running
+    finally:
+        _close(ctx, page)
+
+
+def test_copy_module_holds_its_sheet_and_no_sleep():
+    # The opener adds the sheet once, before any test reads; the two colour
+    # reads wait for the failed class, never a fixed sleep.
+    import inspect
+
+    m955 = _copy_mod()
+    for rule in ("transition: none !important", "animation: none !important"):
+        assert rule in m955._NO_MOTION, rule
+    src = inspect.getsource(m955._open)
+    assert src.count("page.add_style_tag(content=_NO_MOTION)") == 1, src
+    for fn in (m955.test_the_failed_mark_reads_unlike_the_copied_one,
+               m955.test_the_failed_mark_reads_3_to_1_on_its_surface):
+        body = inspect.getsource(fn)
+        assert "wait_for_timeout" not in body, fn.__name__
+        assert "_wait_failed(page" in body, fn.__name__
+
+
+def _screen_read_run(mock_server, pw_browser, theme, **opts):
+    from tests.snapshot_panels import (
+        test_screen_read_active_match_mount_s144q517 as m517,
+    )
+
+    rec = {"reads": 0, "running": [], "reclass": None, "measure": None,
+           "dropped": 0, "drop_sheet": m517._STILL, **opts}
+    with m517._Page(mock_server, _ProbeBrowser(pw_browser, rec),
+                    doc=m517._doc("ok", m517._NOTE),
+                    query=f"?theme={theme}") as p:
+        p.wait_pill("is-ok")
+        got = p.page.evaluate(
+            _RECLASS_RUNNING,
+            [["rn-sr-pill", ["is-pending", "is-ok", "is-error"]]])
+    assert rec["dropped"] == rec["reads"] == got["n"] == 1, (rec, got)
+    return rec["running"] + got["running"]
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_screen_read_button_and_pill_reads_are_settled(
+        mock_server, pw_browser, theme):
+    # S144-Q-517, with its sheet dropped: the sheet is belt and braces, so a
+    # new transition on the button or the pill fails here; re-audit then.
+    assert _screen_read_run(mock_server, pw_browser, theme) == []
+
+
+def test_screen_read_probe_sees_a_transition(mock_server, pw_browser):
+    # Not blind: given a colour transition on the pill, the re-class shows it.
+    running = _screen_read_run(
+        mock_server, pw_browser, "hextech",
+        inject=("#rn-sr-pill { transition: color 2s linear !important; }",))
+    assert any("rn-sr-pill" in r and r.endswith(":: color")
+               for r in running), running

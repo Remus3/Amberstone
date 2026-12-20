@@ -113,7 +113,6 @@ _CENSUS = {
     'coaches/loadout_resolver.py': 1,
     'coaches/replay_coach.py': 1,
     'coaches/sr_draft_profile.py': 1,
-    'core/aftergame_summary.py': 1,
     'core/aram_comp_verdict.py': 2,
     'core/aram_item_interaction.py': 1,
     'core/archetype_mismatch.py': 1,
@@ -131,6 +130,7 @@ _CENSUS = {
     'core/det_coach_shadow.py': 1,
     'core/draft_score.py': 1,
     'core/ds_calibration_agreement.py': 1,
+    'core/ds_scaling_hint.py': 1,
     'core/duration_winrate.py': 1,
     'core/enemy_aware_stats.py': 1,
     'core/highlight_reel.py': 1,
@@ -167,7 +167,6 @@ _CENSUS = {
     'core/rune_wpa.py': 1,
     'core/session_hygiene.py': 1,
     'core/skill_wpa.py': 1,
-    'core/smoothed_rates_101qq.py': 1,
     'core/summoner_spell_wpa.py': 1,
     'core/vision_tesseract.py': 1,
     'core/vision_tracker.py': 1,
@@ -188,7 +187,6 @@ _CENSUS = {
     'dashboard/routes_ds_combo.py': 1,
     'dashboard/routes_ds_profile.py': 1,
     'dashboard/routes_ds_statcheck.py': 1,
-    'dashboard/routes_ds_sweep.py': 1,
     'dashboard/routes_item_wpa.py': 1,
     'dashboard/routes_last_match.py': 1,
     'dashboard/routes_loadout.py': 2,
@@ -199,7 +197,7 @@ _CENSUS = {
     'dashboard/routes_replay_events.py': 1,
     'dashboard/routes_rune_wpa.py': 1,
     'dashboard/routes_skill_wpa.py': 1,
-    'dashboard/routes_spike_curve.py': 2,
+    'dashboard/routes_spike_curve.py': 1,
     'dashboard/routes_sr_draft.py': 1,
     'dashboard/routes_state.py': 2,
     'dashboard/routes_summspell_wpa.py': 1,
@@ -231,12 +229,10 @@ _CENSUS = {
     'ops/rc_transactional_deploy.py': 1,
     'performance_tracker.py': 2,
     'scripts/build_carry_benchmarks.py': 1,
-    'scripts/build_champion_benchmarks.py': 1,
     'scripts/build_spell_cast_rates.py': 1,
     'scripts/champion_drift_alerts.py': 1,
     'scripts/data_pipeline.py': 1,
     'scripts/postmortem_analyze.py': 1,
-    'scripts/retrofill_match_metrics.py': 1,
     'scripts/rewind_catchup.py': 1,
     'scripts/rewind_scraper.py': 1,
     'scripts/team_planner_sync.py': 1,
@@ -246,7 +242,7 @@ _CENSUS = {
     'tft/engine/recommend.py': 2,
     'tft/rounds/ground_truth.py': 1,
     'tft/rounds/store.py': 1,
-    'tft/tft_coach_engine.py': 3,
+    'tft/tft_coach_engine.py': 2,
     'tft/tft_live_analysis.py': 1,
     'tft/tft_state_reader.py': 1,
     'tools/aram_shadow_report.py': 1,
@@ -335,7 +331,6 @@ _CENSUS = {
     'tools/replay_laning_verdict_validate.py': 1,
     'tools/repo_insights.py': 2,
     'tools/rofl_archiver.py': 1,
-    'tools/rofl_dedupe.py': 1,
     'tools/run_packaged_smoke.py': 1,
     'tools/screen_agent.py': 1,
     'tools/shadow_archive_split.py': 1,
@@ -360,11 +355,19 @@ _CENSUS = {
 # local counts (buckets 19, 32 and 48 down one each; 23, 36 and 50 up one each), on purpose.
 # s144 S144-Q-473: the group reading moved _has_bypass_walk 23 -> 27 and
 # _placed_reading 36 -> 43 (tools/stop_claim_gate.py), on purpose.
+# S144-R-99: -1 tft/tft_coach_engine.py _parse_response (26 locals; the level clamp moved out).
+# S144-R-94: tft/tft_coach_engine.py _build_prompt 81 -> 78 locals (the roll-odds block moved to _roll_odds_lines).
+# S144-R-239: tools/build_rank_baselines.py main 23 -> 25 locals (the sample day and the patches of each cohort).
+# S144-Q-551: tools/ladder_role_scout.py main 27 -> 30 (a thin run leaves a larger stored list alone).
+# S144-P-1378: the --log-file open moved to core.jsonl_append.open_log_sink; three
+# tools/ main() lost one local each (ladder_role_scout, timeline_ingest, build_rank_baselines).
+# S144-P-1380: core/hz_build_shadow.py log_precomputed_build 19 -> 18 (no separate encoded line).
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    26: 13, 17: 33, 20: 29, 16: 63, 27: 17, 19: 29, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 8, 22: 15, 114: 1, 110: 1,
-    57: 1, 34: 7, 18: 27, 37: 3, 29: 5, 25: 9, 41: 2, 33: 6, 52: 1, 55: 1, 43: 3, 58: 2, 21: 18, 30: 5, 35: 4, 49: 2,
-    24: 12, 53: 2, 54: 1, 23: 19, 38: 2, 32: 5, 36: 2, 39: 2, 44: 1, 51: 1, 48: 3, 95: 1, 42: 1, 45: 2, 64: 1, 73: 1,
-    50: 1,
+    26: 12, 17: 33, 20: 28, 16: 59, 53: 2, 19: 29, 28: 9, 81: 1, 56: 1, 31: 6, 128: 1, 40: 1, 29: 7, 22: 15, 114: 1,
+    110: 1, 57: 1, 34: 7, 54: 1, 18: 30, 37: 3, 27: 12, 23: 19, 58: 2, 35: 4, 25: 12, 21: 15, 41: 2, 33: 6, 52: 1,
+    55: 1, 43: 3, 30: 4, 49: 2, 38: 2, 32: 5, 36: 2, 39: 2, 24: 12, 44: 1, 50: 2, 48: 3, 90: 1, 78: 1, 45: 2, 64: 1,
+    73: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -461,9 +464,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 373
-    assert len(_CENSUS) == 284
-    assert sum(_SIZES.values()) == 373
+    assert sum(_CENSUS.values()) == 366
+    assert len(_CENSUS) == 279
+    assert sum(_SIZES.values()) == 366
 
 
 def test_every_finding_is_a_def_with_assigned_names_in_bound():
@@ -487,15 +490,15 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 343, "method": 29, "async method": 1}
+    assert kinds == {"function": 336, "method": 29, "async method": 1}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128
-    assert sum(n for s, n in sizes.items() if s <= 17) == 96
+    assert sum(n for s, n in sizes.items() if s <= 17) == 92
     assert sum(n for s, n in sizes.items() if s >= 50) == 19
-    assert mains == 42
+    assert mains == 40
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 8
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 124
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 123
 
 
 def test_probe_is_live():

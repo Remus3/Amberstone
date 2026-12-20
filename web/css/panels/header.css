@@ -328,9 +328,11 @@ footer .prefs-chip:hover { color: var(--text); }
  * hidden: the painted pill stays the heart and the clock.
  * S144-U-759: the same visually hidden line in every other row-1 pill
  * (.pill-sr: "Win chance 58 percent", "Game clock, no data", ...), written
- * by web/js/lib/header_pill_say.js. Absolute, so it takes no flex slot. */
+ * by web/js/lib/header_pill_say.js. Absolute, so it takes no flex slot.
+ * S144-U-956: the Lobby copy outcome line (main.js _lvCopyText). */
 .hb .hb-sr,
-header .pill-sr {
+header .pill-sr,
+#view-lobby .lv-copy-say {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -698,7 +700,7 @@ header .pill-sr { text-transform: none; color: var(--text); }
 
 /* s162 v5: per-member username color palette. Self = lavender (--info).
  * Party members 1-4 cycle through good / gold / teal / coral so each
- * party-panel row matches its PARTY MAINS card's username color. */
+ * party-panel row matches its PARTY MAINS card. S144-U-1015: mixed for AA. */
 [data-color-idx="0"] .lobby-member-name,
 [data-color-idx="0"] .lv-mc-summoner-name { color: var(--info); }
 [data-color-idx="1"] .lobby-member-name,
@@ -706,9 +708,9 @@ header .pill-sr { text-transform: none; color: var(--text); }
 [data-color-idx="2"] .lobby-member-name,
 [data-color-idx="2"] .lv-mc-summoner-name { color: var(--gold); }
 [data-color-idx="3"] .lobby-member-name,
-[data-color-idx="3"] .lv-mc-summoner-name { color: var(--accent-2); }
+[data-color-idx="3"] .lv-mc-summoner-name { color: color-mix(in oklab, var(--info), var(--good)); }
 [data-color-idx="4"] .lobby-member-name,
-[data-color-idx="4"] .lv-mc-summoner-name { color: var(--bad); }
+[data-color-idx="4"] .lv-mc-summoner-name { color: color-mix(in oklab, var(--bad) 70%, var(--text)); }
 
 /* s162 v5: My Top 8 row gets a light tint when the entry is currently
  * in the party. When they leave, the tint clears.
@@ -742,14 +744,12 @@ header .pill-sr { text-transform: none; color: var(--text); }
 .view-section-sub {
   font-size: var(--fs-sm); color: var(--text-faint); letter-spacing: 0.04em;
 }
-/* s162 v14: bumped + recolored error variant. The "live" idle text is
- * suppressed in JS; this rule only fires when the panel falls into
- * an error/empty state (e.g. "awaiting LCU lobby data feed") and
- * needs to actually be read. RM-975: 15px -> --fs-sm, so it is never
- * smaller than the plain sub-line; color + weight set it apart. */
+/* s162 v14: the error / empty-state variant ("awaiting LCU lobby data
+ * feed"), so it has to be read. RM-975: --fs-sm, never smaller than the
+ * plain sub-line. S144-U-1013: the RM-1550 red-text lift (--bad 4.44:1). */
 .view-section-sub.is-error {
   font-size: var(--fs-sm);
-  color: var(--bad);
+  color: color-mix(in oklab, var(--bad) 70%, var(--text));
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -1131,7 +1131,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lq-lane-empty {
   font-size: 19px; color: var(--text-faint); font-weight: 700; line-height: 1;
 }
-.lq-lane-pref.needs-pick .lq-lane-empty::before { content: "✕"; color: var(--bad); }
+.lq-lane-pref.needs-pick .lq-lane-empty::before { content: "\2715"; color: var(--bad); }
 .lq-lane-pref.needs-pick .lq-lane-empty { font-size: 17px; }
 
 /* ---- Cancel Queue (red filled, akin to Find Match green filled) ---- */
@@ -1380,6 +1380,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-friends-title-text {
   text-align: center;
 }
+/* S144-U-1112 */
+.lv-top8-save-state {
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0;
+  color: var(--warn); text-transform: none; white-space: nowrap;
+}
 
 /* ---- s162 v5: My Top 8 panel ---- */
 .lv-top8-list {
@@ -1461,7 +1466,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
    * 6-9 where they line up with the row above. */
   grid-column: 1 / 6;
 }
-.lv-top8-search-input::placeholder { color: var(--text-faint); }
 /* RM-979: `outline: none` above left a focused search box with no ring
  * at all; same affordance as .settings-filter-input. */
 .lv-top8-search-input:focus-visible {
@@ -1731,6 +1735,10 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-xs);
   color: var(--text-dim);
   text-align: center;
+  /* S144-U-1107: the room of the BOT and SUPPORT rows, two lines each. */
+  display: grid;
+  align-items: center;
+  min-height: calc(4lh + var(--space-1));
 }
 .lv-duosyn-row {
   display: grid;
@@ -2020,7 +2028,8 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .lv-member-action:hover     { color: var(--info); border-color: var(--info); }
 .lv-member-action.is-copied { color: var(--good); border-color: var(--good); background: var(--good-soft); }
-.lv-member-action[data-action="kick"]:hover    { color: var(--bad); border-color: var(--bad); }
+/* S144-U-1013: the RM-1550 lift (--bad read 3.89:1); the border keeps --bad. */
+.lv-member-action[data-action="kick"]:hover    { color: color-mix(in oklab, var(--bad) 70%, var(--text)); border-color: var(--bad); }
 .lv-member-action[data-action="promote"]:hover { color: var(--clock); border-color: var(--clock); }
 .lv-member-action:disabled { opacity: 0.35; cursor: default; }
 /* RM-1249: party-row and Top 8 action buttons fell back to the UA ring
@@ -2089,8 +2098,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * (icon + copy button). YOUR MAINS = icon | Recent | Overall | Form.
  * PARTY MAINS = icon | Player | Mastery | Recent. Grid tracks are
  * driven by the container's [data-tab] set by _renderMains. */
-.lv-mc-grid-you   { grid-template-columns: 76px 1.0fr 1.6fr 1.8fr; }
-.lv-mc-grid-party { grid-template-columns: 76px 1.4fr 1.2fr 1.0fr; }
 .lv-mainchamps-categories {
   padding: 4px 4px;
   border-bottom: 1px solid var(--border-soft);
@@ -2215,6 +2222,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .lv-mc-copy.is-copied {
   color: var(--good); border-color: var(--good);
   background: var(--good-soft);
+}
+/* S144-U-955: a refused clipboard write (main.js _lvCopyText). No
+ * --bad-soft tint: on it the glyph read under 3:1 in five themes. */
+.lv-mc-copy.is-copy-failed, .lv-member-action.is-copy-failed {
+  color: var(--bad); border-color: var(--bad);
 }
 
 .lv-mc-mastery, .lv-mc-recent, .lv-mc-party-id {
@@ -2383,31 +2395,16 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   color: var(--info);
   font-weight: 800;
 }
-.lobby-view-actions {
-  display: flex; gap: 10px; align-items: center;
+/* S144-U-1107: a Lobby list with no rows to show keeps their room. The party
+ * list holds its five rows; MAINS and TOP 8 draw their rows hidden, with the
+ * line (.lv-due, main.js _lvDueHtml) laid over them. */
+.lobby-view-card-party .home-empty {
+  min-height: calc(5 * var(--hit-min) + 20px);
 }
-.lobby-view-tips {
-  font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.5;  /* E11 R4: 14 -> 16 floor */
-  display: flex; flex-direction: column; gap: 6px;
-}
-.lobby-view-tips .tip-row {
-  background: var(--surface-alt); border-radius: 4px;
-  padding: 6px 10px;
-}
-.lobby-view-recent-list {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 4px;
-}
-.lobby-view-recent-list .lv-recent-row {
-  display: grid; grid-template-columns: 32px 1fr 70px 60px;
-  align-items: center; gap: 8px; font-size: var(--fs-xs);  /* E11 R4: 13 -> 16 floor */
-  background: var(--surface-alt); border-radius: 4px;
-  padding: 5px 8px;
-}
-.lobby-view-recent-list .lv-recent-grade {
-  font-weight: 900; font-size: var(--fs-xs); text-align: center;  /* E11 R4: 14 -> 16 floor */
-  padding: 1px 0; border-radius: 3px;
-}
+#view-lobby :has(> .lv-due) { position: relative; }
+#view-lobby :has(> .lv-due) > :not(.lv-due) { visibility: hidden; }
+#view-lobby .lv-due { position: absolute; inset: 0; padding: 0; }
+.lv-mc-copy-due { width: 22px; height: 22px; }  /* as .lv-mc-copy */
 /* RM-1776: at 720px and under the Lobby's MAINS and TOP 8 cards fit the
  * view too, and no value in them is cut. Measured before (ui_mock lobby
  * plus a populated Top 8 and YOUR MAINS, headless): the nine-track TOP 8
@@ -2438,6 +2435,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   .lv-top8-row::before { content: ""; order: 1; flex: 0 0 100%; }
   .lv-top8-row > :nth-child(n+5) { order: 2; }
   .lv-top8-row > :nth-child(5) { flex: 1 1 4em; min-width: 0; }
+  .lv-top8-row.is-placeholder { min-height: calc(1lh + 46px); }
   .lv-top8-search { display: flex; align-items: center; }
   .lv-top8-search > * { flex: none; }
   .lv-top8-search > .lv-top8-search-input { flex: 1 1 6em; min-width: 0; }
@@ -2469,6 +2467,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 @media not all and (max-width: 840px) {
   @container lv-top8 (width < 640px) {
+    .lv-top8-row.is-placeholder { min-height: 54px; }
     .lv-top8-row > .lv-member-action { margin-inline: 4px; }
   }
 }
@@ -2596,7 +2595,9 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .session-trend-strip {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center;
+  min-height: 24px;
 }
+.session-trend[aria-busy] .session-trend-text { color: var(--dim); }
 .session-trend-chip {
   min-width: 24px; height: 24px; padding: 0 var(--space-1);
   display: flex; align-items: center; justify-content: center;
@@ -2634,6 +2635,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * card the full width. 1920 desktop keeps the 2-up grid. */
 @media (max-width: 1200px) {
   .session-grid { grid-template-columns: 1fr; }
+  .session-trend-text { flex-basis: 100%; font-size: var(--fs-sm); }
 }
 .session-card {
   /* hx-card tactical frame: card body surface + gold corner brackets. */
@@ -2675,11 +2677,11 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border-radius: var(--panel-radius-sm) var(--panel-radius-sm) 0 0;
 }
 .session-row {
-  display: flex; justify-content: space-between; align-items: baseline;
+  display: flex; flex-wrap: wrap; align-items: baseline;
   font-size: var(--fs-sm); padding: var(--space-1) 0;
   min-height: var(--hit-min);
 }
-.session-row > span:first-child { color: var(--dim); }
+.session-row > span:first-child { color: var(--dim); white-space: nowrap; }
 /* Aggregate stat-card datum: the value reads prominent (stat tier,
  * tabular-nums) so each card reads at a glance, not as a flat kv list. */
 .session-row > span:last-child {
@@ -2687,7 +2689,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-stat); line-height: 1.1;
   /* R30 page-4: a long text value (the Modes enumeration) wraps + stays
    * right-aligned instead of colliding with its label at narrow widths. */
-  min-width: 0; text-align: right; overflow-wrap: anywhere;
+  min-width: 0; margin-left: auto; text-align: right; overflow-wrap: anywhere;
 }
 .session-champ-list, .session-match-list {
   list-style: none; margin: 0; padding: 0;
@@ -2707,6 +2709,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .session-champ-list .home-empty::before,
 .session-match-list .home-empty::before {
   content: "\2756"; font-size: var(--fs-xl); line-height: 1;
+  content: "\2756" / "";
   color: var(--accent); opacity: 0.35;
 }
 
@@ -2797,6 +2800,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border: 1px solid var(--border-soft);
   border-left: 3px solid transparent;
   display: flex; align-items: center; gap: var(--space-2);
+  flex-wrap: wrap; justify-content: flex-end;
 }
 /* S144-U-343: the pointer and the --accent hover border belong to a row
  * that opens something - every session row (S144-U-342) and a match row
@@ -2809,6 +2813,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * row still keeps its result rail and tint under it.
  * Guard: tests/snapshot_panels/test_match_row_inert_affordance.py. */
 .history-session-row { cursor: pointer; }
+.nw { white-space: nowrap; } /* S144-U-1052, helpers.js wholeWordsHtml */
 .history-session-row:hover, .history-match-row-clickable:hover {
   background: var(--surface-2); border-color: var(--accent);
 }
@@ -2852,15 +2857,9 @@ body:not([data-view="home"]) #home-overlay { display: none; }
  * Guard: tests/snapshot_panels/test_match_row_time_right_align.py.
  * S144-U-213: these rules sat in the Session block, but RM-726 slice HS-4
  * owns every history-match-row rule (tests/test_web_css_split_plan_rm726.py),
- * so they live here, after the base row rule they override. A Session
- * MATCHES row and a History row are the rows with an .hmr-name part
- * (web/js/main.js), so :has(> .hmr-name) keeps the reach of the old
- * list-scoped selectors: the Session REPLAYED CHAMPIONS rows share the row
- * class but have no .hmr-name, and stay one unwrapped line. */
-.history-match-row:has(> .hmr-name) {
-  flex-wrap: wrap; justify-content: flex-end;
-}
-.history-match-row:has(> .hmr-name) > .dim { white-space: nowrap; }
+ * so they live here. S144-U-1052: every row of both views wraps (the base
+ * rule): unwrapped, a REPLAYED CHAMPIONS row ran off a 320 px page. */
+.history-match-row > .hmr-kda { white-space: nowrap; }
 .history-match-row > .hmr-name {
   flex: 1 1 auto; min-width: 0; max-width: calc(100% - 4rem);
   margin-left: var(--space-2); margin-right: auto;
@@ -2912,9 +2911,12 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-xs); font-weight: 800; line-height: 1;
   margin-right: var(--space-1); flex: 0 0 auto;
 }
-.history-match-row.result-win::before  { content: "\25B2"; color: var(--good); }
+.history-match-row.result-win::before {
+  content: "\25B2"; content: "\25B2" / "Win "; color: var(--good);
+}
 .history-match-row.result-loss::before {
-  content: "\25BC"; color: color-mix(in oklab, var(--bad) 70%, var(--text));
+  content: "\25BC"; content: "\25BC" / "Loss ";
+  color: color-mix(in oklab, var(--bad) 70%, var(--text));
 }
 
 /* Last-20 formstrip (deferred lift P2 - rendered once the W/L backfill
@@ -3029,6 +3031,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .history-session-list .home-empty::before,
 .history-match-list .home-empty::before {
   content: "\2756"; font-size: var(--fs-xl); line-height: 1;
+  content: "\2756" / "";
   color: var(--accent); opacity: 0.35;
 }
 
@@ -3097,14 +3100,13 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   background: var(--surface-alt); color: var(--text-dim);
 }
 .ub-btn-ghost:hover { background: var(--surface-2); color: var(--text); border-color: var(--clock); }
-/* S144-U-203: the Delete word takes the RM-1550 red-text lift (--bad
- * mixed 70% toward --text in oklab, as .lv-mc-result-loss): plain --bad
- * on the row surface measured 3.28:1 arcane, 3.31 moonlit, 3.66 hextech,
- * 3.79 ember and bloodmoon, under AA 4.5 for this 16 px / 700 label. The
- * border keeps plain --bad, and hover still fills --bad under --canvas.
+/* S144-U-203: the Delete word is --bad mixed toward --text (plain --bad on
+ * the row read 3.28:1 arcane, AA is 4.5). The border keeps plain --bad, and
+ * hover still fills --bad under --canvas. S144-U-1013: 55 percent, not 70,
+ * which read 4.02:1 on the gold wash of the row being edited.
  * Pinned by tests/snapshot_panels/test_user_builds_text_contrast.py. */
 .ub-btn-danger {
-  background: transparent; color: color-mix(in oklab, var(--bad) 70%, var(--text));
+  background: transparent; color: color-mix(in oklab, var(--bad) 55%, var(--text));
   border-color: var(--bad);
 }
 .ub-btn-danger:hover { background: var(--bad); color: var(--canvas); }
@@ -3394,7 +3396,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-field input[readonly] {
   cursor: default; background: var(--surface);
-  color: var(--text-dim); border-color: var(--border-soft);
+  border-color: var(--border-soft);
 }
 
 .ub-sp-chooser, .ub-rp-builder {
@@ -3436,25 +3438,18 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   font-size: var(--fs-xs); color: var(--text-faint);
   letter-spacing: 0.04em; margin-left: auto;
 }
+/* S144-U-1050: as many columns as fit, each wide enough for the longest
+ * spell name (Teleport). A fixed eleven went down to 56 px and cut them. */
 .ub-sp-grid {
-  display: grid; grid-template-columns: repeat(11, minmax(56px, 1fr));
-  gap: var(--space-2);
-}
-@media (max-width: 1100px) {
-  .ub-sp-grid { grid-template-columns: repeat(6, minmax(56px, 1fr)); }
-}
-/* S144-U-196: at 720 px and under the spell grid takes as many 56 px
- * columns as fit instead of a fixed six (6 x 56 + gaps = 376 px, wider than
- * the whole view at 320). Placed after the 1100 px rule so it wins there. */
-@media (max-width: 720px) {
-  .ub-sp-grid { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
 }
 .ub-sp-cell {
   display: flex; flex-direction: column; align-items: center;
   gap: var(--space-1);
   background: var(--surface-alt); border: 1px solid var(--border);
   border-radius: var(--panel-radius-sm);
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-1);
   min-height: var(--hit-min);
   cursor: pointer;
   font-family: inherit;
@@ -3474,8 +3469,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-sp-cell-name {
   font-size: var(--fs-xs); color: var(--text-dim); text-align: center;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-width: 100%;
 }
 
 .ub-rp-tabs, .ub-rp-sec-trees {
@@ -3536,16 +3529,22 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .ub-rp-rows {
   display: flex; flex-direction: column; gap: var(--space-2);
 }
+/* S144-U-1050: a column holds the longest word (Transcendence), and a longer
+ * name wraps between words. In a narrow pane a row takes two lines, so the
+ * rows stand further apart than the lines: one rune is picked per row. */
 .ub-rp-row {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  gap: var(--space-2);
+  display: grid; gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 114px), 1fr));
+}
+@media (max-width: 720px) {
+  .ub-rp-rows { gap: var(--space-5); }
 }
 .ub-rp-rune {
   display: flex; flex-direction: column; align-items: center;
   gap: var(--space-1);
   background: var(--surface); border: 2px solid transparent;
   border-radius: var(--panel-radius-sm);
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-1);
   min-height: var(--hit-min);
   cursor: pointer; font-family: inherit;
   transition: border-color 0.1s, background 0.1s, transform 0.1s;
@@ -3568,8 +3567,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-rp-rune span {
   font-size: var(--fs-xs); color: var(--text-dim); text-align: center;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-width: 100%;
 }
 .ub-rp-rune.selected span { color: var(--text); }
 .ub-rp-empty {
@@ -3675,14 +3672,10 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 /* RM-1432: below 720px (300% zoom of the 1920x920 baseline is 640, the
  * WCAG reflow reference is 320) the view trigger may be narrower than its
- * 465px (403px before RM-1553). Its current-view label is pinned to
- * 290px so the trigger is the
- * same size on every view (s218); here that label alone gives way. It keeps
- * its 290px width (so the trigger's own size is still 465px whatever the
- * label says) and may shrink below it only when the row is narrower, so
- * at a given window size the trigger is one width on every view. Measured
- * before: at 320 the trigger ran 131px past its 288px row and the caret sat
- * outside the window. Where the trigger fits its row nothing moves. */
+ * content. Only the current-view label gives way. It keeps its pinned
+ * 290px width, so the trigger is one width on every view (s218), and
+ * shrinks only when the row is narrower. The AUTO prefix goes before the
+ * name does (RM-1436, the wrap on the base .title-current rule). */
 @media (max-width: 720px) {
   .header-row-1 > #view-trigger { flex: 0 1 auto; min-width: 0; }
   #view-trigger .title-current {
@@ -3690,12 +3683,30 @@ body:not([data-view="home"]) #home-overlay { display: none; }
     min-width: 0;
     text-overflow: ellipsis;
   }
-  /* RM-1436: at 320 the label is cut to about 115px and "AUTO - " took
-   * half of it, so PRE-GAME LOBBY / ACTIVE MATCH / POST GAME REVIEW lost
-   * their name. web/js/main.js writes the prefix and the name as two spans;
-   * the wrapping flex row that drops the whole prefix first now lives on
-   * the base .title-current rule (RM-1553), so it also covers the one
-   * label wider than the pinned 290px at full size. */
+}
+/* S144-U-1065: at 540px and under one row cannot hold the brand and the
+ * longest name (in Segoe UI 11 of 12 names were cut at 320), so the name
+ * takes its own line under the brand. Both lines are 16px, which fits the
+ * 43px row; 0.04em holds the archive name in 258px at 320. */
+@media (max-width: 540px) {
+  #view-trigger {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    gap: 0;
+    padding-block: 0;
+    font-size: var(--fs-xs);
+    line-height: 1.2;
+  }
+  #view-trigger .title-label { justify-self: start; }
+  #view-trigger .title-current {
+    order: 1;
+    grid-column: 1 / -1;
+    max-width: 100%;
+    border-left: 0;
+    padding-left: 0;
+    letter-spacing: 0.04em;
+  }
 }
 /* RM-1437: on Active Match the in-game pills wrap under the view trigger
  * below 1200px, and each kept its desktop slot (43px tall, sized with spare
@@ -4161,12 +4172,13 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .keybinds-toast {
   position: fixed;
   right: 22px;
-  bottom: 80px;
+  /* S144-U-1039: lower in a short window. */
+  bottom: clamp(8px, 100vh - 280px, 80px);
   padding: 12px 16px;
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   box-shadow: var(--shadow-card);
   opacity: 0;
@@ -4181,7 +4193,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   margin-bottom: 6px;
   color: var(--info);
   letter-spacing: 0.1em;
-  font-size: 12px;
   text-transform: uppercase;
   font-weight: 700;
 }
@@ -4265,7 +4276,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   background: var(--surface-alt);
   border: 1px solid var(--border);
   font-family: "SF Mono", Consolas, monospace;
-  font-size: 12px;
   font-weight: 700;
   color: var(--text);
 }
@@ -4322,12 +4332,12 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .advisory-badge[hidden],
 .digest-icon[hidden] { display: none !important; }
 /* HTML `hidden` attribute is normally a UA `display: none` rule, but
- * .advisory-badge / .digest-icon override it with explicit
+ * .advisory-badge / .digest-icon override it with
  * `display: inline-flex`. That left a 20px-tall pill in the footer
  * even with `<span hidden>`, varying footer height across views.
  * The !important above wins over the inline-flex class rules. */
 .advisory-badge::before {
-  content: "⚠ ";
+  content: "\26A0  ";
   font-weight: 900;
 }
 .advisory-badge:hover { filter: brightness(1.15); }
@@ -4355,7 +4365,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .digest-icon:hover { filter: brightness(1.15); }
 .digest-icon::before {
-  content: "⟳ ";
+  content: "\27F3  ";
   opacity: 0.85;
 }
 .digest-icon.warn  { background: var(--gold-soft); color: var(--gold); }

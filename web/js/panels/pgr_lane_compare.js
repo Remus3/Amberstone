@@ -23,6 +23,11 @@
  * Mode-aware: SR-style modes pair lanes; ARAM / Arena have no role slots,
  * so the panel hides (fail-soft). Mounts inside the PGR view (Build tab).
  * Idempotent render.
+ *
+ * S144-T-2967..2971 (true-audit): a stat the payload does not carry is never
+ * drawn as 0 (its row is left out, a KDA part reads "-"); a roster row that
+ * is not an object is skipped; the slot pairing is used only on a roster
+ * whose slots really split 1-5 / 6-10 by team.
  */
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
 import { releaseBody } from "../lib/helpers.js";
@@ -60,9 +65,8 @@ const _NO_LANE_MAPS = Object.freeze([12, 30]);
 
 function _noLaneGame(enriched) {
   const e = enriched || {};
-  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   return matchFamily(e.queue_id, e.game_mode) !== "sr"
-    || _NO_LANE_MAPS.includes(num(e.map_id));
+    || _NO_LANE_MAPS.includes(e.map_id);
 }
 
 function _isMock() {
@@ -82,8 +86,10 @@ function _ddragonVer() {
   return (CHAMPS && CHAMPS.version) || DDRAGON_FALLBACK_VERSION;
 }
 
+// A key counts only as text: an id like "constructor" resolves through
+// Object.prototype to a function (S144-T-2970).
 function _champKey(cid) {
-  return (CHAMPS && CHAMPS.byId && CHAMPS.byId[String(cid)]) || "";
+  return _textOf(CHAMPS && CHAMPS.byId && CHAMPS.byId[String(cid)]);
 }
 
 function _champIconTag(cid) {
@@ -104,56 +110,93 @@ function _champIconTag(cid) {
   );
 }
 
+// A stat counts only when it is a finite number >= 0; anything else (absent,
+// null, text, NaN) is "not recorded" = null, never 0 (S144-T-2967).
+function _stat(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0
+    ? Math.round(v) : null;
+}
+
+function _rowsOf(roster) {
+  return Array.isArray(roster)
+    ? roster.filter((p) => p && typeof p === "object") : [];
+}
+
 function _fmtThousands(n) {
-  const v = Math.round(Number(n) || 0);
-  return v.toLocaleString("en-US");
+  return n.toLocaleString("en-US");
 }
 
-/** Total kills for a team_id across the roster (for KP). */
+/** "K/D/A", with "-" for a part that is not recorded. */
+function _kda(p) {
+  return [p.kills, p.deaths, p.assists]
+    .map((v) => { const n = _stat(v); return n === null ? "-" : String(n); })
+    .join("/");
+}
+
+/** Total kills for a team_id across the roster (for KP), or null when a
+ *  teammate's kills are not recorded (a short total inflates the KP). */
 function _teamKills(roster, teamId) {
-  return (roster || []).reduce(
-    (acc, p) => acc + (p.team_id === teamId ? Number(p.kills) || 0 : 0),
-    0,
-  );
+  let total = 0;
+  for (const p of _rowsOf(roster)) {
+    if (p.team_id !== teamId) continue;
+    const k = _stat(p.kills);
+    if (k === null) return null;
+    total += k;
+  }
+  return total;
 }
 
-/** Kill participation percent for one participant against its team total. */
+/** Kill participation percent for one participant against its team total, or
+ *  null when it cannot be computed. A team with no kills reads 0. */
 function _kpPct(p, roster) {
   const teamK = _teamKills(roster, p.team_id);
-  if (teamK <= 0) return 0;
-  const involved = (Number(p.kills) || 0) + (Number(p.assists) || 0);
-  return Math.round((involved / teamK) * 100);
+  const kills = _stat(p.kills);
+  const assists = _stat(p.assists);
+  if (teamK === null || kills === null || assists === null) return null;
+  if (teamK === 0) return 0;
+  const pct = Math.round(((kills + assists) / teamK) * 100);
+  return pct > 100 ? null : pct;
 }
 
 /**
  * Pick the lane opponent for the operator via the participant-slot
  * convention. Returns the enemy participant at the same role slot, or
  * null when it cannot be resolved (no is_me / no cross-slot match).
+ *
+ * The convention holds only when slots 1-5 are one team and 6-10 the other.
+ * A short custom game numbers its players without gaps (a 3v3 is 1-3 / 4-6),
+ * so pid +/- 5 would name an enemy from another slot: no pairing there
+ * (S144-T-2969).
  */
 function _laneOpponent(roster) {
-  const rs = roster || [];
-  const me = rs.find((p) => p && p.is_me);
+  const rs = _rowsOf(roster);
+  const me = rs.find((p) => p.is_me);
   if (!me) return null;
-  const pid = Number(me.participant_id);
-  if (!pid) return null;
+  const pid = me.participant_id;
+  const isSlot = (v) => Number.isInteger(v) && v >= 1 && v <= 10;
+  // Every row is checked, the operator's own included.
+  for (const p of rs) {
+    if (!isSlot(p.participant_id) || p.team_id == null) return null;
+    const sameHalf = (p.participant_id <= 5) === (pid <= 5);
+    if (sameHalf !== (p.team_id === me.team_id)) return null;
+  }
   // Cross-team same-role slot: 1-5 <-> 6-10. The enemy slot is the one
   // on the OTHER team sharing the within-team index.
   const targetPid = pid <= 5 ? pid + 5 : pid - 5;
-  const opp =
-    rs.find((p) => Number(p.participant_id) === targetPid && p.team_id !== me.team_id) ||
-    null;
-  return opp;
+  return rs.find((p) => p.participant_id === targetPid) || null;
 }
 
-/** Build one comparison row: label + two values + a split bar + delta. */
+/** Build one comparison row: label + two values + a split bar + delta. ""
+ *  when either side is not recorded: there is nothing to compare. */
 function _rowHtml(label, mineRaw, oppRaw, opts) {
   const o = opts || {};
-  const mine = Number(mineRaw) || 0;
-  const opp = Number(oppRaw) || 0;
+  const mine = _stat(mineRaw);
+  const opp = _stat(oppRaw);
+  if (mine === null || opp === null) return "";
   const total = mine + opp;
   const minePct = total > 0 ? (mine / total) * 100 : 50;
   const oppPct = 100 - minePct;
-  const fmt = o.thousands ? _fmtThousands : (n) => String(Math.round(n));
+  const fmt = o.thousands ? _fmtThousands : String;
   const delta = mine - opp;
   const lead = delta > 0 ? "ahead" : delta < 0 ? "behind" : "even";
   const suffix = o.suffix || "";
@@ -180,28 +223,25 @@ function _rowHtml(label, mineRaw, oppRaw, opts) {
 /**
  * @N (gold@10 / cs@10) head-to-head rows from the per-participant timeline
  * snapshot the builder folds onto each roster row (gold_at_n / cs_at_n /
- * at_n_minute). Returns { rows, minute } - empty rows when @N is missing on
- * either side, so the card degrades to final stats only.
+ * at_n_minute). Returns { rows, minute } - a row is left out when its @N is
+ * missing on either side; with none the card degrades to final stats only.
  */
 function _atNRowsHtml(me, opp) {
-  const mg = me.gold_at_n;
-  const og = opp.gold_at_n;
-  if (mg == null || og == null) return { rows: "", minute: null };
-  const minute = me.at_n_minute != null
-    ? me.at_n_minute
-    : (opp.at_n_minute != null ? opp.at_n_minute : 10);
+  const at = [me.at_n_minute, opp.at_n_minute].map(_stat)
+    .find((v) => v !== null);
+  const minute = at === undefined ? 10 : at;
   const tag = "@" + minute;
-  let rows = _rowHtml("Gold " + tag, mg, og, { thousands: true });
-  if (me.cs_at_n != null && opp.cs_at_n != null) {
-    rows += _rowHtml("CS " + tag, me.cs_at_n, opp.cs_at_n, {});
-  }
-  return { rows, minute };
+  const rows =
+    _rowHtml("Gold " + tag, me.gold_at_n, opp.gold_at_n, { thousands: true }) +
+    _rowHtml("CS " + tag, me.cs_at_n, opp.cs_at_n, {});
+  return rows ? { rows, minute } : { rows: "", minute: null };
 }
 
-/** Build the full card markup for a resolved (me, opponent) pair. */
+/** Build the full card markup for a resolved (me, opponent) pair, or "" when
+ *  no stat is recorded on both sides. */
 function _cardHtml(me, opp, roster) {
-  const myKda = `${me.kills}/${me.deaths}/${me.assists}`;
-  const opKda = `${opp.kills}/${opp.deaths}/${opp.assists}`;
+  const myKda = _kda(me);
+  const opKda = _kda(opp);
   const myKp = _kpPct(me, roster);
   const opKp = _kpPct(opp, roster);
   const atN = _atNRowsHtml(me, opp);
@@ -211,6 +251,7 @@ function _cardHtml(me, opp, roster) {
     _rowHtml("CS", me.cs, opp.cs, {}) +
     _rowHtml("Damage", me.damage_to_champs, opp.damage_to_champs, { thousands: true }) +
     _rowHtml("Kill part.", myKp, opKp, { suffix: "%" });
+  if (!rows) return "";
   const sub = atN.minute != null
     ? `you vs your role opponent . @${atN.minute} laning + final stats`
     : `you vs your role opponent . final stats`;
@@ -223,13 +264,13 @@ function _cardHtml(me, opp, roster) {
     `<div class="plc-vs">` +
     `<div class="plc-side plc-side-mine">` +
     _champIconTag(me.champion_id) +
-    `<span class="plc-name">${_escHtml(me.game_name || "You")}</span>` +
+    `<span class="plc-name">${_escHtml(_textOf(me.game_name) || "You")}</span>` +
     `<span class="plc-kda">${_escHtml(myKda)}</span>` +
     `</div>` +
     `<span class="plc-vs-sep">vs</span>` +
     `<div class="plc-side plc-side-opp">` +
     _champIconTag(opp.champion_id) +
-    `<span class="plc-name">${_escHtml(opp.game_name || "Opponent")}</span>` +
+    `<span class="plc-name">${_escHtml(_textOf(opp.game_name) || "Opponent")}</span>` +
     `<span class="plc-kda">${_escHtml(opKda)}</span>` +
     `</div>` +
     `</div>` +
@@ -237,6 +278,8 @@ function _cardHtml(me, opp, roster) {
     `</div>`
   );
 }
+
+let _drawSeq = 0;
 
 /**
  * Render the lane comparison from the /api/last-match payload. Idempotent.
@@ -246,6 +289,8 @@ function _cardHtml(me, opp, roster) {
 export function renderPgrLaneCompare(data) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
+  // A mock fixture that lands after a later render is dropped (S144-T-2971).
+  const seq = ++_drawSeq;
   const draw = (payload) => {
     try {
       if (!payload || !payload.found || !payload.match) {
@@ -267,8 +312,8 @@ export function renderPgrLaneCompare(data) {
         mount.hidden = true;
         return;
       }
-      const roster = enriched.roster || [];
-      const me = roster.find((p) => p && p.is_me);
+      const roster = _rowsOf(enriched.roster);
+      const me = roster.find((p) => p.is_me);
       const opp = _laneOpponent(roster);
       if (!me || !opp) {
         mount.innerHTML = "";
@@ -291,8 +336,8 @@ export function renderPgrLaneCompare(data) {
   if (_isMock() && !(data && data.found && data.match)) {
     fetch("/data/ui_mock/pgr_lane_compare.json", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((mock) => draw(mock || data))
-      .catch(() => draw(data));
+      .catch(() => null)
+      .then((mock) => { if (seq === _drawSeq) draw(mock || data); });
     return;
   }
   draw(data);

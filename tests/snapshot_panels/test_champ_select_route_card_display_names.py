@@ -150,7 +150,9 @@ _SR_READY = (
     ".length >= 5 && [...document.querySelectorAll("
     "'.csv-enemy-wr-slot[data-champ-id]')].every((n) => n.title)"
     " && !document.getElementById('csv-personal-build').hidden"
-    " && !document.getElementById('csv-sugg-ds-skill-order').hidden")
+    " && !document.getElementById('csv-sugg-ds-skill-order').hidden"
+    " && !document.querySelector('#csv-personal-build[aria-busy],"
+    " #csv-sugg-ds-skill-order[aria-busy]')")
 
 _SR_READ = r"""() => ({
   wr: [...document.querySelectorAll('.csv-enemy-wr-slot[data-champ-id]')]

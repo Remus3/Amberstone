@@ -42,7 +42,7 @@ default-OFF ``apply_item_resist_grants`` seam (``_item_resist_grants``), the
 item-side lane of the champion resist_grants axis.
 
 ENGINE 1.25.0 (2026-05-21) - aram_tenacity_mult consumer wired (closes the
-BACKLOG "Future EHP enemy-CC model" carry from item 113). 17 ARAM champs
+BACKLOG "Future EHP enemy-CC model" carry from item 113). Some champions
 carry a non-1.0 ``aramTenacity`` multiplier (engine.py exposes it as
 ``scaled["aram_tenacity_mult"]`` since 1.19.0). EhpResult now surfaces
 the value + ``effective_cc_duration(base_cc_s, tenacity_mult)`` helper
@@ -921,10 +921,11 @@ def effective_cc_duration(base_cc_s: float, tenacity_mult: float) -> float:
 
     Formula: ``eff_cc_s = base_cc_s * tenacity_mult``.
       * ``tenacity_mult == 1.0`` -> identity (no ARAM tenacity modifier).
-      * ``tenacity_mult < 1.0`` -> shorter CC (most ARAM assassins: 0.80
-        means 1.0s root becomes 0.80s).
-      * ``tenacity_mult > 1.0`` -> longer CC (rare: ARAM imposes longer
-        CC on a few champs as a balance lever).
+      * ``tenacity_mult < 1.0`` -> shorter CC (0.80 turns a 1.0s root
+        into 0.80s). No champion's ARAM value is below 1.0 at 16.24.1; the
+        build-tenacity callers pass ``1 - fraction``.
+      * ``tenacity_mult > 1.0`` -> longer CC (every modified champion at
+        16.24.1: 1.10 or 1.20, an ARAM nerf).
 
     Negative or zero base_cc_s returns 0.0. Tenacity floored at 0.0 (a
     pathological future value cannot make CC negative).
@@ -968,8 +969,8 @@ class EhpResult:
     enemy_true_share: float      # derived: 1 - ad_share - ap_share
     mode_multiplier: float       # aramDamageTaken; 1.0 outside ARAM
     # ENGINE 1.25.0 (2026-05-21): ARAM tenacity multiplier on incoming CC
-    # duration. 17 ARAM champs carry non-1.0 values (assassin-shaped +20%
-    # / +10% lengthening, plus a handful of shorteners). 1.0 outside ARAM
+    # duration. At 16.24.1 every modified champion carries 1.10 or 1.20,
+    # which lengthens the CC it takes; none is below 1.0. 1.0 outside ARAM
     # (engine.py only writes the scaled["aram_tenacity_mult"] key when
     # mode == "ARAM" via _apply_mode_modifiers). The blended_ehp math
     # above does NOT consume this value - CC duration vs HP pool is a
@@ -1022,11 +1023,9 @@ class EhpResult:
     heal_amp_mult: float = 1.0
     heal_total: float = 0.0
     heal_sources: tuple[tuple[str, float], ...] = field(default_factory=tuple)
-    # ENGINE 1.33.0 (2026-05-22): EHP-vs-CC blended scorer. Second
-    # engine math consumer of ``compute_cc_pressure`` (the first was
-    # the coach-prompt-side ``core/enemy_cc_threat_context.py`` per
-    # CLAUDE.md item 136 Slice B; this slice closes item 136 carry (a)
-    # by consuming the registry inside the engine math layer).
+    # ENGINE 1.33.0 (2026-05-22): EHP-vs-CC blended scorer. Closes
+    # item 136 carry (a) by reading ``compute_cc_pressure`` inside the
+    # engine; the ``cc_pressure`` module docstring lists its callers.
     #
     # ``enemy_cc_pressure_s`` is the sum of ``total_cc_seconds`` from
     # ``compute_cc_pressure(enemy, mode)`` over the ``enemy_champions``
@@ -1687,14 +1686,14 @@ def compute_ehp(
     ally-grant convention). See ``_effective_resist_after_pen`` for the
     natural-vs-bonus-armor NOTE.
 
-    ENGINE 1.33.0 (2026-05-22): ``enemy_champions`` keyword is the
-    second engine math consumer of ``compute_cc_pressure`` (closes item
-    136 carry (a)). Pass an iterable of enemy champion ids (canonical
-    DDragon ids like "Annie", "Morgana", "MonkeyKing") to compute
-    ``enemy_cc_pressure_s`` summed across registered CC spells (89 of
-    172 champs at patch 16.11.1; the registry size is computed at import). Default ``()`` leaves all 3 new fields at
-    identity (0.0 / 0.0 / equal to ``blended_ehp``), preserving full
-    back-compat for all existing callers. Empty / None / unknown
+    ENGINE 1.33.0 (2026-05-22): ``enemy_champions`` keyword (closes
+    item 136 carry (a)). This is the only engine module that calls
+    ``compute_cc_pressure``. Pass an iterable of enemy champion ids
+    (canonical DDragon ids like "Annie", "Morgana", "MonkeyKing") to compute
+    ``enemy_cc_pressure_s`` summed across registered CC spells (a
+    champion with no registry row adds 0.0). Default ``()`` leaves all 3
+    new fields at identity (0.0 / 0.0 / equal to ``blended_ehp``),
+    preserving full back-compat for all existing callers. Empty / None / unknown
     entries within the iterable are silently skipped (mirrors
     ``compute_cc_pressure`` fail-soft contract).
 
@@ -1705,7 +1704,7 @@ def compute_ehp(
     ``compute_cc_pressure(enemy, mode, include_conditional=True)``
     calls so each enemy's ``total_cc_seconds`` includes the
     probability-weighted post-tenacity conditional contribution from
-    the 18-entry / 18-champion conditional registry. The resulting
+    the conditional registry. The resulting
     ``cc_blended_ehp`` field absorbs the additional discount when
     conditional CC is present on at least one enemy. Default
     ``include_conditional=False`` preserves BYTE-IDENTICAL behavior
@@ -2523,10 +2522,8 @@ def compute_ehp(
     ehp_without_sustain = _blend_with_heal(heal_item_total * heal_amp_mult)
     sustain_ehp_delta = effective_ehp_with_sustain - ehp_without_sustain
 
-    # ENGINE 1.33.0 (2026-05-22): EHP-vs-CC blended scorer. Second
-    # engine math consumer of ``compute_cc_pressure`` (the first was
-    # the coach-prompt-side ``core/enemy_cc_threat_context.py`` per
-    # item 136 Slice B). Default-empty ``enemy_champions`` leaves all
+    # ENGINE 1.33.0 (2026-05-22): EHP-vs-CC blended scorer, fed
+    # by ``compute_cc_pressure``. Default-empty ``enemy_champions`` leaves all
     # three new fields at identity (0.0 / 0.0 / equal to ``blended_ehp``)
     # so all existing callers stay byte-identical in their EHP math.
     #
@@ -2576,8 +2573,7 @@ def compute_ehp(
             # per-enemy compute_cc_pressure call so the conditional
             # post-tenacity contribution lands inside total_cc_seconds.
             # Default False preserves byte-identical 1.38.0 behavior for
-            # every existing caller (the 4 cc_blended_ehp consumers stay
-            # unchanged unless an explicit opt-in flows in).
+            # every caller that does not pass the flag.
             # RM-201: ``apply_cc_floor`` rides the SAME per-enemy call. It is
             # read only inside the conditional branch of
             # ``_conditional_credit_seconds``, so arming it with

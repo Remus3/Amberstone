@@ -67,7 +67,6 @@ _DYNAMIC_SITES = {
     "lcu/lcu_postgame_collector.py": 3,
     "ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py": 4,
     "scripts/audit_ddragon_items.py": 1,
-    "scripts/prune_synthetic_matches.py": 4,
     "scripts/repair_match_db_column_types.py": 3,
     "scripts/repair_tft_match_rows.py": 6,
     "scripts/rewind_dedup_children.py": 6,

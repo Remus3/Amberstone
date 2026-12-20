@@ -134,6 +134,11 @@ def atomic_write_json(path: Path, payload: Any, *, indent: int = 2) -> None:
     That payload alone is re-serialized with ensure_ascii=True: valid JSON,
     pure ASCII, and it reads back to the same str. Every payload that encodes
     writes exactly the bytes it always did.
+
+    A float nan or inf is written as the bare token NaN / Infinity (json.dumps'
+    allow_nan default). read_json_dict reads it back; a strict JSON parser -
+    JavaScript's JSON.parse among them - rejects the whole file, so keep such
+    values out of a payload a non-Python reader polls.
     """
     try:
         data = json.dumps(payload, indent=indent, ensure_ascii=False).encode("utf-8")
@@ -166,7 +171,8 @@ def atomic_write_text(path: Path, content: str) -> None:
 def read_json_dict(path: Path, default: Optional[dict] = None) -> dict:
     """Read JSON expected to be a dict. Returns a fresh DEEP copy of `default`
     (or {}) when the file is missing, unreadable, or stores something
-    other than a dict.
+    other than a dict. One leading UTF-8 byte-order mark is accepted, as
+    json.loads(bytes) accepts it; it is not a degraded input.
 
     The copy is deep because a shallow dict(default) shares any nested mutable
     with the caller's own default object AND with every later call, so
@@ -182,7 +188,11 @@ def read_json_dict(path: Path, default: Optional[dict] = None) -> dict:
     """
     fallback = copy.deepcopy(dict(default)) if default else {}
     try:
-        raw = Path(path).read_bytes().decode("utf-8")
+        # utf-8-sig drops ONE leading byte-order mark, which Windows
+        # PowerShell 5.1 and older Notepad write and json.loads(bytes)
+        # itself accepts; plain utf-8 kept U+FEFF and a good file read as
+        # the default. Every other byte decodes exactly as utf-8.
+        raw = Path(path).read_bytes().decode("utf-8-sig")
     except OSError:
         # FileNotFoundError is an OSError; so is a directory or a locked file.
         return fallback

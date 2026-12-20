@@ -6,8 +6,8 @@ Public API
 ----------
   is_allowed(mode, feature) -> bool
     Returns True if the feature is "allow" for the given mode.
-    Hot-reload: on each call the file mtime is checked cheaply; if changed,
-    the file is reloaded.  If the reload fails, the last-known-good matrix
+    Hot-reload: on each call the file mtime and size are checked cheaply; if
+    changed, the file is reloaded.  If the reload fails, the last-known-good matrix
     is kept active.  Safe default is True (allow) for any failure.
 
   write_disabled_placeholder(mode, feature=None) -> None
@@ -27,13 +27,17 @@ Phase 2 Step 2 hot-reload design
   - get_policy_state() also calls _cache._check_reload() (Phase 2 Step 2.1),
     so MetricsCache/OPS UI picks up changes in idle mode without waiting
     for a coach gate call.
-  - _check_reload() compares current file mtime to cached mtime.
-    - If unchanged: no I/O (O(1) os.stat call only).
+  - _check_reload() compares the file's mtime and size to the cached pair.
+    One caller reloads at a time (the cache's lock).
+    - If unchanged: no read (one os.stat call only).
     - If changed: attempt reload; validate each decision value.
       - If valid: replace active matrix + last-known-good.
       - If invalid: keep last-known-good; record warning + "invalid_reload_retained" status.
-  - File disappearance after a valid load: mtime comparison fails (file gone),
-    treated as reload failure -> last-known-good retained.
+        The same bytes are not parsed again until the file changes.
+  - A file that exists but cannot be opened (a writer or scanner holds it) is
+    not an invalid file: the same status, but the next call tries again.
+  - File disappearance after a valid load: treated as reload failure ->
+    last-known-good retained. A file that comes back is always read again.
   - Scope honesty: hot-reload is "next is_allowed() call sees new decision".
     It is a lazy pull model, not a push/subscribe model.
   - Warnings are last-one-wins (single string field, not a history list).
@@ -44,6 +48,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -148,21 +153,24 @@ class _PolicyCache:
 
     Hot-reload semantics (pull model):
       - _check_reload() is called from is_allowed() on each invocation.
-      - mtime of config/feature_flags.json is compared to cached mtime.
-      - If unchanged: no I/O.
+      - mtime and size of config/feature_flags.json are compared to the cached pair.
+      - If unchanged: no read.
       - If changed or file disappeared: attempt reload.
         - Valid reload: replaces _matrix, _lkg_matrix, updates status.
         - Invalid reload: keeps _lkg_matrix active, sets warning + invalid status.
+        - Unreadable file: the same, and the next call tries again.
       - "last warning" is last-one-wins (single string, not a history list).
     """
 
     __slots__ = (
         "_last_warning",
         "_lkg_matrix",
+        "_lock",
         "_matrix",
         "_mtime",
         "_path",
         "_reload_ts",
+        "_size",
         "_status",
     )
 
@@ -170,7 +178,9 @@ class _PolicyCache:
         self._path         = path
         self._matrix:      Dict[str, Any] = {}
         self._lkg_matrix:  Dict[str, Any] = {}   # last-known-good
-        self._mtime:       float = -1.0
+        self._lock         = threading.Lock()
+        self._mtime:       float = -1.0   # -1.0: nothing read, so always reload
+        self._size:        int   = -1
         self._status:      str   = _STATUS_DEFAULT
         self._reload_ts:   Optional[str] = None
         self._last_warning: Optional[str] = None
@@ -179,15 +189,22 @@ class _PolicyCache:
     # -- Initial load ------------------------------------------------------
 
     def _initial_load(self) -> None:
-        if not self._path.exists():
+        # Signature before read: an edit landing in between is then seen as a
+        # change by the next call instead of being recorded as loaded.
+        try:
+            signature = self._signature()
+            data, err = self._try_load()
+        except (FileNotFoundError, NotADirectoryError):
             self._status = _STATUS_MISSING
             _log.info("feature_policy: %s not found - using safe defaults", self._path)
             return
-        data, err = self._try_load()
+        except OSError as exc:
+            self._note_unreadable(exc)
+            return
+        self._mtime, self._size = signature
         if data is not None:
             self._matrix     = data
             self._lkg_matrix = data
-            self._mtime      = self._get_mtime()
             self._status     = _STATUS_LOADED
             self._reload_ts  = _utc_now()
             _log.info("feature_policy: loaded from %s", self._path)
@@ -199,53 +216,79 @@ class _PolicyCache:
     # -- Hot-reload --------------------------------------------------------
 
     def _check_reload(self) -> None:
-        """Check mtime and reload if changed. O(1) stat call when unchanged."""
-        try:
-            current_mtime = self._get_mtime()
-        except Exception:  # noqa: BLE001
-            # File disappeared after prior load - keep last-known-good
-            if self._lkg_matrix:
-                if self._status != _STATUS_LAST_KNOWN_GOOD:
-                    self._status       = _STATUS_LAST_KNOWN_GOOD
-                    self._last_warning = "config/feature_flags.json missing at reload; retaining last-known-good"
-                    _log.warning("feature_policy: %s", self._last_warning)
-                self._matrix = self._lkg_matrix
-            return
+        """Reload if the file changed. One stat call when it did not."""
+        with self._lock:
+            try:
+                signature = self._signature()
+                if signature == (self._mtime, self._size):
+                    return  # unchanged
+                data, err = self._try_load()
+            except (FileNotFoundError, NotADirectoryError):
+                self._note_missing()
+                return
+            except OSError as exc:
+                self._note_unreadable(exc)
+                return
 
-        if current_mtime == self._mtime:
-            return  # unchanged
-
-        # File changed - attempt reload
-        data, err = self._try_load()
-        if data is not None:
-            self._matrix     = data
-            self._lkg_matrix = data
-            self._mtime      = current_mtime
-            self._status     = _STATUS_LOADED
-            self._reload_ts  = _utc_now()
-            self._last_warning = None
-            _log.info("feature_policy: hot-reloaded from %s", self._path)
-        else:
-            # Invalid reload - keep last-known-good
-            self._matrix       = self._lkg_matrix
-            self._mtime        = current_mtime  # advance mtime so we don't re-try every call
-            self._status       = _STATUS_INVALID_RELOAD
-            self._last_warning = f"Hot-reload failed: {err} - retaining last-known-good"
-            _log.warning("feature_policy: %s", self._last_warning)
+            # Recorded for an invalid file too: the same bytes would fail again.
+            self._matrix = self._lkg_matrix if data is None else data
+            self._mtime, self._size = signature
+            if data is not None:
+                self._lkg_matrix   = data
+                self._status       = _STATUS_LOADED
+                self._reload_ts    = _utc_now()
+                self._last_warning = None
+                _log.info("feature_policy: hot-reloaded from %s", self._path)
+            else:
+                self._status       = _STATUS_INVALID_RELOAD
+                self._last_warning = f"Hot-reload failed: {err} - retaining last-known-good"
+                _log.warning("feature_policy: %s", self._last_warning)
 
     # -- Helpers -----------------------------------------------------------
 
-    def _get_mtime(self) -> float:
-        return self._path.stat().st_mtime
+    def _signature(self) -> tuple[float, int]:
+        stat = self._path.stat()
+        return stat.st_mtime, stat.st_size
+
+    def _forget_signature(self) -> None:
+        """Make the next call read the file, even if it returns unchanged."""
+        self._mtime, self._size = -1.0, -1
+
+    def _note_missing(self) -> None:
+        """Keep the last valid policy, else the safe defaults, with no file."""
+        self._forget_signature()
+        if self._reload_ts is None:  # nothing valid was ever loaded
+            self._status       = _STATUS_MISSING
+            self._last_warning = None
+        elif self._status != _STATUS_LAST_KNOWN_GOOD:
+            self._status       = _STATUS_LAST_KNOWN_GOOD
+            self._last_warning = "config/feature_flags.json missing at reload; retaining last-known-good"
+            _log.warning("feature_policy: %s", self._last_warning)
+
+    def _note_unreadable(self, exc: OSError) -> None:
+        """Keep the policy and retry: the file is there but cannot be opened."""
+        self._forget_signature()
+        warning = (
+            f"config/feature_flags.json unreadable ({type(exc).__name__});"
+            " keeping the current policy and retrying"
+        )
+        self._status = _STATUS_INVALID_RELOAD
+        if warning != self._last_warning:  # once per streak, not per call
+            self._last_warning = warning
+            _log.warning("feature_policy: %s", warning)
 
     def _try_load(self):
         """
         Parse and validate feature_flags.json.
         Returns (data_dict, None) on success, (None, error_str) on failure.
+        Raises OSError when the file cannot be read: that says nothing about
+        its content, so the caller must not treat it as invalid.
         """
         try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
+            # utf-8-sig: PowerShell 5.1 -Encoding UTF8 writes a BOM, and the
+            # boot validator (core/config_validator.py) accepts one.
+            raw = json.loads(self._path.read_text(encoding="utf-8-sig"))
+        except (ValueError, RecursionError) as exc:
             return None, f"JSON parse error: {exc}"
 
         if not isinstance(raw, dict):
@@ -285,7 +328,7 @@ class _PolicyCache:
           policy_source_status  : str - one of the _STATUS_* values
           policy_last_reload_ts : str | None - ISO-8601 UTC of last successful load
           policy_last_warning   : str | None - last warning text (last-one-wins)
-          effective_decisions   : dict - {mode: {feature: "allow"|"disabled"|"default"}}
+          effective_decisions   : dict - {mode: {feature: "allow"|"disabled"}}
         """
         try:
             decisions: Dict[str, Dict[str, str]] = {}
@@ -330,7 +373,7 @@ _cache = _PolicyCache(_CONFIG_PATH)
 def _reload(path: Optional[Path] = None) -> None:
     """
     Force-replace the module-level cache. For testing only.
-    In production, hot-reload happens automatically via mtime check.
+    In production, hot-reload happens automatically on file change.
     """
     global _cache
     _cache = _PolicyCache(path or _CONFIG_PATH)
@@ -342,7 +385,7 @@ def is_allowed(mode: str, feature: str) -> bool:
     """
     Return True if the feature is "allow" for the given mode.
 
-    Hot-reload: checks file mtime on each call; reloads if changed.
+    Hot-reload: checks file mtime and size on each call; reloads if changed.
     Safe default: True (allow) for unknown mode/feature/malformed value or any error.
 
     Parameters
@@ -462,7 +505,7 @@ def write_disabled_placeholder(mode: str, feature: Optional[str] = None,
 
     Non-fatal. Does not affect GameEnvelope or worker state authority.
     """
-    mode_key = mode.lower().strip()
+    mode_key = str(mode or "").lower().strip()
     # Resolve output paths: use override root for tests, live paths for production.
     if artifact_root is not None:
         _sr   = Path(artifact_root) / "coaching_data.json"

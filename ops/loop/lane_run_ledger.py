@@ -42,8 +42,17 @@ verifier_cap_text is the directive line that stops a worker after the 3rd reject
 a split row under FILINGS, exit); fill_verifier_cap puts it into the gitignored s144
 template at its slot, or after the VERIFIER GATE line of an older template.
 
-Stdlib plus core/polled_json.py (the repo's atomic-write contract), ASCII only;
-importable by file path or as ops.loop.lane_run_ledger.
+S144-R-131, the CLI root. Every input is gitignored and lives only in the MAIN checkout,
+so the default --root is the main checkout of this one, never a linked worktree's empty
+copy. A missing input is named on stderr; the JSON on stdout and rc 0 are unchanged.
+
+Stdlib plus core/polled_json.py (the repo's atomic-write contract) and, for the CLI,
+core/claude_project.py; ASCII only; importable by file path or as
+ops.loop.lane_run_ledger.
+
+A too-deep JSON record (json.loads raises RecursionError) is junk like a non-JSON one:
+read_jsonl skips the line, read_daily returns None, and stamp_daily raises ValueError as
+documented (S144-P-1301).
 """
 from __future__ import annotations
 
@@ -72,6 +81,7 @@ except ModuleNotFoundError:
         _pj_spec.loader.exec_module(_pj)
         _atomic_write_bytes = _pj.atomic_write_bytes
 
+_ROOT = Path(__file__).resolve().parents[2]
 USAGE_REL = Path("ops/loop/control/headless_usage.jsonl")
 CYCLES_REL = Path("ops/loop/control/lane_prompts")
 STATUS_REL = Path("ops/loop/control/progress/s144-lanes.json")
@@ -199,19 +209,20 @@ def exit_counts(rows) -> dict:
 
 def read_jsonl(path, tail_bytes: int = USAGE_TAIL_BYTES) -> list:
     """Dict rows of a JSONL file; a bad line is skipped, a missing file is []."""
+    # utf-8-sig: a leading UTF-8 BOM never costs the first row (S144-P-1282).
     try:
         path = Path(path)
         with path.open("rb") as fh:
             if path.stat().st_size > tail_bytes:
                 fh.seek(-tail_bytes, 2)
-            text = fh.read().decode("utf-8", "replace")
+            text = fh.read().decode("utf-8-sig", "replace")
     except OSError:
         return []
     rows = []
     for line in text.splitlines():
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):  # a too-deep line is junk too (S144-P-1301)
             continue
         if isinstance(row, dict):
             rows.append(row)
@@ -233,6 +244,17 @@ def _is_lane(row) -> bool:
     return str(row.get("note") or "").startswith(LANE_NOTE_PREFIX)
 
 
+def cycle_commits(rec: object) -> int:
+    """Return a cycle row's lane-local commit count, 0 unless it is a non-negative int."""
+    # The driver writes own_commits as len(...). A foreign or hand-edited row (a string,
+    # list, object, bool, float or negative number) never raises and never counts as
+    # commits (S144-P-1282); the same shape lane_backoff.own_commits accepts.
+    val = rec.get("own_commits") if isinstance(rec, dict) else None
+    if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+        return val
+    return 0
+
+
 def _usd(row) -> float:
     cost = row.get("cost_usd")
     return float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else 0.0
@@ -252,8 +274,7 @@ def daily_figures(usage, cycles, day: str) -> dict:
     """One local day: lane runs and USD, the whole tree's USD, lane-local commits."""
     rows = [r for r in usage if _day(r.get("ts")) == day]
     lane = [r for r in rows if _is_lane(r)]
-    commits = sum(int(c.get("own_commits") or 0) for c in cycles
-                  if _day(c.get("ended")) == day)
+    commits = sum(cycle_commits(c) for c in cycles if _day(c.get("ended")) == day)
     usd = sum(_usd(r) for r in lane)
     return {
         "day": day, "lane_runs": len(lane), "lane_usd": round(usd, 2),
@@ -284,7 +305,11 @@ def stamp_daily(root, day=None, status_path=None) -> dict:
     rotator calls this right after each write_progress. Raises OSError / ValueError;
     the driver's caller swallows them. Returns the figures."""
     path = Path(status_path) if status_path else Path(root) / STATUS_REL
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))  # a BOM file reads (S144-P-1283)
+    except RecursionError as exc:  # a too-deep file keeps the documented contract (S144-P-1301)
+        msg = f"status file is too deep: {path}"
+        raise ValueError(msg) from exc
     if not isinstance(doc, dict):
         raise ValueError(f"status file is not an object: {path}")
     fig = today_daily(root, day)
@@ -295,12 +320,15 @@ def stamp_daily(root, day=None, status_path=None) -> dict:
 
 def read_daily(root, status_path=None):
     """The "daily" block as the status file holds it now, or None."""
+    # A BOM status file reads; a non-object "daily" value is None, never passed on
+    # (S144-P-1283).
     path = Path(status_path) if status_path else Path(root) / STATUS_REL
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):  # too deep reads as None (S144-P-1301)
         return None
-    return doc.get("daily") if isinstance(doc, dict) else None
+    daily = doc.get("daily") if isinstance(doc, dict) else None
+    return daily if isinstance(daily, dict) else None
 
 
 def usd_by_day(usage) -> dict:
@@ -460,14 +488,14 @@ def _window(usage, cycles, lane, lo, hi_exclusive, want=None, want_effort=None) 
            and lo <= _day(c.get("ended")) < hi_exclusive
            and (want is None or c.get("model") == want)]
     usd = sum(_usd(r) for r in rows)
-    commits = sum(int(c.get("own_commits") or 0) for c in cyc)
+    commits = sum(cycle_commits(c) for c in cyc)
     return {
         "runs": len(rows), "usd": round(usd, 2),
         "usd_per_run": round(usd / len(rows), 2) if rows else None,
         "lane_commits": commits,
         "commits_per_run": round(commits / len(rows), 2) if rows else None,
         "usd_per_lane_commit": round(usd / commits, 2) if commits else None,
-        "zero_commit_cycles": sum(1 for c in cyc if not c.get("own_commits")),
+        "zero_commit_cycles": sum(1 for c in cyc if cycle_commits(c) == 0),
         "models": sorted({str(r.get("model")) for r in rows}),
     }
 
@@ -509,12 +537,24 @@ def effort_trial_measure(usage, cycles, *, start=EFFORT_TRIAL_START, end=EFFORT_
 
 # ------------------------------------------------------------------ CLI
 
+def default_root() -> Path:
+    """Return the main checkout of this one, where the gitignored ledgers live."""
+    if str(_ROOT) not in sys.path:  # run as a script: only ops/loop is on it
+        sys.path.insert(0, str(_ROOT))
+    from core.claude_project import main_checkout
+    return main_checkout(_ROOT)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Read-only lane ledger figures.")
     ap.add_argument("what", choices=("daily", "read-daily", "week", "measure",
                                      "effort-measure", "runs"))
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
+    ap.add_argument("--root", default=str(default_root()),
+                    help="checkout to read (default: the main checkout)")
     args = ap.parse_args(argv)
+    source = Path(args.root) / (STATUS_REL if args.what == "read-daily" else USAGE_REL)
+    if not source.is_file():
+        sys.stderr.write(f"lane_run_ledger: no input file at {source}\n")
     usage = usage_rows(args.root)
     if args.what == "daily":
         doc = today_daily(args.root)

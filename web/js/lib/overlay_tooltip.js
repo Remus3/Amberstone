@@ -67,6 +67,21 @@
 // focused icon: that blur's hide waits for the running task, so the focus
 // hand-back and the card hand-over land first. Pin:
 // tests/snapshot_panels/test_item_card_follows_repaint_s144u751.py.
+//
+// s144 true-audit. Pin for all five:
+// tests/snapshot_panels/test_overlay_tooltip_true_audit_s144t3137.py.
+// S144-T-3135: an Escape that belongs to an IME composition leaves a pending
+// show alone, as escape_layers.js leaves a shown card (S144-T-3131).
+// S144-T-3137: the card is measured from the left edge. A fixed box shrinks
+// to the room right of it, so a card measured where the last one stood near
+// the right edge read too narrow and was placed over its own icon.
+// S144-T-3138: a shown card follows its icon through a scroll or a resize,
+// and hides when the icon is no longer on screen.
+// S144-T-3139: a card whose icon leaves the page with no hand-over hides; no
+// mouseleave fires on a removed icon, so it used to stay up for good.
+// S144-T-3140: a card closed with Escape stays closed across a BUILD repaint.
+// The repaint hands focus back to, or puts under the still pointer, a new
+// icon, which armed the card again although the user had done nothing.
 
 import { ITEM_DETAILS, ensureItemDict, parseItemTooltip } from "./items_index.js";
 import { isLayerOpen, onLayerOpen, registerEscapeLayer } from "./escape_layers.js";
@@ -82,6 +97,10 @@ let _owner = null;        // the icon whose card is shown or pending
 let _shownFor = null;     // the icon whose content the card holds while visible
 let _shownId = null;      // S144-U-447: the item id of that content
 let _shownNote = "";      // S144-U-598: the note line of that content
+let _ptr = null;          // the icon the pointer is on
+let _quietPtr = null;     // S144-T-3140: the icon whose pointer card Escape closed
+let _quietKb = null;      // S144-T-3140: the icon whose keyboard card Escape closed
+let _gone = null;         // S144-T-3139: watches a shown card's icon leave the page
 let _kb = null;           // { el, id, name, note }: the icon holding keyboard focus
 const _over = new Set();  // S144-U-366: names of layers that announced an open
 const _args = new WeakMap();  // S144-U-751: icon -> { id, name, note } it was wired with
@@ -123,7 +142,7 @@ function _ensureTip() {
     name: "item-tooltip",
     el: () => _tip,
     isOpen: () => !!_tip && _tip.style.visibility === "visible",
-    close: _dismiss,
+    close: _dismissByUser,
     dismiss: _dismiss,
     // S144-U-363: the card is on <html> and keeps its box on every view; the
     // icon it is shown for is what tells a view change it was left behind.
@@ -133,6 +152,9 @@ function _ensureTip() {
   // listener (bound by the first registerEscapeLayer anywhere) has already
   // run and marked the press it took (defaultPrevented) when this one runs.
   document.addEventListener("keydown", _onEscapePending, true);
+  document.addEventListener("scroll", _onMoved, { capture: true, passive: true });
+  window.addEventListener("resize", _onMoved);
+  document.addEventListener("mousemove", _onPointer, { capture: true, passive: true });
   return _tip;
 }
 
@@ -141,8 +163,54 @@ function _ensureTip() {
 // still gets it.
 function _onEscapePending(e) {
   if (e.key !== "Escape" && e.code !== "Escape") return;
+  // S144-T-3135: keyCode 229 marks a key the input method took.
+  if (e.isComposing === true || e.keyCode === 229) return;
   if (e.defaultPrevented || !_showT) return;
+  _dismissByUser();
+}
+
+// S144-T-3140: Escape closed the card. The triggers it was closed under (the
+// pointer on an icon, the keyboard focus on one) stay quiet until they end.
+function _dismissByUser() {
+  _quietPtr = _ptr;
+  _quietKb = _kb ? _kb.el : null;
   _dismiss();
+}
+
+// S144-T-3140: a real pointer move off the quiet icon ends its quiet. The
+// icon's own mouseleave is not enough: Chrome may send an icon built under a
+// still pointer no mouseenter, and then it sends no mouseleave either.
+function _onPointer(e) {
+  if (_quietPtr && !_quietPtr.contains(e.target)) _quietPtr = null;
+}
+
+// S144-T-3138: is ``el`` on screen at its middle? A hit test, so a scroller
+// that clips the icon counts; a layer painted over it does not.
+function _onScreen(el) {
+  const r = el.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0)) return false;
+  return document.elementsFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    .some((e) => e === el || el.contains(e));
+}
+
+// S144-T-3138: something scrolled, or the window changed size. Only a scroll
+// that can carry the shown card's icon matters.
+function _onMoved(e) {
+  if (!_tip || !_shownFor || _tip.style.visibility !== "visible") return;
+  if (e.type === "scroll" && !e.target.contains(_shownFor)) return;
+  if (_onScreen(_shownFor)) _place(_tip, _shownFor);
+  else _hideShown();
+}
+
+// S144-T-3139: runs after the task that changed the page, so a repaint's own
+// hand-over (syncItemTipAnchor) has already moved the card to its new icon.
+function _watchIcon() {
+  if (!_gone) {
+    _gone = new MutationObserver(() => {
+      if (_shownFor && !_shownFor.isConnected) _hideShown();
+    });
+  }
+  _gone.observe(document.documentElement, { childList: true, subtree: true });
 }
 
 // S144-U-366: another layer opened (the build-order ring): hide a shown
@@ -215,6 +283,9 @@ function _renderInto(tip, detail, note) {
 function _place(tip, anchorEl) {
   const z = _bodyZoom() || 1;
   tip.style.zoom = String(z);  // match the dashboard / overlay visual scale
+  // S144-T-3137: measure with the whole viewport to the right of the card.
+  tip.style.left = "0";
+  tip.style.top = "0";
   const a = anchorEl.getBoundingClientRect();
   const r = tip.getBoundingClientRect();
   const vw = window.innerWidth;
@@ -241,11 +312,20 @@ function _clearTimers() {
 
 function _hideNow() {
   if (_tip) _tip.style.visibility = "hidden";
+  if (_gone) _gone.disconnect();
   if (_shownFor) _shownFor.removeAttribute("aria-describedby");
   _shownFor = null;
   _shownId = null;
   _shownNote = "";
   _owner = null;
+}
+
+// Hide the shown card only: a show pending for another icon still lands.
+function _hideShown() {
+  const pending = _owner !== _shownFor ? _owner : null;
+  if (!pending) _clearTimers();
+  _hideNow();
+  _owner = pending;
 }
 
 // S144-U-447: the items dictionary landed. Repaint a shown card whose item
@@ -288,15 +368,19 @@ function _tipFind(root, key) {
 }
 
 // S144-U-751: the key of the icon the card is shown for (shown) and of the
-// icon a card is shown or pending for (owner), when either is inside
-// ``root``; null when the card has nothing to do with ``root``. Take it
-// before ``root`` is wiped.
+// icon a card is shown or pending for (owner), and of the icons Escape
+// quieted (S144-T-3140: quietPtr, quietKb), when any is inside ``root``; null
+// when the card has nothing to do with ``root``. Take it before ``root`` is
+// wiped.
 export function itemTipKey(root) {
   if (!root || typeof root.contains !== "function"
       || typeof root.querySelectorAll !== "function") return null;
   const shown = _tipKeyIn(root, _shownFor);
   const owner = _tipKeyIn(root, _owner);
-  return (shown || owner) ? { shown, owner } : null;
+  const quietPtr = _tipKeyIn(root, _quietPtr);
+  const quietKb = _tipKeyIn(root, _quietKb);
+  return (shown || owner || quietPtr || quietKb)
+    ? { shown, owner, quietPtr, quietKb } : null;
 }
 
 // S144-U-751: after ``root`` is rebuilt, hand the card to the icon that took
@@ -309,21 +393,14 @@ export function syncItemTipAnchor(root, key) {
   if (key.shown && _shownFor && !_shownFor.isConnected) {
     const old = _shownFor;
     const el = _tipFind(root, key.shown);
-    if (el) {
+    if (!el) {
+      _hideShown();
+    } else {
       _shownFor = el;
       if (_owner === old) _owner = el;
       if (_tip) {
         el.setAttribute("aria-describedby", _tip.id);
         if (_tip.style.visibility === "visible") _place(_tip, el);
-      }
-    } else {
-      if (_tip) _tip.style.visibility = "hidden";
-      _shownFor = null;
-      _shownId = null;
-      _shownNote = "";
-      if (_owner === old) {
-        _owner = null;
-        _clearTimers();
       }
     }
   }
@@ -335,6 +412,28 @@ export function syncItemTipAnchor(root, key) {
     else {
       if (_showT) { clearTimeout(_showT); _showT = 0; }
       _owner = null;
+    }
+  }
+  _syncQuiet(root, key);
+}
+
+// S144-T-3140: a quiet trigger follows to the rebuilt icon. The focus
+// hand-back ran before this and armed the new icon: cancel that show. The
+// pointer's mouseenter comes after it; when the pointer turns out to have
+// left instead, the quiet ends, so the next real hover is not swallowed.
+function _syncQuiet(root, key) {
+  if (key.quietKb) {
+    const el = _tipFind(root, key.quietKb);
+    _quietKb = el && _kb && _kb.el === el ? el : null;
+    if (_quietKb && _owner === el && _showT) _dismiss();
+  }
+  if (key.quietPtr) {
+    const el = _tipFind(root, key.quietPtr);
+    _quietPtr = el;
+    if (el) {
+      setTimeout(() => {
+        if (_quietPtr === el && !el.matches(":hover")) _quietPtr = null;
+      }, SHOW_DELAY);
     }
   }
 }
@@ -366,6 +465,7 @@ function _arm(anchorEl, itemId, itemName, note) {
     _shownNote = note || "";
     anchorEl.setAttribute("aria-describedby", tip.id);
     tip.style.visibility = "visible";
+    _watchIcon();
   }, SHOW_DELAY);
 }
 
@@ -388,16 +488,22 @@ export function installItemTooltip(anchorEl, itemId, itemName, note) {
     // Immediate (<=100ms) hover affordance - synchronous, before the deferred
     // tip fires. Cyan (#6cf) matches the in-module NEXT accent.
     anchorEl.style.boxShadow = "0 0 0 2px #6cf";
+    _ptr = anchorEl;
+    if (_quietPtr === anchorEl) return;  // S144-T-3140: a repaint, not a new hover
+    if (_quietKb === anchorEl) _quietKb = null;  // a new trigger on that icon
     _arm(anchorEl, itemId, itemName, note);
   });
   anchorEl.addEventListener("mouseleave", () => {
     hovered = false;
     anchorEl.style.boxShadow = "";
+    if (_ptr === anchorEl) _ptr = null;
+    if (_quietPtr === anchorEl) _quietPtr = null;
     // Another icon owns the card, or keyboard focus still holds this one.
     if (_owner !== anchorEl || kbFocus) return;
     // The pointer only borrowed the card: give it back to the icon that
-    // still holds keyboard focus (its trigger never went away).
-    if (_kb && _kb.el !== anchorEl && _kb.el.isConnected) {
+    // still holds keyboard focus (its trigger never went away), unless
+    // Escape closed that icon's card (S144-T-3140).
+    if (_kb && _kb.el !== anchorEl && _kb.el.isConnected && _quietKb !== _kb.el) {
       _arm(_kb.el, _kb.id, _kb.name, _kb.note);
       return;
     }
@@ -416,6 +522,7 @@ export function installItemTooltip(anchorEl, itemId, itemName, note) {
     const was = kbFocus;
     kbFocus = false;
     if (_kb && _kb.el === anchorEl) _kb = null;
+    if (_quietKb === anchorEl) _quietKb = null;
     // The pointer on the icon keeps the card (its leave hides it later).
     if (!was || hovered || _owner !== anchorEl) return;
     // S144-U-751: Chrome blurs a focused icon as a repaint removes it, while

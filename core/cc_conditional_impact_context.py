@@ -1,19 +1,13 @@
 """Aggregate enemy CONDITIONAL CC pressure -> blended-EHP impact coach-prompt consumer.
 
-FIRST coach-prompt consumer of the ``cc_conditional`` registry (item 141
-Slice B ``7233568`` forward-marker module at ENGINE 1.37.0; item 142
-Slice A ``8335ce1`` first engine math consumer via
-``compute_cc_pressure(include_conditional=True)`` at ENGINE 1.38.0;
-items 143 Slice A ``172ad6f`` + Slice B ``9173e56`` second + third
-engine math consumers via ``compute_ehp`` + ``compute_hybrid`` at ENGINE
-1.39.0).
-
-This is the 4TH OVERALL CONSUMER of the cc_conditional ecosystem and
-the FIRST coach-prompt consumer (the prior 3 are all engine math).
+Renders the ``cc_conditional`` registry for the coach prompts, through
+``compute_cc_pressure(include_conditional=True)``. The module docstring of
+``agents/daemon_slayer/cc_conditional.py`` lists every reader of the
+registry and every caller that turns the conditional axis on.
 
 Sibling of ``core.cc_blended_ehp_context.cc_blended_ehp_impact_line``
-(item 138 Slice A ``738c005`` - first coach-prompt consumer of
-unconditional ``compute_cc_pressure``). The two renderers compose:
+(item 138 Slice A ``738c005``), which reads the unconditional
+``compute_cc_pressure`` total. The two renderers compose:
 the unconditional line summarizes max-rank registered first-order CC
 across enemies, this conditional line summarizes the additional
 probability-weighted contribution from the conditional registry (23
@@ -51,12 +45,11 @@ Returns "" when:
   * mode is None / blank
   * enemies is None / empty
   * sum of conditional_cc_seconds across enemies is 0.0 (no registered
-    conditional CC among the enemy team - the common case at 23 of 172
-    champs registered)
+    conditional CC among the enemy team)
 
 Mode-agnostic: SR / ARAM / KIWI / Arena / Brawl / NB / URF / OFA all
 flow through ``compute_cc_pressure`` which handles per-mode tenacity
-(ARAM lengthens conditional CC on the 17 modified-tenacity champs via
+(ARAM lengthens conditional CC on the modified-tenacity champs via
 the SAME ``effective_cc_duration`` engine seam; SR is identity).
 
 The registry counts above are the AUTHORING-TIME record (ENGINE 1.39.0);

@@ -40,6 +40,7 @@ import math
 import os
 import re
 import threading
+import uuid
 from pathlib import Path
 
 logger = logging.getLogger("rc.live_metrics")
@@ -67,6 +68,11 @@ _NEW_GAME_CLOCK_DROP_S = 30.0
 # real game), and is treated exactly like a missing clock.
 _MAX_CLOCK_S = 86400.0
 _synthetic_seq = 0
+# The counter restarts at 0 with every process, so on its own it handed the
+# first Sona ARAM after each RC start the id of an older game, and readers that
+# group by match id (scripts/build_champion_benchmarks.py) merged the two. This
+# token, new per process, keeps a synthetic id to one game.
+_RUN_TOKEN = uuid.uuid4().hex[:12]
 # Coach ticks arrive from multiple worker threads; the seq increment is a
 # read-modify-write, so two concurrent mints could otherwise share an id
 # (merging two matches' metric rows under one synthetic match_id).
@@ -242,7 +248,7 @@ def _resolve_match_id(holder, cur: dict, state: dict, mode: str) -> str:
         with _seq_lock:
             _synthetic_seq += 1
             seq = _synthetic_seq
-        session = f"sess_{mode}_{_champ_token(cur, state)}_{seq}"
+        session = f"sess_{mode}_{_champ_token(cur, state)}_{_RUN_TOKEN}-{seq}"
         holder._lm_session = session
     if gt is not None:
         holder._lm_last_gt = gt
@@ -260,7 +266,9 @@ def match_key(holder, cur: dict, state: dict, mode: str) -> str:
 
     Two shapes come back:
       ``live_<gameId>``               a real game_id was present (SR)
-      ``sess_<mode>_<champ>_<seq>``   synthesised, stable for the whole game
+      ``sess_<mode>_<champ>_<seq>``   synthesised, stable for the whole game;
+                                      <seq> is ``<run token>-<n>``, so two
+                                      RC runs never mint the same key
 
     Unlike ``stream()`` this is NOT gated on ``enabled()`` - calibration keys
     must be minted whether or not metric capture is switched on.

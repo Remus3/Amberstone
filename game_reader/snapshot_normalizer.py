@@ -18,6 +18,16 @@ import time
 import urllib.parse
 from typing import ClassVar
 
+from core.event_callouts import (
+    _SOUL_SECURED_STACKS,
+    _after_clock,
+    _elemental_drake_counts,
+    _finite,
+    _is_elemental_drake,
+    _last_elder_kill_t,
+    _last_kill_t,
+    _soul_secured_at,
+)
 from core.liveclient_coerce import as_list
 from core.mode_capabilities import district_config, has_capability
 
@@ -35,6 +45,8 @@ from core import sr_schedule as _sched  # noqa: E402
 
 DRAGON_RESPAWN = _sched.DRAGON_RESPAWN_S
 BARON_RESPAWN = _sched.BARON_RESPAWN_S
+ELDER_AFTER_SOUL = _sched.ELDER_AFTER_SOUL_S
+ELDER_RESPAWN = _sched.ELDER_RESPAWN_S
 FIRST_DRAGON = _sched.DRAGON_FIRST_S       # 5:00
 FIRST_VOIDGRUBS = _sched.VOIDGRUBS_FIRST_S  # 8:00, spawns once
 FIRST_RIFT_HERALD = _sched.HERALD_FIRST_S  # 15:00
@@ -64,30 +76,103 @@ def _dragon_tally(events, ally_keys, enemy_keys) -> dict:
     false one. Never raises.
     """
     tally = {"ally": 0, "enemy": 0, "unknown": 0}
-    for ev in events if isinstance(events, list) else []:
-        if not isinstance(ev, dict) or ev.get("EventName") != "DragonKill":
-            continue
-        dtype = ev.get("DragonType")
-        if isinstance(dtype, str) and dtype.strip().lower() == "elder":
-            continue
-        killer = ev.get("KillerName")
-        k_norm = _normalize_name(killer) if isinstance(killer, str) else ""
-        if k_norm and k_norm in ally_keys:
-            tally["ally"] += 1
-        elif k_norm and k_norm in enemy_keys:
-            tally["enemy"] += 1
-        else:
-            tally["unknown"] += 1
+    for take in _epic_takes(events, ally_keys, enemy_keys):
+        if _is_elemental_drake(take):
+            tally[take["killer_team"]] += 1
     return tally
+
+
+_EPIC_NAMES = {"DragonKill": "dragon", "BaronKill": "baron"}
+
+
+def _epic_takes(events: object, ally_keys: set | None = None,
+                enemy_keys: set | None = None) -> list:
+    """Dragon and Baron takes in the row shape core/event_callouts.py reads.
+
+    S144-T-2948: an event whose time is not a finite number is skipped, like
+    the served reader in dashboard/_liveclient.py does. It used to raise out
+    of `_process_game` on the unwrapped relay path. Never raises.
+    """
+    takes = []
+    for ev in events if isinstance(events, list) else []:
+        if not isinstance(ev, dict):
+            continue
+        event_name = ev.get("EventName")
+        name = _EPIC_NAMES.get(event_name) if isinstance(event_name, str) else None
+        at_s = _finite(ev.get("EventTime"))
+        if name is None or at_s is None:
+            continue
+        killer = _normalize_name(ev.get("KillerName"))
+        side = "unknown"
+        if killer and killer in (ally_keys or ()):
+            side = "ally"
+        elif killer and killer in (enemy_keys or ()):
+            side = "enemy"
+        takes.append({"name": name, "killer_team": side, "down_at_s": at_s,
+                      "dragon_type": ev.get("DragonType")})
+    return takes
+
+
+def _spawn_in(last_take: float | None, respawn: float, first_spawn: float,
+              game_time: float) -> int | None:
+    """Whole seconds to the next spawn, 0 when up, None when not known.
+
+    RM-236(f): 0 means "up now" and None means "no data". A take stamped after
+    the clock means the clock is missing or stale, so no time is known.
+    """
+    if last_take is None:
+        return max(0, int(first_spawn - game_time))
+    if _after_clock(last_take, game_time):
+        return None
+    return max(0, int(last_take + respawn - game_time))
+
+
+def _objective_clock(takes: list, game_time: float) -> dict:
+    """Return the `obj_timers_dict` for these takes, the one rule both users share.
+
+    S144-T-2948: after a Dragon Soul (four elemental drakes by one side) or any
+    Elder take the pit spawns Elder, so "dragon" is None (no such spawn is
+    coming) and an "elder" key carries the pit's timer. This is the rule
+    `_dynamic_epic_callouts` in core/event_callouts.py serves. A take credited
+    to neither side keeps the drake rather than hiding a real one.
+    """
+    clock = {"dragon": None,
+             "baron": _spawn_in(_last_kill_t(takes, name="baron"),
+                                BARON_RESPAWN, FIRST_BARON, game_time)}
+    last_elder = _last_elder_kill_t(takes)
+    if last_elder is not None:
+        clock["elder"] = _spawn_in(last_elder, ELDER_RESPAWN, 0.0, game_time)
+    elif max(_elemental_drake_counts(takes).values()) >= _SOUL_SECURED_STACKS:
+        clock["elder"] = _spawn_in(_soul_secured_at(takes), ELDER_AFTER_SOUL,
+                                   0.0, game_time)
+    else:
+        clock["dragon"] = _spawn_in(
+            _last_kill_t(takes, name="dragon"),
+            DRAGON_RESPAWN, FIRST_DRAGON, game_time)
+    return clock
+
+
+def _clock_line(label: str, up_label: str, seconds: int, note: str = "") -> str:
+    """Format one objective as "<label> in m:ss" or "<up_label> UP"."""
+    if seconds > 0:
+        return f"{label} in {seconds // 60}:{seconds % 60:02d}{note}"
+    return f"{up_label} UP{note}"
 
 
 _SR_MAP_NUMBER = 11
 
 
 def _is_sr_geometry(map_number, game_mode) -> bool:
-    """RM-236(d): True when Summoner's Rift coordinate math applies."""
+    """RM-236(d): True when Summoner's Rift coordinate math applies.
+
+    S144-T-2949: it also decides whether the map has a drake and a Baron. A map
+    number that is not a positive finite number is no map number, so the mode
+    decides; NaN and infinity used to raise out of `_process_game`.
+    """
     if isinstance(map_number, (int, float)) and not isinstance(map_number, bool):
-        return int(map_number) == _SR_MAP_NUMBER
+        number = _finite(map_number)
+        if number is not None and number > 0:
+            return int(number) == _SR_MAP_NUMBER
     return district_config(game_mode) not in ("aram", "arena")
 
 
@@ -114,6 +199,74 @@ def _normalize_name(name: str) -> str:
     if not isinstance(name, str) or not name:
         return ""
     return name.split("#", 1)[0].strip().lower()
+
+
+def _full_ids(row: dict) -> set:
+    """Return every complete "name#tag" id a player row carries, lowercased."""
+    values = [row.get(k) for k in ("riotId", "summonerName", "riotIdPlusTagLine")]
+    name, tag = row.get("riotIdGameName"), row.get("riotIdTagLine")
+    if isinstance(name, str) and isinstance(tag, str) and "#" not in name:
+        values.append(f"{name}#{tag}")
+    ids = set()
+    for value in values:
+        if isinstance(value, str):
+            head, _, tail = (part.strip().lower() for part in value.partition("#"))
+            if head and tail:
+                ids.add(f"{head}#{tail}")
+    return ids
+
+
+def _game_names(row: dict) -> set:
+    """Return every game name (no tag, lowercased) a player row carries."""
+    names = {_normalize_name(row.get(k))
+             for k in ("riotIdGameName", "summonerName", "riotIdPlusTagLine", "riotId")}
+    return names - {""}
+
+
+def _operator_candidates(active: dict, rows: list) -> list:
+    """Return the rows that can be the operator; more than one is ambiguous.
+
+    S144-T-3320: a full Riot ID match wins. A game name counts only for a row
+    whose own full id does not say it is somebody else, because two players can
+    share a game name under different tags. With no name match the active
+    champion stands in. Several rows are narrowed by champion, then by level
+    (RM-236(c): the first of several was the enemy about half the time).
+    """
+    full, names = _full_ids(active), _game_names(active)
+    exact = [p for p in rows if full & _full_ids(p)]
+    if exact:
+        return exact
+    hits = [p for p in rows
+            if names & _game_names(p) and not (full and _full_ids(p))]
+    champ = active.get("championName")
+    level = _coerce_int(active.get("level", 0))
+    if not hits:
+        # Not a row the name check just ruled out (same name, another tag).
+        hits = [p for p in rows if champ and p.get("championName") == champ
+                and not names & _game_names(p)]
+    if len(hits) > 1:
+        hits = [p for p in hits if champ and p.get("championName") == champ] or hits
+    if len(hits) > 1:
+        hits = [p for p in hits
+                if _coerce_int(p.get("level", -1), -1) == level] or hits
+    return hits
+
+
+def _clean_row(row: dict) -> dict:
+    """Return *row* without the fields whose type would raise further down.
+
+    S144-T-3322: the relay path calls `_process_game` unwrapped, so one None
+    championName lost the whole tick. A dropped field reads as missing. A row
+    with nothing to drop is returned as it is; the payload is never changed.
+    """
+    bad = {k for k, kind in (("championName", str), ("team", str), ("scores", dict))
+           if k in row and not isinstance(row[k], kind)}
+    pos = row.get("position")
+    if isinstance(pos, dict) and any(isinstance(pos.get(k), str)
+                                     or _finite(pos.get(k, 0.0)) is None
+                                     for k in ("x", "z")):
+        bad.add("position")
+    return {k: v for k, v in row.items() if k not in bad} if bad else row
 
 
 # ----------------------------------------------------------------------
@@ -328,7 +481,7 @@ class _NormalizerMixin:
         # OBJECT-SHAPED list ({"0": a, "1": b}) is read in key order (warned
         # once per field) instead of being dropped to [].
         raw_players = raw.get("allPlayers", [])
-        all_players = [p for p in as_list(raw_players, "allPlayers")
+        all_players = [_clean_row(p) for p in as_list(raw_players, "allPlayers")
                        if isinstance(p, dict)]
         events_wrap = raw.get("events", {})
         if not isinstance(events_wrap, dict):
@@ -372,51 +525,17 @@ class _NormalizerMixin:
                 _log.info("GameEnd event detected - signalling game over")
                 return None
 
-        # -- Robust player name matching ----------------------------------
-        # activePlayer may use riotIdGameName, riotIdPlusTagLine, or summonerName.
-        # allPlayers may have slightly different format. Normalize before comparing.
-        my_name_candidates = set()
-        for field in ("riotIdGameName", "summonerName", "riotIdPlusTagLine", "riotId"):
-            val = active.get(field) or ""
-            normalized = _normalize_name(val)
-            if normalized:
-                my_name_candidates.add(normalized)
-
-        me = None
-        my_team = "ORDER"
-        for p in all_players:
-            for field in ("riotIdGameName", "summonerName", "riotIdPlusTagLine", "riotId"):
-                pname = _normalize_name(p.get(field) or "")
-                if pname and pname in my_name_candidates:
-                    me = p
-                    my_team = p.get("team", "ORDER")
-                    break
-            if me:
-                break
-
-        # -- Fallback: if name match fails, use activePlayer champion name
-        # to find ourselves in the player list
-        # RM-236(c): in a MIRROR (blind pick, One for All) more than one
-        # player carries my champion name, and "first match" picked the enemy
-        # roughly half the time, INVERTING ally_comp / enemy_comp, the tower
-        # counts and every side-dependent derivation. Disambiguate on level;
-        # if still ambiguous, refuse to guess (me stays None) and log it.
-        if me is None:
-            active_champ = active.get("championName", "")
-            if active_champ:
-                cands = [p for p in all_players
-                         if p.get("championName", "") == active_champ]
-                if len(cands) > 1:
-                    a_lvl = _coerce_int(active.get("level", 0))
-                    cands = [p for p in cands
-                             if _coerce_int(p.get("level", -1), -1) == a_lvl]
-                if len(cands) == 1:
-                    me = cands[0]
-                    my_team = me.get("team", "ORDER")
-                elif cands:
-                    _log.warning("self-identification ambiguous: %d players "
-                                 "on %s at the same level - not guessing a "
-                                 "team", len(cands), active_champ)
+        # -- Self-identification ------------------------------------------
+        # S144-T-3321: no side is guessed. Several candidates on one side
+        # still tell the side; otherwise `my_team` is "" and no player is
+        # listed as an ally or an enemy.
+        candidates = _operator_candidates(active, all_players)
+        me = candidates[0] if len(candidates) == 1 else None
+        sides = {p.get("team", "") for p in candidates}
+        my_team = sides.pop() if len(sides) == 1 else ""
+        if len(candidates) > 1:
+            _log.warning("self-identification ambiguous: %d players match - "
+                         "claiming none of them", len(candidates))
 
         # -- Champion name: prefer allPlayers (most reliable) ------------
         my_champ = ""
@@ -428,8 +547,9 @@ class _NormalizerMixin:
             my_champ = "Unknown"
 
         # -- Split teams --------------------------------------------------
-        allies = [p for p in all_players if p.get("team") == my_team]
-        enemies = [p for p in all_players if p.get("team") != my_team]
+        allies = [p for p in all_players if my_team and p.get("team") == my_team]
+        enemies = [p for p in all_players
+                   if my_team and p.get("team") and p["team"] != my_team]
 
         # -- My stats -----------------------------------------------------
         stats = active.get("championStats", {})
@@ -489,7 +609,8 @@ class _NormalizerMixin:
             raw_items = as_list(me.get("items", []), "items")
             my_items = [it.get("displayName", "")
                         for it in raw_items
-                        if isinstance(it, dict) and it.get("displayName")]
+                        if isinstance(it, dict) and it.get("displayName")
+                        and isinstance(it["displayName"], str)]
 
         # -- Lane quest boots detection -------------------------------------
         # RM-236(a): a TIER-3 boot is only obtainable through the lane-quest
@@ -561,7 +682,9 @@ class _NormalizerMixin:
         objectives = self._calc_objectives(
             events, game_time, dead_enemies,
             ally_keys=_ally_keys - _shared, enemy_keys=_enemy_keys - _shared)
-        obj_timers_dict = self._calc_obj_dict(events, game_time)
+        obj_timers_dict = self._calc_obj_dict(
+            events, game_time,
+            ally_keys=_ally_keys - _shared, enemy_keys=_enemy_keys - _shared)
         # Tower state from event counters (populated by _calc_objectives)
         _max_t = tower_count_for(game_mode)
         _ord_t = getattr(self, "_order_towers_down", 0)
@@ -569,7 +692,9 @@ class _NormalizerMixin:
         _ord_up = max(0, _max_t - _ord_t)
         _cha_up = max(0, _max_t - _cha_t)
         _inh    = getattr(self, "_inhib_kill_count", 0)
-        if my_team == "ORDER":
+        if not my_team:
+            my_tower_hp_str = enemy_tower_hp_str = "unknown"
+        elif my_team == "ORDER":
             my_tower_hp_str    = f"{_ord_up}/{_max_t}" + (" INHIBS:"+str(_inh) if _inh else "")
             enemy_tower_hp_str = f"{_cha_up}/{_max_t}"
         else:
@@ -595,8 +720,11 @@ class _NormalizerMixin:
         enemy_kills_total = _safe_kills(enemies)
         dead_respawn_str  = self._dead_respawn_str(enemies, game_time)
         ally_status_str   = self._ally_status_str(allies, me, game_time)
-        walk_time_drake   = self._walk_time(my_pos, {"x": 10400, "z": 5000})
-        walk_time_baron   = self._walk_time(my_pos, {"x": 5200, "z": 10900})
+        # S144-T-2949: both pits are Summoner's Rift positions.
+        walk_time_drake = walk_time_baron = None
+        if self._sr_geometry:
+            walk_time_drake = self._walk_time(my_pos, {"x": 10400, "z": 5000})
+            walk_time_baron = self._walk_time(my_pos, {"x": 5200, "z": 10900})
         # AUDIT-PHASE-2-GR-003: camp hints are SR-only
         camp_hint         = (self._camp_hint(my_pos, my_team, game_time, obj_timers_dict)
                              if game_mode == "CLASSIC" else "")
@@ -640,8 +768,11 @@ class _NormalizerMixin:
             enemy_lane_str = ""
 
         # -- Derived overlay fields ----------------------------------------
-        risk_lines = self._derive_risk(me, allies, enemies, game_time)
-        map_lines  = self._derive_map(allies, enemies, game_time)
+        # Text, not "": app/_game_lifecycle.py keeps the old line on an empty one.
+        risk_lines, map_lines = "Threats unknown", "Teams unknown"
+        if my_team:
+            risk_lines = self._derive_risk(me, allies, enemies, game_time)
+            map_lines  = self._derive_map(allies, enemies, game_time)
 
         cs_per_min = round(cs / max(game_time / 60, 0.5), 1)
 
@@ -886,16 +1017,10 @@ class _NormalizerMixin:
     def _calc_objectives(self, events: list, game_time: float,
                           dead_enemies=None, ally_keys=None,
                           enemy_keys=None) -> str:
-        dragon_kills = []
-        last_baron_time = None
         for ev in events:
             if not isinstance(ev, dict): continue
-            en, et = ev.get("EventName", ""), ev.get("EventTime", 0)
-            if en == "DragonKill":
-                dragon_kills.append(et)
-            elif en == "BaronKill":
-                last_baron_time = et
-            elif en == "TurretKilled":
+            en = ev.get("EventName", "")
+            if en == "TurretKilled":
                 # The Live Client eventdata schema carries NEITHER "TowerTeam"
                 # NOR "TeamID" - it carries the structure NAME, e.g.
                 # "Turret_T1_C_05_A". This previously read those two absent
@@ -919,14 +1044,16 @@ class _NormalizerMixin:
             elif en == "FirstBloodKill":
                 self._first_blood = True
 
-        last_dragon_time = dragon_kills[-1] if dragon_kills else None
-        dragon_num = len(dragon_kills)
+        # S144-T-2949: structures are counted on every map; only Summoner's
+        # Rift has a drake and a Baron to time.
+        if not getattr(self, "_sr_geometry", True):
+            return ""
 
         # RM-236(b): the soul note used to read `len(dragon_kills)` - BOTH
         # teams summed - so a 2-1 split read "[SOUL - 3 kills]" and a real
         # 3-0 soul point stayed silent if the enemy had also taken one. Soul
         # is per side: EXACTLY 3 elemental drakes on one side = soul point.
-        tally = _dragon_tally(events, ally_keys or set(), enemy_keys or set())
+        tally = _dragon_tally(events, ally_keys, enemy_keys)
         a_d, e_d = tally["ally"], tally["enemy"]
         point = [s for s, n in (("enemy", e_d), ("ally", a_d)) if n == 3]
         if point:
@@ -936,67 +1063,34 @@ class _NormalizerMixin:
         else:
             soul_note = ""
 
+        takes = _epic_takes(events, ally_keys, enemy_keys)
+        clock = _objective_clock(takes, game_time)
         lines = []
-
-        if game_time < FIRST_DRAGON:
-            remain = int(FIRST_DRAGON - game_time)
-            lines.append(f"First drake in {remain // 60}:{remain % 60:02d}")
-        elif last_dragon_time:
-            nxt = last_dragon_time + DRAGON_RESPAWN
-            if nxt > game_time:
-                remain = int(nxt - game_time)
-                lines.append(f"Drake #{dragon_num + 1} in {remain // 60}:{remain % 60:02d}{soul_note}")
-            else:
-                lines.append(f"Drake UP{soul_note}")
-        else:
-            lines.append("Drake UP")
-
-        if game_time < FIRST_BARON:
-            remain = int(FIRST_BARON - game_time)
-            lines.append(f"Baron in {remain // 60}:{remain % 60:02d}")
-        elif last_baron_time:
-            nxt = last_baron_time + BARON_RESPAWN
-            if nxt > game_time:
-                remain = int(nxt - game_time)
-                lines.append(f"Baron in {remain // 60}:{remain % 60:02d}")
-            else:
-                lines.append("Baron UP")
-        else:
-            lines.append("Baron UP")
-
+        # An unknown time (None) gets no line: no line beats a wrong one.
+        if clock.get("elder") is not None:
+            lines.append(_clock_line("Elder", "Elder", clock["elder"]))
+        elif clock["dragon"] is not None:
+            drakes = sum(1 for t in takes if t["name"] == "dragon")
+            label = f"Drake #{drakes + 1}" if drakes else "First drake"
+            lines.append(_clock_line(label, "Drake", clock["dragon"], soul_note))
+        if clock["baron"] is not None:
+            lines.append(_clock_line("Baron", "Baron", clock["baron"]))
         return "\n".join(lines)
 
-    def _calc_obj_dict(self, events: list, game_time: float) -> dict:
-        dragon_kills = []
-        last_baron_time = None
-        for ev in events:
-            if not isinstance(ev, dict): continue
-            en, et = ev.get("EventName", ""), ev.get("EventTime", 0)
-            if en == "DragonKill":
-                dragon_kills.append(et)
-            elif en == "BaronKill":
-                last_baron_time = et
+    def _calc_obj_dict(self, events: list, game_time: float,
+                       ally_keys: set | None = None,
+                       enemy_keys: set | None = None) -> dict:
+        """Return seconds to each epic spawn; see `_objective_clock`.
 
-        last_dragon_time = dragon_kills[-1] if dragon_kills else None
+        RM-236(f): an objective that is UP is 0, not None, so a consumer does
+        not read "up now" as "nothing imminent".
 
-        # RM-236(f): an objective that is UP returns 0, not None. None used to
-        # mean BOTH "up right now" and "no data", and every consumer
-        # (_coach objective_window, cache_engine.obj_window, _camp_hint)
-        # read None as "nothing imminent" - so the coach went quiet exactly
-        # when dragon / baron were contestable. 0 = "up now"; None is now
-        # reserved for "no data" (the consumers' own `{}` default).
-        def timer(last_kill, respawn, first_spawn):
-            if game_time < first_spawn:
-                return int(first_spawn - game_time)
-            if last_kill is None:
-                return 0
-            nxt = last_kill + respawn
-            return int(nxt - game_time) if nxt > game_time else 0
-
-        return {
-            "dragon": timer(last_dragon_time, DRAGON_RESPAWN, FIRST_DRAGON),
-            "baron":  timer(last_baron_time,  BARON_RESPAWN,  FIRST_BARON),
-        }
+        S144-T-2949: both are None on a map that has neither.
+        """
+        if not getattr(self, "_sr_geometry", True):
+            return {"dragon": None, "baron": None}
+        return _objective_clock(_epic_takes(events, ally_keys, enemy_keys),
+                                game_time)
 
     def _derive_risk(self, me, allies, enemies, game_time):
         lines = []
@@ -1097,9 +1191,9 @@ class _NormalizerMixin:
 
     def _ally_status_str(self, allies: list, me, game_time: float) -> str:
         parts = []
-        my_champ = me.get("championName", "") if me else ""
         for a in allies:
-            if a.get("championName") == my_champ:
+            # Self by identity: in One for All every ally shares the champion.
+            if a is me:
                 continue
             name  = a.get("championName", "?")
             level = _coerce_int(a.get("level", 1), 1)
@@ -1146,7 +1240,7 @@ class _NormalizerMixin:
                 ("Red buff", {"x": 4000,  "z": 10500}, 18, 110),
             ],
         }
-        team_camps = camps.get(my_team, camps["ORDER"])
+        team_camps = camps.get(my_team, [])
 
         suggestions = []
         for camp_name, camp_pos, clear_time, gold_val in team_camps:
@@ -1303,17 +1397,16 @@ class _NormalizerMixin:
                 issues.append("OVEREXTENDED past enemy T1 - extreme gank risk")
             elif x > 9000:
                 issues.append("Deep in enemy territory - ward before advancing further")
-        elif x < 4000 or (x < 5500 and z < 4000):
+        elif my_team and (x < 4000 or (x < 5500 and z < 4000)):
             issues.append("OVEREXTENDED past enemy T1 - extreme gank risk")
-        elif x < 5500:
+        elif my_team and x < 5500:
             issues.append("Deep in enemy territory - ward before advancing further")
 
-        my_champ = me.get("championName", "") if me else ""
         support = None
         for a in allies:
-            aname = a.get("championName", "?")
-            if aname == my_champ:
+            if a is me:
                 continue
+            aname = a.get("championName", "?")
             apos = self._safe_pos(a)
             ax, az = apos.get("x", 0), apos.get("z", 0)
             if ax or az:
@@ -1333,12 +1426,15 @@ class _NormalizerMixin:
         mins = game_time / 60
         dragon_t = obj_timers.get("dragon")
         baron_t  = obj_timers.get("baron")
+        elder_t = obj_timers.get("elder")
         hints = []
 
         if 2.5 * 60 < game_time < 3.5 * 60:
             hints.append("Ward river NOW - scuttle fight at 3:15")
         elif dragon_t is not None and 0 < dragon_t < 90:
             hints.append(f"Ward drake pit entrance - spawns in {dragon_t}s")
+        elif elder_t is not None and 0 < elder_t < 90:
+            hints.append(f"Ward elder pit entrance - spawns in {elder_t}s")
         elif baron_t is not None and 0 < baron_t < 90:
             hints.append(f"Ward baron pit mouth - spawns in {baron_t}s")
 

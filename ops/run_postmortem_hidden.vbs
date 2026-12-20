@@ -12,8 +12,9 @@
 '
 ' Run(cmd, 0, True): 0 = hidden window, True = wait for the child to exit.
 ' WScript.Quit returns the child's exit code, so the task's LastTaskResult
-' still carries the analyzer's code (0 ok / 2 missing PUUIDs / 3 DB not found,
-' 1 = wrapper FATAL). This launcher adds two of its own:
+' still carries the analyzer's code (0 ok / 2 missing PUUIDs / 3 DB not found /
+' 4 no deaths found, old report kept / 1 wrapper FATAL). This launcher adds
+' two of its own:
 '   90 = run_postmortem_with_restart.ps1 not found next to this file
 '   91 = WScript.Shell Run raised (powershell.exe could not be started)
 '

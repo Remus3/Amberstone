@@ -28,8 +28,12 @@ Log lines and validation messages name a field and a rule, never a value, so a
 rejected identity is never echoed into `logs/` (section 1.2).
 
 Readers open their own read-only connections (`mode=ro`), so the dashboard can
-read while the poll thread writes. `flush()` waits until everything enqueued
-before it has been applied; a reader that must see its own writes calls it.
+read while the poll thread writes; each read sees ONE state of the database,
+never half of a write that lands during it. A failed read answers like an empty
+store (logged once per streak); a caller that writes on the strength of "not
+there" passes strict=True and gets StoreReadError instead. `flush()` waits until
+everything enqueued before it has been applied; a reader that must see its own
+writes calls it.
 
 Identity (section 1.2): players are `player_key(identity, salt)` = the first 12
 hex of HMAC-SHA256 over the PUUID (or the display name when the PUUID is
@@ -89,6 +93,10 @@ class Env(NamedTuple):
     value: Any
     conf: Optional[float]
     src: str
+
+
+class StoreReadError(RuntimeError):
+    """A strict read failed, so the caller must not read it as "nothing stored"."""
 
 
 class ScrubError(ValueError):
@@ -1321,18 +1329,23 @@ class RoundStore:
         try:
             conn.row_factory = sqlite3.Row
             conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+            conn.execute("BEGIN")  # every SELECT of one read shares one snapshot
             yield conn
         finally:
             conn.close()
 
-    def _read(self, fn, empty):
+    def _read(self, fn, empty, *, strict: bool = False):
         if self._error is not None:
+            if strict:
+                raise StoreReadError(self._error)
             return empty
         try:
             with self._reader_conn() as conn:
                 result = fn(conn)
         except (sqlite3.Error, OSError, ValueError) as exc:
             self._drop_read(exc)
+            if strict:
+                raise StoreReadError(type(exc).__name__) from exc
             return empty
         self._streaks["read"].ok()
         return result
@@ -1340,8 +1353,9 @@ class RoundStore:
     def _drop_read(self, exc):
         self._streaks["read"].fail(f"{type(exc).__name__}: {exc}")
 
-    def list_matches(self, set_id=None, queue_kind=None, top4_only=False) -> list:
-        """Match rows, newest first, optionally filtered."""
+    def list_matches(self, set_id=None, queue_kind=None, top4_only=False, *,
+                     strict: bool = False) -> list:
+        """Match rows, newest first; a failed read is [] or, with strict, StoreReadError."""
         where, args = [], []
         if set_id is not None:
             where.append("set_id = ?")
@@ -1353,11 +1367,13 @@ class RoundStore:
             where.append("placement IS NOT NULL AND placement <= 4")
         sql = "SELECT * FROM match" + (" WHERE " + " AND ".join(where) if where else "")
         sql += " ORDER BY started_at DESC, match_id"
-        return self._read(lambda conn: [_row(r) for r in conn.execute(sql, args)], [])
+        return self._read(lambda conn: [_row(r) for r in conn.execute(sql, args)], [],
+                          strict=strict)
 
-    def get_match(self, match_id, *, rounds: bool = True) -> Optional[dict]:
+    def get_match(self, match_id, *, rounds: bool = True, strict: bool = False) -> Optional[dict]:
         """One whole match: {match, players, events (match-level), gt_board,
-        gt_player, accuracy, rounds (bundles, see iter_rounds)}; None if absent."""
+        gt_player, accuracy, rounds (bundles, see iter_rounds)}; None if absent.
+        A failed read is None too or, with strict, StoreReadError."""
         def fn(conn):
             m = conn.execute("SELECT * FROM match WHERE match_id = ?", (match_id,)).fetchone()
             if m is None:
@@ -1382,7 +1398,7 @@ class RoundStore:
                 doc["rounds"] = self._bundles(conn, match_id)
             return doc
 
-        return self._read(fn, None)
+        return self._read(fn, None, strict=strict)
 
     def iter_rounds(self, match_id) -> Iterator[dict]:
         """Every round of a match, in order, as a bundle: the round row's
@@ -1456,10 +1472,11 @@ class RoundStore:
     def export_fixture(self, match_id, out_dir, *, name: str = "fixture") -> Path:
         """Write a scrubbed bug-test fixture `<out_dir>/<name>.json`. Raises
         ScrubError (writing nothing) when the scrub guard finds an identity
-        shape, ValueError when the match is not in the store."""
+        shape, ValueError when the match is not in the store, StoreReadError
+        when the store could not be read."""
         if not (isinstance(name, str) and _STEM.fullmatch(name)):
             raise ValueError("fixture name must be 1-64 chars [A-Za-z0-9_-]")
-        doc = self.get_match(match_id)
+        doc = self.get_match(match_id, strict=True)
         if doc is None:
             raise ValueError("no such match in the store")
         fixture = _scrub_for_fixture(doc, name)
@@ -1473,12 +1490,13 @@ class RoundStore:
     def export_jsonl(self, match_ids: Iterable[str], out=None) -> Path:
         """Analysis export (local only; default `data/tft/exports/` (gitignored)
         / tft-rounds-<stamp>.jsonl): per match one {"record": "match"} line, then
-        one {"record": "round"} line per round bundle."""
+        one {"record": "round"} line per round bundle. A match the store does
+        not hold is left out; a failed read raises StoreReadError and writes nothing."""
         if out is None:
             out = default_exports_dir() / f"tft-rounds-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
         lines = []
         for mid in match_ids:
-            doc = self.get_match(mid)
+            doc = self.get_match(mid, strict=True)
             if doc is None:
                 continue
             rounds = doc.pop("rounds")
@@ -1493,7 +1511,8 @@ class RoundStore:
     def export_csv(self, match_ids: Iterable[str], out_dir=None) -> list:
         """Analysis export: one CSV per section 1.5 table (schema_meta aside),
         raw columns, rows of the given matches only, into `out_dir` (default
-        `data/tft/exports/tft-rounds-<stamp>/`, gitignored). Returns the files."""
+        `data/tft/exports/tft-rounds-<stamp>/`, gitignored). Returns the files;
+        a failed read raises StoreReadError and writes nothing."""
         if out_dir is None:
             out_dir = default_exports_dir() / f"tft-rounds-{time.strftime('%Y%m%d-%H%M%S')}"
         ids = list(match_ids)
@@ -1504,9 +1523,7 @@ class RoundStore:
             return {t: conn.execute(f"SELECT * FROM {t} WHERE match_id IN ({marks}) ORDER BY rowid",
                                     ids).fetchall() for t in tables}
 
-        data = self._read(fn, None)
-        if data is None:
-            return []
+        data = self._read(fn, None, strict=True)
         paths = []
         for t in tables:
             buf = io.StringIO()

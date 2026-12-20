@@ -13,6 +13,7 @@ import sqlite3
 import pytest
 
 from core import duration_winrate as dw
+from tests._tracked_db import tracked_db
 
 _SCHEMA = ("CREATE TABLE matches (map_id INTEGER, game_duration_s INTEGER, "
            "tracked_win INTEGER, tracked_champion_id INTEGER)")
@@ -28,7 +29,7 @@ def _fill(c, rows):
 
 
 def _conn(rows):
-    return _fill(sqlite3.connect(":memory:"), rows)
+    return _fill(tracked_db(), rows)
 
 
 def _bucket(out, label="20-25m"):
@@ -182,7 +183,7 @@ def test_unmatchable_champion_never_opens_the_db(monkeypatch, champ):
     opened = []
 
     def _spy():
-        c = sqlite3.connect(":memory:")
+        c = tracked_db()
         opened.append(c)
         return c
 

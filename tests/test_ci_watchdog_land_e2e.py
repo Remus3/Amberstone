@@ -111,3 +111,84 @@ def test_land_phase_refuses_when_the_operator_set_is_missing(land_repo):
     assert "land_verify" in reason
     assert "fleet.operatorIdent" in detail
     assert _git(origin, "rev-parse", "main").strip() == head
+
+
+# -- S144-Q-529: a ref that shares a short name never steers a step -------------
+
+def _commit_file(wt, name, text, msg):
+    (wt / name).write_bytes(text.encode("ascii"))
+    _git(wt, "add", name)
+    _git(wt, "commit", "-q", "-m", msg)
+    return _git(wt, "rev-parse", "HEAD").strip()
+
+
+def _second_base(wt, old):
+    """Put a second commit on main, so a ref at ``old`` is a wrong answer."""
+    _git(wt, "checkout", "-q", "--detach", old)
+    new = _commit_file(wt, "b.py", "B = 1\n", "second base")
+    _git(wt, "push", "-q", "origin", "HEAD:refs/heads/main")
+    _git(wt, "fetch", "-q", "origin")
+    assert _git(wt, "rev-parse", "refs/remotes/origin/main").strip() == new
+    return new
+
+
+def _dispatch(wt, head, edits):
+    """The whole armed dispatch with real git; gh and the fixer are stubbed."""
+    real = cw._default_runner(wt)
+    labels = []
+
+    def runner(label, argv):
+        labels.append(label)
+        if label == "claude_fix":
+            for name, text in edits.items():
+                _commit_file(wt, name, text, f"fix {name}")
+            return 0, ""
+        if argv[0] == "gh":
+            return 0, "https://example.invalid/pull/1\n"
+        return real(label, argv)
+
+    return cw.execute_dispatch(5, head, arm=True, worktree=wt, runner=runner), labels
+
+
+@pytest.mark.parametrize(("where", "ref"), [
+    ("wt", "refs/tags/origin/main"),
+    ("wt", "refs/heads/origin/main"),
+    ("wt", "refs/tags/ci-fix/5"),
+    ("wt", "refs/tags/ci-land/5"),
+    ("origin", "refs/tags/main"),
+    ("origin", "refs/tags/ci-fix/5"),
+])
+def test_a_ref_with_the_same_short_name_does_not_steer_the_dispatch(land_repo, where, ref):
+    origin, wt, old = land_repo
+    head = _second_base(wt, old)
+    _git(wt if where == "wt" else origin, "update-ref", ref, old)
+    res, _labels = _dispatch(wt, head, {"a.py": "x = 5\n"})
+    assert res["action"] == "landed", res
+    assert res["changed"] == ["a.py"]
+    assert _git(origin, "rev-parse", "refs/heads/main~1").strip() == head
+    assert _git(origin, "show", "refs/heads/main:a.py") == "x = 5\n"
+    assert _git(origin, "show", "refs/heads/ci-fix/5:a.py") == "x = 5\n"
+
+
+def test_a_same_named_tag_does_not_hide_a_frozen_edit_from_the_guard(land_repo):
+    """The tag holds an ordinary fix; the branch that is pushed edits main.py."""
+    _origin, wt, head = land_repo
+    _git(wt, "checkout", "-q", "--detach", head)
+    _git(wt, "update-ref", "refs/tags/ci-fix/5",
+         _commit_file(wt, "a.py", "x = 9\n", "ordinary"))
+    res, labels = _dispatch(wt, head, {"main.py": "M = 1\n"})
+    assert res["action"] == "escalate", res
+    assert "main.py" in res["reason"]
+    assert "push" not in labels
+
+
+def test_a_tag_that_appears_after_the_push_does_not_replace_the_tested_fix(land_repo):
+    """The land phase squashes the branch CI passed, not a tag of its name."""
+    origin, wt, head = land_repo
+    _git(wt, "checkout", "-q", "--detach", head)
+    _git(wt, "update-ref", "refs/tags/ci-fix/5",
+         _commit_file(wt, "a.py", "x = 'untested'\n", "never tested"))
+    steps = dict(cw.plan_dispatch(5, head, worktree=wt, repo="o/r"))
+    reason, detail = cw._land(steps, _land_runner(wt), head)
+    assert reason == "", detail
+    assert _git(origin, "show", "refs/heads/main:a.py") == "x = 1\n"

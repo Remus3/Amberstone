@@ -28,6 +28,9 @@ main.py discards the return value and only the log line reaches the operator):
   - A type spec this module does not recognise is reported as an ERROR rather
     than silently passing, so a typo in a field_types map cannot quietly
     disable validation for that field.
+  - A number must be finite (json reads NaN, Infinity and 1e999), an interval
+    the supervisor or DevRuntime waits on must be above 0, and every item of a
+    list must be non-empty text (S144-T-3173 .. 3175).
 
 Usage:
     from core.config_validator import validate_all
@@ -48,6 +51,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from types import MappingProxyType
 from typing import (
@@ -105,6 +109,9 @@ def _load_json(path: Path) -> Tuple[Any, Optional[str]]:
     except ValueError as exc:
         # json.JSONDecodeError subclasses ValueError and carries line/column.
         return None, f"Invalid JSON: {exc}"
+    except RecursionError:
+        # Not a ValueError, so it used to escape this function (S144-T-3176).
+        return None, "Invalid JSON: nested too deeply to read"
 
 
 def _describe_json_type(value: Any) -> str:
@@ -185,6 +192,52 @@ def _check_type(value: Any, expected: str) -> bool:
     return isinstance(value, expected_types)
 
 
+# An exclusive lower bound for a `field_ranges` entry.
+class _Above(NamedTuple):
+    bound: float
+
+
+def _is_finite(value: float) -> bool:
+    """Return True if float() of the value is finite, as its readers need."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an int past the float range
+        return False
+
+
+def _wrong_type(value: object, expected: str) -> str | None:
+    """Describe why a value does not have the expected type, or return None.
+
+    Every list in these files holds names (a command line, module names, coach
+    modes), so each item must be non-empty text.
+    """
+    if not _check_type(value, expected):
+        return f"has wrong type (expected {expected}, got {type(value).__name__})"
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            if not isinstance(item, str) or _is_empty_value(item):
+                return (f"has a bad item {index} (expected non-empty text, "
+                        f"got {_describe_json_type(item)})")
+    return None
+
+
+def _range_issue(key: str, value: float, low: object, high: object) -> str | None:
+    """Describe why a number is unusable or out of its bounds, or return None."""
+    if not _is_finite(value):
+        return f"ERROR: key '{key}' is not a finite number"
+    broken = None
+    if isinstance(low, _Above):
+        if value <= low.bound:
+            broken = f"> {low.bound}"
+    elif low is not None and value < low:
+        broken = f">= {low}"
+    if broken is None and high is not None and value > high:
+        broken = f"<= {high}"
+    if broken is None:
+        return None
+    return f"ERROR: key '{key}' is out of range: {value!r} (must be {broken})"
+
+
 def _validate_config(
     rel_path: str,
     required_keys: List[str],
@@ -198,10 +251,11 @@ def _validate_config(
     Returns a ValidationResult.
 
     `field_ranges` maps a key to an inclusive `(low, high)` bound, either end
-    `None` for unbounded. It is deliberately NOT a bound on every numeric
-    field: it carries only the knobs whose out-of-range value is DESTRUCTIVE
-    rather than merely wrong, which is why a range violation is an ERROR even
-    on an OPTIONAL key while a wrong type there is only a WARNING (RM-161).
+    `None` for unbounded; an `_Above(n)` low end is exclusive. It is
+    deliberately NOT a bound on every numeric field: it carries only the
+    knobs whose out-of-range value is DESTRUCTIVE rather than merely wrong,
+    which is why a range violation is an ERROR even on an OPTIONAL key while
+    a wrong type there is only a WARNING (RM-161).
     """
     path = APP_DIR / rel_path
 
@@ -255,13 +309,10 @@ def _validate_config(
         if key not in data:
             issues.append(f"ERROR: required key '{key}' is missing")
             continue
-        if (key in field_types and field_types[key] in _PYTHON_TYPE_MAP
-                and not _check_type(data[key], field_types[key])):
-            actual_type = type(data[key]).__name__
-            issues.append(
-                f"ERROR: required key '{key}' has wrong type "
-                f"(expected {field_types[key]}, got {actual_type})"
-            )
+        problem = (_wrong_type(data[key], field_types[key])
+                   if field_types.get(key) in _PYTHON_TYPE_MAP else None)
+        if problem is not None:
+            issues.append(f"ERROR: required key '{key}' {problem}")
             continue
         if _is_empty_value(data[key]):
             issues.append(
@@ -271,44 +322,36 @@ def _validate_config(
 
     # Check optional key types (wrong type -> WARNING not ERROR)
     for key in optional_keys:
-        if (key in data and field_types.get(key) in _PYTHON_TYPE_MAP
-                and not _check_type(data[key], field_types[key])):
-            actual_type = type(data[key]).__name__
-            warnings.append(
-                f"WARNING: optional key '{key}' has wrong type "
-                f"(expected {field_types[key]}, got {actual_type})"
-            )
+        problem = (_wrong_type(data[key], field_types[key])
+                   if key in data and field_types.get(key) in _PYTHON_TYPE_MAP
+                   else None)
+        if problem is not None:
+            warnings.append(f"WARNING: optional key '{key}' {problem}")
 
     # Range check (RM-161). Runs after both type loops so a value that failed
     # its type check is reported once, by the type pass, and never reaches a
     # comparison - `"7" < 1` is a TypeError in Python 3, and a bool would
     # satisfy `>= 1` because `True == 1`.
-    for key, bounds in sorted((field_ranges or {}).items()):
-        type_name = field_types.get(key)
-        if type_name not in ("integer", "number"):
-            # A range on a key that is not typed numerically can never be
-            # evaluated and nothing else would say so - the same silent-death
-            # failure the unknown-type-spec report above exists to prevent.
-            issues.append(
-                f"ERROR: key '{key}' declares a range but is typed "
-                f"'{type_name}' (range validation for this field is not "
-                f"enforced)"
-            )
-            continue
+    ranges = field_ranges or {}
+    numeric = {key: type_name for key, type_name in sorted(field_types.items())
+               if type_name in ("integer", "number")}
+    # A range on a key that is not typed numerically can never be evaluated
+    # and nothing else would say so - the same silent-death failure the
+    # unknown-type-spec report above exists to prevent.
+    issues.extend(
+        f"ERROR: key '{key}' declares a range but is typed "
+        f"'{field_types.get(key)}' (range validation for this field is "
+        f"not enforced)"
+        for key in sorted(ranges) if key not in numeric
+    )
+    # Every numeric key is held finite, ranged or not (S144-T-3173).
+    for key, type_name in numeric.items():
         if key not in data or not _check_type(data[key], type_name):
             continue
-        low, high = bounds
-        value = data[key]
-        if low is not None and value < low:
-            issues.append(
-                f"ERROR: key '{key}' is out of range: {value!r} "
-                f"(must be >= {low})"
-            )
-        elif high is not None and value > high:
-            issues.append(
-                f"ERROR: key '{key}' is out of range: {value!r} "
-                f"(must be <= {high})"
-            )
+        low, high = ranges.get(key, (None, None))
+        problem = _range_issue(key, data[key], low, high)
+        if problem is not None:
+            issues.append(problem)
 
     all_issues = issues + warnings
 
@@ -424,10 +467,24 @@ _RC_CONFIG_SPEC = _ConfigSpec(
         # slice is EVERY backup, so the knob that bounds the backup corpus
         # erases it - including the snapshot a rollback just restored from.
         # At -1 it inverts to "delete the oldest". `0` is a valid `"integer"`,
-        # so the type map alone let it through. Rejecting the config here
-        # stops it before the frozen supervisor ever reads it.
+        # so the type map alone let it through. This check only logs: the
+        # frozen supervisor still reads the value.
+        #
+        # S144-T-3174: each interval below breaks its reader at 0 or less. The
+        # supervisor exits on time.sleep(-1) and spins at 0; DevRuntime's two
+        # waits spin; a heartbeat age or startup grace of 0 calls every app
+        # stale; a restart window or cooldown of 0 means the crash-loop breaker
+        # never holds. `max_restart_attempts` takes no floor: 0 only means
+        # "never restart". `daily_budget_usd` takes none: 0 is unlimited.
         field_ranges={
-            "backup_retention_count": (1, None),
+            "backup_retention_count":      (1, None),
+            "heartbeat_interval_s":        (_Above(0), None),
+            "command_poll_interval_s":     (_Above(0), None),
+            "max_heartbeat_age_seconds":   (_Above(0), None),
+            "poll_interval_seconds":       (_Above(0), None),
+            "startup_heartbeat_timeout_s": (_Above(0), None),
+            "restart_window_seconds":      (_Above(0), None),
+            "restart_cooldown_seconds":    (_Above(0), None),
         },
 )
 
@@ -501,8 +558,8 @@ _SELF_MONITOR_SPEC = _ConfigSpec(
         # less that window is empty or inverted and the purge erases the whole
         # incident log - the record the operator opens to diagnose an
         # incident. `0` is a valid `"integer"`, so the type map alone let it
-        # through. Rejecting the profile here stops it before the frozen
-        # supervisor ever reads it.
+        # through. This check only logs; `IncidentLog` itself refuses the
+        # value.
         field_ranges={
             "incident_log_retention_days": (1, None),
         },

@@ -28,17 +28,22 @@ real tab button; the mock fixture route is answered by page.route,
 the hit count and the mount's paint. No pixels. The good answer is the
 tracked mock payload web/data/ui_mock/snowball_elasticity.json; no game,
 match or player id anywhere (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS, settle_answers
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _ROOT = Path(__file__).resolve().parents[2]
 _BODY = (_ROOT / "web" / "data" / "ui_mock"
          / "snowball_elasticity.json").read_text(encoding="utf-8")
+_ROUTE = "/data/ui_mock/snowball_elasticity"
+_HOLD_MS = 1500
 
 # What the mount shows: "blank", "degraded" (its "unavailable" line),
 # "chart" (painted checkpoints), "empty" (the "Not enough ..." state) or
@@ -57,12 +62,13 @@ _PAINT = """() => {
 class _Tab:
     """One page on the Snowball tab. verdicts lists the answers in ask
     order ("ok" | "fail" | "neterr" | "hang"); past the list every ask is
-    answered ok."""
+    answered ok. Every answer but a hung one is kept back hold_ms."""
 
-    def __init__(self, mock_server, pw_browser, verdicts):
+    def __init__(self, mock_server, pw_browser, verdicts, hold_ms=0):
         self.verdicts = tuple(verdicts)
+        self.hold_ms = hold_ms
         self.hits = 0
-        self.parked = []
+        self.parked = {}  # ordinal of the request -> its route
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
@@ -70,6 +76,7 @@ class _Tab:
         page = self.page = self.ctx.new_page()
         page.clock.install()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         page.route("**/data/ui_mock/snowball_elasticity*", self._answer)
         page.route("**/api/state", lambda route, _request: route.abort())
@@ -78,19 +85,20 @@ class _Tab:
         page.wait_for_selector("#bi-tabs .bi-tab[data-bi-tab='snowball']",
                                timeout=10_000)
         page.click("#bi-tabs .bi-tab[data-bi-tab='snowball']")
-        for _ in range(150):
-            if self.hits >= 1:
-                break
-            page.wait_for_timeout(100)
-        page.wait_for_timeout(500)
+        page.wait_for_function(
+            "(part) => window.__rcAsked(part) >= 1", arg=_ROUTE,
+            timeout=15_000)
+        self.settle()
 
     def _answer(self, route, request):
         self.hits += 1
         n = self.hits
         verdict = self.verdicts[n - 1] if n <= len(self.verdicts) else "ok"
         if verdict == "hang":
-            self.parked.append(route)   # never fulfilled
+            self.parked[n - 1] = route   # never fulfilled
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -102,30 +110,35 @@ class _Tab:
         route.fulfill(status=200, content_type="application/json",
                       body=_BODY)
 
+    def settle(self, quiet_ms=100):
+        # Every answer but a hung one is in, and the page has taken it.
+        settle_answers(self.page, _ROUTE, self.parked, quiet_ms)
+
     def step(self, ms):
         # 1 s slices, so each timer's promise chain settles before the next
         # one is due.
         for _ in range(ms // 1000):
             self.page.clock.run_for(1000)
-            self.page.wait_for_timeout(20)
-        self.page.wait_for_timeout(500)
+            self.settle(quiet_ms=20)
+        self.settle()
 
     def jump(self, ms):
         # Move Date.now past the TTL without running every 1 s slice.
         self.page.clock.fast_forward(ms)
-        self.page.wait_for_timeout(300)
+        self.settle()
 
     def reactivate(self):
         self.page.click("#bi-tabs .bi-tab[data-bi-tab='items']")
-        self.page.wait_for_timeout(200)
+        self.settle()
         self.page.click("#bi-tabs .bi-tab[data-bi-tab='snowball']")
-        self.page.wait_for_timeout(500)
+        self.settle()
 
     def read(self):
         return self.hits, self.page.evaluate(_PAINT)
 
     def close(self):
         try:
+            self.page.unroute_all(behavior="ignoreErrors")
             self.page.close()
         finally:
             self.ctx.close()
@@ -133,7 +146,9 @@ class _Tab:
 
 # ---- (a) / (b): a failed or hung first answer ----------------------------
 
-_FIRST = ("fail", "neterr", "hang")
+_FIRST = ("fail", "neterr", "hang", "fail-held")
+_HOLDS = pytest.mark.parametrize("hold_ms", [0, _HOLD_MS],
+                                 ids=["at_once", "held"])
 
 
 @pytest.fixture(scope="module")
@@ -147,7 +162,9 @@ def _first(measured, mock_server, pw_browser, kind):
     if kind not in measured:
         tab = None
         try:
-            tab = _Tab(mock_server, pw_browser, (kind,))
+            verdict, _, held = kind.partition("-")
+            tab = _Tab(mock_server, pw_browser, (verdict,),
+                       hold_ms=_HOLD_MS if held else 0)
             reads = [tab.read()]
             for ms in (5_000, 30_000):
                 tab.step(ms)
@@ -185,8 +202,10 @@ def test_the_tab_asks_again_and_paints_without_a_revisit(
         f"{reads}")
 
 
-def test_a_healthy_route_is_asked_once_and_paints(mock_server, pw_browser):
-    tab = _Tab(mock_server, pw_browser, ())
+@_HOLDS
+def test_a_healthy_route_is_asked_once_and_paints(
+        mock_server, pw_browser, hold_ms):
+    tab = _Tab(mock_server, pw_browser, (), hold_ms)
     try:
         reads = [tab.read()]
         tab.step(25_000)
@@ -214,9 +233,10 @@ def test_retries_stop_after_three_failures_in_a_row(mock_server, pw_browser):
 
 # ---- (d): a failed refresh of a painted chart ----------------------------
 
+@_HOLDS
 def test_a_failed_refresh_keeps_the_chart_and_a_later_answer_shows(
-        mock_server, pw_browser):
-    tab = _Tab(mock_server, pw_browser, ("ok", "fail"))
+        mock_server, pw_browser, hold_ms):
+    tab = _Tab(mock_server, pw_browser, ("ok", "fail"), hold_ms)
     try:
         reads = [tab.read()]
         tab.jump(301_000)            # the 5 min TTL runs out

@@ -163,7 +163,7 @@ class _SnapshotBudgetExceeded(Exception):
 # LcuClient.__init__ (lcu/lcu_client.py) already documents (20144 of 21082
 # log lines on a day League never launched). So: log on CHANGE of the
 # fault signature, then at most once per _DEGRADE_LOG_THROTTLE_S. Same shape as
-# the ``_last_logged_error_sig`` throttle in DecisionLoop._loop
+# the ``_LogGate`` throttle in DecisionLoop._loop
 # (core/decision_detector.py).
 #
 # The line is built from the exception TYPE plus the innermost raising frame,

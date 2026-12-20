@@ -143,7 +143,7 @@ def _build_fixture_db(path: Path) -> None:
     cur = conn.cursor()
     cur.execute(
         "CREATE TABLE matches (match_id TEXT, game_mode TEXT, has_timeline INT, "
-        "game_creation_ts INT)"
+        "game_creation_ts INT, queue_id INT DEFAULT 420)"
     )
     cur.execute(
         "CREATE TABLE participants (match_id TEXT, participant_id INT, team_id INT, "
@@ -157,7 +157,7 @@ def _build_fixture_db(path: Path) -> None:
         "CREATE TABLE timeline_events (match_id TEXT, event_type TEXT, killer_id INT, "
         "victim_id INT, assisting_ids_json TEXT)"
     )
-    cur.execute("INSERT INTO matches VALUES ('M1','CLASSIC',1,1000)")
+    cur.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M1','CLASSIC',1,1000)")
     # TOP: pid1 (A, team100) vs pid6 (B, team200); MIDDLE: pid2 vs pid7.
     parts = [
         ("M1", 1, 100, "Garen", "TOP"),

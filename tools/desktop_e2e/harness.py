@@ -23,7 +23,9 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import math
 import os
+import re
 import sys
 import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -70,15 +72,68 @@ def _now() -> str:
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+# The run's own records: an evidence file must never BE one of them (a
+# screenshot named actions.jsonl would overwrite the rail-f log). Compared
+# case-insensitively, because NTFS is.
+_RECORD_NAMES = frozenset({"actions.jsonl", "report.json", "report.json.sha256"})
+# Windows device names: "nul.png" opens the NUL device on Windows 10, not a file.
+_DEVICE_STEM = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$", re.IGNORECASE)
+# Characters Windows refuses in a file name, plus every control character.
+_BAD_NAME_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+# Keys `_log` and `step` own; a caller detail with one of these names is
+# renamed `detail_<key>` instead of overwriting the record field.
+_RESERVED_KEYS = frozenset({"at", "action", "step", "ok"})
+
+
 def _safe_name(name: str) -> str:
     """Return a bare file name inside the run dir, or raise if it could escape."""
+    # Refused: a path (separator, drive, absolute), "." / "..", a character
+    # Windows refuses or any control character, a trailing dot or space (Win32
+    # strips them, so "actions.jsonl." IS actions.jsonl), a device name such as
+    # CON or nul.png, and the run's own record names in any letter case.
     name = str(name)
+    stem = name.split(".", 1)[0].rstrip(" ")
     if (not name or name in (".", "..") or "/" in name or "\\" in name
-            or ":" in name or PureWindowsPath(name).is_absolute()
+            or _BAD_NAME_CHARS.search(name) or name[-1] in ". "
+            or _DEVICE_STEM.match(stem)
+            or name.lower() in _RECORD_NAMES
+            or PureWindowsPath(name).is_absolute()
             or PurePosixPath(name).is_absolute()):
         msg = f"evidence name must be a bare file name: {name!r}"
         raise ValueError(msg)
     return name
+
+
+# argv as a list of str: a lone str / bytes / PathLike is ONE item, never its
+# characters (the deny-list must see the real image name); an empty argv or a
+# blank program is a ValueError before any backend call.
+def _argv_items(argv: object) -> list[str]:
+    if isinstance(argv, (str, bytes, os.PathLike)):
+        argv = [argv]
+    items = [os.fsdecode(a) if isinstance(a, (bytes, os.PathLike)) else str(a)
+             for a in argv]
+    if not items or not items[0].strip():
+        msg = "launch argv must name a program"
+        raise ValueError(msg)
+    return items
+
+
+# A wait in seconds that can end: NaN or an infinity would spin forever.
+def _finite_seconds(timeout: object) -> float:
+    value = float(timeout)
+    if not math.isfinite(value):
+        msg = f"timeout must be finite seconds, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
+# finish()'s polite-close wait: one that could never end (NaN, an infinity, not
+# a number) reads as 0, so teardown goes straight to the kill.
+def _teardown_wait(timeout: object) -> float:
+    try:
+        return _finite_seconds(timeout)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class Harness:
@@ -104,11 +159,38 @@ class Harness:
         self._log("start", run_dir=str(self.run_dir))
 
     # -- logging (rail f) --------------------------------------------------------
+    # `value` as strict-JSON data with every string redacted (rail e). Total: a
+    # str anywhere (nested in a list, tuple or dict, or a dict key) is
+    # redacted; bool / int / None and finite floats pass; a non-finite float,
+    # bytes, a Path or any other object becomes its redacted str / repr, so a
+    # record can always be written and never carries NaN.
+    def _clean(self, value: object) -> object:
+        if value is None or isinstance(value, (bool, int)):
+            out = value
+        elif isinstance(value, float):
+            out = value if math.isfinite(value) else repr(value)
+        elif isinstance(value, dict):
+            out = {self._clean(k if isinstance(k, str) else repr(k)):
+                   self._clean(v) for k, v in value.items()}
+        elif isinstance(value, (list, tuple)):
+            out = [self._clean(v) for v in value]
+        else:
+            text = value if isinstance(value, str) else (
+                os.fsdecode(value) if isinstance(value, os.PathLike) else repr(value))
+            out = rails.redact(text, self.env)
+        return out
+
+    # Caller detail, cleaned; a key naming a record field (at, action, step,
+    # ok) is kept as `detail_<key>` rather than overwriting that field.
+    def _detail(self, detail: Mapping[str, object]) -> dict:
+        return {(f"detail_{k}" if k in _RESERVED_KEYS else k): self._clean(v)
+                for k, v in detail.items()}
+
     def _log(self, action: str, **fields: object) -> None:
         row = {"at": _now(), "action": action}
         for k, v in fields.items():
-            row[k] = rails.redact(v, self.env) if isinstance(v, str) else v
-        line = json.dumps(row, ensure_ascii=True)
+            row[k] = self._clean(v)
+        line = json.dumps(row, ensure_ascii=True, allow_nan=False)
         with (self.run_dir / "actions.jsonl").open("a", encoding="ascii",
                                                     newline="\n") as fh:
             fh.write(line + "\n")
@@ -118,10 +200,13 @@ class Harness:
 
     def step(self, name: str, *, ok: bool, **detail: object) -> bool:
         """Record one named step result and log it; return `ok`."""
-        clean = {k: (rails.redact(v, self.env) if isinstance(v, str) else v)
-                 for k, v in detail.items()}
-        self.steps.append({"step": name, "ok": bool(ok), **clean})
-        self._log("step", step=name, ok=bool(ok), **detail)
+        # The name and every detail value are redacted at any depth and made
+        # strict JSON (`_clean`), so a step can never break `finish()`; a
+        # detail key naming a record field is kept as `detail_<key>`.
+        row = {"step": self._clean(str(name)), "ok": bool(ok),
+               **self._detail(detail)}
+        self.steps.append(row)
+        self._log("step", **row)
         return bool(ok)
 
     # -- guards --------------------------------------------------------------
@@ -164,7 +249,7 @@ class Harness:
     # -- actions ---------------------------------------------------------------
     def launch(self, argv: Sequence[str]) -> int:
         """Start a process the run owns, after the deny-list and STOP checks."""
-        argv = [str(a) for a in argv]
+        argv = _argv_items(argv)
         try:
             self._stop()
             rails.assert_not_denied(argv[0], "launch target")
@@ -199,12 +284,16 @@ class Harness:
 
     def click(self, win: Window, spec: Mapping[str, object]) -> None:
         """Click a child of an owned window, re-checking the foreground."""
+        spec = dict(spec)
+        # Encoded BEFORE the click, from cleaned data, so the rail-f row can
+        # never fail after the input already happened.
+        spec_text = json.dumps(self._clean(spec), sort_keys=True, allow_nan=False)
         pid = self._guard("click", win, input_=True)
         self.backend.focus(win)
         # Real mouse input lands on whatever is on top: re-check the foreground.
         self._guard("click", win, input_=True, keys=True)
-        self.backend.click(win, dict(spec))
-        self._log("click", pid=pid, spec=json.dumps(dict(spec), sort_keys=True))
+        self.backend.click(win, spec)
+        self._log("click", pid=pid, spec=spec_text)
 
     def type_text(self, win: Window, text: str) -> None:
         """Type literal text into an owned, foreground window (never a secret)."""
@@ -254,7 +343,8 @@ class Harness:
 
     def wait_gone(self, pid: int, timeout: float) -> bool:
         """Wait up to `timeout` seconds for `pid` to exit; return whether it did."""
-        deadline = time.monotonic() + max(0.0, timeout)
+        # A NaN or infinite timeout is a ValueError: it would spin forever.
+        deadline = time.monotonic() + max(0.0, _finite_seconds(timeout))
         while True:
             if not self.backend.pid_alive(pid):
                 return True
@@ -267,8 +357,11 @@ class Harness:
         """Close every owned pid still alive, then write the signed report.
 
         WM_CLOSE first, then taskkill of that pid only; never raises on the STOP
-        file, because teardown of the run's OWN processes is always allowed.
+        file, because teardown of the run's OWN processes is always allowed. A
+        NaN / infinite `close_timeout` skips the polite close (it could never
+        end) and goes straight to the kill.
         """
+        close_timeout = _teardown_wait(close_timeout)
         leftovers = []
         for pid in self.owned:
             if not self.backend.pid_alive(pid):
@@ -277,8 +370,10 @@ class Harness:
             if win is not None and close_timeout > 0:
                 try:
                     self.backend.close_window(win)
-                except OSError as exc:
-                    # Teardown keeps going: a dead handle must not block the kill.
+                except Exception as exc:  # noqa: BLE001 - teardown must reach the kill
+                    # The real backend's PostMessage raises pywintypes.error,
+                    # which is not an OSError; a dead handle must not stop the
+                    # teardown of every later pid or cost the run its report.
                     self._log("teardown_close_failed", pid=pid,
                               error=type(exc).__name__)
                 else:
@@ -311,7 +406,8 @@ class Harness:
                 "stop_files": [str(p) for p in self.stop_paths],
             },
         }
-        body = (json.dumps(report, indent=2, ensure_ascii=True) + "\n").encode("ascii")
+        body = (json.dumps(report, indent=2, ensure_ascii=True, allow_nan=False)
+                + "\n").encode("ascii")
         atomic_write_bytes(self.run_dir / "report.json", body)
         digest = hashlib.sha256(body).hexdigest()
         atomic_write_bytes(self.run_dir / "report.json.sha256",

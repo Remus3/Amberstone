@@ -21,7 +21,8 @@ and exit 0. The script therefore:
 * generates all six tables first and writes NONE of them unless every one has
   at least one non-empty order (EXIT_EMPTY_TABLE) and none has fewer non-empty
   orders than the table it would replace (EXIT_SHRINK; ``--allow-shrink`` for a
-  deliberate shrink). A table with no readable predecessor has no baseline;
+  deliberate shrink). Only a missing table has no baseline: one that is there
+  but cannot be counted is refused the same way (EXIT_SHRINK, S144-P-1328);
 * validates the roster table (EXIT_NO_ROSTER: missing, not UTF-8, not JSON, not
   an object, a blank name, or fewer than MIN_ROSTER champions);
 * reports a write that fails part-way (EXIT_WRITE_FAILED), naming the tables
@@ -39,6 +40,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
@@ -46,6 +48,9 @@ if str(_ROOT) not in sys.path:
 
 import core.build_order_precompute as bop  # noqa: E402
 import core.build_order_variants as bov  # noqa: E402
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 EXIT_OK = 0
 # 2 is argparse's usage-error code, so the refusals start at 3.
@@ -78,7 +83,8 @@ def load_roster(path: Path) -> list[str]:
     Raises RegenRefused(EXIT_NO_ROSTER) for anything that is not a full roster.
     """
     try:
-        text = path.read_bytes().decode("utf-8")
+        # utf-8-sig: a table re-saved by a Windows editor keeps its roster.
+        text = path.read_bytes().decode("utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise RegenRefused(
             EXIT_NO_ROSTER,
@@ -132,14 +138,34 @@ def count_nonempty_orders(payload: object) -> int:
     return cells
 
 
-def _existing_cells(path: Path) -> int | None:
-    """Non-empty orders in the table on disk, or None when there is no readable
-    table to compare against (absent, unreadable or not JSON)."""
+def existing_cells(path: Path, counter: Callable[[object], int],
+                   name: str) -> int | None:
+    """Return the non-empty orders in the table at ``path``, None if missing.
+
+    Raises:
+        RegenRefused: EXIT_SHRINK, calling the table ``name``, when a table is
+            there but cannot be counted. Skipping the comparison would let a
+            partial sweep replace it.
+
+    """
     try:
-        payload = json.loads(path.read_bytes().decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
+        payload = json.loads(path.read_bytes().decode("utf-8-sig"))
+    except FileNotFoundError:
         return None
-    return count_nonempty_orders(payload)
+    except (OSError, ValueError, RecursionError) as exc:
+        why = type(exc).__name__
+    else:
+        if isinstance(payload, dict) and isinstance(
+                payload.get("build_orders"), dict):
+            return counter(payload)
+        why = "no build_orders object"
+    raise RegenRefused(
+        EXIT_SHRINK,
+        f"{name}: the table on disk cannot be counted ({why}), so a partial "
+        "sweep would go unseen - refusing to write any table; restore it from "
+        "git or delete it, then re-run (--allow-shrink skips this check for "
+        "every table)",
+    )
 
 
 def _champ_count(payload: dict) -> int:
@@ -177,8 +203,10 @@ def check_tables(planned: list[tuple[str, Path, dict]], *,
                 f"{_champ_count(payload)} champions - refusing to write any "
                 "table (engine failure mid-sweep?)",
             )
-        old = _existing_cells(path)
-        if old is not None and cells < old and not allow_shrink:
+        if allow_shrink:
+            continue
+        old = existing_cells(path, count_nonempty_orders, path.name)
+        if old is not None and cells < old:
             raise RegenRefused(
                 EXIT_SHRINK,
                 f"{path.name}: sweep produced {cells} non-empty orders, the "
@@ -197,7 +225,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                     help="Generate and check every table, write nothing.")
     ap.add_argument("--allow-shrink", action="store_true",
                     help="Write a table even when it has fewer non-empty "
-                         "orders than the table it replaces.")
+                         "orders than the table it replaces, or that table "
+                         "cannot be read.")
     return ap
 
 

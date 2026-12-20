@@ -70,6 +70,10 @@ const _ITEM_TICK_COLOR = "rgba(120, 120, 120, 0.45)";
 const _SVG_HEIGHT = 40;
 const _PAD_TOP = 3;
 const _PAD_BOTTOM = 4;
+// S144-U-1057: the curves plot in a box this many units wide that stretches to
+// the pane (.spk-plot), so a resize needs no redraw.
+// Guard: tests/snapshot_panels/test_sparkline_true_at_every_width_s144u1057.py.
+const _PLOT_WIDTH = 1000;
 
 function _isFiniteNumber(v) {
   return typeof v === "number" && Number.isFinite(v);
@@ -261,13 +265,14 @@ function _peakTriangle(peakMinute, curve, xFn, yFn, color) {
     if (powerAtPeak === null && entry.minute === peakMinute) powerAtPeak = entry.power;
   }
   if (powerAtPeak === null) powerAtPeak = highest;
-  const x = xFn(peakMinute);
+  const x = (xFn(peakMinute) / _PLOT_WIDTH * 100).toFixed(2);
   const y = yFn(powerAtPeak);
-  // Downward triangle, 5px wide x 4px tall, sitting just above the data point.
-  const p1 = `${(x - 3).toFixed(1)},${(y - 7).toFixed(1)}`;
-  const p2 = `${(x + 3).toFixed(1)},${(y - 7).toFixed(1)}`;
-  const p3 = `${x.toFixed(1)},${(y - 2).toFixed(1)}`;
-  return `<polygon points="${p1} ${p2} ${p3}" style="fill:${color};stroke:${color}" stroke-width="0.5"></polygon>`;
+  // Downward triangle, 6px wide x 5px tall, sitting just above the data point.
+  // S144-U-1057: in pixels around x = 0, placed at a percentage of the width,
+  // so the plot's stretch never reaches its shape.
+  const top = (y - 7).toFixed(1);
+  const pts = `-3.0,${top} 3.0,${top} 0.0,${(y - 2).toFixed(1)}`;
+  return `<svg class="spk-peak" x="${x}%"><polygon points="${pts}" style="fill:${color};stroke:${color}" stroke-width="0.5"></polygon></svg>`;
 }
 
 // Phase-strength strip (R81 F1, competitor lift). A compact early/mid/late
@@ -366,10 +371,6 @@ export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_m
   if (_CURVE_SIG[sigKey] === sig && parentEl.innerHTML !== "") return;
   _CURVE_SIG[sigKey] = sig;
 
-  // Width measurement - we use clientWidth at render time; falls back to
-  // 320px (sensible default for the build-pane width at 1920px).
-  const widthPx = Math.max(40, parentEl.clientWidth | 0 || 320);
-
   // Domains. X always 0..40 (the backend always emits 41 entries).
   // Y = max-of-both-teams' max power, plus a hair of headroom so the
   // peak triangle doesn't clip the top.
@@ -378,7 +379,7 @@ export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_m
   for (const e of enemy) if (e.power > maxPower) maxPower = e.power;
   if (maxPower <= 0) maxPower = 1;
 
-  const xFn = _scale(0, _MAX_MINUTE, 4, widthPx - 4);
+  const xFn = _scale(0, _MAX_MINUTE, 0, _PLOT_WIDTH);
   // Y axis flipped: power 0 -> bottom (height - PAD_BOTTOM), max -> top (PAD_TOP).
   const yFn = _scale(0, maxPower * 1.05, _SVG_HEIGHT - _PAD_BOTTOM, _PAD_TOP);
 
@@ -412,19 +413,20 @@ export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_m
 
   const svg = `
     <svg class="spk-svg" xmlns="http://www.w3.org/2000/svg"
-         viewBox="0 0 ${widthPx} ${_SVG_HEIGHT}"
-         preserveAspectRatio="none"
          width="100%" height="${_SVG_HEIGHT}"
          role="img" aria-label="${tip}">
       <title>${tip}</title>
-      ${itemTicks}
-      ${nowMarker}
-      <polyline class="spk-enemy" points="${enemyPts}"
-                fill="none" style="stroke:${_ENEMY_COLOR}" stroke-width="1.5"
-                stroke-linejoin="round" stroke-linecap="round"></polyline>
-      <polyline class="spk-ally" points="${allyPts}"
-                fill="none" style="stroke:${_ALLY_COLOR}" stroke-width="1.5"
-                stroke-linejoin="round" stroke-linecap="round"></polyline>
+      <svg class="spk-plot" viewBox="0 0 ${_PLOT_WIDTH} ${_SVG_HEIGHT}"
+           preserveAspectRatio="none" width="100%" height="${_SVG_HEIGHT}">
+        ${itemTicks}
+        ${nowMarker}
+        <polyline class="spk-enemy" points="${enemyPts}"
+                  fill="none" style="stroke:${_ENEMY_COLOR}" stroke-width="1.5"
+                  stroke-linejoin="round" stroke-linecap="round"></polyline>
+        <polyline class="spk-ally" points="${allyPts}"
+                  fill="none" style="stroke:${_ALLY_COLOR}" stroke-width="1.5"
+                  stroke-linejoin="round" stroke-linecap="round"></polyline>
+      </svg>
       ${peakMarkers}
     </svg>
   `;

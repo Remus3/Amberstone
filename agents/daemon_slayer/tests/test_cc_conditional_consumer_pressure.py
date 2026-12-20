@@ -30,17 +30,14 @@ Test surface (8 classes):
   * ``AramTenacityAppliesToConditionalTests`` - In ARAM/KIWI mode the
     conditional contribution ALSO flows through
     ``effective_cc_duration`` so the tenacity math seam is unified.
-    Uses monkeypatched ``_TENACITY_MAP`` since no champion at 16.10.1
-    is in BOTH the conditional registry AND the modified-tenacity
-    map (the 10 conditional champs are mages/tanks/etc. + the 17
-    modified-tenacity champs are assassins).
+    Patches ``_TENACITY_MAP`` to pin the arithmetic, and checks every
+    live champion that is in both maps.
   * ``EngineVersionCurrentTests`` - pin ENGINE_VERSION at 1.38.0
     for this slice.
-  * ``ProbabilityFalseModeTests`` - the
-    ``get_total_conditional_cc_seconds`` default path
-    ``apply_probability=True`` is what ``compute_cc_pressure`` uses;
-    this class pins the probability-weighted path is what the
-    consumer reads (operator-tunable midpoints surface in the total).
+  * ``ProbabilityFalseModeTests`` - ``compute_cc_pressure`` credits the
+    probability-weighted value, the same number
+    ``get_total_conditional_cc_seconds`` returns by default for a
+    champion with no coexisting slot. It does not call that helper.
   * ``AsciiHygieneTests`` - both the module + this test file are
     pure 7-bit ASCII.
 """
@@ -194,14 +191,9 @@ class IncludeConditionalTrueTests(unittest.TestCase):
                 "get_conditional_entries",
                 return_value=fake_conditional,
             ):
-                with mock.patch.object(
-                    cc_pressure,
-                    "get_total_conditional_cc_seconds",
-                    return_value=2.0 * 0.5,
-                ):
-                    result = compute_cc_pressure(
-                        "Foo", "SR", include_conditional=True
-                    )
+                result = compute_cc_pressure(
+                    "Foo", "SR", include_conditional=True
+                )
         # 1.0 unconditional + 1.0 conditional (2.0 * 0.5) = 2.0
         self.assertAlmostEqual(result.total_cc_seconds, 2.0, places=6)
         # 1.0 from unconditional Q
@@ -425,6 +417,28 @@ class AramTenacityAppliesToConditionalTests(unittest.TestCase):
             sr.conditional_cc_seconds * 1.20,
             places=6,
         )
+
+    def test_every_live_champion_in_both_maps_is_lengthened(self) -> None:
+        """No patched map: the snapshot's own multiplier reaches the axis."""
+        both = [
+            champ
+            for champ in cc_pressure._TENACITY_MAP
+            if cc_pressure.get_conditional_entries(champ)
+        ]
+        self.assertTrue(both)
+        for champ in both:
+            with self.subTest(champ=champ):
+                sr = compute_cc_pressure(champ, "SR", include_conditional=True)
+                aram = compute_cc_pressure(
+                    champ, "ARAM", include_conditional=True
+                )
+                self.assertGreater(sr.conditional_cc_seconds, 0.0)
+                self.assertNotEqual(aram.tenacity_mult, 1.0)
+                self.assertAlmostEqual(
+                    aram.conditional_cc_seconds,
+                    sr.conditional_cc_seconds * aram.tenacity_mult,
+                    places=6,
+                )
 
     def test_aram_mordekaiser_conditional_at_identity_tenacity(self) -> None:
         """Mordekaiser ARAM uses 1.0 tenacity (not in modified map)."""

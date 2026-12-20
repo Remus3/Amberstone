@@ -55,6 +55,12 @@ MIN_SAMPLE gate - below MIN_SAMPLE comparable ADVICE rows the state reads
 FLIP_GATE for a "ready" / "not_ready" read. That is NOT a flip authorization -
 the operator decides; this only flags the obvious not-ready states.
 
+LIVE WRITER - the shadow row is written by the route the champ-select panel
+POSTs to, and that POST is off behind ``_CS_LIVE_COACH_ENABLED`` (RM-1212).
+While it is off no champ select can add a row, so a short sample says so instead
+of asking for more play. The flag is read from the panel file each run
+(``live_writer``: on / off / unknown).
+
 This is a READ-ONLY report (no engine, no network, no write). Fail-soft: a
 missing / empty / malformed log, a record missing either side, or a non-dict
 record all yield a zeroed section, never an exception.
@@ -68,12 +74,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Optional
 
+# tools/ is not a package: a bare CLI run has only tools/ on sys.path.
+try:
+    from tools.shadow_jsonl import load_jsonl
+except ImportError:  # pragma: no cover - the bare CLI path
+    from shadow_jsonl import load_jsonl
+
 _ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PATH = _ROOT / "data" / "champ_select_shadow.jsonl"
+# The panel whose POST is the only live input of the log, and the flag that
+# turns that POST on (RM-1212).
+PANEL_PATH = _ROOT / "web" / "js" / "panels" / "champ_select.js"
+_WRITER_FLAG_RE = re.compile(
+    r"^[ \t]*(?:const|let|var)[ \t]+_CS_LIVE_COACH_ENABLED[ \t]*="
+    r"[ \t]*(true|false)[ \t]*;", re.MULTILINE)
 
 # Byte-identical to core.champ_select_shadow._ADVICE_KEYS - the four advice
 # fields both sides of every record carry. Duplicated rather than imported so
@@ -87,32 +106,6 @@ FLIP_GATE = 0.70
 # Champ-select POSTs are deduped per distinct pick state, so one game yields a
 # handful of rows at most; the floor mirrors arena_shadow_report.MIN_SAMPLE.
 MIN_SAMPLE = 20
-
-
-def load_jsonl(path) -> list[dict]:
-    """Read a jsonl file into a list of dicts (fail-soft to []).
-
-    A missing file, an unreadable path, or any malformed / non-dict LINE is
-    skipped, never raised - the same robustness core.champ_select_shadow itself
-    promises. json decodes unicode transparently, so Haiku free-text glyphs in
-    the live log load fine even though this tool's own source stays 7-bit
-    ASCII."""
-    out: list[dict] = []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            out.append(rec)
-    return out
 
 
 # ---------------------------------------------------------------- primitives
@@ -598,19 +591,49 @@ def summarize_coverage(records) -> dict:
 # ------------------------------------------------------------- flip verdict
 
 
-def _state_and_hint(coverage: dict, advice: dict, min_sample: int) -> tuple:
+def live_writer_state(panel_path: Path = PANEL_PATH) -> str:
+    """Whether a champ select can add a row: "on", "off" or "unknown".
+
+    Reads the panel's ``_CS_LIVE_COACH_ENABLED`` declaration. Anything but
+    exactly one plain true / false declaration, or an unreadable file, is
+    "unknown": the report must not guess either way.
+    """
+    try:
+        source = panel_path.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return "unknown"
+    values = _WRITER_FLAG_RE.findall(source)
+    if len(values) != 1:
+        return "unknown"
+    return "on" if values[0] == "true" else "off"
+
+
+# What to do about a short sample when play is not known to add rows.
+_NO_WRITER_HINTS: dict[str, str] = {
+    "off": ("no live writer: the champ-select POST is off (RM-1212); accrual "
+            "needs RM-1212 decided"),
+    "unknown": ("live writer UNKNOWN: no single _CS_LIVE_COACH_ENABLED flag could "
+                "be read from the champ-select panel; see RM-1212"),
+}
+
+
+def _state_and_hint(coverage: dict, advice: dict, min_sample: int,
+                    writer: str) -> tuple:
     """The coarse flip-readiness state + a human hint, gated on the HEADLINE
     advice column. NOT a flip authorization - the operator decides; this only
-    flags the obvious not-ready states."""
+    flags the obvious not-ready states. ``writer`` is live_writer_state's
+    answer: the hint asks for play only when play can add a row."""
     comparable = advice.get("comparable", 0)
     if coverage.get("total", 0) == 0:
-        return ("awaiting_accrual",
-                "no shadow data yet - play real champ-select rounds to accrue "
-                "coverage")
+        todo = _NO_WRITER_HINTS.get(
+            writer, "play real champ-select rounds to accrue coverage")
+        return ("awaiting_accrual", f"no shadow data yet - {todo}")
     if comparable < min_sample:
+        todo = _NO_WRITER_HINTS.get(
+            writer, "keep playing before any flip read (operator gate)")
         return ("awaiting_accrual",
                 f"awaiting accrual ({comparable}/{min_sample} comparable advice "
-                "rows) - keep playing before any flip read (operator gate)")
+                f"rows) - {todo}")
     rate = advice.get("agreement_rate", 0.0)
     pct = round(100 * rate)
     if rate >= FLIP_GATE:
@@ -624,18 +647,21 @@ def _state_and_hint(coverage: dict, advice: dict, min_sample: int) -> tuple:
             f"below the {round(100 * FLIP_GATE)}% gate; do not flip")
 
 
-def build_report(path, min_sample: int = MIN_SAMPLE) -> dict:
+def build_report(path, min_sample: int = MIN_SAMPLE,
+                 panel_path: Path = PANEL_PATH) -> dict:
     """Assemble the full champ-select shadow report dict from one log path."""
     records = load_jsonl(path)
     coverage = summarize_coverage(records)
     advice = summarize_advice(records)
-    state, hint = _state_and_hint(coverage, advice, min_sample)
+    writer = live_writer_state(panel_path)
+    state, hint = _state_and_hint(coverage, advice, min_sample, writer)
     return {
         "schema": "champ_select_shadow_report/v1",
         "path": str(path),
         "min_sample": min_sample,
         "flip_gate": FLIP_GATE,
         "headline_field": "advice",
+        "live_writer": writer,
         "coverage": coverage,
         "agreement": {
             "advice": advice,

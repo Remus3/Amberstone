@@ -82,9 +82,10 @@ class TftWorkerResult:
     Structured result from a single TFT poll iteration.
 
     Fields:
-      state        - dict from TftStateReader.read(), or None
-      end_signal   - True when the worker declares the game has ended
-                     (state is None and was previously in-game)
+      state        - dict from TftStateReader.read(); a read that returns
+                     nothing queues no result
+      end_signal   - always False for TFT: the app declares the game end
+                     (SrAramWorker's end_signal, or TFT mode going away)
       pulse_ts     - worker liveness timestamp (monotonic)
       last_success - monotonic timestamp of most recent successful read
     """
@@ -405,7 +406,6 @@ class TftWorker(BaseCoachWorker):
                 _log.error("TftWorker gen=%d: component init failed - exiting", my_gen)
             return
 
-        was_in_game  = False
         _last_sr     = (0, 0)
 
         while not self._stop_event.is_set():
@@ -435,7 +435,6 @@ class TftWorker(BaseCoachWorker):
 
                 if state:
                     self.last_success_ts = time.monotonic()
-                    was_in_game = True
 
                     # -- Coaching orchestration -----------------------------
                     # Submit to TftCoachEngine (text coaching)
@@ -477,15 +476,9 @@ class TftWorker(BaseCoachWorker):
                         last_success=self.last_success_ts,
                     ))
 
-                elif was_in_game:
-                    # Still poll; game end is declared by app/_game_lifecycle.py via SrAramWorker
-                    # end_signal or via absence of TFT mode - not by this worker.
-                    # Emit None result so the drain can observe the gap.
-                    self._enqueue(TftWorkerResult(
-                        state=None,
-                        pulse_ts=self.pulse_ts,
-                        last_success=self.last_success_ts,
-                    ))
+                # No state: keep polling and queue nothing. The drain skips a
+                # result without a state, and each one could push a real board
+                # out of the app's short queue (S144-R-101).
 
             except Exception:  # noqa: BLE001
                 self._log_failure("read", "read error")

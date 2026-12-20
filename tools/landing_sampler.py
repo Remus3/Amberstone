@@ -140,6 +140,8 @@ _REPO = Path(__file__).resolve().parent.parent
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from core.jsonl_append import append_lines
+
 PHYS_STOP_MB = 1024
 PHYS_STOP_READS = 2
 INTERVAL_S = 10.0
@@ -373,8 +375,7 @@ def _now() -> str:
 
 
 def _append(path: Path, row: dict) -> None:
-    with path.open("ab") as fh:
-        fh.write((json.dumps(row) + "\n").encode("ascii"))
+    append_lines(path, json.dumps(row) + "\n")
 
 
 def _marker(path: Path, row: dict) -> None:

@@ -202,7 +202,7 @@ def test_junk_rank_field_fails_that_player_soft_and_is_not_cached(bad):
     assert by["bad"]["ranked"] is False
     assert by["bad"].get("error") is True
     assert by["bad"]["tier"] is None
-    assert by["bad"]["display"] == "Unranked"
+    assert by["bad"]["display"] == "Rank unavailable"
     # Not cached: the next poll asks Riot again.
     _run({"puuids": ["bad"]}, fetch)
     assert calls.count("bad") == 2

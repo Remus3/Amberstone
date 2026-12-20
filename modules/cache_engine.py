@@ -30,8 +30,15 @@ after), so it never takes the coach down (s144 true-audit cycle 122):
   - A NULL or text ``confidence`` / ``use_count`` (SQLite stores a NaN
     product as NULL) is a miss, healed by the next ``set``; a non-finite or
     non-number multiplier is refused before it can write one.
+  - The last state a ``set`` stored or a ``get`` served is remembered, so a
+    post-game grade lands on the advice the player saw (S144-T-832). The
+    final game tick is no substitute: it is keyed by other field names, and
+    its HP / items / clock usually differ from the last coached tick's.
 """
 
+from __future__ import annotations
+
+import copy
 import hashlib
 import json
 import logging
@@ -175,6 +182,50 @@ def make_cache_key(state):
     return hashlib.sha256(raw.encode("utf-8", "backslashreplace")).hexdigest()[:20]
 
 
+# S144-T-832: (monotonic stamp, database path, coach state) of the last advice
+# stored or served in this process; None until then and after it is taken.
+_served_clock = time.monotonic
+_SERVED_LOCK = threading.Lock()
+_SERVED: dict = {"last": None}
+
+
+def _remember_served(db_path: Path, state: Mapping) -> None:
+    """Keep a private copy of ``state`` as the last advice served."""
+    try:
+        kept = copy.deepcopy(dict(state))
+    except (TypeError, RecursionError):  # a value that cannot be copied
+        kept = dict(state)
+    with _SERVED_LOCK:
+        _SERVED["last"] = (_served_clock(), str(db_path), kept)
+
+
+def _forget_served() -> None:
+    """Drop the remembered advice."""
+    with _SERVED_LOCK:
+        _SERVED["last"] = None
+
+
+def take_served_state(champion: str, within_s: float,
+                      db_path: Path | None = None) -> dict | None:
+    """Return the coach state of the last advice served, once, or None.
+
+    ``within_s`` is the finished game's length: older advice belongs to an
+    earlier game. Advice for another champion, or in a database other than
+    ``db_path`` (default ``decisions_db_path()``), is not returned either.
+    Every call forgets the advice, so one game is never graded twice.
+    """
+    with _SERVED_LOCK:
+        last, _SERVED["last"] = _SERVED["last"], None
+    if last is None or not _is_num(within_s):
+        return None
+    stamp, served_db, state = last
+    if not 0 <= _served_clock() - stamp <= within_s:
+        return None
+    if served_db != str(decisions_db_path() if db_path is None else db_path):
+        return None
+    return state if state.get("champion") == champion else None
+
+
 class CacheEngine:
     def __init__(self, db_path, confidence_threshold=0.6, max_use_count=50):
         self.db_path = Path(db_path)
@@ -291,7 +342,9 @@ class CacheEngine:
             self._warn("get", exc)
             # A row already read is still a valid answer; only the counter
             # bump was lost (e.g. a writer held the lock past the timeout).
-            return hit
+        if hit is None:
+            return None
+        _remember_served(self.db_path, state)
         logger.debug("Cache HIT key=%s", key[:8])
         return hit
 
@@ -323,6 +376,7 @@ class CacheEngine:
             self._schema_ready = False
             self._warn("set", exc)
             return False
+        _remember_served(self.db_path, state)
         return True
 
     def flag_bad(self, state):

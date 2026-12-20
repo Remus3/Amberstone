@@ -40,14 +40,19 @@ The five signals (each probe is individually fail-soft -> None + error str):
 
 A field is ``changed`` ONLY when current is not None AND previous is not None
 AND current != previous. A first-ever run (previous null) is baseline seeding,
-NOT drift. A field whose probe errored this run carries the previous value
-forward and is never ``changed``.
+NOT drift. A sentinel that is there but cannot be read is NOT a first-ever run:
+the run exits 2 and leaves the file as it is. A field whose probe errored this
+run carries the previous value forward and is never ``changed``. The sentinel
+keeps when each such field stopped answering (``unanswered_since``), and
+``unacked_alert_lines`` names one that stays silent, because the ERR row below
+goes nowhere under pythonw (S144-P-1389).
 
 Modes:
   (default)      probe + compare + print + ADVANCE the sentinel; on drift log a
                  WARNING and fire --bridge-note / --auto-refresh side effects.
   --check-only   probe + compare + print, but do NOT write the sentinel and do
-                 NOT fire side effects. Exit 1 if any drift else 0 (cron gate).
+                 NOT fire side effects. Exit 1 if any drift else 0 (cron gate),
+                 2 when the sentinel cannot be read.
   --json PATH    also dump the full structured report.
   --patch PIN    skip the versions.json fetch and use PIN as the ddragon signal.
   --log-level    DEBUG/INFO/WARNING/ERROR (default INFO).
@@ -65,7 +70,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib import error as urllib_error
 from urllib import request as urllib_request
@@ -117,6 +122,12 @@ FIELD_NAMES = (
     "qq_synergy_shape",
     "cdragon_queue_catalog",
 )
+
+# Sentinel key: signal name -> UTC time of the first run in a row it did not answer.
+UNANSWERED_KEY = "unanswered_since"
+# First failed run to last run. With a run every day that is the third failed run
+# in a row; after days with the PC off, two failed runs are enough.
+UNANSWERED_ALERT_AFTER = timedelta(hours=36)
 
 logger = logging.getLogger("upstream_drift_check")
 
@@ -214,10 +225,13 @@ def probe_meraki_content_patch() -> str | None:
         raw = json.loads(body.decode("utf-8"))
         if not isinstance(raw, dict):
             raise ValueError("champions.json not a dict")
-        return _meraki_content_patch(raw)
+        patch = _meraki_content_patch(raw)
     except Exception as e:  # noqa: BLE001 - fail-soft per source
         _set_error(field, e)
         return None
+    if patch is None:
+        _set_error(field, ValueError("no champion record has patchLastChanged"))
+    return patch
 
 
 def probe_cdragon_content_version() -> str | None:
@@ -398,22 +412,45 @@ def _null_sentinel() -> dict:
     base: dict = dict.fromkeys(FIELD_NAMES)
     base["updated_at"] = None
     base["last_drift_at"] = None
+    base[UNANSWERED_KEY] = None
     return base
 
 
-def load_sentinel() -> dict:
-    """Load the sentinel; a missing/corrupt file yields an all-null baseline."""
-    base = _null_sentinel()
-    if not SENTINEL_PATH.exists():
-        return base
+class StateUnreadableError(Exception):
+    """A state file is there but cannot be read, so it must not be rewritten."""
+
+
+def _read_state(path: Path, absent: list | dict) -> object:
+    """Return the JSON value in ``path``, or ``absent`` when there is no file.
+
+    Raises:
+        StateUnreadableError: the file is there but cannot be read.
+
+    """
     try:
-        data = json.loads(SENTINEL_PATH.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-        logger.warning("sentinel %s unreadable (%s) - treating as baseline",
-                       SENTINEL_PATH, e)
-        return base
+        return json.loads(path.read_bytes().decode("utf-8-sig"))
+    except FileNotFoundError:
+        return absent
+    except (OSError, ValueError, RecursionError) as exc:
+        msg = f"{path.name} cannot be read ({type(exc).__name__}); repair or delete it"
+        raise StateUnreadableError(msg) from exc
+
+
+def load_sentinel() -> dict:
+    """Load the sentinel; only an absent file yields an all-null baseline.
+
+    An unreadable one is not a first-ever run (S144-P-1331): seeding over it
+    would consume any drift since the last good run with no alert.
+
+    Raises:
+        StateUnreadableError: the file is there but is not a readable object.
+
+    """
+    base = _null_sentinel()
+    data = _read_state(SENTINEL_PATH, {})
     if not isinstance(data, dict):
-        return base
+        msg = f"{SENTINEL_PATH.name} is not a JSON object; repair or delete it"
+        raise StateUnreadableError(msg)
     base.update({k: data.get(k) for k in base if k in data})
     return base
 
@@ -451,12 +488,18 @@ def _alerts_path() -> Path:
 
 
 def load_alerts(path: Path | None = None) -> list[dict]:
+    """Return the recorded alerts; only an absent file reads as none.
+
+    Raises:
+        StateUnreadableError: the file is there but is not a readable list of alerts.
+
+    """
     path = path or _alerts_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except (OSError, ValueError):
-        return []
+    data = _read_state(path, [])
+    if not isinstance(data, list) or not all(isinstance(a, dict) for a in data):
+        msg = f"{path.name} is not a list of alerts; repair or delete it"
+        raise StateUnreadableError(msg)
+    return data
 
 
 def _write_alerts(alerts: list[dict], path: Path | None = None) -> None:
@@ -465,8 +508,10 @@ def _write_alerts(alerts: list[dict], path: Path | None = None) -> None:
 
 
 def record_alert(fields, path: Path | None = None) -> dict:
-    """Append one unacknowledged drift alert. Raises on write failure - the
-    caller must NOT advance the sentinel past a drift it could not record."""
+    """Append one unacknowledged drift alert. Raises on a write failure or an
+    unreadable alerts file (S144-P-1330: replacing it would drop the alerts it
+    holds) - the caller must NOT advance the sentinel past a drift it could not
+    record."""
     alert = {
         "at": _now_iso(),
         "changed": [{"name": f.name, "previous": f.previous, "current": f.current}
@@ -489,10 +534,46 @@ def acknowledge_alerts(path: Path | None = None) -> int:
     return n
 
 
-def unacked_alert_lines(path: Path | None = None) -> list[str]:
-    """One line per unacknowledged drift alert, for rc_facts. Never raises."""
+def _elapsed(since: object, until: object) -> timedelta | None:
+    """Return the time between two saved UTC stamps, None when they make no sense."""
     try:
-        out = []
+        gap = datetime.fromisoformat(until) - datetime.fromisoformat(since)
+    except (TypeError, ValueError):
+        return None
+    return None if gap < timedelta(0) else gap
+
+
+def _unanswered_since(previous: dict, current: dict, now: str) -> dict[str, str]:
+    """Return each signal with no answer this run and when that started."""
+    saved = previous.get(UNANSWERED_KEY)
+    prior = saved if isinstance(saved, dict) else {}
+    return {name: now if _elapsed(prior.get(name), now) is None else prior[name]
+            for name in FIELD_NAMES if current.get(name) is None}
+
+
+def _baseline_lines() -> list[str]:
+    """Lines for what no run can find: an unreadable sentinel, a silent signal."""
+    try:
+        sentinel = load_sentinel()
+    except StateUnreadableError as exc:
+        return [f"upstream drift baseline unreadable, no drift is detected: {exc}"]
+    saved = sentinel[UNANSWERED_KEY]
+    since = saved if isinstance(saved, dict) else {}
+    last_run = sentinel["updated_at"]
+    out = []
+    for name in FIELD_NAMES:
+        silent = _elapsed(since.get(name), last_run)
+        if silent is not None and silent >= UNANSWERED_ALERT_AFTER:
+            out.append(f"upstream drift signal {name} has not answered since {since[name]}, "
+                       "its drift is not detected (reason: "
+                       "python tools/upstream_drift_check.py --check-only)")
+    return out
+
+
+def unacked_alert_lines(path: Path | None = None) -> list[str]:
+    """Lines for rc_facts: unacknowledged alerts, unreadable files, silent signals. Never raises."""
+    out = _baseline_lines()
+    try:
         for a in load_alerts(path):
             if a.get("acknowledged"):
                 continue
@@ -501,8 +582,10 @@ def unacked_alert_lines(path: Path | None = None) -> list[str]:
             out.append(f"upstream drift UNACKNOWLEDGED since {a.get('at')}: {moved} "
                        f"(ack: python tools/upstream_drift_check.py --ack)")
         return out
+    except StateUnreadableError as exc:
+        return [*out, f"upstream drift alerts unreadable, new drift is not recorded: {exc}"]
     except Exception as exc:  # noqa: BLE001
-        return [f"upstream drift alerts unreadable: {type(exc).__name__}"]
+        return [*out, f"upstream drift alerts unreadable: {type(exc).__name__}"]
 
 
 def advance_sentinel(previous: dict, current: dict, fields, *, drift: bool) -> dict:
@@ -511,6 +594,7 @@ def advance_sentinel(previous: dict, current: dict, fields, *, drift: bool) -> d
     For each signal key write the current value if non-None, else carry the
     previous value forward. ``updated_at`` always refreshes; ``last_drift_at``
     advances to now only when ``drift`` else carries the prior value.
+    ``unanswered_since`` holds only the signals with no value this run.
     """
     now = _now_iso()
     out = {}
@@ -519,6 +603,7 @@ def advance_sentinel(previous: dict, current: dict, fields, *, drift: bool) -> d
         out[name] = cur if cur is not None else previous.get(name)
     out["updated_at"] = now
     out["last_drift_at"] = now if drift else previous.get("last_drift_at")
+    out[UNANSWERED_KEY] = _unanswered_since(previous, current, now)
     _atomic_write_sentinel(out)
     return out
 

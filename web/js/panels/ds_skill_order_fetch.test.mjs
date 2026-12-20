@@ -24,7 +24,8 @@
 // aborted) is remembered for _DSSO_FAIL_TTL_MS, keeps any last good answer
 // of the same key, and only the request the in-flight slot still names may
 // settle it. The card hides on no answer, so a failure paints nothing new
-// and fires no onLand.
+// and fires no onLand at once (S144-T-2976: it fires one after the back-off,
+// so the render asks again).
 
 import test from "node:test";
 import assert from "node:assert";
@@ -38,6 +39,16 @@ const GOOD = {
   ok: true, champion: "Jinx", mode: "SR",
   max_order: ["Q", "W", "E"], max_order_str: "Q > W > E",
   ult_levels: [6, 11, 16],
+};
+
+// A failure schedules one more render after its back-off (S144-T-2976, tested
+// in ds_skill_order_retry.test.mjs). No case here waits for it, so a long
+// timer must not hold the process open.
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (cb, ms, ...args) => {
+  const h = realSetTimeout(cb, ms, ...args);
+  if (ms > 1000) h.unref();
+  return h;
 };
 
 const realNow = Date.now;
@@ -268,17 +279,18 @@ test("a throwing onLand does not wedge the key", async () => {
   await settle();
 });
 
-test("the reset clears an open request's timer and its back-off", async () => {
+test("the reset aborts an open request, drops its answer and its back-off", async () => {
   reset();
-  stub(() => new Promise(() => {}));
-  const timers = captureTimers(() => fetchDsSkillOrder("Jinx", "SR"));
-  const handle = timers.findIndex((x) => x.ms === __test._DSSO_TIMEOUT_MS) + 1;
-  assert.ok(handle > 0);
-  const real = globalThis.clearTimeout;
-  const cleared = [];
-  globalThis.clearTimeout = (h) => { cleared.push(h); };
-  try { _resetDsSkillOrder(); } finally { globalThis.clearTimeout = real; }
-  assert.deepEqual(cleared, [handle]);
+  let land = null;
+  const open = stub(() => new Promise((r) => { land = r; }));
+  captureTimers(() => fetchDsSkillOrder("Jinx", "SR"));
+  _resetDsSkillOrder();
+  if (typeof AbortController === "function") {
+    assert.equal(open.signals[0].aborted, true);
+  }
+  land({ ok: true, status: 200, json: async () => GOOD });
+  await settle();
+  assert.equal(getCachedDsSkillOrder("Jinx", "SR"), null);
   const s = stub(FAILURES["503"]);
   fetchDsSkillOrder("Jinx", "SR");
   await settle();

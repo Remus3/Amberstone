@@ -296,7 +296,15 @@ def test_a_remote_target_never_gets_the_token(monkeypatch, serve, send, base):
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "_open", _no_network)
     _quietly(send, monkeypatch, base)
-    assert all(req.get_header("X-rc-token") is None for req in sent)
+    # A token may leave only for loopback, and never for BASE: since
+    # S144-T-2718 core/dashboard_origin.py ignores an RC_DASHBOARD_BASE no
+    # request could use (a port that does not parse, a bracket that does not
+    # close), so the hotkey listener posts to the resolver's own loopback
+    # origin instead - the same fallback keybind_listener's host gate makes.
+    for req in sent:
+        if req.get_header("X-rc-token") is not None:
+            assert loopback_http.is_loopback_url(req), req.full_url
+            assert not req.full_url.startswith(base), req.full_url
     assert all(tok is None for _path, tok in proxy.hits)
 
 
@@ -426,7 +434,6 @@ def test_open_local_refuses_a_token_for_a_remote_host(monkeypatch):
 _PLAIN_URLOPEN_OK = {
     "dashboard/_handler.py": {"_proxy_to_supervisor"},
     "game_reader/poller.py": {"_get", "_lcu_get"},
-    "tools/calibrate_vision.py": {"main"},
     "tools/gated_tls_2999_probe.py": {"read_state"},
     "tools/lcu_agent.py": {"lcu_request", "post_team_context_refresh",
                            "post_last_match_ingest"},

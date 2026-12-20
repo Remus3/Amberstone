@@ -90,6 +90,15 @@ def corpus_files(root=None):
     return sorted(d.glob("*.json")) if d.exists() else []
 
 
+def _read_blob(fp: Path) -> dict:
+    """Return one timeline file's JSON object, or {} when it cannot be read."""
+    try:
+        blob = json.loads(fp.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return blob if isinstance(blob, dict) else {}
+
+
 def _minutes(match) -> float:
     """Game length in minutes, or 0.0 when the blob does not carry one.
 
@@ -273,36 +282,38 @@ def main(argv=None) -> int:
     dropped = collections.Counter()
     wanted = {r.upper() for r in args.role} if args.role else None
     for fp in files:
-        try:
-            blob = json.loads(fp.read_text(encoding="utf-8"))
-            match, timeline = blob.get("match"), blob.get("timeline")
-            if not match or not timeline:
-                bad += 1
-                continue
-            # A remake or an early surrender contributes ten rows of noise to
-            # every criterion, and both are cheap to see from the blob.
-            if args.hygiene:
-                v = ch.judge(match)
-                if not v.include:
-                    dropped[v.reason.split(" (")[0]] += 1
-                    continue
-            split = holdout_side(fp.stem, args.holdout)
-            rows = player_rows(match, timeline) + team_rows(match, timeline)
-            for row in rows:
-                if wanted and row["role"] not in wanted | {"TEAM"}:
-                    continue
-                side = "win" if row["win"] else "loss"
-                for crit, val in row["values"].items():
-                    buckets[(row["role"], crit)][split][side].append(val)
-                for crit in row["absent"]:
-                    absences[(row["role"], crit)][side] += 1
-        except (OSError, json.JSONDecodeError):
+        blob = _read_blob(fp)
+        match, timeline = blob.get("match"), blob.get("timeline")
+        if not match or not timeline:
             bad += 1
+            continue
+        # A remake or an early surrender contributes ten rows of noise to
+        # every criterion, and both are cheap to see from the blob.
+        if args.hygiene:
+            v = ch.judge(match)
+            if not v.include:
+                dropped[v.reason.split(" (")[0]] += 1
+                continue
+        split = holdout_side(fp.stem, args.holdout)
+        rows = player_rows(match, timeline) + team_rows(match, timeline)
+        for row in rows:
+            if wanted and row["role"] not in wanted | {"TEAM"}:
+                continue
+            side = "win" if row["win"] else "loss"
+            for crit, val in row["values"].items():
+                buckets[(row["role"], crit)][split][side].append(val)
+            for crit in row["absent"]:
+                absences[(row["role"], crit)][side] += 1
     if bad:
         print(f"skipped {bad} unreadable or partial files")
     if dropped:
         print(f"dropped {sum(dropped.values())} matches on hygiene: "
               + ", ".join(f"{n} {r}" for r, n in dropped.most_common()))
+    dest = Path(args.out)
+    if not buckets:
+        # S144-Q-547: a corpus with no usable game must not empty the table.
+        print(f"nothing mined - {dest} left as it is")
+        return 2
 
     out = {"matches": len(files), "min_sample": args.min_sample,
            "min_separation": args.min_sep, "min_effect": args.min_effect,
@@ -325,7 +336,6 @@ def main(argv=None) -> int:
             "n_win": stats["n_win"], "n_loss": stats["n_loss"],
             "absent_win": gap["win"], "absent_loss": gap["loss"]})
 
-    dest = Path(args.out)
     # TRACKED output: atomic LF bytes, never write_text (RM-441).
     atomic_write_text(dest, json.dumps(out, indent=2))
 

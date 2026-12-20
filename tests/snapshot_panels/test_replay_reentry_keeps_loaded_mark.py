@@ -30,6 +30,9 @@ ui_mock replay fixture, so every match fetch is counted):
     superseded never marks a row when its late reply lands (the
     S144-U-183 sequence guard), whether the newer pick came before the
     re-entry or after it;
+  - the newest pick's reply marks its row itself (RM-2111): a list
+    rebuild that throws part way keeps the rows it painted but never
+    reaches its own mark, so the reply is what marks the pick's row;
   - control: a re-entry with nothing picked marks no row.
 """
 import json
@@ -261,6 +264,44 @@ def test_reentry_with_a_pick_in_flight_marks_it_and_keeps_it_on_resolve(
     assert pending["meta"] == f"loading {_A}...", pending
     _assert_marked(pending, _A, "re-entry with A in flight")
     _assert_marked(resolved, _A, "A's reply landed after the re-entry")
+    assert fetched == [_A], f"A was fetched more than once: {fetched}"
+
+
+def test_the_reply_marks_the_pick_when_the_rebuild_could_not(
+        mock_server, pw_browser):
+    """RM-2111: A is in flight at re-entry and the list reply ends in a null
+    entry, so the rebuild paints every row and then throws before its mark.
+    A's reply marks A's row. In a whole rebuild the row is marked already,
+    so only this path shows the re-mark in _replayLoadMatch."""
+    mock_server._store["data"] = {}
+    doc, _by_id = _fixture()
+    ctx, page, errors, held, fetched, n = _open(
+        pw_browser, mock_server.url, hold={_A})
+    warnings: list[str] = []
+    page.on("console", lambda msg: warnings.append(msg.text))
+    try:
+        _row(page, _A).click()
+        page.wait_for_function(_PENDING, arg=_A, timeout=10_000)
+        # The newest route wins, so only the re-entry reads the bad list.
+        page.route("**/api/replay/matches*", lambda r: r.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"matches": [*doc["matches"], None]})))
+        _leave_and_return(page, n)
+        pending = page.evaluate(_READ)
+        assert any(h[0] == _A for h in held), f"A's reply not parked: {held}"
+        _release(page, held, _A)
+        page.wait_for_function(_LOADED, arg=_A, timeout=10_000)
+        page.evaluate(_SETTLE)
+        resolved = page.evaluate(_READ)
+    finally:
+        ctx.close()
+    assert not errors, f"page errors: {errors[:3]}"
+    # Precondition: the rebuild threw before its own mark. If the rebuild
+    # learns to skip a bad entry, this test needs another way to stop it.
+    assert any(w.startswith("replay matches:") for w in warnings), warnings
+    assert pending["meta"] == f"loading {_A}...", pending
+    _assert_unmarked(pending, "the rebuild that threw")
+    _assert_marked(resolved, _A, "A's reply landed after that rebuild")
     assert fetched == [_A], f"A was fetched more than once: {fetched}"
 
 

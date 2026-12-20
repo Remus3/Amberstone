@@ -37,6 +37,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 
@@ -70,8 +72,15 @@ _SKIP_OPTS = ("--ignore", "--ignore-glob", "--deselect")
 # The TIER TABLE worker count: one literal number, never `auto` (operator
 # 2026-11-10, "-n 4 standing"; was 8 under MAIN ORDER 2026-10-25 2045).
 TIER_WORKERS = "4"
-_TIER_FLAGS = (re.compile(rf"(?:^|\s)-n(?:\s*|=){TIER_WORKERS}(?=\s|$)"),
-               re.compile(r"(?:^|\s)--dist(?:\s+|=)loadfile(?=\s|$)"))
+# The flags the run must carry, each with its one allowed value. `-n` also ends a
+# cluster of pytest's valueless short flags (`-qn 8`), and its value may be
+# glued on (`-n8`).
+_TIER_FLAGS = (
+    (re.compile(r"(?:-[qvsxl]*n|--numprocesses)(?P<glued>\d+|auto|logical)?"),
+     TIER_WORKERS),
+    (re.compile(r"--dist(?P<glued>)"), "loadfile"),
+    (re.compile(r"--max-worker-restart(?P<glued>)"), "0"),
+)
 
 
 def _text(name: str) -> str:
@@ -102,14 +111,31 @@ def _names_a_test_file(args: str) -> bool:
     return any(tok.endswith(".py") or "::" in tok for tok in _cited_tokens(args))
 
 
+def _flag_values(toks: list[str], flag: re.Pattern[str]) -> list[str]:
+    """The value of EVERY occurrence of `flag`, in order: `-n 4`, `-n=4`, `-n4`.
+    A flag with no value yields "", which equals no pinned value."""
+    values = []
+    for i, tok in enumerate(toks):
+        name, eq, value = tok.partition("=")
+        m = flag.fullmatch(name)
+        if m:
+            following = toks[i + 1] if i + 1 < len(toks) else ""
+            values.append(value.strip("\"'") if eq else m["glued"] or following)
+    return values
+
+
 def _has_tier_table_flags(cmd: str) -> bool:
     """`-n 4 --dist loadfile --max-worker-restart=0` as whole tokens, so `-n 40`
     or `--dist loadfilex` is not read as the TIER TABLE flags (RM-1103).
     Every spelling pytest parses the same way (`-n4`, `-n=4`, `--dist=loadfile`)
     is accepted: the guard pins what the run does, not its spelling (RM-1104
-    (d)). The restart cap stays the one literal token the RM-754 guards name."""
-    return (all(rx.search(cmd) for rx in _TIER_FLAGS)
-            and RESTART_CAP in cmd.split())
+    (d)). pytest keeps the LAST value of a repeated flag, so every occurrence
+    must carry the pinned value (RM-2086). The restart cap stays the one literal
+    token the RM-754 guards name."""
+    toks = [tok.strip("\"'") for tok in cmd.split()]
+    return (RESTART_CAP in toks
+            and all(set(_flag_values(toks, flag)) == {pinned}
+                    for flag, pinned in _TIER_FLAGS))
 
 
 def _gate_covers(prefix: str) -> bool:
@@ -175,6 +201,57 @@ def test_the_tier_table_flags_refuse_auto_and_the_retired_8():
                 "--numprocesses auto --dist loadfile --max-worker-restart=0"):
         assert not _has_tier_table_flags(bad), bad
     assert _has_tier_table_flags("-n 4 --dist loadfile --max-worker-restart=0")
+
+
+@pytest.mark.parametrize("extra", [
+    "-n 8", "-n8", "-n=8", "-n auto", "-nauto", "-n=logical",
+    "--numprocesses 8", "--numprocesses=8", "--numprocesses auto",
+    "-qn 8", "-qn8", "'-n' '8'", '--numprocesses="8"', "-n", "--numprocesses=",
+])
+def test_a_second_worker_count_fails_the_tier_table_flags(extra):
+    # RM-2086: pytest keeps the LAST value, so `-n 4 -n 8` runs 8 workers. The
+    # extra count fails on either side: a contradictory line is not the command.
+    ok = "-q -n 4 --dist loadfile --max-worker-restart=0"
+    assert _has_tier_table_flags(ok)
+    assert not _has_tier_table_flags(f"{ok} {extra}"), extra
+    assert not _has_tier_table_flags(f"{extra} {ok}"), extra
+
+
+@pytest.mark.parametrize("extra", [
+    "--dist load", "--dist=load", "--dist no",
+    "--max-worker-restart=9", "--max-worker-restart 9",
+])
+def test_a_second_dist_or_restart_cap_fails_the_tier_table_flags(extra):
+    # RM-2086 siblings: the same last-value-wins rule undoes `--dist loadfile`
+    # and the RM-754 restart cap.
+    ok = "-q -n 4 --dist loadfile --max-worker-restart=0"
+    assert not _has_tier_table_flags(f"{ok} {extra}"), extra
+    assert not _has_tier_table_flags(f"{extra} {ok}"), extra
+
+
+@pytest.mark.parametrize("cmd", [
+    "-n 4 -n 4 --dist loadfile --max-worker-restart=0",
+    "-n 4 --numprocesses=4 --dist loadfile --dist=loadfile --max-worker-restart=0",
+    "--numprocesses 4 --dist loadfile --max-worker-restart=0",
+    "-qn 4 --dist loadfile --max-worker-restart=0",
+    '--numprocesses="4" --dist="loadfile" --max-worker-restart=0',
+    "-n 4 --dist loadfile --max-worker-restart=0 --no-header --maxfail=8",
+])
+def test_a_repeated_equal_flag_is_still_the_tier_table_command(cmd):
+    # Every occurrence has the pinned value, so the run is the pinned run.
+    assert _has_tier_table_flags(cmd), cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "-q --dist loadfile --max-worker-restart=0",
+    "-n 4 --max-worker-restart=0",
+    "-n 4 --dist loadfile",
+    "-n 4 --dist loadfile --max-worker-restart 0",
+])
+def test_a_missing_flag_fails_the_tier_table_flags(cmd):
+    # "Every occurrence is right" must not pass on zero occurrences, and the
+    # restart cap stays the one literal token (RM-754).
+    assert not _has_tier_table_flags(cmd), cmd
 
 
 def test_the_detector_catches_a_serial_whole_suite():
@@ -265,3 +342,51 @@ def test_a_pipe_ampersand_is_one_chain_operator():
     assert _CHAIN.split('x | & "py.exe" -V') == ["x", '& "py.exe" -V']
     assert _CHAIN.split("a || b |& c") == ["a", "b", "c"]
     assert _CHAIN.split("a 2>&1 | b") == ["a 2>&1", "b"]
+
+
+# RM-2087: the living docs outside tools/ that name the gated whole suite's worker
+# count. Append-only histories and the filed-row file keep the count each run had;
+# dated artifacts live in docs/ subdirectories, which are not read.
+_RECORD_DOCS = {"LEDGER.md", "history_notes.md", "claude-md-history.md",
+                "ORCHESTRATION_PLAN_HISTORY.md", "ROADMAP_HISTORY.md"}
+
+
+def _gated_worker_counts(text: str) -> list[tuple[int, list[str]]]:
+    """(line number, worker counts) for each command or flag span that carries
+    `--dist` on a line naming the gate. A line with no backtick is one command
+    (a fenced block); otherwise each backticked span is its own command."""
+    out = []
+    for n, line in enumerate(text.split("\n"), start=1):
+        if "fleet_suite_gate" not in line:
+            continue
+        for span in line.split("`")[1::2] or [line]:
+            toks = [tok.strip("\"'") for tok in span.split()]
+            if any(tok.partition("=")[0] == "--dist" for tok in toks):
+                out.append((n, _flag_values(toks, _TIER_FLAGS[0][0])))
+    return out
+
+
+def test_living_docs_give_the_gated_suite_the_tier_table_worker_count():
+    docs = [ROOT / "CLAUDE.md", *sorted((ROOT / "docs").glob("*.md"))]
+    seen, bad = set(), []
+    for path in docs:
+        if path.name in _RECORD_DOCS:
+            continue
+        for n, counts in _gated_worker_counts(path.read_bytes().decode("utf-8")):
+            seen.add(path.name)
+            if set(counts) != {TIER_WORKERS}:
+                bad.append(f"{path.name}:{n}: -n {counts}")
+    # Anchored, so a sweep that reads nothing cannot pass.
+    assert {"CLAUDE.md", "OPERATIONS.md", "RESPONDER_RUNNER_SPEC.md"} <= seen, seen
+    assert not bad, f"gated suite not at -n {TIER_WORKERS} (RM-2087):\n" + "\n".join(bad)
+
+
+@pytest.mark.parametrize(("line", "counts"), [
+    ("one run through `fleet_suite_gate` at `-n 8 --dist loadfile`", [["8"]]),
+    ("python fleet_suite_gate.py run -- pytest tests -n8 --dist=loadfile", [["8"]]),
+    ("`fleet_suite_gate.py run -- pytest tests --dist loadfile`", [[]]),
+    ("`fleet_suite_gate` at `-n 4 --dist loadfile` (was `-n 8`)", [["4"]]),
+    ("a past run at `-n 8 --dist loadfile` hung", []),
+])
+def test_the_living_doc_reader_finds_each_worker_count(line, counts):
+    assert _gated_worker_counts(line) == [(1, c) for c in counts]

@@ -88,7 +88,7 @@ def snapshot(path: Path, fields: list[str]) -> dict[str, Any]:
     try:
         mtime = path.stat().st_mtime
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return {"present": False}
     if not isinstance(data, dict):
         return {"present": False}

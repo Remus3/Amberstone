@@ -5,10 +5,10 @@ WHY (2026-06-03): the engine's per-ability ratios come from a FROZEN Meraki dump
 (``data/daemon_slayer/<patch>/champion_abilities.json``). Meraki goes stale between
 its own refreshes; CommunityDragon mirrors the LIVE current-patch game bins. This
 tool RE-SOURCES the ratios from CDragon as an ADDITIVE sidecar plus a DRIFT report
-versus the current Meraki ratios. It is NOT an engine cutover: nothing here edits
-the engine or any file under ``agents/``. The DS engine keeps reading the Meraki
-``champion_abilities.json``; this sidecar is INERT until a consumer opts in, and
-the drift report is a human-review artifact.
+versus the current Meraki ratios. The engine READS the sidecar by default:
+``AbilitiesSnapshot.load(prefer_cdragon_ratios=True)`` overrides the Meraki
+``champion_abilities.json`` per field where a block resolved mechanically. The
+drift report is a human-review artifact.
 
 PROVENANCE / REUSE: the live fetch + slug + patch-segment helpers are imported (or
 minimally replicated) from ``daemon_slayer_cdragon_spell_extract.py`` - the proven
@@ -806,9 +806,9 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
 
 _GENERATED_NOTE = (
     "ADDITIVE CDragon-sourced ability damage ratios (re-sourced from the LIVE "
-    "current-patch game bins to counter frozen-Meraki staleness). NOT an engine "
-    "cutover - the DS engine keeps reading champion_abilities.json (Meraki); this "
-    "sidecar is inert until a consumer opts in. resolution=mechanical blocks are "
+    "current-patch game bins to counter frozen-Meraki staleness). The DS engine "
+    "reads this sidecar over champion_abilities.json (Meraki) per field: "
+    "prefer_cdragon_ratios defaults to True. resolution=mechanical blocks are "
     "fully represented in the percent schema; resolution=fallback blocks reference "
     "level/breakpoint/buff/conditional/unknown-stat parts and Meraki stays "
     "authoritative there. ratios are percent (fraction*100); base is absolute. A "

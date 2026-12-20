@@ -132,7 +132,8 @@ def test_a_ds_card_its_caller_hid_comes_back_on_the_same_champion(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             """(id) => { const el = document.getElementById(id);
-                 return el && !el.hidden && el.innerHTML.trim().length > 0; }""",
+                 return el && !el.hidden && !el.hasAttribute('aria-busy')
+                   && el.innerHTML.trim().length > 0; }""",
             arg=_SKILL_ID, timeout=10_000)
         assert page.evaluate(
             "() => typeof window.__csvSeedRunePages") == "function"

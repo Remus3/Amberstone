@@ -140,6 +140,13 @@ class ClassifyTests(unittest.TestCase):
                           "aram_coach": {"usd": 1.0}})
         self.assertEqual(r["hot_purpose"], "vision_relay")
         self.assertEqual(r["tier"], "HAIKU")
+        # S144-R-92: the relay lost its last live sender, the TFT scan.
+        self.assertIn("no live sender", r["proposal"])
+
+    def test_tft_vision_purpose(self):
+        r = chw.classify({"tft_vision": {"usd": 5.0},
+                          "aram_coach": {"usd": 1.0}})
+        self.assertEqual(r["tier"], "HAIKU")
         self.assertIn("TftLiveAnalysis._loop", r["proposal"])
 
     def test_sonnet_purpose(self):

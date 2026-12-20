@@ -20,6 +20,7 @@ from tools import gated_g103_cc_pressure as g
 
 ROOT = Path(__file__).resolve().parent.parent
 RENDERER = ROOT / "web" / "js" / "panels" / "cc_conditional_pressure.js"
+GUARDED = ROOT / "web" / "js" / "lib" / "guarded_fetch.js"
 CHAMP_SELECT = ROOT / "web" / "js" / "panels" / "champ_select.js"
 INDEX_HTML = ROOT / "web" / "index.html"
 TOOL = ROOT / "tools" / "gated_g103_cc_pressure.py"
@@ -459,8 +460,8 @@ def test_mode_map_matches_the_page_gate():
 
 def test_snippet_resolves_names_from_the_page_s_own_index():
     items_index = (ROOT / "web" / "js" / "lib" / "items_index.js").read_text(encoding="utf-8")
-    assert 'fetch("/data/champions_index.json' in items_index
-    assert "CHAMPS.byId = j.byId || {};" in items_index
+    assert '_loadIndex("/data/champions_index.json' in items_index
+    assert "CHAMPS.byId = _objOr(j.byId);" in items_index
     assert 'fetch("/data/champions_index.json"' in g.SNIPPET
     assert "byId[String(id)]" in g.SNIPPET
     src = RENDERER.read_text(encoding="utf-8")
@@ -502,11 +503,15 @@ def _node_render(tmp_path, payload) -> dict:
     src = RENDERER.read_text(encoding="utf-8")
     imp = "import { CHAMPS } from '../lib/items_index.js';"
     assert imp in src
-    # RM-2174 C56: the fetch path releases an unread body through helpers.js.
-    rel = "import { releaseBody } from '../lib/helpers.js';"
-    assert rel in src
+    # S144-T-2979: the fetch path is the shared guarded GET, which releases an
+    # unread body itself. Standalone, the real module sits beside the renderer
+    # (it imports nothing).
+    guarded = "from '../lib/guarded_fetch.js';"
+    assert guarded in src and "releaseBody" not in src
+    (tmp_path / "guarded_fetch.mjs").write_text(
+        GUARDED.read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "ccp.mjs").write_text(
-        src.replace(imp, "const CHAMPS = {};").replace(rel, "const releaseBody = () => null;"),
+        src.replace(imp, "const CHAMPS = {};").replace(guarded, "from './guarded_fetch.mjs';"),
         encoding="utf-8")
     (tmp_path / "run.mjs").write_text(NODE_HARNESS, encoding="utf-8")
     r = subprocess.run([node, str(tmp_path / "run.mjs"), json.dumps(payload)],

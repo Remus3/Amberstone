@@ -20,6 +20,13 @@ F7 the outer failure path logs a traceback.
 F8 the cache TTL runs on a monotonic clock, not the wall clock.
 F9 ``min_matchup_n`` reports the matchup sample density the
    hurts-them score is built on.
+
+S144-T-68 (s144 true-audit cycle 872):
+
+F10 a cache hit echoes the CALLER's queue order too.
+F11 the reply is sent once, outside the route's own ``except``: a client
+   that hung up is neither logged as a route failure nor sent a second
+   reply. The send error reaches ``_guarded_dispatch``.
 """
 from __future__ import annotations
 
@@ -29,7 +36,11 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from dashboard import routes_ban_suggest as rbs
+from dashboard._dispatch import dispatch_get
+from dashboard._handler import Handler
 from tests._draft_elo_fixture import DraftEloFixtureMixin
 
 
@@ -344,6 +355,90 @@ class MatchupDensityTests(DraftEloFixtureMixin, unittest.TestCase):
         h = _serve("ally=22&candidates=22&queue=420")
         cand = h.json()["candidates"][0]
         self.assertEqual(cand["min_matchup_n"], 0)
+
+
+class QueueEchoTests(DraftEloFixtureMixin, unittest.TestCase):
+    """F10 - the queue echo follows the request, not the cache entry."""
+
+    def setUp(self):
+        rbs._reset_caches()
+
+    def test_cache_hit_echoes_request_queue_order(self):
+        h1 = _serve("ally=22&candidates=64&queue=420,440")
+        self.assertEqual(h1.json()["queue_ids"], [420, 440])
+        h2 = _serve("ally=22&candidates=64&queue=440,420")
+        body = h2.json()
+        self.assertTrue(body["cached"])
+        self.assertEqual(body["queue_ids"], [440, 420])
+
+    def test_default_queues_echoed_after_explicit_reordering(self):
+        _serve("ally=22&candidates=64&queue=490,440,430,420,400")
+        body = _serve("ally=22&candidates=64").json()
+        self.assertTrue(body["cached"])
+        self.assertEqual(body["queue_ids"], [400, 420, 430, 440, 490])
+
+
+class _GoneClient(_Harness):
+    """A client whose socket fails on every write."""
+
+    def __init__(self, qs: str, exc: Exception):
+        super().__init__(qs)
+        self.exc = exc
+        self.attempts: list[int] = []
+
+    def _send(self, status, body, content_type):
+        self.attempts.append(status)
+        raise self.exc
+
+
+class SendFailureTests(DraftEloFixtureMixin, unittest.TestCase):
+    """F11 - a failed send is not a route failure and gets no second reply."""
+
+    OK_QS = "ally=22&candidates=64"
+
+    def setUp(self):
+        rbs._reset_caches()
+
+    def _assert_one_attempt(self, qs: str, status: int, exc: Exception):
+        h = _GoneClient(qs, exc)
+        with self.assertNoLogs("rc.web_dashboard", logging.WARNING), \
+                pytest.raises(type(exc)):
+            rbs._serve_ban_suggest(h)
+        self.assertEqual(h.attempts, [status])
+
+    def test_hangup_on_a_miss(self):
+        self._assert_one_attempt(self.OK_QS, 200, ConnectionResetError())
+
+    def test_hangup_on_a_hit(self):
+        _serve(self.OK_QS)
+        self._assert_one_attempt(self.OK_QS, 200, ConnectionAbortedError())
+
+    def test_hangup_on_a_400(self):
+        self._assert_one_attempt("ally=x&candidates=64", 400,
+                                 BrokenPipeError())
+
+    def test_non_oserror_send_failure_also_propagates(self):
+        self._assert_one_attempt(self.OK_QS, 200, ValueError("closed file"))
+
+    def test_hangup_keeps_the_computed_answer(self):
+        self._assert_one_attempt(self.OK_QS, 200, ConnectionResetError())
+        self.assertTrue(_serve(self.OK_QS).json()["cached"])
+
+    def test_hangup_through_the_real_dispatch_guard(self):
+        class _Guarded(_GoneClient):
+            _guarded_dispatch = Handler._guarded_dispatch
+            _reply_started = False
+            close_connection = False
+
+            def _send(self, status, body, content_type):
+                self._reply_started = True
+                super()._send(status, body, content_type)
+
+        h = _Guarded(self.OK_QS, ConnectionResetError())
+        with self.assertNoLogs("rc.web_dashboard", logging.WARNING):
+            self.assertTrue(h._guarded_dispatch(dispatch_get))
+        self.assertEqual(h.attempts, [200])
+        self.assertTrue(h.close_connection)
 
 
 if __name__ == "__main__":

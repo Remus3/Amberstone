@@ -18,18 +18,29 @@ Now a request settles as failed after _CSV_REC_TIMEOUT_MS (8 s), a
 failure is held off for _CSV_REC_FAIL_TTL_MS (15 s) and then asks for
 one more render, at most _CSV_REC_RETRY_MAX (3) times in a row per key.
 
-No forced re-render anywhere in this file: every second request must
-come from the fetch itself. Time moves with Playwright's clock
+The one forced re-render is after the first clock step, inside the
+back-off, where it must ask nothing: every second request must come from
+the fetch itself. Time moves with Playwright's clock
 (installed before navigation, so Date.now and setTimeout both move).
 Payloads are synthetic (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    render_champ_select,
+    settle_routes,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _ROUTES = ("pickban-recs", "counter-picks", "team-damage-mix")
+_HOLD_MS = 1500
+_EACH_HOLD = {"params": [0, _HOLD_MS], "ids": ["at_once", "held"]}
 
 _RECS = {
     "ok": True,
@@ -59,16 +70,17 @@ def _which(url):
     return None
 
 
-def _run(mock_server, pw_browser, decide, steps):
+def _run(mock_server, pw_browser, decide, steps, hold_ms=0):
     """Open SR champ select under ?ui_mock=1 with the three routes
     answered by decide(name, n, phase) -> "ok" | "fail" | "hang", where
     n is that route's 1-based hit number and phase is 0 until the first
-    read, 1 after it. Then move the clock by each step and read the hit
-    counts after each. Returns (hits_per_step, picks).
+    read, 1 after it, and every answer but a hung one is kept back
+    hold_ms. Then move the clock by each step and read the hit counts
+    after each. Returns (hits_per_step, picks).
     """
     mock_server._store["data"] = {}
     hits = dict.fromkeys(_ROUTES, 0)
-    parked = []
+    parked = {f"/api/champ-select/{name}": {} for name in _ROUTES}
     phase = [0]
 
     def _route(route):
@@ -76,8 +88,11 @@ def _run(mock_server, pw_browser, decide, steps):
         hits[name] += 1
         verdict = decide(name, hits[name], phase[0])
         if verdict == "hang":
-            parked.append(route)  # never fulfilled: a hung request
+            # A hung request.
+            parked[f"/api/champ-select/{name}"][hits[name] - 1] = route
             return
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if verdict == "fail":
             route.fulfill(status=503, content_type="application/json",
                           body=json.dumps({"ok": False, "error": "down"}))
@@ -90,6 +105,7 @@ def _run(mock_server, pw_browser, decide, steps):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     for name in _ROUTES:
         page.route("**/api/champ-select/" + name + "*", _route)
     errors: list[str] = []
@@ -100,11 +116,11 @@ def _run(mock_server, pw_browser, decide, steps):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_selector("#view-champ-select .csv-pb168-pick",
                                state="attached", timeout=15_000)
-        for _ in range(40):
+        for _ in range(150):
             if all(hits[n] >= 1 for n in _ROUTES):
                 break
             page.wait_for_timeout(100)
-        page.wait_for_timeout(300)
+        settle_routes(page, parked)
         reads.append(dict(hits))
         phase[0] = 1
         for step in steps:
@@ -112,25 +128,29 @@ def _run(mock_server, pw_browser, decide, steps):
             # before the next one is due.
             for _ in range(step // 1000):
                 page.clock.run_for(1000)
-                page.wait_for_timeout(20)
-            page.wait_for_timeout(300)
+                settle_routes(page, parked, quiet_ms=20)
+            settle_routes(page, parked)
+            if not reads[1:]:
+                render_champ_select(page)
+                settle_routes(page, parked)
             reads.append(dict(hits))
         picks = page.evaluate(_PICK_NAMES)
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page,
+                      [r for left in parked.values() for r in left.values()])
     assert not errors, errors[:3]
     return reads, picks
 
 
-@pytest.fixture(scope="module")
-def fail_once(mock_server, pw_browser):
+@pytest.fixture(scope="module", **_EACH_HOLD)
+def fail_once(request, mock_server, pw_browser):
     """Every route answers 503 while the page opens (phase 0, which also
     covers the incidental re-renders other panels' answers cause), then
     every later answer is good. Nothing in the draft changes."""
     return _run(mock_server, pw_browser,
                 lambda name, n, phase: "fail" if phase == 0 else "ok",
-                steps=(5_000, 20_000))
+                steps=(5_000, 20_000),
+                hold_ms=request.param)
 
 
 def test_fail_once_every_route_was_asked(fail_once):
@@ -162,13 +182,14 @@ def test_fail_once_pick_row_paints_the_retried_answer(fail_once):
         f"the PICK row stayed on its placeholder after the retry: {picks}")
 
 
-@pytest.fixture(scope="module")
-def hung_once(mock_server, pw_browser):
+@pytest.fixture(scope="module", **_EACH_HOLD)
+def hung_once(request, mock_server, pw_browser):
     """pickban-recs' first request never answers; the rest answer."""
     return _run(mock_server, pw_browser,
                 lambda name, n, phase: (
                     "hang" if name == "pickban-recs" and n == 1 else "ok"),
-                steps=(5_000, 25_000))
+                steps=(5_000, 25_000),
+                hold_ms=request.param)
 
 
 def test_hung_request_was_pending(hung_once):
@@ -185,13 +206,14 @@ def test_hung_request_is_asked_again(hung_once):
     assert "Ahri" in picks, picks
 
 
-@pytest.fixture(scope="module")
-def always_fail(mock_server, pw_browser):
+@pytest.fixture(scope="module", **_EACH_HOLD)
+def always_fail(request, mock_server, pw_browser):
     """pickban-recs never succeeds; the other two answer."""
     return _run(mock_server, pw_browser,
                 lambda name, n, phase: (
                     "fail" if name == "pickban-recs" else "ok"),
-                steps=(20_000, 20_000, 20_000, 60_000))
+                steps=(20_000, 20_000, 20_000, 60_000),
+                hold_ms=request.param)
 
 
 def test_down_route_is_retried_a_bounded_number_of_times(always_fail):

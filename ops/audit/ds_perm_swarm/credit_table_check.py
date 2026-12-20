@@ -33,12 +33,20 @@ copies, so each defect below lived in all three:
   was truncated by ``int()`` (S144-T-1498);
 * a missing or malformed report / catalog raised a raw traceback, and a
   report without ``worst`` built an empty table (S144-T-1500).
+
+S144-T-2800..2801 add ``read_ds_patch``, the ONE reader of the
+``current.txt`` pointer for those builders: the pointer was joined into the
+catalog path unvalidated, so an empty pointer read ``<ds>/items.json`` and
+``../x`` read a catalog outside the data dir (S144-T-2800), and each build
+read it twice, so the stamp could name a patch the table was not built from
+(S144-T-2801).
 """
 from __future__ import annotations
 
 import copy
 import json
 import math
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -95,6 +103,32 @@ def committed_matches_patch(out: Path, built: dict) -> bool:
 
 
 # ------------------------------------------------- survivability selection rule
+
+
+# A patch names exactly ONE directory under the data dir - the rule the DS
+# loaders apply to the same pointer (agents/daemon_slayer/_champion_ally_reach.py
+# ``_PATCH_RE``, S144-T-1594). Every vendored dir (``16.24.1``) fits; empty, a
+# separator, a drive colon, whitespace, a NUL, a BOM or a leading dot (so
+# ``.`` / ``..``) does not.
+_PATCH_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+_BAD_POINTER = "current.txt: pointer is not one plain patch name"
+
+
+def _plain_patch_name(text: str) -> str:
+    # S144-T-2800: only one plain path component passes, so the pointer can
+    # never resolve a catalog outside the data dir or collapse to the data
+    # dir itself; anything else is ValueError (a builder exits 3 on it).
+    if _PATCH_RE.fullmatch(text) is None:
+        raise ValueError(_BAD_POINTER)
+    return text
+
+
+def read_ds_patch(ds_dir: Path) -> str:
+    """Return the patch named by ``<ds_dir>/current.txt``; ValueError unless one plain name."""
+    # OSError (absent pointer) propagates to the same exit 3.
+    return _plain_patch_name((Path(ds_dir) / "current.txt").read_text(encoding="utf-8").strip())
 
 
 def read_report_rows(path: Path) -> list:

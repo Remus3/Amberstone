@@ -166,3 +166,16 @@ binds `127.0.0.1` in every profile and refuses a non-loopback Host, so no tailne
 exists. The serving rules (sidecar-named path only, real-path resolution, no junction or
 symlink, the `RC_DASH_TOKEN` gate, HTTP Range) are kept as defence in depth: recordings
 still carry other players' voices.
+
+## Update 2026-12-19: a start whose answer is lost (S144-T-3348)
+
+The Ownership rule above needs a STARTED event. When the connection drops before RC reads it, OBS
+may be recording with nobody to stop it. `core/obs_recorder.py` now warns, asks `GetRecordStatus`,
+and claims the recording only if OBS was idle just before RC's StartRecord and `outputDuration` fits
+the time since it: at most 1 s longer, at most 10 s shorter. Anything else stays the operator's.
+Residual risk: a recording the operator starts by hand within those 10 s, when RC's own request
+never reached OBS, looks the same.
+
+The question stays open after the game (S144-T-3365): if OBS cannot be reached until the game is
+over, RC keeps asking, ever more slowly, under the same proof. A recording proven RC's is then
+stopped and the finalized sidecar names it, with owner `rc`.

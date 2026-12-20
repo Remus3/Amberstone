@@ -157,6 +157,8 @@ A DEFAULT-OFF seam going DEFAULT-ON changes every downstream number. It does not
   211 needed two recovery rounds AFTER the guard landed). Plan the recovery in the SAME fix.
 - **Meraki is the source of truth** - never aggregator D, never aggregator A - and item clauses live in the `effects` PROSE field, not only in structured stats. Match
   items by ID suffix, never by name.
+- **A code change also runs the census / ratchet tests it can move**, beside the touched tests: `python tools/census_pins_for.py --base HEAD`, run before the commit, prints them
+  (S144-P-1340; stage a NEW file first, the censuses walk the git index).
 
 The engine is pure and deterministic, so nearly everything is reachable headless. Prefer parametrized property-style tests (parameterize over level x AD/AP x
 item-set x target) asserting mathematical invariants over exact floats: monotonicity (more of a stat never lowers what it feeds), byte-identity at default (a

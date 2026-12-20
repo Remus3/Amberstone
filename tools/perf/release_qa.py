@@ -24,8 +24,12 @@ check is an assertion with an exit code, never a log line. Subcommands:
                  nothing from D runs and nothing listens on the ports; fail
                  when that takes quit_to_zero_processes_s_max or longer.
 
-Common: --budgets (default the tracked file), --out (write the result JSON).
-Exit codes: 0 pass, 1 assertion failed, 3 usage error.
+Common: --budgets (default the tracked file), --out (write the result JSON),
+--timeout (seconds, a finite number 0 or more).
+Exit codes: 0 pass, 1 assertion failed, 3 usage error. Usage covers every
+argument error, a budget the check needs that is missing or not a finite
+number above 0 (the check never passes on a budget it could not read), and
+an --out that cannot be written (the result is printed first).
 
 It never launches League, the Riot client, Vanguard or a game; `quit` only
 launches the exe it is given, with --quit.
@@ -38,7 +42,9 @@ import contextlib
 import dataclasses
 import importlib
 import json
+import math
 import ntpath
+import stat
 import subprocess
 import sys
 import time
@@ -89,18 +95,63 @@ class PollClock:
 REAL_CLOCK = PollClock()
 
 
+def budget(budgets: dict, key: str) -> float:
+    """Return budgets[key] as a finite float above 0, else raise ValueError.
+
+    A missing, boolean, non-numeric, NaN, infinite, zero or negative budget
+    would make its check pass (or fail) without measuring anything, so it is
+    a usage error instead.
+    """
+    value = budgets.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        msg = f"budget {key} is missing or not a number: {value!r}"
+        raise ValueError(msg)
+    if not math.isfinite(value) or value <= 0:
+        msg = f"budget {key} must be a finite number above 0: {value!r}"
+        raise ValueError(msg)
+    return float(value)
+
+
+def _check_timeout(timeout_s: float) -> None:
+    """Raise ValueError unless timeout_s is a finite number 0 or more (NaN never times out)."""
+    numeric = isinstance(timeout_s, (int, float)) and not isinstance(timeout_s, bool)
+    if not numeric or not math.isfinite(timeout_s) or timeout_s < 0:
+        msg = f"timeout must be a finite number of seconds, 0 or more: {timeout_s!r}"
+        raise ValueError(msg)
+
+
+def _timeout_arg(text: str) -> float:
+    """Argparse type for --timeout: a finite float, 0 or more."""
+    try:
+        value = float(text)
+        _check_timeout(value)
+    except ValueError as exc:
+        msg = f"invalid timeout {text!r}: a finite number of seconds, 0 or more"
+        raise argparse.ArgumentTypeError(msg) from exc
+    return value
+
+
 # ---------------------------------------------------------------- ready file
 
 
 def judge_ready(payload: dict, budgets: dict) -> list:
-    """Return the violations of a ready-file payload against the budgets."""
-    if payload.get("schema") != READY_SCHEMA:
-        return [f"ready file schema {payload.get('schema')} != {READY_SCHEMA}"]
+    """Return the violations of a ready-file payload against the budgets.
+
+    Raises ValueError when cold_start_to_window_s_max is unusable (see budget()).
+    The schema must be the integer READY_SCHEMA (True and 1.0 compare equal to
+    1 but are not it); window_s must be a finite number 0 or more, because
+    NaN compares false against any cap and a negative time is no measurement.
+    """
+    cap = budget(budgets, "cold_start_to_window_s_max")
+    schema = payload.get("schema")
+    if type(schema) is not int or schema != READY_SCHEMA:
+        return [f"ready file schema {schema!r} != {READY_SCHEMA}"]
     window = payload.get("window_s")
     if isinstance(window, bool) or not isinstance(window, (int, float)):
         return ["ready file has no numeric window_s"]
-    cap = budgets.get("cold_start_to_window_s_max")
-    if cap is not None and window >= cap:
+    if not math.isfinite(window) or window < 0:
+        return [f"ready file window_s {window!r} is not a finite number 0 or more"]
+    if window >= cap:
         return [f"cold start to window {window} s >= {cap} s"]
     return []
 
@@ -118,7 +169,10 @@ def wait_until(check: Callable[[], list], timeout_s: float, timer: PollClock = R
     """Poll check() until it returns no violations or timeout_s passes.
 
     Returns (violations, elapsed_s); violations are the last ones seen.
+    Raises ValueError when timeout_s is not finite and 0 or more (a NaN or
+    infinite timeout would poll forever).
     """
+    _check_timeout(timeout_s)
     start = timer.clock()
     while True:
         bad = check()
@@ -132,19 +186,35 @@ def wait_until(check: Callable[[], list], timeout_s: float, timer: PollClock = R
 
 
 def find_uninstall_entries(entries: Iterable[dict], install_dir: str) -> list:
-    """Return the uninstall entries whose UninstallString points into install_dir.
+    r"""Return the uninstall entries whose UninstallString points into install_dir.
 
     Windows path rules (ntpath) on every platform: the entries are registry
-    strings, so a test on a Linux runner judges them the same way.
+    strings, so a test on a Linux runner judges them the same way. A quoted
+    command takes the quoted path; an unquoted one runs to the first ".exe"
+    (Windows resolves an unquoted path with spaces the same way, so
+    "C:\Program Files\App\Uninstall App.exe /S" is in C:\Program Files\App),
+    else to the first space.
     """
     base = ntpath.normcase(ntpath.normpath(str(install_dir))).rstrip("\\")
     out = []
     for e in entries:
         cmd = str(e.get("UninstallString") or e.get("QuietUninstallString") or "").strip()
-        exe = cmd.split('"')[1] if cmd.startswith('"') and cmd.count('"') >= _QUOTED_PAIR else cmd.split(" ")[0]
+        exe = _command_exe(cmd)
         if exe and ntpath.normcase(ntpath.dirname(ntpath.normpath(exe))) == base:
             out.append(e)
     return out
+
+
+def _command_exe(cmd: str) -> str:
+    """Return the executable path at the head of an uninstall command line."""
+    if cmd.startswith('"'):
+        return cmd.split('"')[1] if cmd.count('"') >= _QUOTED_PAIR else ""
+    end = cmd.lower().find(".exe")
+    if end != -1:
+        tail = cmd[end + 4 : end + 5]
+        if tail in {"", " "}:
+            return cmd[: end + 4]
+    return cmd.split(" ", 1)[0]
 
 
 def read_uninstall_entries() -> list:
@@ -227,8 +297,10 @@ def quit_and_wait(
     """Launch the quit, then poll check() until empty; judge the time taken.
 
     Returns (summary, violations). quit_to_zero_s is None when it never
-    emptied within timeout_s.
+    emptied within timeout_s. Raises ValueError (before launching) when
+    timeout_s is not finite and 0 or more.
     """
+    _check_timeout(timeout_s)
     start = timer.clock()
     launch()
     while True:
@@ -249,16 +321,22 @@ def quit_and_wait(
 
 
 def _emit(result: dict, out: Path | None) -> int:
+    """Print the result, then write --out; an unwritable --out is a usage error."""
     text = json.dumps(result, indent=2, ensure_ascii=True, default=str) + "\n"
-    if out is not None:
-        polled_json.atomic_write_bytes(out, text.encode("ascii"))
     sys.stdout.write(text)
     for v in result.get("violations", ()):
         sys.stdout.write(f"release_qa: FAIL {v}\n")
+    if out is not None:
+        try:
+            polled_json.atomic_write_bytes(out, text.encode("ascii"))
+        except OSError as exc:
+            sys.stderr.write(f"release_qa: cannot write --out {out}: {type(exc).__name__}\n")
+            return EXIT_USAGE
     return EXIT_FAIL if result.get("violations") else EXIT_OK
 
 
 def _cmd_wait_ready(args: argparse.Namespace, budgets: dict) -> dict:
+    budget(budgets, "cold_start_to_window_s_max")  # usage error now, not after the wait
     payload = None
 
     def check() -> list:
@@ -272,21 +350,27 @@ def _cmd_wait_ready(args: argparse.Namespace, budgets: dict) -> dict:
 
 
 def _cmd_installer_size(args: argparse.Namespace, budgets: dict) -> dict:
-    cap = budgets.get("installer_mb_max")
+    cap = budget(budgets, "installer_mb_max")
     try:
-        size_mb = round(Path(args.file).stat().st_size / MB, 3)
+        st = Path(args.file).stat()
     except OSError:
         return {"check": "installer-size", "violations": [f"no installer at {args.file}"]}
-    bad = [] if cap is None or size_mb < cap else [f"installer {size_mb} MB >= {cap} MB"]
+    if not stat.S_ISREG(st.st_mode):
+        return {"check": "installer-size", "violations": [f"{args.file} is not a file"]}
+    size_mb = round(st.st_size / MB, 3)
+    bad = [] if size_mb < cap else [f"installer {size_mb} MB >= {cap} MB"]
     return {"check": "installer-size", "installer_mb": size_mb, "budget_mb": cap, "violations": bad}
 
 
 def _cmd_check_install(args: argparse.Namespace, _budgets: dict) -> dict:
     state: dict = {}
+    # The registry holds absolute paths: a relative --install-dir would match
+    # no entry, so "absent" would pass with the entry still there.
+    install_dir = Path(args.install_dir).absolute()
 
     def check() -> list:
         nonlocal state
-        state = install_state(args.install_dir, args.exe, args.uninstaller, args.shortcut, read_uninstall_entries())
+        state = install_state(install_dir, args.exe, args.uninstaller, args.shortcut, read_uninstall_entries())
         return judge_install(state, args.expect)
 
     bad, waited = wait_until(check, args.timeout)
@@ -305,8 +389,8 @@ def _cmd_check_path(args: argparse.Namespace, _budgets: dict) -> dict:
 
 
 def _cmd_quit(args: argparse.Namespace, budgets: dict) -> dict:
-    budget = float(budgets.get("quit_to_zero_processes_s_max", 5.0))
-    timeout = args.timeout if args.timeout is not None else max(3 * budget, 30.0)
+    quit_budget = budget(budgets, "quit_to_zero_processes_s_max")
+    timeout = args.timeout if args.timeout is not None else max(3 * quit_budget, 30.0)
     ports = inv_mod.parse_ports(args.ports)
     final: dict = {}
 
@@ -338,7 +422,7 @@ def _cmd_quit(args: argparse.Namespace, budgets: dict) -> dict:
         final = snap
         return bad
 
-    summary, bad = quit_and_wait(launch=launch, check=check, budget_s=budget, timeout_s=timeout)
+    summary, bad = quit_and_wait(launch=launch, check=check, budget_s=quit_budget, timeout_s=timeout)
     if "error" in launched:
         bad = [f"could not run {args.exe} --quit ({launched['error']})", *bad]
     return {"check": "quit", **summary, "quit_launch": launched, "inventory": final, "violations": bad}
@@ -352,7 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
     def common(p: argparse.ArgumentParser, timeout: float | None) -> None:
         p.add_argument("--budgets", type=Path, default=soak_mod.BUDGETS_PATH)
         p.add_argument("--out", type=Path, default=None)
-        p.add_argument("--timeout", type=float, default=timeout)
+        p.add_argument("--timeout", type=_timeout_arg, default=timeout)
 
     p = sub.add_parser("wait-ready")
     p.add_argument("--file", type=Path, required=True)
@@ -390,7 +474,12 @@ _COMMANDS = {
 
 def main(argv: list | None = None) -> int:
     """CLI entry: run one assertion; exit 0 pass, 1 fail, 3 usage."""
-    args = build_parser().parse_args(argv)
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as exc:
+        # argparse exits 2 on a bad argument (3 is this tool's usage code)
+        # and 0 for --help.
+        return EXIT_OK if exc.code in {0, None} else EXIT_USAGE
     try:
         budgets = soak_mod.load_budgets(args.budgets)
     except (OSError, ValueError) as exc:

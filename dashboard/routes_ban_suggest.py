@@ -74,9 +74,10 @@ traceback. Raw exception text never reaches the response body.
 
 Caching: responses are cached for _CACHE_TTL_S on a MONOTONIC clock,
 keyed on the order-insensitive id sets plus the RESOLVED queue set. A
-cache hit still echoes the caller's own ally / enemy order and returns
-candidates in the caller's order. No response is written while the
-cache lock is held.
+cache hit still echoes the caller's own ally / enemy / queue order and
+returns candidates in the caller's order. No response is written while
+the cache lock is held. Each request gets one send; a failed send is
+left to the handler's ``_guarded_dispatch``.
 """
 from __future__ import annotations
 
@@ -289,91 +290,91 @@ def _compute(ally: list[int], enemy: list[int], candidates: list[int],
             log.debug("api/ban-suggest: close failed: %s", exc)
 
 
-def _send_json(h, status: int, payload: dict) -> None:
-    h._send(status, json.dumps(payload).encode("utf-8"), "application/json")
-
-
-def _bad_request(h, error: str) -> None:
-    _send_json(h, 400, {"ok": False, "error": error})
-
-
 def _respond(payload: dict, ally: list[int], enemy: list[int],
-             cands: list[int], *, cached: bool, t0: float) -> dict:
+             cands: list[int], queues: tuple[int, ...] | None, *,
+             cached: bool, t0: float) -> dict:
     """Shape a stored payload for THIS request.
 
     The cache key is order-insensitive, so a stored payload carries the
-    first caller's ordering; the echo and the candidate order are
-    rebuilt from the current request. The stored payload is never
-    mutated.
+    first caller's ordering; the ally / enemy / queue echo and the
+    candidate order are rebuilt from the current request. The stored
+    payload is never mutated.
     """
     by_id = {c["champ_id"]: c for c in payload["candidates"]}
     out = dict(payload)
     out["ally"] = list(ally)
     out["enemy"] = list(enemy)
     out["candidates"] = [by_id[c] for c in cands]
+    out["queue_ids"] = list(_resolve_queues(queues))
     out["cached"] = cached
     out["elapsed_ms"] = int((time.perf_counter() - t0) * 1000)
     return out
 
 
+# Returns (ally, enemy, candidates, queues, None), or the 400 text last.
+def _parse_request(path: str) -> tuple[
+        list[int], list[int], list[int], tuple[int, ...] | None, str | None]:
+    qs = parse_qs(urlparse(path).query or "")
+    ally_raw = (qs.get("ally") or [""])[0].strip()
+    enemy_raw = (qs.get("enemy") or [""])[0].strip()
+    cand_raw = (qs.get("candidates") or [""])[0].strip()
+    queue_raw = (qs.get("queue") or [""])[0].strip()
+
+    ally_ids, err = _parse_int_list(ally_raw, 1, 5)
+    if err:
+        return ([], [], [], None, f"ally: {err}")
+    enemy_ids, err = (_parse_ids(enemy_raw, 0, 5, min_value=1)
+                      if enemy_raw else ([], None))
+    if err:
+        return ([], [], [], None, f"enemy: {err}")
+    cand_ids, err = _parse_int_list(cand_raw, 1, 30)
+    if err:
+        return ([], [], [], None, f"candidates: {err}")
+    queue_ids, err = _parse_queues(queue_raw)
+    if err:
+        return ([], [], [], None, f"queue: {err}")
+    return (ally_ids, enemy_ids, cand_ids, queue_ids, None)
+
+
+# Validate, look up or compute: the (status, body) for one request.
+def _answer(path: str, t0: float) -> tuple[int, dict]:
+    ally_ids, enemy_ids, cand_ids, queue_ids, err = _parse_request(path)
+    if err:
+        return (400, {"ok": False, "error": err})
+
+    key = _cache_key(ally_ids, enemy_ids, cand_ids, queue_ids)
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        entry = _CACHE.get(key)
+    if entry and (now - entry[0]) < _CACHE_TTL_S:
+        return (200, _respond(entry[1], ally_ids, enemy_ids, cand_ids,
+                              queue_ids, cached=True, t0=t0))
+
+    try:
+        payload = _compute(ally_ids, enemy_ids, cand_ids, queue_ids)
+    except (sqlite3.Error, OSError) as exc:
+        log.warning("api/ban-suggest compute: %s: %s",
+                    type(exc).__name__, exc)
+        return (503, {"ok": False, "error": "rewind history unavailable"})
+
+    _cache_put(key, now, payload)
+    return (200, _respond(payload, ally_ids, enemy_ids, cand_ids,
+                          queue_ids, cached=False, t0=t0))
+
+
 def _serve_ban_suggest(h) -> None:
     t0 = time.perf_counter()
     try:
-        qs = parse_qs(urlparse(h.path).query or "")
-        ally_raw = (qs.get("ally") or [""])[0].strip()
-        enemy_raw = (qs.get("enemy") or [""])[0].strip()
-        cand_raw = (qs.get("candidates") or [""])[0].strip()
-        queue_raw = (qs.get("queue") or [""])[0].strip()
-
-        ally_ids, err = _parse_int_list(ally_raw, 1, 5)
-        if err:
-            _bad_request(h, f"ally: {err}")
-            return
-        enemy_ids, err = (_parse_ids(enemy_raw, 0, 5, min_value=1)
-                          if enemy_raw else ([], None))
-        if err:
-            _bad_request(h, f"enemy: {err}")
-            return
-        cand_ids, err = _parse_int_list(cand_raw, 1, 30)
-        if err:
-            _bad_request(h, f"candidates: {err}")
-            return
-        queue_ids, err = _parse_queues(queue_raw)
-        if err:
-            _bad_request(h, f"queue: {err}")
-            return
-
-        key = _cache_key(ally_ids, enemy_ids, cand_ids, queue_ids)
-        now = time.monotonic()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-        # The response is written OUTSIDE the lock: a slow client must
-        # not stall every other ban-suggest request.
-        if cached and (now - cached[0]) < _CACHE_TTL_S:
-            _send_json(h, 200, _respond(cached[1], ally_ids, enemy_ids,
-                                        cand_ids, cached=True, t0=t0))
-            return
-
-        try:
-            payload = _compute(ally_ids, enemy_ids, cand_ids, queue_ids)
-        except (sqlite3.Error, OSError) as exc:
-            log.warning("api/ban-suggest compute: %s: %s",
-                        type(exc).__name__, exc)
-            _send_json(h, 503, {"ok": False,
-                                "error": "rewind history unavailable"})
-            return
-
-        _cache_put(key, now, payload)
-        _send_json(h, 200, _respond(payload, ally_ids, enemy_ids, cand_ids,
-                                    cached=False, t0=t0))
+        status, body = _answer(h.path, t0)
     except Exception:  # route boundary: always answer
         log.exception("api/ban-suggest: unexpected failure")
-        try:
-            # Raw exception text stays in the log only.
-            _send_json(h, 500, {"ok": False,
-                                "error": "internal error - see logs"})
-        except OSError as exc:
-            log.debug("api/ban-suggest: 500 send failed: %s", exc)
+        # Raw exception text stays in the log only.
+        status, body = 500, {"ok": False,
+                             "error": "internal error - see logs"}
+    # The one send, outside the try and outside _CACHE_LOCK. A client that
+    # hung up is not a route failure: the error goes to the handler's
+    # _guarded_dispatch, which never writes a second reply over a begun one.
+    h._send(status, json.dumps(body).encode("utf-8"), "application/json")
 
 
 def _reset_caches() -> None:

@@ -1,11 +1,11 @@
 """S144-P-826 - ruff E226 (no whitespace around an arithmetic operator, a preview rule) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select E226`` over every tracked ``.py`` that
-is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 140
+is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 139
 findings in 26 files (re-pinned at the s180 repo landing), and no test named the rule. It is preview-only: the stable rule set reports nothing, so this is the
 only place the sites are watched. Ruff anchors a finding on the operator token itself. Every site is one of five
 operators written with a non-space character directly on both sides: ``*`` (59), ``+`` (30), ``/`` (25), ``//`` (18) and
-``-`` (8), each a binary use (an operand character before it, an operand or opening character after it). Nine of the files
+``-`` (7), each a binary use (an operand character before it, an operand or opening character after it). Nine of the files
 are under tools/ and four under scripts/. No frozen file carries a row.
 
 The sites are counted, not rewritten, on purpose: ``a*b`` and ``a * b`` parse identically, so the rewrite gains no
@@ -55,12 +55,11 @@ _CENSUS = {
     "game_reader/snapshot_normalizer.py": 2,
     "performance_tracker.py": 29,
     "scripts/build_champ_kda.py": 2,
-    "scripts/retrofill_match_metrics.py": 6,
     "scripts/rewind_catchup.py": 2,
     "scripts/rewind_scraper.py": 9,
     "tft/tft_coach_engine.py": 4,
     "tft/tft_live_analysis.py": 16,
-    "tft/tft_state_reader.py": 2,
+    "tft/tft_state_reader.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 1,
     "tools/daemon_slayer_cdragon_spell_extract.py": 1,
     "tools/daemon_slayer_wiki_stats_extract.py": 1,
@@ -72,7 +71,7 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 16,
 }
 
-_OPERATORS = {"*": 59, "+": 30, "/": 25, "//": 18, "-": 8}
+_OPERATORS = {"*": 59, "+": 29, "/": 25, "//": 13, "-": 7}
 _BEFORE = re.compile(r"[\w)\]}\"']")  # an operand ends here: a name, number, closing bracket or quote
 _AFTER = re.compile(r"[\w(\[{\"'\-+~.]")  # an operand starts here (the second -+~ is a unary sign)
 
@@ -144,11 +143,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 140
-    assert len(_CENSUS) == 26
-    assert sum(_OPERATORS.values()) == 140
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 133
+    assert len(_CENSUS) == 25
+    assert sum(_OPERATORS.values()) == 133
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 9
-    assert sum(1 for rel in _CENSUS if rel.startswith("scripts/")) == 4
+    assert sum(1 for rel in _CENSUS if rel.startswith("scripts/")) == 3
     assert max(_CENSUS.values()) == _CENSUS["performance_tracker.py"] == 29
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith(("app/", "ops/rc_"))], "a frozen file carries a row"

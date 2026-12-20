@@ -14,9 +14,9 @@ Three static-text contracts:
 1. SubfloorFontExceptionTests (TYPOGRAPHY) - every hardcoded
    ``font-size: <N>px`` below the --fs-xs 16px floor in any PGR panel CSS
    carries an ``operator-exception`` annotation inside its own rule block.
-   Today only pgr_winprob.css carries one (the inline-SVG chart-axis tick
-   labels, a genuine chart-density exception); the other three panels are
-   fully tokenized. The scan helper is exercised against synthetic BAD/GOOD
+   Today none carries one: all four panels are fully tokenized (the chart-axis
+   tick labels of pgr_winprob.css went to --fs-xs in S144-U-1060). The scan
+   helper is exercised against synthetic BAD/GOOD
    fixtures so the guard provably has teeth.
 
 2. DisplayOnlyHitTargetTests (HIT-TARGETS) - all four panels are
@@ -124,16 +124,13 @@ class SubfloorFontExceptionTests(unittest.TestCase):
                 f"{css_path.name} sub-floor font(s) missing an "
                 f"operator-exception rationale (line, px): {offenders}")
 
-    def test_winprob_axis_label_exception_present(self):
-        # The lone sanctioned sub-floor: the inline-SVG chart-axis tick
-        # labels. Guards against a silent re-introduction of an
-        # un-annotated sub-floor OR the loss of the documented exception.
+    def test_winprob_axis_labels_use_the_floor_token(self):
+        # S144-U-1060: the chart-axis labels are --fs-xs, drawn unscaled, so
+        # the old 11 px exception is gone.
         css = _read(CSS_FILES["pgr_winprob"])
-        self.assertTrue(
-            _subfloor_font_lines(css),
-            "pgr_winprob.css should still carry its annotated chart-axis "
-            "sub-floor label size")
-        self.assertEqual([], _unexcepted_subfloor(css))
+        self.assertEqual([], _subfloor_font_lines(css))
+        self.assertRegex(
+            css, r"\.pwp-ylab,\s*\.pwp-xlab \{[^}]*font-size: var\(--fs-xs")
 
     def test_scan_has_teeth(self):
         """RED-first proof: an un-annotated sub-floor IS flagged, and the

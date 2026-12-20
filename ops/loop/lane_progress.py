@@ -21,13 +21,18 @@ cwd (where `main_tree(cwd)` would answer that unrelated directory).
 The loop controller holds no lane lock, so it has no index; it writes the same
 shape to `progress/loop.json` rather than borrow an index a real lane may hold.
 
-NEVER FAILS A LANE. A progress write that raises is reported through `emit`
-and swallowed: the file is an operator's window onto the run, not part of it.
+NEVER FAILS A LANE. Once built, a LaneProgress does not raise: a progress
+write, a render, or a state / id / ETA the kit refuses is reported through
+`emit` and swallowed. The file is an operator's window onto the run, not part
+of it. A refused row change writes nothing, so the file never claims it.
 Every line reaches `emit` through the kit's `fleet_checklist.emit()` (kit v10,
 MAIN 2026-10-08 0839 step 5), so a sink that cannot encode the U+2610 box
 (print() to a cp1252 file under pythonw) gets "[ ]" and a dead sink is
 swallowed - a print fault never escapes into the fire (`launch_lane` calls
 `start()` before the try that releases its lane on failure).
+
+A failed fire stays "failed", and a finished one "done", whatever is recorded
+after it; only the next start() opens it again.
 
 The three kit modules are CONSUMED, never edited (byte-pinned by
 ops/fleet_kit/MANIFEST.json).
@@ -57,7 +62,12 @@ def _bind_kit(name: str):
     spec = importlib.util.spec_from_file_location(modname, _KIT / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[modname] = mod
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        # Left in place, the next bind would answer this half-built module.
+        sys.modules.pop(modname, None)
+        raise
     return mod
 
 
@@ -112,11 +122,15 @@ class LaneProgress:
         self.cl = fleet_checklist.Checklist(int(session), items, note=note)
         self.emit = emit if emit is not None else (lambda _s: None)
         self._total = len(self.cl.remaining())
+        self._failed = False
 
     def _say(self, text: str):
         """Print to the fire's sink through fleet_checklist.emit() (kit v10,
         MAIN 2026-10-08 0839 step 5): never print() directly, never raise."""
-        return fleet_checklist.emit(text, _LineSink(self.emit))
+        try:
+            return fleet_checklist.emit(text, _LineSink(self.emit))
+        except Exception:  # noqa: BLE001 - emit() lets some sink faults through
+            return None
 
     @classmethod
     def for_lane(cls, index: int, session: int, items, **kw) -> "LaneProgress":
@@ -133,34 +147,59 @@ class LaneProgress:
         etas = [r["eta_s"] for r in self.cl.remaining() if r.get("eta_s") is not None]
         return sum(etas) if etas else None
 
+    def _status(self) -> str:
+        if self._failed:
+            return "failed"
+        return "done" if self.cl.all_done() else "running"
+
     def _write(self, step: str, status: str):
         try:
             return fleet_headless.write_progress(
                 self.root, self.task, self._pct(), step, self._eta(), status,
                 checklist=self.cl.rows())
-        except (OSError, ValueError) as exc:
+        except Exception as exc:  # noqa: BLE001 - progress never fails a fire
             self._say(f"{self.task}: progress write failed: {exc}")
             return None
 
     # ---- the fire ----------------------------------------------------------
     def start(self, step: str = "fire start") -> str:
-        text = self.cl.start()
-        self._say(text)
+        self._failed = False
+        try:
+            text = self.cl.start()
+        except Exception as exc:  # noqa: BLE001 - progress never fails a fire
+            self._say(f"{self.task}: checklist not printed: {exc}")
+            text = ""
+        else:
+            self._say(text)
         self._write(step, "running")
         return text
 
     def set_state(self, id_: str, state, eta_s=None, step: str | None = None):
-        self.cl.set_state(id_, state, eta_s)
-        self._write(step or f"{id_} {state or 'pending'}", "running")
+        if isinstance(state, str):  # the kit refuses a long or multi-line state
+            state = fleet_checklist.clip(state, fleet_checklist.STATE_MAX)
+        try:
+            self.cl.set_state(id_, state, eta_s)
+        except Exception as exc:  # noqa: BLE001 - progress never fails a fire
+            self._say(f"{self.task}: {id_} state not recorded: {exc!r}")
+            return
+        self._write(step or f"{id_} {state or 'pending'}", self._status())
 
     def complete(self, id_: str, step: str | None = None):
-        update = self.cl.complete(id_)
+        update = None
+        try:
+            update = self.cl.complete(id_)
+        except LookupError as exc:
+            self._say(f"{self.task}: {id_} completion not recorded: {exc!r}")
+            return None
+        except Exception as exc:  # noqa: BLE001 - already marked done; only the render failed
+            self._say(f"{self.task}: checklist not printed: {exc}")
         if update:
             self._say(update)
-        done = self.cl.all_done()
-        self._write(step or f"{id_} done", "done" if done else "running")
+        self._write(step or f"{id_} done", self._status())
         return update
 
     def fail(self, reason: str):
+        self._failed = True
+        reason = " ".join(str(reason).split())  # git stderr is multi-line
         self._say(f"{self.task}: failed - {reason}")
-        self._write(f"failed: {reason}", "failed")
+        self._write(f"failed: {reason}", self._status())

@@ -5,7 +5,7 @@ AUDIT 2026-04-28 (proposals 5.4, 5.5, 5.7, 5.8 + 2.1, 2.2):
 
   - record_call(model, input_tokens, output_tokens, cache_read, cache_write):
     daily spend ledger at data/spend/YYYY-MM-DD.json (atomic-written).
-  - allow_call(): hard daily cap from rc_config.json / coach_settings.json.
+  - allow_call(): hard daily cap from ops/rc_config.json.
   - banner_state(): ok / warn (>= 75%) / over (>= 100%) for dashboard.
   - vision_dedupe_get/put(): 2-second TTL cache keyed by frame_ts + prompt
     hash so the same frame doesn't re-pay across two coach loops.
@@ -16,11 +16,14 @@ The tracker is a process-wide singleton (`get_tracker()`); threads are
 serialized by an internal lock. The daily ledger is ALSO written by the
 separate vision server process, so each read-modify-write of it holds a
 cross-process file lock too (`ledger_file_lock`, S144-Q-230). Spend file
-writes use the shared atomic JSON helper from `core.polled_json`.
+writes use the shared atomic JSON helper from `core.polled_json`; reads go
+through `_read_json_file`, which tells a missing file from one that exists
+but cannot be read, so a failed read is never written back as an empty file.
 """
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import math
 import threading
@@ -31,7 +34,7 @@ from typing import Any, Dict, Generator, Optional
 
 import portalocker
 
-from core.polled_json import atomic_write_json, read_json_dict
+from core.polled_json import atomic_write_json
 from core.prom_metrics import Counter, Histogram
 
 _log = logging.getLogger("rc.cost_tracker")
@@ -391,9 +394,136 @@ def _finite_number(raw: object) -> float | None:
         return None
     try:
         value = float(raw)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError: a JSON integer too large for a float.
         return None
     return value if math.isfinite(value) else None
+
+
+# S144-T-3238: a share violation (another process holds or replaces the file)
+# clears within milliseconds on Windows, so only PermissionError is retried.
+_READ_RETRY_DELAYS_S = (0.01, 0.025, 0.05)
+
+
+def _read_json_file(path: Path) -> dict:
+    """Return the JSON object in path, or {} when the file does not exist.
+
+    A read-modify-write must not take an unreadable file for an empty one,
+    because its write would replace the content. So this is used here in place
+    of core.polled_json.read_json_dict, which answers every failure with the
+    default.
+
+    Raises:
+        PermissionError: the file is still locked after the retries (any other
+            OSError from opening it is raised as it comes).
+        ValueError: the file holds anything but a JSON object.
+
+    """
+    raw = b""
+    for delay in (*_READ_RETRY_DELAYS_S, None):
+        try:
+            raw = path.read_bytes()
+            break
+        except FileNotFoundError:
+            return {}
+        except PermissionError:
+            if delay is None:
+                raise
+            time.sleep(delay)
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError) as exc:
+        msg = f"{path.name} is not readable JSON ({type(exc).__name__})"
+        raise ValueError(msg) from exc
+    if isinstance(data, dict):
+        return data
+    msg = f"{path.name} holds a {type(data).__name__}, not an object"
+    raise ValueError(msg)
+
+
+def _read_or_empty(path: Path) -> dict:
+    """Read path for a caller that only reads: any failure is logged, then {}."""
+    try:
+        return _read_json_file(path)
+    except (OSError, ValueError) as exc:
+        _log.warning("cost_tracker: %s unreadable, reading it as empty: %s",
+                     path.name, exc)
+        return {}
+
+
+def _read_or_reset(path: Path) -> dict:
+    """Read path for a read-modify-write that rebuilds a broken file.
+
+    Broken content is logged and reads as {}; an OSError is raised, because
+    the content may be fine and the write that follows would destroy it.
+    """
+    try:
+        return _read_json_file(path)
+    except ValueError as exc:
+        _log.warning("cost_tracker: starting %s afresh: %s", path.name, exc)
+        return {}
+
+
+# S144-T-3237: ledger field -> the by_model field it is the sum of.
+_LEDGER_TOTALS = {
+    "total_usd": "usd", "calls": "calls", "tokens_in": "tokens_in",
+    "tokens_out": "tokens_out", "cache_in": "cache_in",
+    "cache_write": "cache_write",
+}
+
+
+def _is_amount(raw: object) -> bool:
+    """Report whether raw is a usable stored amount: a finite number >= 0."""
+    if not isinstance(raw, (int, float)):
+        return False
+    value = _finite_number(raw)
+    return value is not None and value >= 0
+
+
+def _zero(field: str) -> float:
+    return 0.0 if field == "usd" else 0
+
+
+def _clean_rows(raw: object, fields: tuple[str, ...]) -> dict:
+    """Return the usable rows of a by_model / by_purpose / by_gate section.
+
+    A row that is no object is dropped. Each of `fields` is present in every
+    row returned, and a malformed amount in any field reads as zero.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        key: {**{f: v if _is_amount(v) else _zero(f) for f, v in row.items()},
+              **{f: _zero(f) for f in fields if f not in row}}
+        for key, row in raw.items() if isinstance(row, dict)
+    }
+
+
+def _clean_ledger(raw: dict) -> dict:
+    """Return a day ledger whose every amount can be added to and compared.
+
+    A well-formed ledger comes back as it was, key order included, so a
+    rewrite changes only what the call adds. A malformed or absent
+    total is rebuilt from the by_model rows, so the daily cap keeps the spend
+    that is still on record instead of restarting at zero.
+    """
+    out = {**raw, **{k: v for k, v in _empty_ledger().items() if k not in raw}}
+    out["by_model"] = _clean_rows(
+        raw.get("by_model"), tuple(_LEDGER_TOTALS.values()))
+    out["by_purpose"] = _clean_rows(raw.get("by_purpose"), ("calls", "usd"))
+    for field, source in _LEDGER_TOTALS.items():
+        if not _is_amount(raw.get(field)):
+            total = sum(row[source] for row in out["by_model"].values())
+            out[field] = round(total, 6)
+    return out
+
+
+def _clean_matches(raw: object) -> list:
+    """Return the usable per-match records of recent_matches.json."""
+    if not isinstance(raw, list):
+        return []
+    return [{**m, "by_gate": _clean_rows(m.get("by_gate"), ("usd", "tokens"))}
+            for m in raw if isinstance(m, dict)]
 
 
 # S144-P-1260: an int raised TypeError out of every kill-switch read (the
@@ -413,7 +543,7 @@ def _read_config() -> dict:
     """Read each config key from its owner file only (S144-P-1238)."""
     merged: dict = {}
     for p, keys in ((_RC_CFG, _RC_CFG_KEYS), (_COACH_CFG, _COACH_CFG_KEYS)):
-        data = read_json_dict(p, default={})
+        data = _read_or_empty(p)
         merged.update((k, data[k]) for k in keys if k in data)
     return merged
 
@@ -499,33 +629,38 @@ class CostTracker:
             path = self._spend_path(day)
             # S144-Q-230: the vision server process writes this ledger too.
             with ledger_file_lock(self._spend_dir):
-                cur = read_json_dict(path, default=_empty_ledger())
-                if cur.get("date") != day:
-                    cur = _empty_ledger()
-                    cur["date"] = day
-                cur["total_usd"]   = round(cur.get("total_usd", 0.0) + total_usd, 6)
-                cur["calls"]       = cur.get("calls", 0) + 1
-                cur["tokens_in"]   = cur.get("tokens_in", 0) + input_tokens
-                cur["tokens_out"]  = cur.get("tokens_out", 0) + output_tokens
-                cur["cache_in"]    = cur.get("cache_in", 0) + cache_read
-                cur["cache_write"] = cur.get("cache_write", 0) + cache_write
-                mb = cur.setdefault("by_model", {}).setdefault(model, {
+                try:
+                    raw = _read_or_reset(path)
+                except OSError as exc:
+                    # S144-T-3238: losing one call beats replacing the day.
+                    _log.warning("cost_tracker: %s cannot be read, this call "
+                                 "is not booked: %s", path.name, exc)
+                    return {"usd": round(total_usd, 6), "total_usd": 0.0}
+                cur = _clean_ledger(raw if raw.get("date") == day else {})
+                cur["date"] = day
+                cur["total_usd"]   = round(cur["total_usd"] + total_usd, 6)
+                cur["calls"]       += 1
+                cur["tokens_in"]   += input_tokens
+                cur["tokens_out"]  += output_tokens
+                cur["cache_in"]    += cache_read
+                cur["cache_write"] += cache_write
+                mb = cur["by_model"].setdefault(model, {
                     "calls": 0, "usd": 0.0,
                     "tokens_in": 0, "tokens_out": 0,
                     "cache_in": 0, "cache_write": 0,
                 })
                 mb["calls"]       += 1
-                mb["usd"]         = round(mb.get("usd", 0.0) + total_usd, 6)
+                mb["usd"]         = round(mb["usd"] + total_usd, 6)
                 mb["tokens_in"]   += input_tokens
                 mb["tokens_out"]  += output_tokens
                 mb["cache_in"]    += cache_read
                 mb["cache_write"] += cache_write
                 if purpose:
-                    pb = cur.setdefault("by_purpose", {}).setdefault(purpose, {
+                    pb = cur["by_purpose"].setdefault(purpose, {
                         "calls": 0, "usd": 0.0,
                     })
                     pb["calls"] += 1
-                    pb["usd"]    = round(pb.get("usd", 0.0) + total_usd, 6)
+                    pb["usd"]    = round(pb["usd"] + total_usd, 6)
                     pb["tokens"] = (pb.get("tokens", 0) + input_tokens
                                     + output_tokens + cache_read + cache_write)
                 atomic_write_json(path, cur)
@@ -535,7 +670,7 @@ class CostTracker:
         path = self._spend_path()
         if path is None:
             return _empty_ledger()
-        return read_json_dict(path, default=_empty_ledger())
+        return _clean_ledger(_read_or_empty(path))
 
     # --- Spend cap (5.4) --------------------------------------------------
 
@@ -634,17 +769,22 @@ class CostTracker:
     def set_coach_disabled(self, mode: str, disabled: bool) -> list:
         """Persist a mode-toggle into coach_settings.json. Returns the new
         full list. Caller must read coach_disabled() afterwards (the
-        config-provider re-reads from disk on each call)."""
-        cfg = read_json_dict(_COACH_CFG, default={})
-        cur = _disabled_list(cfg.get(CFG_COACH_DISABLED_MODES))
-        cur_lower = [str(m).lower() for m in cur]
+        config-provider re-reads from disk on each call).
+
+        S144-T-3240: raises OSError / ValueError and writes nothing when the
+        file exists but cannot be read, because the write would drop every
+        other setting in it."""
         m = str(mode).lower()
-        if disabled and m not in cur_lower:
-            cur.append(m)
-        elif not disabled and m in cur_lower:
-            cur = [x for x in cur if str(x).lower() != m]
-        cfg[CFG_COACH_DISABLED_MODES] = cur
-        atomic_write_json(_COACH_CFG, cfg)
+        with self._lock:
+            cfg = _read_json_file(_COACH_CFG)
+            cur = _disabled_list(cfg.get(CFG_COACH_DISABLED_MODES))
+            cur_lower = [str(x).lower() for x in cur]
+            if disabled and m not in cur_lower:
+                cur.append(m)
+            elif not disabled and m in cur_lower:
+                cur = [x for x in cur if str(x).lower() != m]
+            cfg[CFG_COACH_DISABLED_MODES] = cur
+            atomic_write_json(_COACH_CFG, cfg)
         return cur
 
     # --- API spend gates + per-match cost ---------------------------------
@@ -670,47 +810,53 @@ class CostTracker:
             # S144-Q-230: the file lock makes the ledger read and the two
             # sidecar writes one step against the vision server's writes.
             with self._lock, ledger_file_lock(self._spend_dir):
-                now_bp = self.daily_spend().get("by_purpose", {}) or {}
-                open_bp = (read_json_dict(_open_path, default={})
-                           .get("by_purpose", {}) or {})
+                day = _ledger_day()
+                if day is None:
+                    return
+                # All three reads come before any write, and an OSError from
+                # one of them leaves the segment open for the next boundary.
+                now_bp = _clean_ledger(
+                    _read_or_reset(self._spend_path(day)))["by_purpose"]
+                opened = _read_or_reset(_open_path)
+                matches = _clean_matches(
+                    _read_or_reset(_recent_path).get("matches"))
+                # S144-T-3239: the ledger restarts at midnight, so a snapshot
+                # of another day is no baseline. One without a date (written
+                # before the stamp existed) is taken as today's.
+                if opened.get("date", day) != day:
+                    opened = {}
+                open_bp = _clean_rows(
+                    opened.get("by_purpose"), ("usd", "tokens"))
                 by_gate: dict = {}
                 for purpose, cur in now_bp.items():
                     gate = _purpose_to_gate(purpose)
-                    if gate is None or not isinstance(cur, dict):
+                    if gate is None:
                         continue
-                    prev = open_bp.get(purpose) or {}
-                    prev = prev if isinstance(prev, dict) else {}
-                    d_usd = float(cur.get("usd", 0.0)) - float(prev.get("usd", 0.0))
-                    d_tok = int(cur.get("tokens", 0)) - int(prev.get("tokens", 0))
-                    if d_usd < 0 or d_tok < 0:   # daily ledger rolled (midnight)
-                        d_usd = float(cur.get("usd", 0.0))
+                    prev = open_bp.get(purpose, {"usd": 0.0, "tokens": 0})
+                    d_usd = cur["usd"] - prev["usd"]
+                    d_tok = int(cur.get("tokens", 0)) - int(prev["tokens"])
+                    if d_usd < 0 or d_tok < 0:   # undated snapshot, ledger rolled
+                        d_usd = cur["usd"]
                         d_tok = int(cur.get("tokens", 0))
                     g = by_gate.setdefault(gate, {"usd": 0.0, "tokens": 0})
                     g["usd"] = round(g["usd"] + d_usd, 6)
                     g["tokens"] += d_tok
-                rec = read_json_dict(_recent_path, default={})
-                matches = rec.get("matches") or []
                 matches.append({"ts": time.time(), "by_gate": by_gate})
                 matches = matches[-_RECENT_MATCHES_KEEP:]          # prune
                 atomic_write_json(_recent_path, {"matches": matches})
-                atomic_write_json(_open_path,
-                                  {"by_purpose": now_bp, "ts": time.time()})
-        # Narrowed 2026-07-19; re-checked lane 8 cycle 24. Enumerated raise
-        # surface of the block above:
-        #   core.polled_json.read_json_dict / daily_spend swallows
-        #     OSError + JSONDecodeError, since cycle 24 UnicodeDecodeError
-        #     too - a non-UTF-8 ledger now yields the default instead of
-        #     raising - and since cycle 223 any ValueError or RecursionError
-        #     from the decoder (JSONDecodeError is a ValueError). ValueError
-        #     stays in the handler below on its own merits (the float()/int()
-        #     coercions), not for this;
-        #   float()/int() over ledger values -> ValueError / TypeError;
-        #   matches.append(...) -> AttributeError when a corrupt file stored a
-        #     non-list under "matches";
+                atomic_write_json(_open_path, {
+                    "date": day, "by_purpose": now_bp, "ts": time.time()})
+        # Narrowed 2026-07-19; re-checked by S144-T-3237 / 3238. Raise surface
+        # of the block above:
+        #   _read_or_reset -> OSError for a file that exists but cannot be
+        #     read. It absorbs broken content itself: UnicodeDecodeError and
+        #     JSONDecodeError are ValueErrors, and RecursionError becomes one.
+        #   _clean_ledger / _clean_rows / _clean_matches drop or zero every
+        #     malformed value, so the arithmetic has only numbers to work on.
         #   core.polled_json.atomic_write_json -> OSError from
         #     mkdir/write_bytes/os.replace, TypeError/ValueError from json.dumps.
-        #   now_bp.items() / matches.append -> AttributeError when a corrupt
-        #     ledger stored a list where a dict/list was expected.
+        # TypeError, ValueError and AttributeError stay as a backstop: this
+        # runs inside the match-save path, which telemetry must not break.
         # ledger_file_lock catches every acquire and release failure (it
         # fails open, S144-Q-230), so it adds no raise type here.
         # _purpose_to_gate is pure str/dict work over the GATE_META literal
@@ -719,7 +865,7 @@ class CostTracker:
         # has already completed before this instance method is enterable, so
         # that path is not reachable here.
         # COUPLING: this narrowing depends on the current internals of
-        # core/polled_json.read_json_dict / atomic_write_json. If either grows a
+        # _read_or_reset and core.polled_json.atomic_write_json. If either grows a
         # new raise type, widen this handler with it.
         except (OSError, TypeError, ValueError, AttributeError) as exc:
             _log.debug("note_match_boundary: %s", exc)
@@ -727,17 +873,16 @@ class CostTracker:
     def recent_match_avg(self) -> dict:
         """Per-gate cost averaged over the last N full matches. Returns
         {gate: {usd, tokens, n}} for EVERY gate (zeros when no data)."""
-        rec = read_json_dict(self._spend_dir / "recent_matches.json", default={})
-        matches = rec.get("matches") or []
+        rec = _read_or_empty(self._spend_dir / "recent_matches.json")
+        matches = _clean_matches(rec.get("matches"))
         out = {g: {"usd": 0.0, "tokens": 0, "n": 0} for g in GATES}
         if not matches:
             return out
         n = len(matches)
         for g in GATES:
-            usd = sum(float((m.get("by_gate", {}).get(g) or {}).get("usd", 0.0))
-                      for m in matches)
-            tok = sum(int((m.get("by_gate", {}).get(g) or {}).get("tokens", 0))
-                      for m in matches)
+            rows = [m["by_gate"][g] for m in matches if g in m["by_gate"]]
+            usd = sum(row["usd"] for row in rows)
+            tok = sum(row["tokens"] for row in rows)
             out[g] = {"usd": round(usd / n, 6), "tokens": int(tok / n), "n": n}
         return out
 

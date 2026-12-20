@@ -20,6 +20,7 @@ stops mapping a real coupling reds here rather than in a nightly.
 """
 from __future__ import annotations
 
+import functools
 import importlib.util
 import subprocess
 import sys
@@ -42,6 +43,10 @@ def _load_selector():
 
 
 sel = _load_selector()
+# A dozen live cases resolve the same checkout; the answer depends only on the
+# arguments, so each module is parsed once per session, not once per case.
+sel.disk_walks = functools.lru_cache(maxsize=None)(sel.disk_walks)
+sel.disk_reader = functools.lru_cache(maxsize=None)(sel.disk_reader)
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +346,222 @@ def test_index_walker_detection(source, expected):
     assert (sel.index_walker_reason(source) is not None) is expected, source
 
 
+# ---- RM-2084: guards that walk the tree on disk -----------------------------
+# The index-walker rule reads an import or an argv literal, so a guard doing
+# `TESTS_DIR.rglob("*.py")` was never selected: the u5 timing guard went red on
+# a push whose slice was green. A disk walk is matched to the directory and the
+# pattern it covers, so a push selects only the walks that can see its paths.
+
+_HERE = "from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\n"
+
+
+def _sees(source, changed, rel="tests/test_w.py", tracked=()):
+    walks = sel.disk_walks(source, rel, frozenset(tracked))
+    return any(sel.walk_covers(walk, changed) for walk in walks)
+
+
+@pytest.mark.parametrize(("source", "seen", "unseen"), [
+    ("from pathlib import Path\nD = Path(__file__).resolve().parent\nD.rglob('*.py')\n",
+     "tests/sub/test_n.py", "core/n.py"),
+    (_HERE + "ROOT.rglob('*.py')\n", "core/n.py", "web/n.css"),
+    ("from pathlib import Path\ndef test_a():\n    Path(__file__).parent.glob('*.py')\n", "tests/n.py", "core/n.py"),
+    (_HERE + "(ROOT / 'core').glob('*.py')\n", "core/n.py", "core/sub/n.py"),
+    (_HERE + "ROOT.glob('core/**/*.py')\n", "core/sub/n.py", "tools/n.py"),
+    (_HERE + "ROOT.joinpath('core', 'x').iterdir()\n", "core/x/n.py", "core/n.py"),
+    (_HERE + "(ROOT / 'tests' / '..' / 'core').rglob('*')\n", "core/n.py", "tests/n.py"),
+    ("import os\nR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+     "for d, _, f in os.walk(os.path.join(R, 'core')):\n    pass\n", "core/a/n.py", "tools/n.py"),
+    (_HERE + "import glob\nglob.glob(str(ROOT / 'core' / '*.py'))\n", "core/n.py", "core/n.txt"),
+    ("import os\nos.listdir('core')\n", "core/n.py", "tools/n.py"),
+    ("from pathlib import Path\nPath('core').rglob('*.py')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "for d in ('core', 'ops'):\n    (ROOT / d).rglob('*.py')\n", "ops/n.py", "tools/n.py"),
+    (_HERE + "DIRS = ['core'] + ['ops']\nx = [p for d in DIRS for p in (ROOT / d).rglob('*.py')]\n",
+     "ops/n.py", "tools/n.py"),
+    (_HERE + "for d, g in (('core', '*.py'), ('web', '*.js')):\n    (ROOT / d).rglob(g)\n",
+     "web/a/n.js", "tools/n.py"),
+    (_HERE + "D = {'core': '*.py'}\nfor d, g in D.items():\n    (ROOT / d).glob(g)\n",
+     "core/n.py", "tools/n.py"),
+    (_HERE + "def scan(base):\n    return list(base.rglob('*.py'))\n"
+     "def test_a():\n    scan(ROOT / 'core')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "def scan(*, base):\n    return list(base.rglob('*.py'))\n"
+     "def test_a():\n    scan(base=ROOT / 'core')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "def scan(base=ROOT / 'core'):\n    return list(base.rglob('*.py'))\n",
+     "core/n.py", "tools/n.py"),
+    (_HERE + "def home():\n    return ROOT / 'core'\nhome().rglob('*.py')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "class T:\n    D = ROOT / 'core'\n    def test_a(self):\n        self.D.rglob('*.py')\n",
+     "core/n.py", "tools/n.py"),
+    (_HERE + "for d in (ROOT / 'core').iterdir():\n    d.rglob('*.py')\n", "core/a/n.py", "tools/n.py"),
+    ("from tests._repo_walk import REPO_ROOT\n(REPO_ROOT / 'web').rglob('*.js')\n", "web/n.js", "core/n.js"),
+    (_HERE + "D = ROOT / 'core' if ROOT else ROOT / 'ops'\nD.rglob('*.py')\n", "ops/n.py", "tools/n.py"),
+    (_HERE + "for d, label in (('core', 'ops'),):\n    (ROOT / d).rglob('*')\n", "core/n.py", "ops/n.py"),
+    (_HERE + "for d in sorted((ROOT / 'core').glob('*')):\n    d.rglob('*.py')\n", "core/a/n.py", "tools/n.py"),
+    (_HERE + "(ROOT / 'core').glob('*')\n", "core/n.py", "core/sub/n.py"),
+    (_HERE + "(ROOT / 'core').glob('*/n.py')\n", "core/sub/n.py", "core/n.py"),
+    (_HERE + "A = ('core',)\nfor d in [*A, 'ops']:\n    (ROOT / d).rglob('*')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "for d in [ROOT / x for x in ('core',)]:\n    d.rglob('*')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "for d in sorted(('core', 'ops')):\n    (ROOT / d).rglob('*')\n", "ops/n.py", "tools/n.py"),
+    (_HERE + "D = None or ROOT / 'core'\nD.rglob('*')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "D: Path = ROOT / 'core'\nD.rglob('*')\n", "core/n.py", "tools/n.py"),
+    (_HERE + "def scan(*, base=ROOT / 'core'):\n    return list(base.rglob('*'))\n", "core/n.py", "tools/n.py"),
+    ("from pathlib import Path\n(Path.cwd() / 'core').rglob('*')\n", "core/n.py", "tools/n.py"),
+    # A part or a pattern the source does not spell is read wide.
+    (_HERE + "import os\n(ROOT / 'data' / os.environ['P']).glob('*.json')\n", "data/16/n.json", "core/n.json"),
+    (_HERE + "import os\n(ROOT / 'core').glob(os.environ['P'])\n", "core/n.py", "tools/n.py"),
+])
+def test_a_disk_walk_sees_the_paths_it_covers_and_no_others(source, seen, unseen):
+    assert _sees(source, seen), source
+    assert not _sees(source, unseen), source
+
+
+def test_a_walk_from_an_imported_module_resolves_through_the_index():
+    source = ("from pathlib import Path\nfrom agents.ds import dps as m\nimport agents.ds as pkg\n"
+              "Path(m.__file__).resolve().parent.glob('*.py')\n")
+    tracked = ("agents/ds/__init__.py", "agents/ds/dps.py")
+    assert _sees(source, "agents/ds/n.py", tracked=tracked)
+    assert not _sees(source, "agents/n.py", tracked=tracked)
+    assert not _sees(source, "agents/ds/n.py"), "an untracked module has no known directory"
+    package = source.replace("m.__file__", "pkg.__file__")
+    assert _sees(package, "agents/ds/n.py", tracked=tracked)
+    assert not _sees(package, "agents/n.py", tracked=tracked)
+
+
+@pytest.mark.parametrize("source", [
+    "def test_a(tmp_path):\n    assert not list(tmp_path.rglob('*'))\n",
+    "import ast\nfor n in ast.walk(ast.parse('x')):\n    pass\n",
+    "import tempfile\nfrom pathlib import Path\nPath(tempfile.mkdtemp()).rglob('*')\n",
+    # `root` is the module's repo root, but the walk's own `root` is a tmp dir.
+    _HERE + "root = ROOT\ndef test_a(tmp_path):\n    root = tmp_path / 'r'\n    root.rglob('*')\n",
+    _HERE + "def test_a(ROOT):\n    ROOT.rglob('*')\n",
+    '"""Prose: ROOT.rglob(\'*.py\') over the tree."""\n',
+    "import os\nos.walk('/etc')\nos.walk('C:/x')\n",
+    "x = x.parent\nx.rglob('*')\n",
+    "x = sorted(x)\nfor p in x:\n    p.rglob('*')\n",
+    "import os, tree\ntree.walk('core')\nassert os.walk\n",
+    "import os\ndef walk(node):\n    return os.walk\nwalk('core')\n",
+    _HERE + "(ROOT / '..' / 'elsewhere').rglob('*')\n",
+    "for a in b:\n    for b in a:\n        b.rglob('*')\n",
+    "from pathlib import Path\nT = T\nfor d, g in T.items():\n    Path(d).rglob(g)\n",
+    # A key of a table is not the table.
+    "from pathlib import Path\nfor T in {'core': '*'}:\n    for d, g in T.items():\n        Path(d).rglob(g)\n",
+    "def broken(:\n    ROOT.rglob('*')\n",
+])
+def test_a_walk_outside_the_repo_is_not_a_disk_walk(source):
+    assert sel.disk_walks(source, "tests/test_w.py", frozenset()) == frozenset()
+
+
+# ---- S144-Q-533: a walk root another module defines -------------------------
+# `from agents.ds.tests.test_a import _DS_DIR` then `_DS_DIR.glob("*.json")` was
+# read as a scratch directory: the resolver stopped at the import.
+
+_LIB = {
+    "core/__init__.py": "from core.roots import CORE\n",
+    "core/roots.py": ("from pathlib import Path\nfrom .leaf import DATA as DATA2, NAMES\nfrom . import leaf\n"
+                      "CORE = Path(__file__).resolve().parent\nDIRS = (CORE / 'a', CORE / 'b')\n"
+                      "TABLE = {'a': '*.py'}\nDATA = leaf.DATA\ndef home():\n    return CORE / 'a'\nHOME = home()\n"
+                      "def local():\n    HIDDEN = CORE\n    return HIDDEN\n"
+                      "for EACH in DIRS:\n    pass\n"),
+    "core/leaf.py": ("from pathlib import Path\nDATA = Path(__file__).parent.parent / 'data'\nNAMES = ['a']\n"
+                     "import os\nWALKED = os.walk('data')\n"),
+    "core/loop_a.py": "from core.loop_b import X\nY = X\n",
+    "core/loop_b.py": "from core.loop_a import Y\nX = Y\n",
+    "core/broken.py": "def broken(:\n",
+    "core/gone.py": None,
+}
+
+
+def _sees_lib(source, changed, lib=_LIB, rel="tests/test_w.py"):
+    walks = sel.disk_walks(source, rel, frozenset(lib), lib.get)
+    return any(sel.walk_covers(walk, changed) for walk in walks)
+
+
+@pytest.mark.parametrize(("source", "seen", "unseen"), [
+    ("from core.roots import CORE\nCORE.glob('*.py')\n", "core/n.py", "tests/n.py"),
+    ("from core.roots import CORE as C\nC.glob('*.py')\n", "core/n.py", "tests/n.py"),
+    ("from core import roots\nroots.CORE.glob('*.py')\n", "core/n.py", "tests/n.py"),
+    ("import core.roots as r\nr.CORE.glob('*.py')\n", "core/n.py", "tests/n.py"),
+    ("import core.roots\ncore.roots.CORE.glob('*.py')\n", "core/n.py", "tests/n.py"),
+    ("from core.roots import CORE\nP = CORE.parent / 'ops'\nP.glob('*.py')\n", "ops/n.py", "core/n.py"),
+    # A package that only passes the name on.
+    ("from core import CORE\nCORE.glob('*.py')\n", "core/n.py", "tests/n.py"),
+    # A relative import, of a name and of a module, inside the defining module.
+    ("from core.roots import DATA2\nDATA2.glob('*.py')\n", "data/n.py", "core/n.py"),
+    ("from core.roots import DATA\nDATA.glob('*.py')\n", "data/n.py", "core/n.py"),
+    # `__file__` and a function name are the defining module's, not the importer's.
+    ("from core.roots import HOME\ndef home():\n    return 'ops'\nHOME.glob('*.py')\n", "core/a/n.py", "ops/n.py"),
+    # Elements of an imported sequence, table or loop target.
+    ("from core.roots import DIRS\nfor d in DIRS:\n    d.glob('*.py')\n", "core/b/n.py", "core/n.py"),
+    ("from core import roots\nfor d in roots.DIRS:\n    d.glob('*.py')\n", "core/b/n.py", "core/n.py"),
+    ("from core.roots import CORE, TABLE\nfor d, g in TABLE.items():\n    (CORE / d).glob(g)\n",
+     "core/a/n.py", "core/n.py"),
+    ("from core import roots as r\nfor d, g in r.TABLE.items():\n    (r.CORE / d).glob(g)\n",
+     "core/a/n.py", "core/a/n.js"),
+    ("from core.roots import CORE, NAMES\nfor d in NAMES:\n    (CORE / d).glob('*')\n", "core/a/n.py", "core/b/n.py"),
+    ("from core.roots import EACH\nEACH.glob('*')\n", "core/a/n.py", "core/n.py"),
+    # A `walk` the importer defines says nothing about the defining module's os.walk.
+    ("from pathlib import Path\nfrom core.leaf import WALKED\ndef walk(x):\n    return x\n"
+     "for d in WALKED:\n    Path(d).glob('*')\n", "data/n.py", "core/n.py"),
+    # A module handed to a helper under its own name is still that module.
+    ("from core import roots\ndef scan(roots):\n    roots.CORE.glob('*.py')\nscan(roots)\n", "core/n.py", "tests/n.py"),
+])
+def test_a_walk_root_another_module_defines_is_resolved_there(source, seen, unseen):
+    assert _sees_lib(source, seen), source
+    assert not _sees_lib(source, unseen), source
+
+
+def test_a_relative_import_in_a_test_module_resolves_from_its_own_package():
+    lib = {"tests/sub/__init__.py": "", "tests/sub/roots.py": _LIB["core/roots.py"], "tests/up.py": _LIB["core/leaf.py"],
+           "up.py": "DATA = 'ops'\n"}
+    near = "from .roots import CORE\nCORE.glob('*.py')\n"
+    assert _sees_lib(near, "tests/sub/n.py", lib, "tests/sub/test_w.py")
+    assert not _sees_lib(near, "tests/n.py", lib, "tests/sub/test_w.py")
+    above = "from ..up import DATA\nDATA.glob('*.py')\n"
+    assert _sees_lib(above, "data/n.py", lib, "tests/sub/test_w.py")
+    assert not _sees_lib(above, "ops/n.py", lib, "tests/sub/test_w.py")
+
+
+@pytest.mark.parametrize("source", [
+    "from core.loop_a import Y\nY.rglob('*')\n",
+    "from core.broken import X\nX.rglob('*')\n",
+    "from core.gone import X\nX.rglob('*')\n",
+    "from core.roots import ABSENT\nABSENT.rglob('*')\n",
+    "from core.roots import HIDDEN\nHIDDEN.rglob('*')\n",
+    "from elsewhere import CORE\nCORE.rglob('*')\n",
+    # The walk's own parameter hides the imported name.
+    "from core.roots import CORE\ndef test_a(CORE):\n    CORE.rglob('*')\n",
+    "from core import roots\ndef test_a(roots):\n    roots.CORE.rglob('*')\n",
+    "import core.roots\ndef test_a(core):\n    core.roots.CORE.rglob('*')\n",
+])
+def test_an_imported_name_nothing_ties_to_the_repo_is_not_a_walk_root(source):
+    assert sel.disk_walks(source, "tests/test_w.py", frozenset(_LIB), _LIB.get) == frozenset()
+
+
+def test_a_push_selects_a_walker_whose_root_is_imported():
+    texts = dict(_TEXTS, **{
+        "core/zz_roots.py": _LIB["core/leaf.py"],
+        "tests/test_walks_imported.py": "from core.zz_roots import DATA\nDATA.glob('*.json')\n",
+    })
+    new = "data/zz_new.json"
+    out = sel.select_impacted([new], [*texts, new], texts.get)
+    assert "walks data on disk (*.json)" in out.reasons.get("tests/test_walks_imported.py", []), out.reasons
+
+
+def test_a_push_selects_the_disk_walkers_that_see_it():
+    texts = dict(_TEXTS, **{
+        "tests/test_walks_tests.py": _HERE + "(ROOT / 'tests').rglob('*.py')\n",
+        "tests/test_walks_core.py": _HERE + "(ROOT / 'core').rglob('*.py')\n",
+        "tests/test_walks_widget.py": _HERE + "(ROOT / 'lane-widget').rglob('*.css')\n",
+    })
+
+    def picked(new):
+        out = sel.select_impacted([new], [*texts, new], texts.get)
+        return {m for m, why in out.reasons.items() if any("on disk" in w for w in why)}
+
+    assert picked("tests/zz_new_helper.py") == {"tests/test_walks_tests.py"}
+    assert picked("core/zz_new.py") == {"tests/test_walks_core.py"}
+    assert picked("lane-widget/zz.css") == {"tests/test_walks_widget.py"}
+    assert picked("tools/zz_new.py") == set()
+
+
 # ---- git plumbing and the CLI ---------------------------------------------
 
 def _git(root, *args):
@@ -463,6 +684,37 @@ def test_live_07dbdc589_diff_selects_both_rm734_guards():
                   "tests/test_no_console_flash_scheduled_tools.py"):
         assert guard in out.modules, (guard, len(out.modules))
         assert any("walks the git index" in r for r in out.reasons[guard]), out.reasons[guard]
+
+
+def test_live_new_test_file_selects_the_disk_walking_guards():
+    """RM-2084 on the real index: `683aafe11` reached origin with the u5 guard
+    red because no slice selected it. One guard per walk shape is listed."""
+    new = "tests/test_zz_rm2084_new_probe.py"
+    out = sel.select_impacted([new], [*sel.git_tracked(_REPO), new], sel.disk_reader(_REPO))
+    assert out.mode == sel.MODE_SLICE, out.detail
+    for guard in ("tests/test_timing_bounds_use_budget_u5.py",
+                  "tests/test_asyncio_isolation_guard.py",
+                  "tests/test_ci_checkout_history_depth.py",
+                  "tests/test_no_environ_in_assert_operands.py",
+                  "tests/test_ds_live_route_gate.py",
+                  "agents/daemon_slayer/tests/test_no_cwd_relative_paths.py"):
+        assert any("on disk" in r for r in out.reasons.get(guard, [])), (guard, out.reasons.get(guard))
+
+
+@pytest.mark.parametrize(("new", "guard"), [
+    ("data/meta_build/ddragon/99.1.1", "agents/daemon_slayer/tests/test_summoners_live_text_s144d405.py"),
+    ("data/meta_build/ddragon/99.1.1", "agents/daemon_slayer/tests/test_enemy_runes_grievous_wounds_s144d403.py"),
+    ("agents/daemon_slayer/zz_registry_notes.json",
+     "agents/daemon_slayer/tests/test_registry_notes_quote_combo_labels_s144d453.py"),
+    ("tests/guard_data/zz_new.txt", "tests/test_guard_data_split_rc2.py"),
+    ("agents/daemon_slayer/zz_new.py", "tests/test_docs_ds_module_coverage_s144d71.py"),
+    ("data/daemon_slayer/zz_new.json", "tests/test_silent_except_arena_augment_cache.py"),
+])
+def test_live_walk_rooted_in_an_imported_constant_is_seen(new, guard):
+    """S144-Q-533 on the real index: the six sites RM-2084's verifier named."""
+    read = sel.disk_reader(_REPO)
+    walks = sel.disk_walks(read(guard), guard, frozenset(sel.git_tracked(_REPO)), read)
+    assert any(sel.walk_covers(walk, new) for walk in walks), sorted(walks)
 
 
 def test_live_ci_workflow_edit_runs_the_whole_tree():

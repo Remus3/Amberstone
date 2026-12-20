@@ -19,9 +19,9 @@ Resolves "Conditional-CC consumer parity" (04_GAPS_AND_ROADMAP.md
 section 3): the helper is documented as intentionally raw and the
 divergence is now machine-guarded.
 
-Fixtures at the active patch (coexists=True entries): Hecarim R, Maokai
-R, Vayne E. All three have the same-slot unconditional value winning the
-MAX comparison, so all three are clean divergence cases. Brand is the
+The walks below take every champion in the registry. On every row with
+coexists=True the same-slot unconditional value wins the MAX comparison, so
+each one is a clean divergence case. Brand is the
 non-coexisting control where the two AGREE (SR tenacity 1.0).
 """
 
@@ -31,10 +31,16 @@ import pathlib
 import unittest
 
 from agents.daemon_slayer.cc_conditional import (
+    _PER_SPELL_CC_CONDITIONAL,
+    _PER_SPELL_CC_CONDITIONAL_FORMS,
     get_conditional_entries,
     get_total_conditional_cc_seconds,
 )
 from agents.daemon_slayer.cc_pressure import compute_cc_pressure
+
+
+def _registry_champions() -> list[str]:
+    return sorted({*_PER_SPELL_CC_CONDITIONAL, *_PER_SPELL_CC_CONDITIONAL_FORMS})
 
 
 class CoexistingSlotDivergenceTests(unittest.TestCase):
@@ -93,8 +99,9 @@ class HelperIsRawAcrossRegistryTests(unittest.TestCase):
     """
 
     def test_helper_is_upper_bound_on_consumer_conditional_bucket(self) -> None:
-        # Walk the coexists=True champions plus the controls.
-        for champ in ("Maokai", "Hecarim", "Vayne", "Brand", "Warwick"):
+        champions = _registry_champions()
+        self.assertGreater(len(champions), 40)
+        for champ in champions:
             with self.subTest(champ=champ):
                 helper = get_total_conditional_cc_seconds(
                     champ, apply_probability=True
@@ -107,7 +114,16 @@ class HelperIsRawAcrossRegistryTests(unittest.TestCase):
                 )
 
     def test_coexisting_champions_strictly_diverge(self) -> None:
-        for champ in ("Maokai", "Hecarim", "Vayne"):
+        coexisting = [
+            champ
+            for champ in _registry_champions()
+            if any(
+                e.coexists_with_unconditional
+                for e in get_conditional_entries(champ)
+            )
+        ]
+        self.assertLessEqual({"Ashe", "Hecarim", "Maokai", "Vayne"}, set(coexisting))
+        for champ in coexisting:
             with self.subTest(champ=champ):
                 helper = get_total_conditional_cc_seconds(
                     champ, apply_probability=True

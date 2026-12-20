@@ -38,7 +38,8 @@ Output schema (v2):
 Patterns (8; all computable from existing schema, no derived data layer):
   - caught_4plus:     died with >=4 enemies involved (assists>=3); severe positioning
   - small_skirmish:   died with 1-2 assists; 2v1/3v2 trade lost
-  - solo_1v1_loss:    died with 0 assists (lost a clean 1v1)
+  - solo_1v1_loss:    died to one enemy champion, 0 assists (lost a clean 1v1);
+                      a death to a tower, minions or a monster is not one
   - early_pre_3min:   died before 3:00 in-game (invade / first-wave)
   - midgame_collapse: died in 8:00-15:00 window (early-mid transition errors)
   - solo_pickoff:     no ally CHAMPION_KILL within 8s before this death
@@ -59,6 +60,9 @@ Role grades section is the 2nd live consumer of core/post_game_rubric.py
 operator participant row carrying a non-empty team_position, aggregates by
 canonical role (ADC/SUP/JG/MID/TOP) + overall via median + tier distribution.
 Event-mode rows (ARAM, Arena, etc., team_position blank) are skipped.
+
+Exit codes: 0 = report written, 2 = no PUUIDs, 3 = DB not found, 4 = no deaths
+found for the PUUIDs and the report already on disk was kept.
 """
 from __future__ import annotations
 
@@ -142,11 +146,13 @@ class DeathEvent:
 
 def _load_default_puuids() -> list[str]:
     """Resolve operator PUUIDs from catchup state.json (current + stale)."""
-    if not CATCHUP_STATE.exists():
-        return []
+    # A BOM file is read. A file that cannot be used gives [], as an absent
+    # one does: this reader never writes it, so nothing is lost (S144-P-1333).
     try:
-        data = json.loads(CATCHUP_STATE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(CATCHUP_STATE.read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return []
+    if not isinstance(data, dict):
         return []
     out: list[str] = []
     cur = data.get("puuid")
@@ -181,7 +187,8 @@ def _classify_death(death: DeathEvent, prior_ally_deaths: list[int], prior_self_
         tags.add("caught_4plus")
     elif SMALL_SKIRMISH_MIN_ASSISTS <= n_assists <= SMALL_SKIRMISH_MAX_ASSISTS:
         tags.add("small_skirmish")
-    elif n_assists == 0:
+    elif death.killer_id and death.killer_id != death.victim_id:
+        # Match-V5 gives killer_id 0 when no champion got the kill (S144-P-1394).
         tags.add("solo_1v1_loss")
     if death.timestamp_ms < EARLY_THRESHOLD_MS:
         tags.add("early_pre_3min")
@@ -217,7 +224,7 @@ def iter_deaths(conn: sqlite3.Connection, puuids: list[str]) -> list[DeathEvent]
             continue
         try:
             assists = tuple(json.loads(assist_json or "[]"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             assists = ()
         out.append(DeathEvent(match_id=match_id, timestamp_ms=int(ts), victim_id=int(victim_id),
                               killer_id=int(killer_id) if killer_id is not None else None,
@@ -533,7 +540,8 @@ def main(argv: list[str] | None = None) -> int:
 
     puuids = args.puuid or _load_default_puuids()
     if not puuids:
-        print("No PUUIDs supplied + none in catchup state; pass --puuid", file=sys.stderr)
+        why = f"{CATCHUP_STATE.name} is absent, unreadable or names no account"
+        print(f"No PUUIDs supplied and {why}; pass --puuid", file=sys.stderr)
         return 2
 
     db_path = pathlib.Path(args.db)
@@ -564,6 +572,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     out = pathlib.Path(args.output)
+    # After an account change the PUUIDs can have no stored matches. That run
+    # must not replace a real report with an empty one (S144-P-1393).
+    if not deaths and out.exists():
+        print(f"no deaths found for {len(puuids)} PUUID(s); kept the report in {out}", file=sys.stderr)
+        return 4
     write_atomic(out, report)
     print(f"wrote {out} ({report['total_deaths']} deaths / {report['total_matches']} matches)")
     print(f"top3: {report['top3']}")

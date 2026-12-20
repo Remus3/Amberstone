@@ -59,7 +59,9 @@ _READ = """() => {
   return {
     svgRole: svg ? svg.getAttribute('role') : null,
     svgName: svg ? svg.getAttribute('aria-label') : null,
-    svgBox: box(svg),
+    // S144-U-1058: the axis labels stand in the svg's margins, so the
+    // drawn chart is its .pf-chart box.
+    chartBox: box(host.querySelector('.pf-chart')),
     listRole: list ? list.getAttribute('role') : null,
     listName: list ? list.getAttribute('aria-label') : null,
     items: list ? [...list.querySelectorAll('li')].map((n) => n.textContent) : [],
@@ -239,10 +241,10 @@ def test_the_chart_paints_as_before(mock_server, pw_browser, width, height):
     for w, h, pos in r["srBoxes"]:
         assert w <= 1 and h <= 1 and pos == "absolute", r["srBoxes"]
     # The chart still draws, and the legend sits right under it.
-    sx, sy, sw, sh = r["svgBox"]
+    sx, sy, sw, sh = r["chartBox"]
     lx, ly, lw, lh = r["legendBox"]
-    assert sw > 300 and sh > 80, r["svgBox"]
-    assert 0 <= ly - (sy + sh) <= 48, (r["svgBox"], r["legendBox"])
+    assert sw > 300 and sh > 80, r["chartBox"]
+    assert 0 <= ly - (sy + sh) <= 48, (r["chartBox"], r["legendBox"])
     assert r["overflow"] <= 0, r["overflow"]
     assert not errors, errors[:3]
 

@@ -13,9 +13,9 @@ prompt.
 
 The gate judges one read at a time and names the round to act on:
 
-  screened out   a read outside the round structure below, or one not
-                 reachable from 1-1 by this game time at the queue's
-                 MEASURED round pace (a stale previous-game OCR value at a
+  screened out   a read outside the round structure below, or one past
+                 the round the queue's MEASURED round table reaches by
+                 twice this game time (a stale previous-game OCR value at a
                  fresh clock, a stage-6 misread at minute 8), is rejected
                  and never counts toward anything.
   new game       the game clock restarting (:2999 gameTime starts at 0 each
@@ -26,7 +26,10 @@ The gate judges one read at a time and names the round to act on:
                  glitched clock value, behind or ahead, is not a new game.
                  After a restart the rounds held and last read before it
                  are stale (the reader's OCR cache outlives the game) and
-                 are ignored until another round is taken. With no clock the pre-RM-615 rule
+                 are ignored until another round is taken. A caller that
+                 changes the SOURCE of the clock inside one game says so with
+                 rebase_clock(), so the step between the two sources is not
+                 a restart. With no clock the pre-RM-615 rule
                  (stage > 2 -> stage <= 2) still decides, so nothing
                  regresses.
   fast path      while the last WINDOW_READS reads all agreed with the
@@ -57,7 +60,11 @@ the resolved set (tft/tft_state_reader.py `time_table()`: Set 18's measured
 `_TIME_TO_ROUND_SET18`, else the legacy `_TIME_TO_ROUND`) with
 pace_floor_from_table(): PACE_SAFETY (half) of the fastest per-round pace
 between consecutive table entries, so a re-measured or per-set table flows
-in without an edit here. Half admits a legitimate catch-up after missed
+in without an edit here. The caller hands over the table itself too, and the
+screen reads that (reachable_ordinal(), S144-R-93): one uniform floor comes
+from the table's single fastest step, so it admitted every legal round from
+about minute 9 on. The floor still drives the fast path, and the screen when
+no table is set. Half admits a legitimate catch-up after missed
 reads at twice the fastest measured pace, and covers the gate's anchor time
 trailing the true round start by a poll or an OCR cycle. The Set 18 table
 is measured on queue-1090 Normal games, which run on map 22: map 22 is every
@@ -237,22 +244,17 @@ def stage_round_of(o: int) -> Tuple[int, int]:
     return q + 2, r + 1
 
 
-def pace_floor_from_table(table: object) -> Optional[float]:
-    """PACE_SAFETY x the fastest per-round pace (seconds per ordinal step)
-    between consecutive entries of a round table shaped like the reader's
-    `_TIME_TO_ROUND`: an ordered sequence of (game seconds, stage, round).
+class _RoundTable(NamedTuple):
+    rows: tuple[tuple[float, int], ...]   # (game seconds, ordinal), both rising
+    fastest: float                        # seconds per round of the fastest step
 
-    None when the table is unreadable or yields no forward step, so a
-    missing or reshaped table means "no rate", never a guessed one. A clock
-    column outside a TFT game clock (below 0 or past MAX_GAME_S) is
-    unreadable too: it used to yield a "measured" pace from negative times,
-    5e8 from a 1e9 s step, or inf from a step spanning the float range, and
-    the caller logs "no measured pace" only on None (S144-T-734).
-    """
+
+def _read_round_table(table: object) -> _RoundTable | None:
+    """Return the table in ordinals, or None when pace_floor_from_table() refuses it."""
     if not isinstance(table, (list, tuple)):
         return None
-    prev = None
-    best = None
+    rows: list = []
+    best = math.inf
     for row in table:
         if not isinstance(row, (list, tuple)) or len(row) != 3:
             return None
@@ -268,16 +270,56 @@ def pace_floor_from_table(table: object) -> Optional[float]:
         o = ordinal(s, r)
         if o is None:
             return None
-        if prev is not None:
-            dt, steps = t - prev[0], o - prev[1]
+        if rows:
+            dt, steps = t - rows[-1][0], o - rows[-1][1]
             if dt <= 0 or steps <= 0:
                 return None
-            pace = dt / steps
-            best = pace if best is None else min(best, pace)
-        prev = (float(t), o)
-    if best is None or PACE_SAFETY * best < MIN_PACE_S:
+            best = min(best, dt / steps)
+        rows.append((t, o))
+    if not math.isfinite(best) or PACE_SAFETY * best < MIN_PACE_S:   # inf: no step
         return None
-    return PACE_SAFETY * best
+    return _RoundTable(tuple(rows), best)
+
+
+def pace_floor_from_table(table: object) -> Optional[float]:
+    """PACE_SAFETY x the fastest per-round pace (seconds per ordinal step)
+    between consecutive entries of a round table shaped like the reader's
+    `_TIME_TO_ROUND`: an ordered sequence of (game seconds, stage, round).
+
+    None when the table is unreadable or yields no forward step, so a
+    missing or reshaped table means "no rate", never a guessed one. A clock
+    column outside a TFT game clock (below 0 or past MAX_GAME_S) is
+    unreadable too: it used to yield a "measured" pace from negative times,
+    5e8 from a 1e9 s step, or inf from a step spanning the float range, and
+    the caller logs "no measured pace" only on None (S144-T-734).
+    """
+    read = _read_round_table(table)
+    return None if read is None else PACE_SAFETY * read.fastest
+
+
+def _reach(table: _RoundTable, t: float) -> int:
+    """Return reachable_ordinal() for a table already read and a usable clock."""
+    at = t / PACE_SAFETY
+    o = table.rows[0][1]
+    for ms, row_o in table.rows:
+        if at < ms:
+            break
+        o = row_o
+    # Past the last row the table says nothing (the legacy one ends at 7-4):
+    # keep going at its fastest step, so a long game is never capped there.
+    last_t, _ = table.rows[-1]
+    if at > last_t:
+        o += int((at - last_t) // table.fastest)
+    return min(MAX_ORDINAL, FORWARD_SLACK_ROUNDS + o)
+
+
+def reachable_ordinal(table: object, t: object) -> int | None:
+    """Return the ordinal of the latest round a game can be in at clock t."""
+    # The round the table reaches at t / PACE_SAFETY, plus FORWARD_SLACK_ROUNDS.
+    # None when the table is unreadable (the pace_floor_from_table() rules) or
+    # t is not a usable game clock.
+    read, clock = _read_round_table(table), _clock(t)
+    return None if read is None or clock is None else _reach(read, clock)
 
 
 def _clock(t: object) -> Optional[float]:
@@ -316,10 +358,12 @@ class _Anchor(NamedTuple):
 class StageGate:
     """Stateful wrapper over the rules above: one instance per reader."""
 
-    def __init__(self, queue: object = None, min_round_s: Optional[float] = None) -> None:
+    def __init__(self, queue: object = None, min_round_s: Optional[float] = None,
+                 table: object = None) -> None:
         self._timing = timing_for(queue)
         self._pace: Optional[float] = None
         self.set_pace(min_round_s)
+        self.set_table(table)
         self.reset()
 
     def set_pace(self, min_round_s: object) -> None:
@@ -328,10 +372,22 @@ class StageGate:
         p = _clock(min_round_s)            # a positive finite number, else None
         self._pace = p if p is not None and p >= MIN_PACE_S else None
 
+    def set_table(self, table: object) -> None:
+        """Set the round table the clock screen reads on rated queues."""
+        # An unreadable one (or None) leaves the screen on the pace floor.
+        self._table = _read_round_table(table)
+
     @property
     def rate(self) -> Optional[float]:
         """The pace floor in force: the measured pace on a rated queue, else None."""
         return self._pace if self._timing.rated else None
+
+    def rebase_clock(self) -> None:
+        """Forget the clock seen so far: the next read starts a new one."""
+        # For a change of clock source inside one game (S144-R-100). The round
+        # held, the window and the pace stay.
+        self._t_prev = self._t_conf = None
+        self._reset_n = 0
 
     def reset(self) -> None:
         self._anchor: Optional[_Anchor] = None
@@ -378,6 +434,8 @@ class StageGate:
         return self._verdict(kind, reason)
 
     def _first_ok(self, o: int, t: Optional[float]) -> bool:
+        if self._table is not None and self._timing.rated and t is not None:
+            return o <= _reach(self._table, t)
         rate = self.rate
         if rate is None or t is None:
             return True

@@ -48,6 +48,7 @@ import time
 import urllib.request
 
 from core import next_buy_fallback as _next_buy_fallback
+from core.enemy_aware_stats import active_player_rows
 from core.liveclient_coerce import as_bool, as_list
 from core.live_event_deriver import OBJECTIVE_EVENT_NAMES
 from core.loopback_http import open_local
@@ -147,6 +148,30 @@ def _count(v) -> int:
     return n if n <= _MAX_COUNT else 0
 
 
+def _count_or_none(v: object) -> int | None:
+    """Return a count or purse in 0.._MAX_COUNT, else None."""
+    n = _int_or_none(v)
+    return n if n is not None and 0 <= n <= _MAX_COUNT else None
+
+
+def _current_hp(v: object) -> int | None:
+    """Return own HP like ``_count_or_none``, but never 0 for a living player."""
+    # S144-T-3375: flooring made 0.4 HP a 0, which the consumers read as dead.
+    # A fraction below 0 is None like any other negative.
+    if isinstance(v, float) and -1 < v < 1 and v != 0:
+        return 1 if v > 0 else None
+    return _count_or_none(v)
+
+
+def _stat(v: object) -> int:
+    """Return an own-champion number within +/-_MAX_COUNT, else 0.
+
+    S144-T-3327: a 1e300 gold was a 301-digit int. A resist can be negative.
+    """
+    n = _int_or_zero(v)
+    return n if abs(n) <= _MAX_COUNT else 0
+
+
 def _event_time(t) -> float | None:
     """EventTime as a float in [0, _MAX_GAME_S], else None (skip the event).
 
@@ -203,6 +228,18 @@ def _item_ids(items) -> list:
                             for it in _dicts(items, "items")) if iid]
 
 
+def _operator_row(active: dict, all_players: list) -> dict | None:
+    """Return the one roster row that is the active player, else None.
+
+    S144-T-3325: the first equal summonerName used to win, so a twin name, or
+    two blank ones, could supply another player's row. The shared matcher finds
+    the candidates, and several of them claim nobody.
+    """
+    rows = active_player_rows({"activePlayer": active,
+                               "allPlayers": all_players})
+    return rows[0] if len(rows) == 1 else None
+
+
 def _lean_roster(all_players) -> list:
     """Project the raw Live Client ``allPlayers`` list down to the lean per-player
     shape the in-game BUILD panel counter-hint consumers read
@@ -230,12 +267,12 @@ def _lean_roster(all_players) -> list:
             "championName":    _str_or(p.get("championName"), ""),
             "rawChampionName": _str_or(p.get("rawChampionName"), ""),
             "team":            _str_or(p.get("team"), ""),
-            "level":           _as_int(p.get("level")),
+            "level":           _count(p.get("level")),
             "items":           items,
             "scores": {
-                "kills":   _as_int(sc.get("kills")),
-                "deaths":  _as_int(sc.get("deaths")),
-                "assists": _as_int(sc.get("assists")),
+                "kills":   _count(sc.get("kills")),
+                "deaths":  _count(sc.get("deaths")),
+                "assists": _count(sc.get("assists")),
             },
         })
     return out
@@ -292,12 +329,8 @@ def liveclient_summary() -> dict:
         ap = _as_dict(d.get("activePlayer"))
         gd = _as_dict(d.get("gameData"))
         cs = _as_dict(ap.get("championStats"))
-        me_name = ap.get("summonerName", "")
         all_players = _dicts(d.get("allPlayers"), "allPlayers")
-        me_pl = next(
-            (p for p in all_players if p.get("summonerName") == me_name),
-            None,
-        )
+        me_pl = _operator_row(ap, all_players)
         # RM-456: every numeric leaf goes through _int_or_zero so one None /
         # "nan" / inf leaf degrades THAT field to 0 instead of blanking the
         # whole summary via the outer except.
@@ -324,23 +357,25 @@ def liveclient_summary() -> dict:
         except Exception:  # noqa: BLE001 - degrade this field only (RM-456)
             _sk = None
         out["ability_ranks"] = dict(_sk.ranks) if _sk is not None else None
-        out["gold"]  = _int_or_zero(ap.get("currentGold", 0))
-        out["hp"]    = _int_or_zero(cs.get("currentHealth", 0))
-        out["hp_max"]   = _int_or_zero(cs.get("maxHealth", 0))
-        out["mana"]  = _int_or_zero(cs.get("resourceValue", 0))
-        out["mana_max"] = _int_or_zero(cs.get("resourceMax", 0))
+        # S144-T-3374 / S144-T-894: an unread purse or HP is None, never 0. HP 0
+        # is a dead player and 0 gold an empty purse to the consumers.
+        out["gold"]  = _count_or_none(ap.get("currentGold"))
+        out["hp"]    = _current_hp(cs.get("currentHealth"))
+        out["hp_max"]   = _stat(cs.get("maxHealth", 0))
+        out["mana"]  = _stat(cs.get("resourceValue", 0))
+        out["mana_max"] = _stat(cs.get("resourceMax", 0))
         # Slice 4b (2026-06-28): the API-backed stats the overlay stats mini-panel
         # renders. championStats is ground truth (HP/mana above + these); the
         # overlay augments the native HUD with them (a HUD *replacement* is not
         # possible - the API has no live ability/summoner cooldowns, buffs, or
         # wards, see docs). Ints are fine for a glanceable read.
         out["stats"] = {
-            "ability_haste": _int_or_zero(cs.get("abilityHaste", 0)),
-            "move_speed":    _int_or_zero(cs.get("moveSpeed", 0)),
-            "armor":         _int_or_zero(cs.get("armor", 0)),
-            "magic_resist":  _int_or_zero(cs.get("magicResist", 0)),
-            "attack_damage": _int_or_zero(cs.get("attackDamage", 0)),
-            "ability_power": _int_or_zero(cs.get("abilityPower", 0)),
+            "ability_haste": _stat(cs.get("abilityHaste", 0)),
+            "move_speed":    _stat(cs.get("moveSpeed", 0)),
+            "armor":         _stat(cs.get("armor", 0)),
+            "magic_resist":  _stat(cs.get("magicResist", 0)),
+            "attack_damage": _stat(cs.get("attackDamage", 0)),
+            "ability_power": _stat(cs.get("abilityPower", 0)),
             "resource_type": _str_or(cs.get("resourceType"), ""),
         }
         owned_items: list = []
@@ -358,7 +393,7 @@ def liveclient_summary() -> dict:
             # adaptation latch skips a None cs frame but latches a 0 as
             # cs_at_10 / csd_at_15 for the rest of the game; stats_panel.js
             # renders a null cs as "-". Same seam as players[].creep_score.
-            out["cs"]  = _int_or_none(s.get("creepScore"))
+            out["cs"]  = _count_or_none(s.get("creepScore"))
             # s144 true-audit: a non-str champion is None (its missing value)
             # and a non-str displayName "" - a list champion or a None name
             # used to raise in the build view below and lose sr_items.
@@ -386,23 +421,25 @@ def liveclient_summary() -> dict:
             # missing itemID is dropped here and in the per-team pools.
             owned_item_ids = [iid for iid in _item_ids(me_pl.get("items"))
                               if iid not in NON_INVENTORY_IDS]
-            my_team = me_pl.get("team")
+            # S144-T-3326: without a side nobody is an ally or an enemy; every
+            # other player used to be listed as an enemy.
+            my_team = _str_or(me_pl.get("team"), "")
             enemy_team = [_str_or(p.get("championName"), "") for p in all_players
-                          if p.get("team") and p.get("team") != my_team]
+                          if my_team and p.get("team") and p["team"] != my_team]
             # Symmetric ally roster (full same-team champion list, incl the
             # operator). Consumed by routes_peel_priority (item 304 Phase D),
             # which drops self for its teammate-only peel verdict.
             ally_team = [_str_or(p.get("championName"), "") for p in all_players
-                         if p.get("team") and p.get("team") == my_team]
+                         if my_team and p.get("team") == my_team]
             # Per-team item-id pools for the deterministic heal-threat nudge
             # (core.heal_threat). allPlayers[].items is PUBLIC scoreboard data
             # for ALL 10 players (unlike gold, which is activePlayer-only), so
             # scanning enemy sustain + ally anti-heal is a hard live fact.
             enemy_item_ids = [iid for p in all_players
-                              if p.get("team") and p.get("team") != my_team
+                              if my_team and p.get("team") and p["team"] != my_team
                               for iid in _item_ids(p.get("items"))]
             ally_item_ids = [iid for p in all_players
-                             if p.get("team") and p.get("team") == my_team
+                             if my_team and p.get("team") == my_team
                              for iid in _item_ids(p.get("items"))]
             # Riot compliance 2026-08-11: the per-enemy summoner-spell producer
             # (slice 4, 2026-06-28) was REMOVED here along with its overlay
@@ -423,9 +460,9 @@ def liveclient_summary() -> dict:
                     # unreadable creep score, so _find_opponent_cs returns
                     # None and csd_at_15 waits instead of latching a diff
                     # against a phantom 0. No JS reader (grepped).
-                    "creep_score": _int_or_none(
+                    "creep_score": _count_or_none(
                         _as_dict(p.get("scores")).get("creepScore")),
-                    "is_active":   p.get("summonerName") == me_name,
+                    "is_active":   p is me_pl,
                 }
                 for p in all_players
             ]
@@ -445,7 +482,7 @@ def liveclient_summary() -> dict:
                 team_kills = sum(
                     _count(_as_dict(p.get("scores")).get("kills", 0))
                     for p in all_players
-                    if p.get("team") and p.get("team") == my_team
+                    if my_team and p.get("team") == my_team
                 )
                 if team_kills > 0:
                     involved = (_count(s.get("kills", 0))

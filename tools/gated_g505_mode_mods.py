@@ -75,7 +75,7 @@ from tools.gated_frame_readback import main_checkout  # noqa: E402
 from tools.gated_g5_focus_layout import (  # noqa: E402
     liveclient_of,
     load_champions,
-    load_json,
+    read_capture,
 )
 from tools.gated_g717_arena_readback import (  # noqa: E402
     load_jsonl,
@@ -86,6 +86,9 @@ from tools.gated_g717_arena_readback import (  # noqa: E402
 CALIBRATION_REL = Path("data") / "ds_calibration.jsonl"
 FLAG_KEY = "apply_mode_modifiers"
 MIN_LEVEL = 6
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
 # Axis -> (Live Client championStats key, DS stats key, smallest usable gap).
 AXES = {
     "hp": ("maxHealth", "hp", 10.0),
@@ -239,6 +242,8 @@ def row_time(row: Mapping[str, Any]) -> datetime | None:
     ts = row.get("ts")
     num = _num(ts)
     if num is not None:
+        if not 0 <= num < _EPOCH_MAX_S:
+            return None
         try:
             return datetime.fromtimestamp(num, tz=timezone.utc)
         except (OverflowError, OSError, ValueError):
@@ -389,7 +394,10 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "stat":
         augs = [x.strip() for x in a.augments.split(",") if x.strip()]
-        rep = check_stat(load_json(Path(a.lc)), augs, a.clean, load_champions(_ROOT))
+        lc_doc, bad = read_capture(Path(a.lc))
+        rep = check_stat(lc_doc, augs, a.clean, load_champions(_ROOT))
+        if bad:
+            rep["why"] = f"--lc unreadable: {bad}"
     else:
         from core.ds_calibration import current_engine_version  # noqa: PLC0415
         data_root = Path(a.data_root) if a.data_root else (main_checkout(_ROOT) or _ROOT)

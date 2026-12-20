@@ -133,7 +133,7 @@ def _default_sources(store: Optional[str] = None) -> tuple:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             builds = (data.get("champions") or {}).get(champ) or []
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, RecursionError):
             return []
         return [b for b in builds if isinstance(b, dict)]
 

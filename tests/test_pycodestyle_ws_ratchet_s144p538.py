@@ -118,6 +118,7 @@ def test_the_table_comment_edits_changed_no_value():
     spec.loader.exec_module(module)
     assert module.DEFAULT_THRESHOLDS == {
         "rewind_history.db": 2 * 1024 ** 3,
+        "riot_api_cache.db": 2 * 1024 ** 3,
         "logs": 500 * 1024 ** 2,
         "data/spend": 50 * 1024 ** 2,
     }

@@ -24,6 +24,7 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 92 findings in 51 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-T-3210 took core/obs_publisher.py 3 -> 1 (two methods now read self): 90 findings.
 """
 from __future__ import annotations
 
@@ -63,14 +64,13 @@ _CENSUS = {
     'coaches/arena_coach.py': 2,
     'coaches/brawl_coach.py': 2,
     'core/build_planner/replan.py': 1,
-    'core/cost_tracker.py': 1,
     'core/decision_detector.py': 2,
     'core/http_head_deadline.py': 1,
     'core/log_scrub.py': 1,
     'core/metric_streamer.py': 1,
     'core/metrics_cache.py': 1,
     'core/moon_proxy.py': 1,
-    'core/obs_publisher.py': 3,
+    'core/obs_publisher.py': 1,
     'core/recycle_bin.py': 7,
     'core/replay_camera.py': 1,
     'core/sgp_client.py': 1,
@@ -79,7 +79,7 @@ _CENSUS = {
     'dashboard/routes_vision_calibrator.py': 1,
     'dashboard/server.py': 1,
     'game_reader/poller.py': 1,
-    'game_reader/snapshot_normalizer.py': 4,
+    'game_reader/snapshot_normalizer.py': 3,
     'lcu/lcu_client.py': 2,
     'lcu/lcu_postgame_collector.py': 1,
     'lcu/lcu_pregame.py': 3,
@@ -89,11 +89,10 @@ _CENSUS = {
     'ops/launcher/service_host.py': 1,
     'ops/loop/fleet_route.py': 1,
     'ops/rc_dev_runtime.py': 1,
-    'tft/tft_coach_engine.py': 1,
     'tft/tft_vision_reader.py': 1,
     'tools/capture_amberstone_demo_shots.py': 1,
     'tools/champion_loadout_cleanup_pollution_item213.py': 1,
-    'tools/desktop_e2e/backend.py': 12,
+    'tools/desktop_e2e/backend.py': 11,
     'tools/ds_feed_watch.py': 1,
     'tools/gated_frame_readback.py': 1,
     "tools/gated_g314_tower_input.py": 1,
@@ -185,8 +184,9 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 92
-    assert len(_CENSUS) == 51
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 86
+    assert len(_CENSUS) == 49
     assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN) == 11
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -196,7 +196,7 @@ def test_every_site_is_an_undecorated_method_that_never_reads_self():
     kinds: Counter = Counter()
     for rel, row, col in _prod_findings():
         kinds[_site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)] += 1
-    assert dict(kinds) == {"FunctionDef": 89, "AsyncFunctionDef": 3}
+    assert dict(kinds) == {"FunctionDef": 85, "AsyncFunctionDef": 1}
 
 
 def test_probe_flags_only_a_method_that_never_reads_self():

@@ -13,11 +13,10 @@ and shields. This axis owns DAMAGE-CONVERSION sustain (a fraction of damage
 dealt returned as HP) and self-regen buffs - the lifelong attrition advantage
 those mechanics give, which the heal-throughput axis never measured.
 
-Purely ADDITIVE: a new standalone scorer and a new ``/sustain`` route. It reads
-no existing scorer and is read by none, so every existing route is byte-identical
-(the opt-in is the new endpoint itself - inert until a caller invokes it, the
-section-5 "default inert" contract for a brand-new surface). Wiring it into a
-live draft / attrition / dive-threat coach surface is the separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/sustain`` route
+that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``core/comp_coverage.py``,
+``core/ds_capability_gap.py`` and ``dashboard/routes_ds_profile.py``.
 
 Normalisation (everything reduces to effective HP recovered over a fight, then
 to sustain-units where ``1.0`` unit = ``_SUSTAIN_HP_UNIT`` HP):

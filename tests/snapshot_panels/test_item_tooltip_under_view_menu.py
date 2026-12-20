@@ -121,9 +121,19 @@ def _center(page, n):
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
+# S144-U-1110 put the build list first in its pane, so at 1920x920 the strip
+# sits at y 605-670, under the open menu (which ends near y 710), and there is
+# nothing above it to scroll past. For "end" the pane body takes a test-only
+# top pad, so the strip starts below the pane's fold and scrolling it in puts
+# it at the pane's bottom (y 810-875), below the menu, where it sat before.
+_END_PAD = "#view-active-match .am-pane-build > .am-pane-body { padding-top: 400px !important; }"
+
+
 def _place_strip(page, block):
     """Scroll the strip in with no pointer move: "end" puts it below the open
-    menu (which ends near y 686 at 1920x920), "center" puts it under it."""
+    menu (which ends near y 710 at 1920x920), "center" puts it under it."""
+    if block == "end":
+        page.add_style_tag(content=_END_PAD)
     page.locator(ICON).nth(0).evaluate(f"el => el.scrollIntoView({{block: '{block}'}})")
     page.wait_for_timeout(100)
 

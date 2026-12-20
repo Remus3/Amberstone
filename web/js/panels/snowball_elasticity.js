@@ -21,7 +21,7 @@
 // Elasticity chip: games-weighted mean of the smoothed win% over the two
 // ahead buckets minus the two behind buckets. snowball-prone / comeback-prone
 // / elastic is a DESCRIPTIVE lean label, never a win-probability claim. Either
-// side with zero games -> no chip.
+// side with fewer games than min_bucket_n (or none) -> no chip.
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, single-slot
 // cache + TTL, guarded fetch (S144-U-641), sig-dedup so an unchanged payload
@@ -74,10 +74,6 @@ function _url() {
     : '/api/snowball-elasticity';
 }
 
-function _clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v));
-}
-
 // S144-U-405: words a screen reader speaks beside a painted mark, never
 // painted (.se-sr is a 1px clipped absolute box).
 function _sr(text) {
@@ -107,8 +103,22 @@ function _count(v) {
   return (x !== null && x >= 0) ? Math.floor(x) : null;
 }
 
+// S144-T-3019: a win rate is a percent, so one outside 0..100 is unreadable.
+function _pct(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0 && x <= 100) ? x : null;
+}
+
 function _list(v) {
   return Array.isArray(v) ? v : [];
+}
+
+// S144-T-3022: a label or key as its own entry in a word table, else as the
+// text it is, else empty (an inherited member name like "constructor" is not
+// an entry, and an object is not text).
+function _word(table, v) {
+  if (typeof v !== 'string') return '';
+  return Object.hasOwn(table, v) ? table[v] : v;
 }
 
 // The gold range a bucket covers, read from its own bounds (lo inclusive,
@@ -138,12 +148,12 @@ function _barRow(b) {
   // "-" / "not available"; a games count that is not one paints "n=-",
   // never "n=0" or "n=-3". The bar falls back to a readable raw winrate
   // when the smoothed one is junk, so it never gets "width:NaN%".
-  const raw = _finite(b && b.winrate);
-  const sm = _finite(b && b.winrate_smoothed);
+  const raw = _pct(b && b.winrate);
+  const sm = _pct(b && b.winrate_smoothed);
   const g = _count(b && b.games);
   const hasSm = sm !== null;
   const bar = hasSm ? sm : raw;
-  const pct = bar !== null ? _clamp(bar, 0, 100) : 0;
+  const pct = bar !== null ? bar : 0;
   let cls;
   let val;
   let said;
@@ -160,7 +170,7 @@ function _barRow(b) {
     val = '-';
     said = 'not available';
   }
-  const label = _BKT_LABEL[b && b.label] || (b && b.label) || '';
+  const label = _word(_BKT_LABEL, b && b.label);
   // S144-U-405: the label ("Behind 2.5k+"), the value ("41.4%", "~40%",
   // "-") and its "n=<games>" stay painted but aria-hidden. The label's
   // gold range and ONE run for the value and count are spoken instead
@@ -194,7 +204,7 @@ function _weightedMean(buckets, labels) {
   _list(buckets).forEach((b) => {
     if (!b || !want.has(b.label)) return;
     const g = _count(b.games);
-    const sm = _finite(b.winrate_smoothed);
+    const sm = _pct(b.winrate_smoothed);
     if (g !== null && g > 0 && sm !== null) {
       w += g;
       s += g * sm;
@@ -204,16 +214,24 @@ function _weightedMean(buckets, labels) {
 }
 
 // Ahead-bucket smoothed win% minus behind-bucket smoothed win%. Returns a
-// {label, cls} chip descriptor or null (no chip) when either side is empty.
-function _elasticity(buckets) {
+// {label, cls} chip descriptor or null (no chip) when either side is thin.
+// S144-T-3017: a side needs minN games (at least one) before it leans the
+// chip. One game each way read "snowball-prone, you win far more of the games
+// you lead" while the caption calls a bucket that small too thin to trust.
+function _elasticity(buckets, minN) {
   const ahead = _weightedMean(buckets, ['ahead', 'ahead_big']);
   const behind = _weightedMean(buckets, ['behind_big', 'behind']);
-  if (ahead.games === 0 || behind.games === 0) return null;
-  if (ahead.mean === null || behind.mean === null) return null;
+  const need = Math.max(1, minN);
+  if (ahead.games < need || behind.games < need) return null;
   const spread = ahead.mean - behind.mean;
   if (spread >= _SNOWBALL_HI) {
     return { label: 'snowball-prone', cls: 'se-good',
       means: 'you win far more of the games you lead than the games you trail' };
+  }
+  // S144-T-3018: a clear lean the other way is not "nearly as often".
+  if (spread <= -_SNOWBALL_LO) {
+    return { label: 'comeback-prone', cls: 'se-dim',
+      means: 'you win more of the games you trail than the games you lead' };
   }
   if (spread <= _SNOWBALL_LO) {
     return { label: 'comeback-prone', cls: 'se-dim',
@@ -228,8 +246,8 @@ function _elasticity(buckets) {
 // "snowball-prone" with its meaning only in title=. It stays painted,
 // aria-hidden, beside ONE hidden run that names the chip and says what
 // the word means; the title stays for the mouse.
-function _chip(buckets) {
-  const e = _elasticity(buckets);
+function _chip(buckets, minN) {
+  const e = _elasticity(buckets, minN);
   if (!e) return '';
   return `<span class="se-chip ${e.cls}" title="gold-lead elasticity: ` +
     `ahead-bucket win% minus behind-bucket win% (smoothed) - a descriptive ` +
@@ -237,9 +255,9 @@ function _chip(buckets) {
     `${_sr(`Gold lead elasticity: ${e.label}, ${e.means}`)}</span>`;
 }
 
-function _checkpointBlock(cp) {
-  const title = _CP_TITLE[cp && cp.key] || (cp && cp.key) || '';
-  const spoken = _CP_SPOKEN[cp && cp.key] || title;
+function _checkpointBlock(cp, minN) {
+  const title = _word(_CP_TITLE, cp && cp.key);
+  const spoken = _word(_CP_SPOKEN, cp && cp.key);
   // An unreadable n drops the head's count instead of painting "n=0".
   const n = _count(cp && cp.n);
   const buckets = _list(cp && cp.buckets);
@@ -248,7 +266,7 @@ function _checkpointBlock(cp) {
     `<div class="se-cp">` +
       `<div class="se-cp-head">` +
         `<div class="se-cp-title">${_esc(title)}</div>` +
-        `${_chip(buckets)}` +
+        `${_chip(buckets, minN)}` +
         (n === null ? '' :
           `<span class="se-n"><span aria-hidden="true">n=${n}</span>` +
           `${_sr(_games(n))}</span>`) +
@@ -284,7 +302,7 @@ function _html(data) {
       `<span aria-hidden="true">~xx%;</span>${_sr('about xx%;')} an empty ` +
       empty
     : `An empty ${empty}`;
-  const blocks = checkpoints.map(_checkpointBlock).join('');
+  const blocks = checkpoints.map((cp) => _checkpointBlock(cp, minN)).join('');
   return (
     blocks +
     `<div class="se-caption">Win % bucketed by your TEAM gold lead at 10 ` +
@@ -327,9 +345,14 @@ export function renderSnowballElasticity() {
   // A stale answer still paints (the sig skips an unchanged rebuild) while
   // its refresh is out.
   if (cached) _paint(cached);
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  // S144-T-3021: an answer stamped in the future (the wall clock stepped
+  // back) is stale, not fresh until the clock catches up.
+  const age = now - _TS[key];
+  if (cached && age >= 0 && age < _TTL_MS) return;
   _GUARD.get(key, _url(),
-    (data) => data.ok !== false,
+    // S144-T-3020: only ok: true is an answer. A body without it was kept
+    // for 5 minutes and read "Not enough SR games tracked yet."
+    (data) => data.ok === true,
     (data) => {
       _CACHE[key] = data; _TS[key] = Date.now();
       // A painter error degrades the tab, as the old fetch catch did.

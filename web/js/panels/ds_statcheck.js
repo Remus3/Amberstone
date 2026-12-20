@@ -34,6 +34,11 @@
 // - the repaint signature is the exact markup, held per readout mount, so a
 //   changed field always repaints and a rebuilt card repaints.
 //
+// S144-T-2987 (pinned in ds_statcheck_answer.test.mjs): a JSON object that is
+// not an answer (_isAnswer) is a failure, a failed refresh keeps the last good
+// readout, a stamp after now is not trusted (_within), and a champion swap
+// drops the previous champion's figures at once.
+//
 // ESM, ASCII only.  No DOM writes outside renderDsStatcheck.
 
 import { resolveChampNames } from "./cc_conditional_pressure.js";
@@ -51,7 +56,7 @@ const _CACHE_MAX = 64;
 const _KNOB_MAX = 100000;
 const _KNOB_KEYS = ["target_armor", "target_mr", "target_hp", "target_bonus_hp"];
 const _EMPTY_HTML = '<div class="dss-empty">No stat readout available.</div>';
-const _TIMED_OUT = Symbol("timeout");
+const _MISS_ERRORS = ["unknown champion", "unknown item"];
 
 let _CACHE = new Map();     // key -> {j, ts}, insertion-ordered for eviction
 let _FAIL = new Map();      // key -> ts of the last failure
@@ -238,9 +243,35 @@ function _bounded(m, key, value) {
   while (m.size > _CACHE_MAX) m.delete(m.keys().next().value);
 }
 
-// One reply per request key. Resolves the parsed reply object (ok:true or
-// ok:false - both are answers) or null (non-2xx, network error, non-object
-// body, timeout); a null is remembered for _FAIL_BACKOFF_MS.
+// Is a stamp less than ttl old? No stamp is not, and neither is one after
+// now: the wall clock stepped back, and trusting it would hold the key until
+// the clock caught up.
+function _within(stamp, ttl) {
+  const age = Date.now() - stamp;      // NaN when never stamped
+  return age >= 0 && age < ttl;
+}
+
+// A body the route means (routes_ds_statcheck.py): ok:true with a DPS number
+// or at least one stat the readout shows, or one of its two lookup misses.
+// Any other 200 is a failure: cached, it would replace a good readout for
+// _CACHE_TTL_MS.
+function _isAnswer(j) {
+  if (!_isObj(j)) return false;
+  if (j.ok === false) return _MISS_ERRORS.includes(j.error);
+  if (j.ok !== true) return false;
+  const stats = _isObj(j.stats) ? j.stats : {};
+  return _num(j.dps) != null || _STAT_ROWS.some(([key]) => _num(stats[key]) != null);
+}
+
+// The last answer held for a key, however old, else null.
+function _held(key) {
+  const hit = _CACHE.get(key);
+  return hit ? hit.j : null;
+}
+
+// One reply per request key. Resolves the answer (_isAnswer). A failure
+// (non-2xx, network error, junk body, timeout) is remembered for
+// _FAIL_BACKOFF_MS and resolves the last answer held for the key, else null.
 function _fetchStatcheck(champName, mode, knobs, champId) {
   const qs = new URLSearchParams();
   qs.set("champion", champName);
@@ -251,11 +282,9 @@ function _fetchStatcheck(champName, mode, knobs, champId) {
   }
   const url = "/api/ds-statcheck?" + qs.toString();
   const key = champId + ":" + url;
-  const now = Date.now();
   const hit = _CACHE.get(key);
-  if (hit && now - hit.ts < _CACHE_TTL_MS) return Promise.resolve(hit.j);
-  const failed = _FAIL.get(key);
-  if (failed != null && now - failed < _FAIL_BACKOFF_MS) return Promise.resolve(null);
+  if ((hit && _within(hit.ts, _CACHE_TTL_MS))
+      || _within(_FAIL.get(key), _FAIL_BACKOFF_MS)) return Promise.resolve(_held(key));
   if (_INFLIGHT.has(key)) return _INFLIGHT.get(key);
 
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
@@ -263,7 +292,7 @@ function _fetchStatcheck(champName, mode, knobs, champId) {
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => {
       if (ctl) ctl.abort();
-      resolve(_TIMED_OUT);
+      resolve(null);
     }, _FETCH_TIMEOUT_MS);
   });
   let request;
@@ -280,13 +309,13 @@ function _fetchStatcheck(champName, mode, knobs, champId) {
     .then((j) => {
       clearTimeout(timer);
       _INFLIGHT.delete(key);
-      if (j !== _TIMED_OUT && _isObj(j)) {
+      if (_isAnswer(j)) {
         _FAIL.delete(key);
         _bounded(_CACHE, key, { j, ts: Date.now() });
         return j;
       }
       _bounded(_FAIL, key, Date.now());
-      return null;
+      return _held(key);
     });
   _INFLIGHT.set(key, p);
   return p;
@@ -339,6 +368,13 @@ export function renderDsStatcheck(blockEl, cs) {
     const strip = stripMount.querySelector(".dss-strip");
     if (strip) strip.dataset.champ = String(champId);
     _wireStrip(blockEl);
+    // The old champion's figures must not sit under the new one's knobs while
+    // the new reply is on its way (up to _FETCH_TIMEOUT_MS).
+    const stale = host.querySelector(".dss-readout-mount");
+    if (stale && _PAINTED.has(stale)) {
+      stale.innerHTML = "";
+      _PAINTED.delete(stale);
+    }
   }
 
   const sig = champId + "|" + champName + "|" + mode + "|" + JSON.stringify(knobs);

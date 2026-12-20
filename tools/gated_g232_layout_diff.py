@@ -63,6 +63,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
+
 ROOT = Path(__file__).resolve().parent.parent
 LAYOUT_JS = ROOT / "web" / "js" / "lib" / "overlay_layout.js"
 SHELL_PKG = ROOT / "rc-shell" / "package.json"
@@ -239,7 +244,7 @@ class InputError(Exception):
 
 def _load_json(path: Path, label: str) -> object:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(read_hand_saved(path))
     except (OSError, ValueError, RecursionError) as exc:
         # Type name only: an OSError's text carries the full path (and with it
         # the account name under APPDATA), which this reader never prints.

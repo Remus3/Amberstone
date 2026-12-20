@@ -72,7 +72,6 @@ _CENSUS = {
     "agents/daemon_slayer/stats.py": 1,
     "agents/supervisor.py": 1,
     "coaches/experimental_builder.py": 2,
-    "core/aftergame_summary.py": 2,
     "core/build_order_precompute.py": 1,
     "core/cost_tracker.py": 1,
     "core/daemon_slayer_client.py": 2,
@@ -185,11 +184,9 @@ _CENSUS = {
     "scripts/audit_ddragon_items.py": 2,
     "scripts/build_carry_benchmarks.py": 2,
     "scripts/build_champ_kda.py": 1,
-    "scripts/build_champion_benchmarks.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
     "scripts/cache_ddragon_assets.py": 2,
     "scripts/champion_drift_alerts.py": 1,
-    "scripts/db_size_monitor.py": 3,
     "scripts/discover_champion_codes.py": 2,
     "scripts/download_aram_icons.py": 2,
     "scripts/fetch_cdragon_pbe.py": 2,
@@ -206,14 +203,12 @@ _CENSUS = {
     "scripts/prune_synthetic_matches.py": 3,
     "scripts/repair_match_db_column_types.py": 1,
     "scripts/repair_tft_match_rows.py": 4,
-    "scripts/retrofill_match_metrics.py": 2,
-    "scripts/rewind_catchup.py": 8,
+    "scripts/rewind_catchup.py": 7,
     "scripts/rewind_dedup_children.py": 1,
     "scripts/rewind_scraper.py": 7,
     "scripts/rewind_timeline_backfill.py": 1,
     "scripts/team_planner_sync.py": 1,
     "scripts/tft_patch_delta.py": 7,
-    "scripts/validate_build_data.py": 2,
     "scripts/wakeup_prune.py": 3,
     "tft/assets/icon_cache.py": 2,
     "tft/cv/layout.py": 1,
@@ -265,8 +260,8 @@ _CENSUS = {
     "tools/console_flash_attribute.py": 2,
     "tools/console_flash_control.py": 1,
     "tools/console_flash_detector.py": 1,
-    "tools/cost_health_watchdog.py": 2,
-    "tools/credential_history_scan.py": 5,
+    "tools/cost_health_watchdog.py": 1,  # S144-T-2860: probe_health documented
+    "tools/credential_history_scan.py": 4,  # S144-T-2870: load_baseline documented
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_build_orders_generate.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 2,
@@ -275,7 +270,7 @@ _CENSUS = {
     "tools/daemon_slayer_pickban_targets_generate.py": 1,
     "tools/daemon_slayer_wiki_ability_extract.py": 2,
     "tools/daemon_slayer_wiki_stats_extract.py": 1,
-    "tools/ddragon_mirror_refresh.py": 13,
+    "tools/ddragon_mirror_refresh.py": 12,
     "tools/det_coach_shadow_report.py": 1,
     "tools/dev_cli.py": 1,
     "tools/drift_guard.py": 1,
@@ -438,11 +433,10 @@ _CENSUS = {
     "tools/replay_chain_watch.py": 3,
     "tools/replay_laning_verdict_validate.py": 1,
     "tools/replay_matchup_validate.py": 1,
-    "tools/replay_pickban_validate.py": 7,
+    "tools/replay_pickban_validate.py": 6,
     "tools/replay_roster_pull.py": 1,
     "tools/replay_session.py": 5,
     "tools/repo_insights.py": 11,
-    "tools/rewrite_sha_citations.py": 1,
     "tools/rm_id_registry.py": 3,
     "tools/rofl_archiver.py": 1,
     "tools/rofl_dedupe.py": 2,
@@ -471,20 +465,21 @@ _CENSUS = {
     "tools/timeline_ingest.py": 2,
     "tools/truth_gate.py": 2,
     "tools/unresolved_token_scan.py": 1,
-    "tools/upstream_drift_check.py": 9,
+    "tools/upstream_drift_check.py": 8,
     "tools/validate_loadouts.py": 1,
     "tools/vision_atlas_validate.py": 1,
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1163
-_FILES = 416
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_TOTAL = 1146  # S144-T-2860 / S144-T-2870: -1 probe_health, -1 load_baseline
+_FILES = 410
 _TOP_DIRS = {
-    "tools": 672, "ops": 178, "scripts": 87, "core": 63, "docs": 52, "tft": 52, "agents": 20, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 666, "ops": 178, "scripts": 78, "core": 61, "docs": 52, "tft": 52, "agents": 20, "<root>": 10, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1163, "module_level": 1161, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1017,
+    "name_token": 1146, "module_level": 1146, "in_except_handler": 0, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 2, "annotated_return": 1004,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.

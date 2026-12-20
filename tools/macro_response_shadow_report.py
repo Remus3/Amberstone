@@ -65,6 +65,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Optional
 
+# tools/ is not a package: a bare CLI run has only tools/ on sys.path.
+try:
+    from tools.shadow_jsonl import load_jsonl
+except ImportError:  # pragma: no cover - the bare CLI path
+    from shadow_jsonl import load_jsonl
+
 _ROOT = Path(__file__).resolve().parent.parent
 _DATA = _ROOT / "data"
 DEFAULT_PATH = _DATA / "macro_response_shadow.jsonl"
@@ -123,29 +129,6 @@ _KEYWORD_REGISTER: dict[str, str] = {
 # single-word bracket tag). Dropped blindly - the live prose does NOT balance
 # open/close tags, so pairing is not attempted.
 _MARKUP_RE = re.compile(r"\[/?[A-Za-z]+\]")
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    """Read a jsonl file into a list of dicts (fail-soft to []).
-
-    A missing file or any unreadable / malformed LINE is skipped, never raised -
-    the same robustness the shadow writer itself promises."""
-    out: list[dict] = []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            out.append(rec)
-    return out
 
 
 def _strip_markup(text) -> str:

@@ -12,9 +12,10 @@
 // What counts as "something happening" (S144-T-1901..1905, true-audit s144):
 //   - a change in a watched mount's rendered TEXT (text nodes plus each item
 //     icon's alt), not a DOM mutation. The
-//     #am-call-body live render clears and re-appends its lines on every state
-//     tick, so counting mutations kept the HUD awake for the whole game and the
-//     recede never happened in-game;
+//     #am-call-body live render cleared and re-appended its lines on every
+//     state tick (until S144-U-975 gated it on its words), so counting
+//     mutations kept the HUD awake for the whole game and the recede never
+//     happened in-game;
 //   - the layout's own chrome (overlay_layout.js re-appends its drag handle and
 //     hotkey hint INTO the rn-* mounts after a renderer rebuild drops them) is
 //     not content and is left out of the text signature;

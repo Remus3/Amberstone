@@ -44,11 +44,12 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+from core.jsonl_append import append_lines
 
 log = logging.getLogger("rc.augment_shadow")
 
@@ -153,26 +154,6 @@ def _det_block(d) -> dict:
     }
 
 
-def _torn_tail(target: Path) -> bool:
-    """True when the file exists, is non-empty and does not end in a newline."""
-    try:
-        with target.open("rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            if fh.tell() == 0:
-                return False
-            fh.seek(-1, os.SEEK_END)
-            return fh.read(1) != b"\n"
-    except FileNotFoundError:
-        return False
-
-
-def _append_row(target: Path, line: bytes) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    lead = b"\n" if _torn_tail(target) else b""
-    with target.open("ab") as fh:
-        fh.write(lead + line + b"\n")
-
-
 def _note_failure(path: object, exc: BaseException) -> None:
     """WARNING on the first failure per target, DEBUG after. Never raises."""
     try:
@@ -247,8 +228,9 @@ def log_augment_advice(
                 return None
             # ensure_ascii (the default) keeps the row 7-bit; allow_nan=False
             # refuses a non-JSON token rather than writing one.
-            line = json.dumps(record, allow_nan=False).encode("ascii")
-            _append_row(target, line)
+            line = json.dumps(record, allow_nan=False) + "\n"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            append_lines(target, line)
             _LAST_SIG[tkey] = sig
             _WARNED.discard(tkey)
         return record

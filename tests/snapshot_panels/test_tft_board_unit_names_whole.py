@@ -20,7 +20,9 @@ line of the chip that was still cut.
 THE FIX. The name line wraps: the star drops under a name that fills the
 line, and a name wider than the chip breaks at a word joint
 (active_match.js _amTftUnitName puts a <wbr> between "Crimson" and
-"Raptor", after "MasterYi_"), then anywhere as a last resort. A taller
+"Raptor", after "MasterYi_"), then anywhere as a last resort (S144-U-1056:
+only when the row has no room, test_tft_board_names_never_split_s144u1056).
+A taller
 chip grows inside the fixed board box, which scrolls with its "+N BELOW"
 cue (RM-1771), as the items line already does (S144-U-290 / U-291).
 

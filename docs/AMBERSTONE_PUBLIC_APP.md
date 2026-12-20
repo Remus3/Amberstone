@@ -109,7 +109,7 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
 - GAP (B1 CLOSED by RM-2162, commit 35cb592c23: the public build drops the
   lobby origin; B2 restore stays operator-gated Q3) rc-gep "Your lobbies" Comp
   Book lines: `rc-gep/renderer/model.js:33`
-  and `tft/engine/compbook.py:62` (origin "lobby", label CLUSTER) build
+  and `tft/engine/compbook.py:64` (origin "lobby", label CLUSTER) build
   Comp Book lines from lobby opponents' boards. That sits against the own-data
   MUST above and the site claim `site/faq.html:73` ("never looks up other
   players"). A static pre-game book is a Riot-allowed use, so this is a ruling,
@@ -185,7 +185,7 @@ a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
   player's final board and placement goes in with no identity (`:1050` skips
   the local player and any row without a placement or board). They are
   clustered under the MIN_GAMES = 3 floor (`tft/engine/comps.py:87`;
-  `tft/engine/compbook.py:17-18`), and there is no lookup of anyone. So it is
+  `tft/engine/compbook.py:18-19`), and there is no lookup of anyone. So it is
   post-game, anonymous, aggregate data, not opponent tracking, and it is
   inside the TFT allowed set (post-game analysis, static pre-game
   recommendations). The tension is with this app's OWN text: the window

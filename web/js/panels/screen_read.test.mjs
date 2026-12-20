@@ -534,3 +534,48 @@ test("S144-T-886: a hung POST is aborted and surfaced, not left reading", async 
     assert.match(pill.textContent, /request failed/);
   } finally { clock.restore(); }
 });
+
+// ---------------------------------------- S144-Q-517 the age on the pill
+
+test("S144-Q-517: a kept read shows its age, and the age moves on", async () => {
+  const clock = installClock();
+  try {
+    installStorage(null);
+    installFetch({ ok: true, status: 200 });
+    const { mod, btn, pill } = await load();
+    const read = doc("ok", { text: "Ward river.", ts: clock.nowS() - 30 });
+    mod.renderScreenRead(read);
+    assert.strictEqual(pill.dataset.age, "30s ago");
+    assert.strictEqual(pill.textContent, "Ward river.");
+    clock.advance(600_000);
+    mod.renderScreenRead(read);   // the same doc on a later poll
+    assert.strictEqual(pill.dataset.age, "10m ago");
+    await click(btn);
+    await flush();
+    assert.ok(!("age" in pill.dataset), "a waiting click shows an old age");
+    mod.renderScreenRead(read);
+    assert.ok(!("age" in pill.dataset), "a stale poll put the old age back");
+    mod.renderScreenRead(doc("pending", { ts: clock.nowS() }));
+    clock.advance(2000);
+    mod.renderScreenRead(doc("pending", { ts: clock.nowS() - 2 }));
+    assert.ok(!("age" in pill.dataset), "a pending read has no age");
+    mod.renderScreenRead(doc("error", { error: "empty_note", ts: clock.nowS() }));
+    assert.strictEqual(pill.dataset.age, "0s ago");
+  } finally { clock.restore(); }
+});
+
+test("S144-Q-517: a refused click does not take the old read's age", async () => {
+  const clock = installClock();
+  try {
+    installStorage(null);
+    installFetch({ ok: false, status: 401 });
+    const { mod, btn, pill } = await load();
+    const old = doc("ok", { text: "Old read.", ts: clock.nowS() - 600 });
+    mod.renderScreenRead(old);
+    await click(btn);
+    await flush();
+    mod.renderScreenRead(old);
+    assert.match(pill.textContent, /token/);
+    assert.ok(!("age" in pill.dataset), pill.dataset.age);
+  } finally { clock.restore(); }
+});

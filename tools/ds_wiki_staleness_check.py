@@ -1203,6 +1203,28 @@ def _skipped_champions(*rows: Iterable[dict[str, Any]]) -> list[str]:
     return sorted(out)
 
 
+class PriorReportError(ValueError):
+    """The report on disk cannot be read, so a partial run cannot merge into it."""
+
+
+def _read_prior_report(out: Path) -> dict[str, Any]:
+    """Read the report a partial run merges into, or raise PriorReportError.
+
+    S144-P-1349: an unreadable one used to count as no report, and the partial
+    findings replaced every finding the full sweep had made.
+    """
+    try:
+        prior = json.loads(out.read_bytes().decode("utf-8-sig"))
+        for key in ("findings", "skipped_pages", "skipped_labels"):
+            for row in prior.get(key) or []:
+                row["champion"].strip()
+    except (OSError, ValueError, RecursionError, AttributeError, KeyError, TypeError) as exc:
+        msg = (f"{out}: cannot read the earlier report ({type(exc).__name__}); left as it is. "
+               "Restore it, or replace it with a --full --write run")
+        raise PriorReportError(msg) from exc
+    return prior
+
+
 def write_report(
     report: dict[str, Any],
     patch: str,
@@ -1214,39 +1236,27 @@ def write_report(
     ``checked={...}`` means only those champions were re-examined, so prior
     findings for everyone else are carried forward - otherwise a ``--recent``
     pass over a handful of champions would erase what ``--full`` established and
-    silently mark the rest of the roster current.
+    silently mark the rest of the roster current. A prior report that cannot be
+    read raises ``PriorReportError`` and stays on disk for the same reason.
     """
     out = DATA_DIR / patch / REPORT_NAME
     merged = dict(report)
     if checked is not None and out.exists():
-        try:
-            prior = json.loads(out.read_text(encoding="utf-8"))
-            kept = [
-                f for f in (prior.get("findings") or [])
-                if f.get("champion") not in checked
-            ]
-            merged["findings"] = kept + list(report.get("findings") or [])
-            merged["stale_champions"] = sorted(
-                {f["champion"] for f in merged["findings"]}
-            )
-            for key in ("skipped_pages", "skipped_labels"):
-                carried = [
-                    s for s in (prior.get(key) or [])
-                    if s.get("champion") not in checked
-                ]
-                merged[key] = carried + list(report.get(key) or [])
-            merged["_skipped_pages"] = len(merged["skipped_pages"])
-            merged["_skipped_labels"] = len(merged["skipped_labels"])
-            merged["_ratio_findings"] = _count_ratio_rows(merged["findings"])
-            merged["_override_resolved"] = sum(
-                1 for f in merged["findings"] if f.get("resolved_by_override")
-            )
-            merged["skipped_champions"] = _skipped_champions(
-                merged["skipped_pages"], merged["skipped_labels"]
-            )
-            merged["_mode"] = "recent+merged"
-        except (OSError, ValueError, AttributeError, KeyError):
-            merged = dict(report)
+        prior = _read_prior_report(out)
+        for key in ("findings", "skipped_pages", "skipped_labels"):
+            carried = [r for r in (prior.get(key) or []) if r["champion"] not in checked]
+            merged[key] = carried + list(report.get(key) or [])
+        merged["stale_champions"] = sorted({f["champion"] for f in merged["findings"]})
+        merged["_skipped_pages"] = len(merged["skipped_pages"])
+        merged["_skipped_labels"] = len(merged["skipped_labels"])
+        merged["_ratio_findings"] = _count_ratio_rows(merged["findings"])
+        merged["_override_resolved"] = sum(
+            1 for f in merged["findings"] if f.get("resolved_by_override")
+        )
+        merged["skipped_champions"] = _skipped_champions(
+            merged["skipped_pages"], merged["skipped_labels"]
+        )
+        merged["_mode"] = "recent+merged"
     _write_report_atomic(out, merged)
     return out
 
@@ -1311,8 +1321,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     report = run(patch, champions)
 
+    rc = 0
     if args.write:
-        print(f"wrote {write_report(report, patch, checked=champions)}")
+        try:
+            print(f"wrote {write_report(report, patch, checked=champions)}")
+        except PriorReportError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            rc = 2
 
     if args.json:
         print(json.dumps(report, indent=1))
@@ -1343,7 +1358,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 f"{r['ability']} {r['field']} {r['meraki']}->{r['wiki']}" for r in rows
             )
             print(f"  STALE {champ}: {detail}")
-    return 0
+    return rc
 
 
 if __name__ == "__main__":

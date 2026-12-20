@@ -289,7 +289,7 @@ def index_of(token) -> int | None:
 def _read_payload(lock: Path) -> dict:
     try:
         rec = json.loads(Path(lock).read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):  # too deep = unreadable (S144-P-1302)
         return {}
     return rec if isinstance(rec, dict) else {}
 

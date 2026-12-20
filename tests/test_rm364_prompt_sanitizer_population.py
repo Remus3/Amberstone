@@ -379,7 +379,8 @@ _SANITIZED = {
     "coach_integration/_coach.py":     "assembly in _sr_prompt.py (RM-361)",
     "coaches/arena_coach.py":          "anvil + augment OCR joins (RM-364)",
     "coaches/champ_select_coach.py":   "whole POST body (RM-364)",
-    "tft/tft_live_analysis.py":        "augment descriptions + items_equipped (RM-364)",
+    "tft/tft_live_analysis.py":        "augment descriptions, items_equipped (RM-364); "
+                                       "traits, augments, bench items (S144-R-98)",
     "coaches/experimental_builder.py": "stored history + champion re-fed to Haiku (S144-T-2624)",
 }
 

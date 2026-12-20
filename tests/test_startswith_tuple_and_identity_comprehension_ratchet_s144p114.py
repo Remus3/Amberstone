@@ -41,6 +41,7 @@ from pathlib import Path
 import pytest
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._tracked_db import tracked_db
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -171,7 +172,7 @@ def test_sqlite_row_membership_tests_values_not_columns():
     the values, so the SIM118 rewrite would be a silent behaviour change."""
     import sqlite3
 
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT 5 AS wins").fetchone()
     names = row.keys()
@@ -185,7 +186,7 @@ def test_resolved_wr_get_reads_a_column_by_name():
 
     from core import resolved_wr
 
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT 5 AS wins").fetchone()
     assert resolved_wr._get(row, "wins") == 5

@@ -321,11 +321,12 @@ def test_route_queue_cap_is_within_module_cap(route):
     assert 1 <= route._MAX_QUEUE_IDS <= draft_elo_db.MAX_QUEUE_IDS
 
 
-def test_route_out_of_range_queue_id_is_200_not_500(route):
+def test_route_out_of_range_queue_id_is_400_not_500(route):
+    # The route refuses an id over 6 digits since S144-T-2712, so it never
+    # reaches the DB layer (whose own bounds are pinned above).
     status, payload = _get(route, f"{_DRAFT}&queue={2 ** 70}")
-    assert status == 200
-    assert payload["ok"] is True
-    assert payload["sample"]["min_solo"] == 0
+    assert status == 400
+    assert payload["ok"] is False
 
 
 def test_route_explicit_queue_still_filters(route):

@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from core.jsonl_append import append_lines
 from core.polled_json import atomic_write_text
 from core.prom_metrics import Histogram
 
@@ -178,10 +179,7 @@ def append(
     try:
         with _lock:
             _TRACE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            # newline="\n": LF on Windows too, matching _trim's LF rewrite of
-            # this same file (RM-481 residual, RM-1698).
-            with _TRACE_FILE.open("a", encoding="utf-8", newline="\n") as f:
-                f.write(line)
+            append_lines(_TRACE_FILE, line)
             if _TRACE_FILE.stat().st_size > _TRIM_TRIGGER_BYTES:
                 _trim()
     except Exception as exc:  # noqa: BLE001
@@ -235,11 +233,19 @@ def record_enemy_target(
     )
 
 
+# Cut at LF only: records hold non-ASCII text as it is, and str.splitlines()
+# also cuts at U+2028, U+2029 and U+0085, inside a record (S144-P-1377).
+def _read_lines() -> list:
+    """Return the non-blank lines of the trace, oldest first. Raises OSError."""
+    text = _TRACE_FILE.read_text(encoding="utf-8", errors="replace")
+    return [ln for ln in text.split("\n") if ln.strip()]
+
+
 def _trim() -> None:
     """Keep the newest lines: at most MAX_LINES and at most
     _TRIM_TARGET_BYTES (the newest line is always kept). Caller holds _lock."""
     try:
-        lines = _TRACE_FILE.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = _read_lines()
         kept: list = []
         total = 0
         for raw_line in reversed(lines):
@@ -274,7 +280,7 @@ def read_recent(limit: int = 50) -> list:
     try:
         if not _TRACE_FILE.exists():
             return []
-        lines = _TRACE_FILE.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = _read_lines()
     except OSError as exc:
         _log.debug("coach_trace read_recent failed: %s", exc)
         return []
@@ -282,11 +288,8 @@ def read_recent(limit: int = 50) -> list:
     for raw_line in reversed(lines):
         if len(out) >= n:  # also ends a non-positive n at once: []
             break
-        line = raw_line.strip()
-        if not line:
-            continue
         try:
-            rec = json.loads(line, parse_constant=_nonfinite_to_none)
+            rec = json.loads(raw_line, parse_constant=_nonfinite_to_none)
         except (ValueError, RecursionError):
             continue
         if isinstance(rec, dict):

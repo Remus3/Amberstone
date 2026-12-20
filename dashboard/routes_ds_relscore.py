@@ -81,7 +81,8 @@ Failure modes:
   token that the browser's ``JSON.parse`` rejects, blanking the panel.
 
 5-min TTL in-process cache keyed on (champion, mode, sorted items, level),
-bounded at ``_CACHE_MAX`` entries (expired entries dropped on write).
+bounded at ``_CACHE_MAX`` entries (expired entries dropped on write) and aged
+on the monotonic clock (S144-T-3190).
 Mirrors routes_ds_knobs cache discipline (minus the operator knobs).
 
 Don't-redo:
@@ -113,7 +114,8 @@ Don't-redo:
     extract re-points it from another process) the snapshot is rebuilt on
     the next request, and the 300 s response cache is keyed by the patch
     the pointer named when the request began, so an extract is served
-    without an RC restart (S144-Q-236).
+    without an RC restart (S144-Q-236). While that rebuild fails the old
+    snapshot still answers, but the answer is not cached (S144-T-3189).
 """
 from __future__ import annotations
 
@@ -420,91 +422,110 @@ def _cache_put(key: tuple, now: float, payload: dict) -> None:
             _CACHE.pop(oldest, None)
 
 
-def _send_client_error(h, public: str) -> None:
-    """400 with a fixed text; DEBUG only, since a caller's mistake is not a
-    fault worth a WARNING on every poll (S144-T-680)."""
+def _cache_get(key: tuple, now: float) -> dict | None:
+    """Return a copy of the live entry for ``key``, or None."""
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit is None or (now - hit[0]) >= _CACHE_TTL_S:
+            return None
+        return dict(hit[1])
+
+
+def _reply(h: object, status: int, payload: dict) -> None:
+    """Send ``payload`` as strict JSON; a client that has gone is not an error.
+
+    An ``OSError`` from the socket ends the request: a second reply cannot
+    reach the client either (S144-T-3191).
+    """
+    body = _dumps(payload)
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("api/ds-relscore: client gone: %s", type(exc).__name__)
+
+
+def _refuse(h: object, public: str, **fields: object) -> None:
+    """Answer 400 with a fixed text, never the caller's value (RM-1330).
+
+    DEBUG only, since a caller's mistake is not a fault worth a WARNING on
+    every poll (S144-T-680).
+    """
     log.debug("api/ds-relscore rejected: %s", public)
-    h._send(400, _dumps({
-        "ok":    False,
-        "error": public,
-    }), "application/json")
+    _reply(h, 400, {"ok": False, "error": public, **fields})
+
+
+def _compute_cacheable(args: tuple, patch: str | None) -> tuple[dict, bool]:
+    """Return the payload, and whether it may be cached under ``patch``.
+
+    While a rebuild for a new patch fails, ``_get_snapshot`` serves the old
+    snapshot. That answer is sent but not cached: ``patch`` already names the
+    new one, so it would outlive the rebuild (S144-T-3189). A snapshot that
+    names no patch (one assigned from outside) is cached as before.
+    """
+    served = getattr(_get_snapshot(), "patch", None)
+    payload = _compute(*args)
+    return payload, patch is None or served is None or served == patch
+
+
+def _answer(h: object, args: tuple, t0: float) -> None:
+    """Serve validated ``(champion, mode, items, level)`` args."""
+    # The patch is read BEFORE the compute: an answer whose computation
+    # straddles a flip is keyed by the older patch and misses afterwards.
+    patch = _cache_patch()
+    key = (patch, *_cache_key(*args))
+    now = time.monotonic()
+    payload = _cache_get(key, now)
+    cached = payload is not None
+    if payload is None:
+        try:
+            payload, cacheable = _compute_cacheable(args, patch)
+        except _ClientError as exc:
+            _refuse(h, exc.public)
+            return
+        except Exception as exc:  # noqa: BLE001
+            missing = isinstance(exc, ImportError)
+            log.warning("api/ds-relscore %s: %s: %s",
+                        "import" if missing else "compute",
+                        type(exc).__name__, exc)
+            _reply(h, 503, {"ok": False,
+                            "error": ("DS engine unavailable" if missing
+                                      else "DS engine compute failed")})
+            return
+        # S144-R-37: only a payload that serialises is cached. An overflowing
+        # score_pct (a subnormal top delta) or a non-finite resolved resist
+        # raises here, into the outer guard's fixed 500, and is never
+        # replayed for the TTL.
+        _dumps(payload)
+        if cacheable:
+            _cache_put(key, now, payload)
+    payload["cached"] = cached
+    payload["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
+    # Sent with no lock held: one slow client must not block the others
+    # (S144-T-3164).
+    _reply(h, 200, payload)
 
 
 def _serve_ds_relscore(h) -> None:
     """GET /api/ds-relscore handler."""
-    t0 = time.time()
+    t0 = time.monotonic()
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
         champion = (qs.get("champion") or [""])[0].strip()
-        if not champion:
-            h._send(400, _dumps({
-                "ok":    False,
-                "error": "champion param required",
-            }), "application/json")
-            return
-
-        mode = (qs.get("mode") or ["SR"])[0].strip().upper() or "SR"
-        if mode not in _SUPPORTED_MODES:
-            h._send(400, _dumps({
-                "ok":    False,
-                # RM-1330: a fixed line, never the caller's value.
-                "error": "unsupported mode",
-                "supported": list(_SUPPORTED_MODES),
-            }), "application/json")
-            return
-
+        mode_raw = (qs.get("mode") or ["SR"])[0].strip()
+        # S144-T-3192: ASCII before folding - str.upper() maps the long s
+        # U+017F to "S", so a non-ASCII "<long s>r" used to pass as SR.
+        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
         raw_items = _parse_item_list((qs.get("items") or [""])[0].strip())
-        if len(raw_items) > _MAX_ITEM_PARAMS:
-            _send_client_error(h, "too many items")
-            return
-        items = _drop_non_inventory(raw_items)
-        level = _parse_level((qs.get("level") or [""])[0].strip())
-
-        # The patch is read BEFORE the compute: an answer whose computation
-        # straddles a flip is keyed by the older patch and misses afterwards.
-        key = (_cache_patch(), *_cache_key(champion, mode, items, level))
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, _dumps(payload), "application/json")
-                return
-
-        try:
-            payload = _compute(champion, mode, items, level)
-        except _ClientError as exc:
-            _send_client_error(h, exc.public)
-            return
-        except ImportError as exc:
-            log.warning("api/ds-relscore import: %s", exc)
-            h._send(503, _dumps({
-                "ok":    False,
-                "error": "DS engine unavailable",
-            }), "application/json")
-            return
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/ds-relscore compute: %s", exc)
-            h._send(503, _dumps({
-                "ok":    False,
-                "error": "DS engine compute failed",
-            }), "application/json")
-            return
-
-        # S144-R-37: serialise BEFORE caching. An overflowing score_pct (a
-        # subnormal top delta) or a non-finite resolved resist raises here,
-        # into the outer guard's fixed 500, and is never cached - a strict
-        # dump at the send alone would have replayed that 500 on every hit
-        # for the TTL.
-        reply = dict(payload)
-        reply["cached"] = False
-        reply["elapsed_ms"] = int((time.time() - t0) * 1000)
-        raw = _dumps(reply)
-        _cache_put(key, now, payload)
-        h._send(200, raw, "application/json")
-
+        if not champion:
+            _refuse(h, "champion param required")
+        elif mode not in _SUPPORTED_MODES:
+            _refuse(h, "unsupported mode", supported=list(_SUPPORTED_MODES))
+        elif len(raw_items) > _MAX_ITEM_PARAMS:
+            _refuse(h, "too many items")
+        else:
+            level = _parse_level((qs.get("level") or [""])[0].strip())
+            _answer(h, (champion, mode, _drop_non_inventory(raw_items),
+                        level), t0)
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
         # once, scrubbed, with its type name.

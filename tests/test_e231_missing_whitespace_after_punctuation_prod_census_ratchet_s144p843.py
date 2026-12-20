@@ -52,16 +52,13 @@ _CENSUS = {
     "app/_game_lifecycle.py": 9,
     "coach_integration/_profiles.py": 1,
     "coaches/adaptation_hint_champion.py": 1,
-    "coaches/aram_coach.py": 3,
-    "coaches/arena_coach.py": 4,
-    "coaches/brawl_coach.py": 10,
+    "coaches/arena_coach.py": 1,
+    "coaches/brawl_coach.py": 7,
     "coaches/sr_draft_profile.py": 1,
     "coaches/tft_coach.py": 49,
-    "core/aftergame_summary.py": 8,
     "core/match_metrics.py": 6,
     "core/metric_streamer.py": 1,
     "dashboard/builders_last_match.py": 2,
-    "dashboard/routes_static.py": 1,
     "game_reader/mode_router.py": 1,
     "game_reader/snapshot_normalizer.py": 62,
     "lcu/lcu_client.py": 3,
@@ -76,16 +73,17 @@ _CENSUS = {
     "scripts/probe_missing_codes.py": 1,
     "scripts/rewind_scraper.py": 20,
     "tft/tft_coach_engine.py": 1,
-    "tft/tft_live_analysis.py": 490,
+    "tft/tft_live_analysis.py": 488,
     "tft/tft_state_reader.py": 117,
     "tools/ds_cross_eval/aggregate.py": 4,
     "tools/match_monitor.py": 4,
     "tools/validate_loadouts.py": 1,
 }
 
-_CHARACTERS = {",": 935, ":": 239, ";": 67}
+_CHARACTERS = {",": 920, ":": 234, ";": 67}
 # The character right after the unspaced punctuation, bucketed: letters and digits collapse to a class name.
-_FOLLOWERS = {'"': 726, "alpha": 344, "digit": 104, "'": 18, "(": 17, "_": 13, "[": 11, "{": 8}
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_FOLLOWERS = {'"': 715, "alpha": 341, "digit": 96, "'": 16, "(": 18, "_": 13, "[": 14, "{": 8}
 _FROZEN = {
     "main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
     "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/__init__.py", "app/_loop.py", "app/_health_monitor.py",
@@ -164,14 +162,14 @@ def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # Three compact modules carry 979 of the 1252; the other 32 files carry 273.
     # S144-T-2624 (cycle 642): coaches/experimental_builder.py went clean (-2, two ",'" sites).
-    assert sum(_CENSUS.values()) == 1241
-    assert len(_CENSUS) == 33
-    assert sum(_CHARACTERS.values()) == 1241
-    assert sum(_FOLLOWERS.values()) == 1241
-    assert max(_CENSUS.values()) == _CENSUS["tft/tft_live_analysis.py"] == 490
+    assert sum(_CENSUS.values()) == 1221
+    assert len(_CENSUS) == 30
+    assert sum(_CHARACTERS.values()) == 1221
+    assert sum(_FOLLOWERS.values()) == 1221
+    assert max(_CENSUS.values()) == _CENSUS["tft/tft_live_analysis.py"] == 488
     # Three compact modules carry 979 of the 1248; the other 30 files carry 269.
-    assert sum(n for rel, n in _CENSUS.items() if rel in _COMPACT) == 972
-    assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 269
+    assert sum(n for rel, n in _CENSUS.items() if rel in _COMPACT) == 970
+    assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 251
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -194,7 +192,7 @@ def test_every_site_is_an_unspaced_punctuation_character():
         lines.add((rel, row))
     assert dict(chars) == _CHARACTERS
     assert dict(followers) == _FOLLOWERS
-    assert len(lines) == 350, "the sites no longer sit on 354 source lines"
+    assert len(lines) == 340, "the sites no longer sit on 354 source lines"
 
 
 def test_rule_is_preview_only():

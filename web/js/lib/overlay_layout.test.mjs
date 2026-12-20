@@ -173,10 +173,10 @@ test("_fitDefault keeps a far-half default's gap to the far edge on a small fiel
 // middle cues moves together and keeps its gaps exactly.
 test("_fitDefault keeps a middle-third default's offset from the centre on a small field", () => {
   const { _fitDefault } = _internals;
-  // w-nextbuy (x 1010, w 330, centre 1175) on W 1707.5: 1010 - 106.25 -> 904.
-  assert.strictEqual(_fitDefault(1010, 330, 1920, 1707.5), 904);
+  // w-nextbuy (x 990, w 350, centre 1165) on W 1707.5: 990 - 106.25 -> 884.
+  assert.strictEqual(_fitDefault(990, 350, 1920, 1707.5), 884);
   // w-choices (x 760, w 210, centre 865) -> 654; it ends at 864, the design
-  // gap of 40 to next buy kept.
+  // gap of 20 to next buy kept.
   assert.strictEqual(_fitDefault(760, 210, 1920, 1707.5), 654);
   // w-callouts (x 1486, w 210, centre 1591) is far-third: keeps its right gap.
   assert.strictEqual(_fitDefault(1486, 210, 1920, 1707.5), 1274);
@@ -221,14 +221,41 @@ test("League registry entries carry the width _fitDefault reads", () => {
   }
 });
 
+// S144-U-1024: the slot between a default's `minX` and its right edge.
+test("_floorDefault narrows the ARAM grid to its slot, and only when the slot holds minW", () => {
+  const { _floorDefault, WIDGETS } = _internals;
+  const grid = WIDGETS.find((w) => w.id === "w-arambalance");
+  // A 1600 px field fits the grid at x 730: 750..1350 is left.
+  assert.deepStrictEqual(_floorDefault(grid, 730, 1, 1600), { x: 750, w: 600 });
+  // Partway: a 1610 px field needs only 10 px back.
+  assert.deepStrictEqual(_floorDefault(grid, 740, 1, 1610), { x: 750, w: 610 });
+  // At or right of the floor nothing changes.
+  assert.deepStrictEqual(_floorDefault(grid, 750, 1, 1620), { x: 750, w: 620 });
+  assert.deepStrictEqual(_floorDefault(grid, 1050, 1, 1920), { x: 1050, w: 620 });
+  // A smaller panel scale fits the slot at full width, so it only slides.
+  assert.deepStrictEqual(_floorDefault(grid, 730, 0.9, 1600), { x: 750, w: 620 });
+  // A slot under minW (a bigger scale, a narrower field) leaves it as fitted.
+  assert.deepStrictEqual(_floorDefault(grid, 730, 1.1, 1600), { x: 730, w: 620 });
+  assert.deepStrictEqual(_floorDefault(grid, 729, 1, 1599), { x: 729, w: 620 });
+});
+
+test("_floorDefault with no minW slides to minX and never off the field (S144-U-1023)", () => {
+  const { _floorDefault, WIDGETS } = _internals;
+  const choices = WIDGETS.find((w) => w.id === "w-choices");
+  assert.deepStrictEqual(_floorDefault(choices, 600, 1, 1600), { x: 760, w: 210 });
+  assert.deepStrictEqual(_floorDefault(choices, 100, 1, 900), { x: 690, w: 210 });
+  assert.deepStrictEqual(_floorDefault({ x: 5, w: 210 }, 5, 1, 900), { x: 5, w: 210 });
+  assert.deepStrictEqual(WIDGETS.filter((w) => w.minW !== undefined).map((w) => w.id), ["w-arambalance"]);
+});
+
 // S144-U-822: the overlay room cap of a registry entry with an `h`.
 test("_roomBelow is the gap-less distance to the nearest box below in the column", () => {
   const { _roomBelow, TALL_FLOOR_GAP } = _internals;
   // The ARAM grid at design: x 1050..1670 from y 290; callouts 1486..1696 at
-  // 780, next buy 1010..1340 at 790, choices 760..970 at 815 (outside).
+  // 780, next buy 990..1340 at 790, choices 760..970 at 815 (outside).
   const boxes = [
     { left: 1486, right: 1696, top: 780 },
-    { left: 1010, right: 1340, top: 790 },
+    { left: 990, right: 1340, top: 790 },
     { left: 760, right: 970, top: 815 },
   ];
   assert.strictEqual(_roomBelow(1050, 1670, 290, boxes), 780 - TALL_FLOOR_GAP - 290);
@@ -249,4 +276,63 @@ test("_roomBelow ignores boxes outside the column, edge-touching, or at or above
 test("only the ARAM grid is a room-capped widget", () => {
   const { ROOM_IDS } = _internals;
   assert.deepStrictEqual([...ROOM_IDS], ["w-arambalance"]);
+});
+
+// S144-U-1025: compact rows only while the full rows run past the room cap.
+test("_fitTight marks a box whose full content runs past its cap, and only then", () => {
+  const { _fitTight } = _internals;
+  const box = (full, cap, { hidden = false, tight = false } = {}) => {
+    const attrs = new Set(tight ? ["data-ovx-tight"] : []);
+    return {
+      attrs,
+      classList: { contains: (c) => hidden && c === "ovx-hidden" },
+      setAttribute: (k) => attrs.add(k),
+      removeAttribute: (k) => attrs.delete(k),
+      clientHeight: cap,
+      // Compact rows take less room, so a fit read while they are on is not
+      // the question: the mark must come off before the measure.
+      get scrollHeight() { return attrs.has("data-ovx-tight") ? cap : full; },
+    };
+  };
+  const run = (...a) => { const b = box(...a); return [_fitTight(b), b.attrs.size]; };
+  assert.deepStrictEqual(run(568, 477), [true, 1]);
+  assert.deepStrictEqual(run(568, 477, { tight: true }), [true, 1]);
+  assert.deepStrictEqual(run(435, 435, { tight: true }), [false, 0]);
+  assert.deepStrictEqual(run(436, 435), [false, 0]); // rounding, not overflow
+  assert.deepStrictEqual(run(568, 477, { hidden: true, tight: true }), [false, 0]);
+});
+
+test("S144-U-977: only a record that adds or removes an element schedules a re-place", () => {
+  const { _recordMovesElements } = _internals;
+  const text = { nodeType: 3 };
+  const comment = { nodeType: 8 };
+  const el = { nodeType: 1 };
+  // A staleness label tick: one text node out, one in.
+  assert.strictEqual(_recordMovesElements({ addedNodes: [text], removedNodes: [text] }), false);
+  assert.strictEqual(_recordMovesElements({ addedNodes: [comment], removedNodes: [] }), false);
+  assert.strictEqual(_recordMovesElements({ addedNodes: [], removedNodes: [] }), false);
+  // A rebuild drops element children (a handle); a late mount adds one.
+  assert.strictEqual(_recordMovesElements({ addedNodes: [text], removedNodes: [el] }), true);
+  assert.strictEqual(_recordMovesElements({ addedNodes: [el], removedNodes: [] }), true);
+  // Defensive: a malformed record schedules nothing and never throws.
+  assert.strictEqual(_recordMovesElements(null), false);
+  assert.strictEqual(_recordMovesElements({}), false);
+});
+
+test("S144-U-1116: the menu opens on the side with room and stays inside the window", () => {
+  const { _menuSide, _menuShift } = _internals;
+  const sq = (top) => ({ top, bottom: top + 34 });
+  // It fits under the square: under it, whatever the room above.
+  assert.deepStrictEqual(_menuSide(sq(24), 700, 1080), { up: false, room: 1007 });
+  assert.deepStrictEqual(_menuSide(sq(540), 491, 1080), { up: false, room: 491 });
+  // It does not fit under: above when there is more room there, else capped under.
+  assert.deepStrictEqual(_menuSide(sq(540), 492, 1080), { up: true, room: 525 });
+  assert.deepStrictEqual(_menuSide(sq(1032), 700, 1080), { up: true, room: 1017 });
+  assert.deepStrictEqual(_menuSide(sq(400), 900, 1080), { up: false, room: 631 });
+  // A window smaller than the square gives no room, never a negative height.
+  assert.strictEqual(_menuSide(sq(0), 700, 30).room, 0);
+  assert.strictEqual(_menuShift(24, 256, 1920), 0);
+  assert.strictEqual(_menuShift(1872, 256, 1920), -216);
+  assert.strictEqual(_menuShift(2, 256, 1920), 6);
+  assert.strictEqual(_menuShift(50, 400, 300), -42); // wider than the window: left edge
 });

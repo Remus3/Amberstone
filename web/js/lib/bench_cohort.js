@@ -16,6 +16,11 @@
 // player rows (one player in one game), so it reads "player games", never
 // "games" (ARAM|all holds 20434 rows from 2902 recorded matches).
 //
+// No positive whole count, no line: the server sends n null for a metric the
+// cohort has no benchmark for, while bench_key stays set for the metrics that
+// have one. The tooltip used to say "Compared with mid laners ..." there too,
+// a comparison nobody made.
+//
 // The bucket words follow the edges of data/coach_reference/
 // carry_benchmarks.json "buckets" (short 0..1199 s, mid 1200..1799 s, long
 // 1800 s and up), pinned by tests/snapshot_panels/
@@ -54,9 +59,11 @@ function _who(part) {
   return _TOKEN.test(part) ? `${part} players` : null;
 }
 
-function _count(n) {
-  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return null;
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+// "1 player game", "20,434 player games"; null when n is not a sample count.
+function _sample(n) {
+  if (!Number.isSafeInteger(n) || n <= 0) return null;
+  const count = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${count} player ${n === 1 ? "game" : "games"}`;
 }
 
 export function benchCohortLine(benchKey, n) {
@@ -64,21 +71,21 @@ export function benchCohortLine(benchKey, n) {
   const parts = benchKey.split("|");
   if (parts.length !== 2) return null;
   const who = _who(parts[0]);
-  if (!who) return null;
+  const sample = _sample(n);
+  if (!who || !sample) return null;
   const len = Object.prototype.hasOwnProperty.call(_LENGTH, parts[1])
     ? _LENGTH[parts[1]] : null;
-  const count = _count(n);
-  return `Compared with ${who}${len ? ` in ${len}` : ""}`
-    + `${count != null ? ` (${count} player games)` : ""}.`;
+  return `Compared with ${who}${len ? ` in ${len}` : ""} (${sample}).`;
 }
 
 // Re-compose a stat cell's app tooltip (data-tt) from its pristine text
 // plus the cohort line on its own row (the tooltip renderer keeps "\n"
 // rows). The pristine text is stashed in data-tt-base on first touch, so a
-// re-render re-composes instead of accreting; a null line restores it.
+// re-render re-composes instead of accreting; a null line restores it. A
+// cell with no text of its own gets the line alone, with no blank first row.
 export function setCellCohortTooltip(cell, benchKey, n) {
   if (!cell) return;
   if (cell.dataset.ttBase == null) cell.dataset.ttBase = cell.dataset.tt || "";
   const line = benchCohortLine(benchKey, n);
-  cell.dataset.tt = line ? `${cell.dataset.ttBase}\n${line}` : cell.dataset.ttBase;
+  cell.dataset.tt = [cell.dataset.ttBase, line].filter(Boolean).join("\n");
 }

@@ -67,6 +67,9 @@ _MEASURE = """async (swings) => {
     m.renderDsMatchup(host, payload, cells);
     await frame();
     const marker = host.querySelector('.dsm-swing-marker');
+    // The card stands under the build list (S144-U-1110), below the fold of
+    // the pane's own scroller: bring it into view, then ask what cuts it.
+    marker.scrollIntoView({block: 'center'});
     const track = host.querySelector('.dsm-swing-track');
     const clips = [];
     for (let a = marker.parentElement; a; a = a.parentElement) {

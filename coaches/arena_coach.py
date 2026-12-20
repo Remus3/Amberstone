@@ -33,12 +33,12 @@ from coaches._base_coach import (
     fmt_abilities,
 )
 from coaches._arena_item_advisor import recompute_arena_build
+# Shared Live Client field readers and operator matcher (S144-T-3308).
+from coaches import _live_client_fields as lcf
 from core import live_metrics
 from core.daemon_slayer_resolver import resolve_inventory as _ds_resolve_inventory
 from core.cc_blended_ehp_context import cc_blended_ehp_impact_line
-from core.cc_conditional_impact_context import (
-    cc_conditional_impact_line,
-)
+from core.cc_conditional_impact_context import cc_conditional_impact_line
 from core.death_patterns_loader import personal_context_block
 # RM-364: the augment/anvil choice lists are Haiku-VISION OCR output joined
 # straight into a prompt. Applied at ASSEMBLY, not at messages.create - the
@@ -857,6 +857,9 @@ class Coach(BaseCoach):
         _choices_list = CoachOutput.from_fields(fields).choices
 
         current = load_json(self._out)
+        # S144-Q-543: this coach writes no `immediate`, so a paused status left
+        # there by safe_coach_output is dropped once there is new advice.
+        current.pop("immediate", None)
         current.update({
             "action":          fields.get("action",          "").upper(),
             "round_strategy":  fields.get("round strategy",  ""),
@@ -912,27 +915,29 @@ class Coach(BaseCoach):
         if _ds_dispatch is not None:
             current["daemon_slayer_picks"] = _ds_dispatch.display_rows
 
-        safe_write(self._out, current)
         # -- Same-state Haiku-skip debounce: record the signature + ts of
         # THIS just-coached state so the next tick can skip a redundant
         # call. Only tracked when the gate is ON; inert (and byte-identical)
         # when OFF. Computed from the same state/vs that drove this call so
         # the cached artifact matches the signature.
-        if _STATE_DEBOUNCE:
-            import time as _time_dbnc2
-            self._state_dbnc_sig = _coach_state_signature(state, vs)
-            self._state_dbnc_ts = _time_dbnc2.time()
+        # S144-Q-543: only advice that landed counts as already shown.
+        if safe_write(self._out, current):
+            if _STATE_DEBOUNCE:
+                import time as _time_dbnc2
+                self._state_dbnc_sig = _coach_state_signature(state, vs)
+                self._state_dbnc_ts = _time_dbnc2.time()
+            # S144-Q-544: the stamp is the last SUCCESSFUL coaching time.
+            try:
+                from core.coaching_timestamps import write_coaching_ts as _wts
+                _wts("arena")
+            except Exception:  # noqa: BLE001
+                # D-class: callee already swallows (the except Exception in
+                # core.coaching_timestamps.write_coaching_ts logs the fault
+                # and returns False), so narrowing this would be dead code.
+                pass
         logger.debug("Arena coaching written (%d fields)", len(fields))
         # Live metric streaming (feature-flagged; core.live_metrics gate).
         live_metrics.stream(self, current, state, self._MODE_NAME)
-        try:
-            from core.coaching_timestamps import write_coaching_ts as _wts
-            _wts("arena")
-        except Exception:  # noqa: BLE001
-            # D-class: callee already swallows (the except Exception in
-            # core.coaching_timestamps.write_coaching_ts logs at DEBUG and
-            # returns None), so narrowing this handler would be dead code.
-            pass
 
     def _handle_augment_select(self, vision_state: dict) -> None:
         if not self._client:
@@ -1264,90 +1269,69 @@ Rules:
 # -- Arena game state parser ---------------------------------------------------
 
 def _parse_arena_state(raw: dict) -> dict:
-    ap     = raw.get("activePlayer", {})
-    gd     = raw.get("gameData", {})
-    all_p  = [p for p in (raw.get("allPlayers", []) or []) if isinstance(p, dict)]
-    events = (raw.get("events", {}) or {}).get("Events", [])
+    # S144-T-3315: every container is foreign JSON. A wrong-typed one reads as
+    # absent; a raise here is swallowed by the poll loop and loses the tick.
+    raw = lcf.dict_or_empty(raw)
+    ap = lcf.dict_or_empty(raw.get("activePlayer"))
+    gd = lcf.dict_or_empty(raw.get("gameData"))
+    all_p = lcf.dict_rows(raw.get("allPlayers"), "allPlayers")
+    events = lcf.dict_rows(lcf.dict_or_empty(raw.get("events")).get("Events"), "Events")
 
-    game_time = finite(gd.get("gameTime", 0))
-    game_mode = gd.get("gameMode", "ARENA")
-
-    stats  = ap.get("championStats", {}) or {}
-    hp     = int(finite(stats.get("currentHealth", 0)))
+    stats = lcf.dict_or_empty(ap.get("championStats"))
+    hp = int(finite(stats.get("currentHealth", 0)))
     hp_max = int(finite(stats.get("maxHealth", 1), 1))
-    hp_pct = int(100 * hp / max(hp_max, 1))
 
-    my_name = (ap.get("summonerName") or ap.get("riotIdGameName") or "").split("#")[0]
-    me = None
-    for p in all_p:
-        pn = (p.get("summonerName") or "").split("#")[0]
-        if pn == my_name or p.get("championName") == ap.get("championName"):
-            me = p
-            break
+    # S144-T-3308: a game name shared by two tags is never settled by roster
+    # order, and an unknown side is never guessed as ORDER.
+    rows = lcf.operator_rows(raw, all_p)
+    me = rows[0] if len(rows) == 1 else None
+    my_team = lcf.only_text(rows, "team")
+    sc = lcf.dict_or_empty((me or {}).get("scores"))
+    kills, deaths, assists = (lcf.count(sc.get(k)) for k in ("kills", "deaths", "assists"))
 
-    sc      = (me or {}).get("scores", {}) or {}
-    items   = [
-        it.get("displayName", "")
-        for it in ((me or {}).get("items") or [])
-        if isinstance(it, dict) and it.get("displayName")
-    ]
-
-    alive        = sum(1 for p in all_p if not p.get("isDead"))
-    my_team_id   = (me or {}).get("team", "ORDER") if me else "ORDER"
     # Phase 4 batch 19 wire-in (s73): surface per-player items so the
     # coach-side estimator can sum enemy bonus HP deterministically
     # instead of using the round-count heuristic. displayName list mirrors
-    # the local-player ``items`` field above.
+    # the local-player ``items`` field below.
+    # With neither an operator row nor a side, the list stays empty: every
+    # reader takes a row that is not you and not a partner as an enemy.
     teams = [
         {
-            "name":             p.get("championName", f"Player{i}"),
-            "hp_pct":           100 if not p.get("isDead") else 0,
+            "name":             lcf.str_or(p.get("championName"), f"Player{i}"),
+            "hp_pct":           0 if p.get("isDead") else 100,
             "is_you":           p is me,
-            "is_partner":       p.get("team") == my_team_id and p is not me,
-            "is_dead":          p.get("isDead", False),
+            "is_partner":       bool(my_team) and p.get("team") == my_team and p is not me,
+            "is_dead":          bool(p.get("isDead")),
             "is_next_opponent": False,
-            "items":            [
-                it.get("displayName", "")
-                for it in (p.get("items") or [])
-                if isinstance(it, dict) and it.get("displayName")
-            ],
+            "items":            lcf.item_names(p),
         }
         for i, p in enumerate(all_p)
-    ]
+    ] if me or my_team else []
 
-    # Rank: only emit numeric rank when vision data provides real HP variance
-    rank_str   = "?"
-    hp_values  = [t["hp_pct"] for t in teams if not t["is_dead"]]
-    if any(v not in (0, 100) for v in hp_values) and teams:
-        for idx, t in enumerate(sorted(teams, key=lambda t: -t["hp_pct"])):
-            if t["is_you"]:
-                rank_str = f"~{idx + 1}"
-                break
-
+    alive = sum(1 for p in all_p if not p.get("isDead"))
     combat_events = [
         ev for ev in events
-        if isinstance(ev, dict) and ev.get("EventName") in (
-            "TurretKilled", "ChampionKill", "FirstBlood"
-        )
+        if ev.get("EventName") in ("TurretKilled", "ChampionKill", "FirstBlood")
     ]
 
     return {
-        "game_mode":        game_mode,
-        "game_seconds":     game_time,
-        "champion":         (me or ap).get("championName", "Unknown"),
-        "hp_pct":           hp_pct,
+        "game_mode":        lcf.str_or(gd.get("gameMode"), "ARENA"),
+        "game_seconds":     max(0.0, finite(gd.get("gameTime", 0))),
+        "champion":         lcf.only_text(rows or [ap], "championName") or "Unknown",
+        "hp_pct":           lcf.pct(hp, hp_max),
         # R5 self-HP: raw numeric hp/hp_max so dispatch_for_coach can derive
         # caster_missing_hp_pct (state.get("hp") was absent -> seam zeroed).
         "hp":               hp,
         "hp_max":           hp_max,
         "gold":             int(finite(ap.get("currentGold", 0))),
         "level":            int(finite(ap.get("level", 1), 1)),
-        "kda":              f"{sc.get('kills',0)}/{sc.get('deaths',0)}/{sc.get('assists',0)}",
-        "items":            items,
-        "wins":             sc.get("kills", 0),
-        "losses":           sc.get("deaths", 0),
+        "kda":              f"{kills}/{deaths}/{assists}",
+        "items":            lcf.item_names(me or {}),
+        "wins":             kills,
+        "losses":           deaths,
         "alive_teams":      (alive + 1) // 2,
-        "rank":             rank_str,
+        # The Live Client carries no HP for other players, so no rank is known.
+        "rank":             "?",
         "round":            None,  # set by Coach._on_state_received
         "teams":            teams,
         "augments":         [],

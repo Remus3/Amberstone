@@ -73,7 +73,7 @@ _CENSUS_METHODS = {
 }
 
 # operand count (ruff's own number) -> number of PLR0916 findings.
-_BOOL_SIZES = {6: 9, 7: 5, 8: 2}
+_BOOL_SIZES = {6: 9, 7: 4, 8: 2, 10: 1}  # s201 landing merge: re-measured on the merged tree (tools/desktop_e2e/harness.py evidence-name guard widened from 7 to 10 operands; same file, same count)
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:

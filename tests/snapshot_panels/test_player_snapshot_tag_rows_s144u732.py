@@ -30,9 +30,9 @@ Contract:
   - the bare card, longest words vs shortest words vs empty, at card
     widths 240 to 813 px: one height per width;
   - every tag word either card can draw (Home: routes_player_snapshot
-    _TAG_WORDS; PGR: last_match.js _PGR_AXIS_TAG / _PGR_AXIS_TAG_WEAK, the
-    five roles and "This Match") is drawn whole, never cut, at the
-    narrowest card.
+    _TAG_WORDS and _MODE_TAG_WORDS; PGR: last_match.js _PGR_AXIS_TAG /
+    _PGR_AXIS_TAG_WEAK, the five roles and "This Match") is drawn whole,
+    never cut, at the narrowest card.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ import json
 import re
 from pathlib import Path
 
-from dashboard.routes_player_snapshot import _TAG_WORDS
+from dashboard.routes_player_snapshot import _MODE_TAG_WORDS, _TAG_WORDS
 from tests.snapshot_panels.test_player_snapshot_reserved_height_s144u689 import (
     _TOL_PX,
     _pgr_height,
@@ -71,7 +71,10 @@ def _pgr_words() -> list[str]:
 def _all_words() -> list[str]:
     home = [w for pair in _TAG_WORDS.values() for w in pair]
     assert len(home) == 16, home
-    return sorted(set(home + _pgr_words() + list(_PGR_ROLES)))
+    modes = [w for words in _MODE_TAG_WORDS.values()
+             for pair in words.values() for w in pair]
+    assert "Dies Often" in modes, modes
+    return sorted(set(home + modes + _pgr_words() + list(_PGR_ROLES)))
 
 
 def _model(labels):

@@ -7,7 +7,7 @@ the same event type:
 
   reader                 impl    scope (EventName)        matches KillerName against
   dashboard_liveclient   mirror  objective events         raw championName only
-  decision_detector      real    ChampionKill             summonerName, else riotIdGameName
+  decision_detector      real    ChampionKill             player names, then a unique champion
   live_event_deriver     real    objective events         championName or raw identities
   death_recap            real    ChampionKill             player names, then a unique champion
   snapshot_normalizer    mirror  DragonKill (not Elder)   folded player + champion names
@@ -271,7 +271,7 @@ def check(loaded: list[tuple[dict, Optional[float], str]]) -> dict:
         champs, players = lx02._roster(p)
         rows = decision_detector._all_players(p)
         dash_me, enemy, ally = lx02.reader_sets(p)
-        dd_self = decision_detector._team_of(rows, decision_detector._self_name(p))
+        dd_self = decision_detector._self_team(p)
         led_me, led_teams = _deriver_teams(p)
         selfs["dashboard_liveclient"] += int(dash_me)
         selfs["decision_detector"] += int(bool(dd_self))

@@ -7,6 +7,7 @@
 // panel's module-level cache, in-flight flags, signature and mode never leak
 // from one test into the next. The DOM is a minimal fake: one mount whose
 // innerHTML setter builds a new .op-controls stand-in, as a real re-render does.
+// It holds every timer too, so a retry never fires after its test is over.
 
 import test from "node:test";
 import assert from "node:assert";
@@ -34,7 +35,12 @@ function fakeDom() {
   };
   const saved = globalThis.document;
   globalThis.document = { getElementById: (id) => (id === MOUNT_ID ? mount : null) };
-  return { mount, restore: () => { globalThis.document = saved; } };
+  const t = stubTimers();
+  return {
+    mount,
+    timeouts: t.timeouts,
+    restore: () => { t.restore(); globalThis.document = saved; },
+  };
 }
 
 function clickMode(mount, mode) {
@@ -60,6 +66,16 @@ function stubTimers() {
   globalThis.setTimeout = (fn, ms) => { timeouts.push({ fn, ms, live: true }); return timeouts.length; };
   globalThis.clearTimeout = (h) => { if (timeouts[h - 1]) timeouts[h - 1].live = false; };
   return { timeouts, restore: () => Object.assign(globalThis, saved) };
+}
+
+// Past guarded_fetch.js GUARDED_FAIL_TTL_MS: a failed mode may be asked again.
+const HOLD_OFF_MS = 16 * 1000;
+
+function stubClock() {
+  const saved = Date.now;
+  const c = { now: 1_000_000, restore: () => { Date.now = saved; } };
+  Date.now = () => c.now;
+  return c;
 }
 
 function reply(body) {
@@ -144,14 +160,17 @@ test("S144-T-898: a non-object or ok-not-true body is the degraded state and is 
     const mod = await fresh();
     const dom = fakeDom();
     const f = stubFetch(() => reply(bad));
+    const c = stubClock();
     try {
       mod.renderOpScore();
       await settle();
       assert.match(dom.mount.innerHTML, /unavailable/, `body ${JSON.stringify(bad)} degrades`);
+      c.now += HOLD_OFF_MS;
       mod.renderOpScore();
       await settle();
       assert.strictEqual(f.calls.length, 2, `body ${JSON.stringify(bad)} must not be cached`);
     } finally {
+      c.restore();
       f.restore();
       dom.restore();
     }
@@ -250,31 +269,56 @@ test("S144-T-902: a changed arc or thin-minute threshold with the same curve rep
   }
 });
 
-test("S144-T-902: data, a failed refresh, then the same data again repaints the chart", async () => {
+test("S144-T-902: a first failure, then good data, replaces the unavailable line", async () => {
   const mod = await fresh();
   const dom = fakeDom();
-  const savedNow = Date.now;
-  let now = 1_000_000;
-  Date.now = () => now;
+  const c = stubClock();
+  let fail = true;
+  const f = stubFetch(() => (fail ? Promise.reject(new Error("net")) : reply(body())));
+  try {
+    mod.renderOpScore();
+    await settle();
+    assert.match(dom.mount.innerHTML, /unavailable/);
+    fail = false;
+    c.now += HOLD_OFF_MS;
+    mod.renderOpScore();
+    await settle();
+    assert.strictEqual(f.calls.length, 2);
+    assert.match(dom.mount.innerHTML, /op-svg/, "good data must replace the unavailable line");
+  } finally {
+    c.restore();
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-1072: a failed refresh keeps the chart, is held off, then asked again by its own timer", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const c = stubClock();
   let fail = false;
   const f = stubFetch(() => (fail ? Promise.reject(new Error("net")) : reply(body())));
   try {
     mod.renderOpScore();
     await settle();
-    assert.match(dom.mount.innerHTML, /op-svg/);
+    const chart = dom.mount.innerHTML;
+    assert.match(chart, /op-svg/);
     fail = true;
-    now += 6 * 60 * 1000;
+    c.now += 6 * 60 * 1000;
     mod.renderOpScore();
     await settle();
-    assert.match(dom.mount.innerHTML, /unavailable/);
-    fail = false;
-    now += 6 * 60 * 1000;
+    assert.strictEqual(f.calls.length, 2, "the old answer is refreshed");
+    assert.strictEqual(dom.mount.innerHTML, chart, "the chart stays");
     mod.renderOpScore();
+    assert.strictEqual(f.calls.length, 2, "held off");
+    const due = dom.timeouts.filter((x) => x.live);
+    assert.strictEqual(due.length, 1, "one retry is armed");
+    c.now += due[0].ms;
+    due[0].fn();
+    assert.strictEqual(f.calls.length, 3, "asked again without a render from outside");
     await settle();
-    assert.strictEqual(f.calls.length, 3);
-    assert.match(dom.mount.innerHTML, /op-svg/, "the same data must replace the unavailable line");
   } finally {
-    Date.now = savedNow;
+    c.restore();
     f.restore();
     dom.restore();
   }
@@ -332,6 +376,7 @@ test("S144-T-904: a hung fetch is aborted by a timeout, degrades, and the mode c
   const mod = await fresh();
   const dom = fakeDom();
   const t = stubTimers();
+  const c = stubClock();
   const f = stubFetch((call) => new Promise((_resolve, reject) => {
     const sig = call.opts && call.opts.signal;
     if (sig) {
@@ -354,9 +399,12 @@ test("S144-T-904: a hung fetch is aborted by a timeout, degrades, and the mode c
     live[0].fn();
     await settle();
     assert.match(dom.mount.innerHTML, /unavailable/);
+    assert.ok(f.calls[0].opts.signal.aborted, "the hung request is aborted");
+    c.now += HOLD_OFF_MS;
     mod.renderOpScore();
     assert.strictEqual(f.calls.length, 2, "after the abort the mode fetches again");
   } finally {
+    c.restore();
     f.restore();
     t.restore();
     dom.restore();
@@ -385,14 +433,144 @@ test("S144-T-904: a fetch that throws synchronously degrades and never pins the 
   const mod = await fresh();
   const dom = fakeDom();
   const f = stubFetch(() => { throw new TypeError("bad url"); });
+  const c = stubClock();
   try {
     assert.doesNotThrow(() => mod.renderOpScore());
     await settle();
     assert.match(dom.mount.innerHTML, /unavailable/);
+    c.now += HOLD_OFF_MS;
     mod.renderOpScore();
     assert.strictEqual(f.calls.length, 2, "the mode fetches again");
     await settle();
   } finally {
+    c.restore();
+    f.restore();
+    dom.restore();
+  }
+});
+
+// --- S144-U-953: a mode with no answer yet paints its loading line --------
+
+function parked() {
+  const held = [];
+  const responder = (call) => new Promise((resolve, reject) => {
+    held.push({ call, resolve, reject });
+  });
+  return { held, responder };
+}
+
+test("S144-U-953: a mode pressed with its answer out paints its own loading line, aria-busy, not the left mode's chart", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const p = parked();
+  const f = stubFetch((call) => (call.url.includes("mode=sr") ? p.responder(call)
+    : reply(body())));
+  try {
+    mod.renderOpScore();
+    await settle();
+    assert.match(dom.mount.innerHTML, /op-svg/);
+    clickMode(dom.mount, "sr");
+    await settle();
+    assert.strictEqual(f.calls.length, 2, "SR is asked for once");
+    const html = dom.mount.innerHTML;
+    assert.match(html, /data-op-mode="sr" role="tab" aria-selected="true"/);
+    assert.doesNotMatch(html, /op-svg/, "the ARAM chart must not stay under the SR tab");
+    assert.doesNotMatch(html, /n=40/, "nor the ARAM caption");
+    assert.match(html, /aria-labelledby="bi-opscore-tab-sr" aria-busy="true"/);
+    assert.match(html, /class="op-empty op-loading">Loading SR OP-Score stats\.\.\.</);
+    p.held[0].resolve({ ok: true, status: 200, json: () => Promise.resolve(body({ mode: "sr" })) });
+    await settle();
+    assert.match(dom.mount.innerHTML, /op-svg/, "the SR answer replaces the loading line");
+    assert.doesNotMatch(dom.mount.innerHTML, /aria-busy|op-loading/);
+  } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-953: the first open paints the loading line, not a blank mount", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const p = parked();
+  const f = stubFetch(p.responder);
+  try {
+    mod.renderOpScore();
+    assert.match(dom.mount.innerHTML, /data-op-mode="aram" role="tab" aria-selected="true"/);
+    assert.match(dom.mount.innerHTML, /Loading ARAM OP-Score stats\.\.\./);
+    assert.match(dom.mount.innerHTML, /aria-busy="true"/);
+    const before = dom.mount.innerHTML;
+    mod.renderOpScore();
+    assert.strictEqual(f.calls.length, 1, "in flight: not stacked");
+    assert.strictEqual(dom.mount.innerHTML, before, "a repeat render keeps the loading line");
+    p.held[0].reject(new Error("net"));
+    await settle();
+    assert.match(dom.mount.innerHTML, /OP-Score stats unavailable\./, "a failure replaces the loading line");
+    assert.doesNotMatch(dom.mount.innerHTML, /aria-busy|op-loading/);
+  } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-953: a mode pressed back while its answer is still out paints loading again, without a second ask", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const p = parked();
+  const f = stubFetch((call) => (call.url.includes("mode=sr") ? p.responder(call)
+    : reply(body())));
+  try {
+    mod.renderOpScore();
+    await settle();
+    clickMode(dom.mount, "sr");
+    clickMode(dom.mount, "aram");
+    await settle();
+    assert.match(dom.mount.innerHTML, /data-op-mode="aram" role="tab" aria-selected="true"/);
+    assert.match(dom.mount.innerHTML, /op-svg/);
+    clickMode(dom.mount, "sr");
+    await settle();
+    assert.strictEqual(f.calls.filter((c) => c.url.includes("mode=sr")).length, 1);
+    assert.match(dom.mount.innerHTML, /data-op-mode="sr" role="tab" aria-selected="true"/);
+    assert.match(dom.mount.innerHTML, /Loading SR OP-Score stats\.\.\./);
+    assert.doesNotMatch(dom.mount.innerHTML, /op-svg/);
+  } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-953: a mode whose answer is past the TTL paints that answer while its refresh is out", async () => {
+  const mod = await fresh();
+  const dom = fakeDom();
+  const savedNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  const p = parked();
+  let parkAram = false;
+  const f = stubFetch((call) => {
+    if (call.url.includes("mode=sr")) {
+      return reply(body({ mode: "sr", n_games: 77 }));
+    }
+    return parkAram ? p.responder(call) : reply(body());
+  });
+  try {
+    mod.renderOpScore();
+    await settle();
+    clickMode(dom.mount, "sr");
+    await settle();
+    assert.match(dom.mount.innerHTML, /n=77/);
+    now += 6 * 60 * 1000;
+    parkAram = true;
+    clickMode(dom.mount, "aram");
+    await settle();
+    assert.strictEqual(f.calls.filter((c) => !c.url.includes("mode=sr")).length, 2,
+      "the stale ARAM answer is refreshed");
+    const html = dom.mount.innerHTML;
+    assert.match(html, /data-op-mode="aram" role="tab" aria-selected="true"/);
+    assert.match(html, /op-svg/);
+    assert.match(html, /n=40/, "ARAM's own (stale) answer, not SR's n=77");
+    assert.doesNotMatch(html, /n=77|aria-busy|op-loading/);
+  } finally {
+    Date.now = savedNow;
     f.restore();
     dom.restore();
   }

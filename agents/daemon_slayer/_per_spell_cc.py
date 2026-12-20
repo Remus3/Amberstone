@@ -17,7 +17,7 @@ from .ehp import effective_cc_duration
 # ``effective_cc_duration`` helper shipped 1.25.0 (item 122). The helper
 # itself lives in ``ehp.py`` (free function imported above); this slice
 # exposes the downstream-consumer surface at the per-spell AbilityDps
-# layer so a future EHP-vs-CC blended scorer (or fight-sim) can read
+# layer so a caller can read
 # per-rank base CC durations + the matching post-tenacity values without
 # re-resolving the champion.
 #
@@ -44,12 +44,12 @@ from .ehp import effective_cc_duration
 # wall-bounce variant, Tahm Kench Q 3rd-stack stun) are skipped where
 # the base semantic is unclear without a fight-sim observer.
 #
-# Engine math consumption is STILL FUTURE: today the values flow through
-# AbilitySpellDps.cc_duration_s + .cc_duration_post_tenacity for API
-# inspection (to_dict serialization) + future composition by a downstream
-# fight-sim or EHP-vs-CC blended scorer. compute_ability_dps does not
-# branch on the values; production DPS math is byte-identical to 1.29.0
-# for every population case.
+# compute_ability_dps reports the values as AbilitySpellDps.cc_duration_s +
+# .cc_duration_post_tenacity and does not branch on them, so no DPS number
+# depends on this registry. Outside ability_dps the registry is read by
+# agents/daemon_slayer/cc_pairing.py, agents/daemon_slayer/cc_pressure.py,
+# core/laning_scenario_precompute.py and dashboard/routes_pickban.py.
+# cc_pressure feeds the cc_blended_ehp figure in ehp.py.
 #
 # Schema:
 #   _PER_SPELL_CC_DURATIONS[champion_id][spell_key] = (cc_s_r1, ..., cc_s_r5)
@@ -788,9 +788,7 @@ def _per_spell_cc_for(champion_id: str, spell_key: str) -> tuple[float, ...]:
     """Read a champion+spell base CC duration tuple from the registry.
 
     Returns ``()`` when the champion is absent, the spell is absent, or
-    the registry entry is empty. Forward-marker: the registry is empty
-    at 1.29.0 by design so all calls return ``()``; tests inject a
-    monkey-patched entry to exercise consumer math.
+    the registry entry is empty.
     """
     champ_entry = _PER_SPELL_CC_DURATIONS.get(champion_id, {})
     return tuple(champ_entry.get(spell_key, ()))

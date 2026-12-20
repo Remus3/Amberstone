@@ -12,8 +12,8 @@
 //     elapsed_ms, cached
 //   }
 //   Failure: ok=false (reason "no_skill_order" for unknown champ) -> panel hides.
-//   A 400 / 503 / network failure / timeout hides it too and backs off
-//   (S144-U-439).
+//   A 400 / 503 / network failure / timeout / junk body hides it too, backs
+//   off and asks again (S144-U-439, S144-T-2976).
 //   Every value is read through dsSkillOrderView() (S144-U-433).
 //
 // Priority is rendered with the ASCII '>' character - NO unicode arrows
@@ -22,100 +22,71 @@
 // DDragon slug via resolveChampNames (re-exported from
 // cc_conditional_pressure.js).
 //
-// Discipline: pure ESM, ASCII only, sig-dedup gate, inflight guard, no DOM
+// Discipline: pure ESM, ASCII only, sig-dedup gate, guarded fetch, no DOM
 // writes outside renderDsSkillOrder(). Module shape mirrors ds_profile.js
 // (per-key cache + TTL, sig stamp). Fail-soft on null / empty / not-ok
 // payloads.
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { champDisplayName } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
+import {
+  createGuardedFetch, GUARDED_FAIL_TTL_MS, GUARDED_TIMEOUT_MS,
+} from '../lib/guarded_fetch.js';
 
 const _DSSO_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DSSO_INFLIGHT = Object.create(null);  // cacheKey -> the open request
+const _DSSO_GUARD = createGuardedFetch();     // in-flight, back-off, retry
 const _DSSO_TS = Object.create(null);
-const _DSSO_FAIL = Object.create(null);      // cacheKey -> ts of last failure
 const _DSSO_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _DSSO_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
-// S144-U-439: the fetch half. The route answers 400 (champion missing,
-// unsupported mode) and 503 (DS engine unavailable / compute failed) with an
-// error status, and none of those was remembered here: every champ-select
-// render re-requested the failing route. A 200 whose JSON was an array or
-// text was cached as an answer. A request that never answered held the
-// in-flight flag for good, so the champion was never asked for again and the
-// card stayed hidden even once the route recovered; a fetch that threw
-// synchronously escaped with the flag set. Now a failure (non-2xx, a body
-// that is not JSON or not a JSON object, a network error, a synchronous
-// throw, or no answer after _DSSO_TIMEOUT_MS, aborted) is remembered for
-// _DSSO_FAIL_TTL_MS and keeps any last good answer of the same key, and only
-// the request the in-flight slot still names may settle it. Same timings as
-// the S144-U-436 / 437 DS cards.
-const _DSSO_FAIL_TTL_MS = 30 * 1000;
-const _DSSO_TIMEOUT_MS = 15 * 1000;
+// S144-U-439: a failure (non-2xx, a body that is not a JSON object, a network
+// error, a synchronous throw, or no answer in time, aborted) is remembered,
+// is not re-requested inside its back-off and keeps the last good answer.
+// S144-T-2976..2978 (true-audit): the fetch runs through the shared guarded
+// GET (web/js/lib/guarded_fetch.js), as personal_build.js does.
+//   - a failure asked nobody to render again, and champ select renders only
+//     when its draft signature changes, so one failed answer after the
+//     lock-in hid the card until somebody else in the draft moved. A failed
+//     champion now asks for one more render after its back-off, at most 3
+//     times in a row;
+//   - any JSON object was cached as an answer for the TTL, so a junk 200
+//     replaced a good order with a hidden card. Only an order that paints or
+//     the route's no_skill_order verdict is an answer;
+//   - an answer or a failure stamped after now (the clock stepped back) held
+//     its champion until the clock caught up. Neither counts any more.
 
 function _cacheKey(champion, mode) {
   return `${champion || ""}|${(mode || "SR").toUpperCase()}`;
 }
 
-// Fetch + memoize. Returns nothing - caller re-renders on next tick when the
-// cache lands. ``onLand`` is an optional re-render callback, fired only when
-// an answer lands: the card hides on no answer, so a failure (which keeps
-// whatever the cache already holds) changes nothing it paints.
+// A payload the route means: an order that paints, or its verdict that the
+// champion has none.
+function _isAnswer(data) {
+  return dsSkillOrderView(data) !== null
+    || (data.ok === false && data.reason === "no_skill_order");
+}
+
+// Fetch + memoize. Returns nothing - the caller re-renders when ``onLand``
+// (optional) fires: once when an answer lands, and once after a failure's
+// back-off so the render asks again. The card hides on no answer, so the
+// failure itself changes nothing it paints.
 export function fetchDsSkillOrder(champion, mode, onLand) {
   if (!champion) return;
   const key = _cacheKey(champion, mode);
-  const now = Date.now();
-  const fresh = _DSSO_CACHE[key] && _DSSO_TS[key]
-                && (now - _DSSO_TS[key]) < _DSSO_TTL_MS;
-  const failedAt = _DSSO_FAIL[key];
-  const backingOff = typeof failedAt === "number"
-                     && (now - failedAt) < _DSSO_FAIL_TTL_MS;
-  if (fresh || backingOff || _DSSO_INFLIGHT[key]) return;
-  const ctl = (typeof AbortController === "function")
-    ? new AbortController() : null;
-  const req = { timer: null };
-  _DSSO_INFLIGHT[key] = req;
-  // Acts once, for the request the in-flight slot still names.
-  const settle = (data) => {
-    if (_DSSO_INFLIGHT[key] !== req) return;
-    delete _DSSO_INFLIGHT[key];
-    if (req.timer !== null) {
-      clearTimeout(req.timer);
-      req.timer = null;
-    }
-    if (data && typeof data === "object" && !Array.isArray(data)) {
-      _DSSO_CACHE[key] = data;
-      _DSSO_TS[key] = Date.now();
-      delete _DSSO_FAIL[key];
-      if (typeof onLand === "function") onLand();
-    } else {
-      _DSSO_FAIL[key] = Date.now();
-    }
-  };
-  req.timer = setTimeout(() => {
-    req.timer = null;
-    if (_DSSO_INFLIGHT[key] !== req) return;
-    // Abort first: the rejection it causes lands after settle() below and
-    // finds the slot already cleared.
-    if (ctl) ctl.abort();
-    settle(null);
-  }, _DSSO_TIMEOUT_MS);
+  const age = Date.now() - _DSSO_TS[key];     // NaN when never answered
+  if (age >= 0 && age < _DSSO_TTL_MS) return;
   const qs = new URLSearchParams({
     champion: String(champion),
     mode: String(mode || "SR").toUpperCase(),
   });
-  const opts = { cache: "no-store" };
-  if (ctl) opts.signal = ctl.signal;
-  let sent;
-  try {
-    sent = fetch("/api/ds-skill-order?" + qs.toString(), opts);
-  } catch (_e) {
-    sent = Promise.reject(_e);
-  }
-  Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .then((data) => settle(data), () => settle(null))
-    .catch(() => {});
+  const land = () => { if (typeof onLand === "function") onLand(); };
+  _DSSO_GUARD.get(key, "/api/ds-skill-order?" + qs.toString(),
+    _isAnswer,
+    (data) => {
+      _DSSO_CACHE[key] = data;
+      _DSSO_TS[key] = Date.now();
+      land();
+    },
+    land);
 }
 
 export function getCachedDsSkillOrder(champion, mode) {
@@ -267,18 +238,13 @@ export function setDsSkillOrderScheduler(fn) {
   _dssoScheduleRender = (typeof fn === "function") ? fn : null;
 }
 
-// Reset helper for tests (clears in-memory cache, back-off, open request
-// timers + sig stamps).
+// Reset helper for tests (clears the cache, the back-off, the open requests
+// and the sig stamps).
 export function _resetDsSkillOrder() {
-  for (const k of Object.keys(_DSSO_CACHE))    delete _DSSO_CACHE[k];
-  for (const k of Object.keys(_DSSO_INFLIGHT)) {
-    const req = _DSSO_INFLIGHT[k];
-    if (req && req.timer !== null) clearTimeout(req.timer);
-    delete _DSSO_INFLIGHT[k];
-  }
-  for (const k of Object.keys(_DSSO_TS))       delete _DSSO_TS[k];
-  for (const k of Object.keys(_DSSO_FAIL))     delete _DSSO_FAIL[k];
-  for (const k of Object.keys(_DSSO_SIG))      delete _DSSO_SIG[k];
+  _DSSO_GUARD.reset();
+  for (const k of Object.keys(_DSSO_CACHE)) delete _DSSO_CACHE[k];
+  for (const k of Object.keys(_DSSO_TS))    delete _DSSO_TS[k];
+  for (const k of Object.keys(_DSSO_SIG))   delete _DSSO_SIG[k];
 }
 
 export const __test = {
@@ -287,6 +253,6 @@ export const __test = {
   dsSkillOrderView,
   _esc,
   _DSSO_TTL_MS,
-  _DSSO_FAIL_TTL_MS,
-  _DSSO_TIMEOUT_MS,
+  _DSSO_FAIL_TTL_MS: GUARDED_FAIL_TTL_MS,
+  _DSSO_TIMEOUT_MS: GUARDED_TIMEOUT_MS,
 };

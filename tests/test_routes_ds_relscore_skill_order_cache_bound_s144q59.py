@@ -81,7 +81,7 @@ class _SkillOrderBase(unittest.TestCase):
         skill_order._reset_caches()
         self._orig = skill_order._compute
 
-        def _fake(champion, mode):
+        def _fake(champion, mode, _champions):
             return {"ok": True, "champion": champion, "mode": mode,
                     "skill_order": []}
 

@@ -4,9 +4,8 @@ The recent-set that axes are scored over is filtered to games at or after
 since_ts; the percentile baseline stays the full history. game_creation_ts is
 Unix milliseconds (schema comment; routes_personal_vs.py:122).
 """
-import sqlite3
-
 from core import player_gpi
+from tests._tracked_db import tracked_db
 
 
 def _seed(conn, rows):
@@ -48,7 +47,7 @@ def _rows(n, base_ts):
 
 def test_since_ts_filters_recent_set_but_not_baseline():
     now = 1_700_000_000_000
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _seed(conn, _rows(20, now))
     # Window = last 3h -> only the 3 newest games are in the recent set.
     # +1ms so the inclusive since_ts >= boundary does not land exactly on a
@@ -65,7 +64,7 @@ def test_since_ts_filters_recent_set_but_not_baseline():
 
 def test_since_ts_none_is_unchanged_behavior():
     now = 1_700_000_000_000
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _seed(conn, _rows(20, now))
     out = player_gpi.compute_gpi(mode="sr", conn=conn)   # no since_ts
     assert out["window_n"] == min(player_gpi.DEFAULT_WINDOW, 20)
@@ -74,7 +73,7 @@ def test_since_ts_none_is_unchanged_behavior():
 
 def test_win_streak_winrate_kp_strongest():
     now = 1_700_000_000_000
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     # 15-game baseline. The 3 newest are skewed HIGH damage / LOW vision, so over
     # a 3h window aggression reads strongest and vision weakest vs the full
     # baseline. Newest 3 are wins (streak). Single participant with assists=0 ->

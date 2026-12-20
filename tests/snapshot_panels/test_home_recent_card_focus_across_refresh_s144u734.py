@@ -23,10 +23,17 @@ list). Focus that was not on a card is never moved (no focus steal), and an
 unarmed card (no timestamp) is never a target. The canonical pattern is
 web/js/lib/overlay_layout.js `_captureMenuFocus` / `_restoreMenuFocus`.
 
+S144-U-987: a tick whose rows did not change no longer rebuilds the list at
+all (it asked for every portrait and item icon again), so a still refresh
+keeps the focused node itself; the restore below runs on a CHANGED payload.
+
 WHAT IS MEASURED (headless Chromium, live DOM, never a grep):
-  - ui_mock: each of the three cards, focused, survives a real refresh (the
-    focused node is proven destroyed, so a repaint really ran) with focus on
-    the rebuilt card for the same match, still :focus-visible;
+  - live path, another row's KDA changes: each of the three cards, focused,
+    survives a real refresh (the focused node is proven destroyed, so a
+    repaint really ran) with focus on the rebuilt card for the same match,
+    still :focus-visible;
+  - ui_mock, a still refresh: the focused card is the same node, still
+    focused (S144-U-987);
   - live path, a newer match arrives on top: focus follows the same match
     to its new position; the match then leaves the list: focus stays on the
     card at the old position;
@@ -128,13 +135,23 @@ def _newer(champion, minute):
     return row
 
 
+def _bumped(rows, j):
+    """ROWS with row J's KDA changed: the next tick must rebuild the list
+    (S144-U-987: equal rows are not rebuilt), the order stays the same."""
+    out = copy.deepcopy(rows)
+    out[j]["kda"] = "1/1/1" if out[j]["kda"] != "1/1/1" else "2/2/2"
+    return out
+
+
 @pytest.mark.parametrize("i", [0, 1, 2])
 def test_a_focused_card_keeps_focus_across_the_refresh(
         i, mock_server, pw_browser):
-    ctx, page, errors = _open(pw_browser, mock_server)
+    payloads = {"body": _payload(_ROWS)}
+    ctx, page, errors = _open(pw_browser, mock_server, payloads)
     try:
         champ = page.evaluate(_MARK, [CARDS, i])
         assert champ == _ROWS[i]["champion"], champ
+        payloads["body"] = _payload(_bumped(_ROWS, (i + 1) % 3))
         _tick(page)
         r = page.evaluate(_READ, CARDS)
     finally:
@@ -171,17 +188,45 @@ def test_focus_follows_its_match_then_holds_its_place(mock_server, pw_browser):
     assert gone["idx"] == 2 and gone["champ"] == "Ashe", gone
 
 
-def test_a_refresh_never_pulls_focus_into_the_list(mock_server, pw_browser):
+def test_a_still_refresh_keeps_the_focused_card_itself(
+        mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
+    try:
+        # A paint drawn before the champions index landed is redrawn once
+        # with the resolved portrait ids; settle past it first.
+        for _ in range(30):
+            if page.evaluate("() => [...document.querySelectorAll("
+                             "'#home-recent-list img.home-recent-img')]"
+                             ".some((i) => (i.getAttribute('src') || '')"
+                             ".endsWith('/Kaisa.png'))"):
+                break
+            page.clock.run_for(1000)
+            page.wait_for_timeout(40)
+        page.wait_for_timeout(250)
+        assert page.evaluate(_MARK, [CARDS, 1]) == _ROWS[1]["champion"]
+        _tick(page)
+        r = page.evaluate(_READ, CARDS)
+        held = page.evaluate("() => document.activeElement === window.__u734")
+    finally:
+        _close(ctx, page, errors)
+    assert not r["destroyed"] and held, ("a still tick rebuilt the list", r)
+    assert r["idx"] == 1 and r["fv"], r
+
+
+def test_a_refresh_never_pulls_focus_into_the_list(mock_server, pw_browser):
+    payloads = {"body": _payload(_ROWS)}
+    ctx, page, errors = _open(pw_browser, mock_server, payloads)
     try:
         page.evaluate("(sel) => { window.__u734 = document.querySelector(sel);"
                       " document.activeElement.blur(); }", CARDS)
+        payloads["body"] = _payload(_bumped(_ROWS, 0))
         _tick(page)
         idle = page.evaluate(_READ, CARDS)
         page.evaluate("() => document.querySelector("
                       "'.home-mode-tab[data-hmode=\"SR\"]').focus()")
         page.evaluate("(sel) => { window.__u734 = document.querySelector(sel); }",
                       CARDS)
+        payloads["body"] = _payload(_ROWS)
         _tick(page)
         on_tab = page.evaluate(_READ, CARDS)
     finally:

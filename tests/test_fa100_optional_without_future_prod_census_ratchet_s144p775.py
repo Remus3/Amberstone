@@ -17,6 +17,8 @@ work (``tools/run_packaged_smoke.py``), so the sites are counted, not rewritten.
   the module's AST, and pins the shape (the text there is ``Optional[``, the module imports it from ``typing`` and
   has no ``from __future__ import annotations``), so a site cannot change kind under a count that happens to stay level.
 
+Re-pinned in s144 (true-audit): core/vision_tesseract.py 17 to 24, 84 sites in 13 files.
+
 Test code is not pinned. The run uses NO config (``--isolated``).
 """
 from __future__ import annotations
@@ -46,7 +48,7 @@ _CENSUS = {
     "app/__init__.py": 2,
     "app/_loop.py": 3,
     "core/moon_proxy.py": 4,
-    "core/vision_tesseract.py": 17,
+    "core/vision_tesseract.py": 24,
     "dashboard/routes_metrics.py": 2,
     "lcu/lcu_client.py": 2,
     "lcu/lcu_postgame_collector.py": 10,
@@ -125,7 +127,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 77
+    assert sum(_CENSUS.values()) == 84
     assert len(_CENSUS) == 13
 
 
@@ -143,7 +145,7 @@ def test_every_site_is_an_optional_subscript_in_a_future_less_module():
             assert _imports_optional_from_typing(trees[rel]), f"{rel} does not import Optional from typing"
         assert lines[rel][row - 1][col:].startswith("Optional["), f"{rel}:{row} is not an Optional[ subscript"
         checked += 1
-    assert checked == 77
+    assert checked == 84
 
 
 def test_probe_is_live():

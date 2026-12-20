@@ -6,10 +6,13 @@ verdict, and fail-soft loading.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 import unittest
 from pathlib import Path
+
+import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -158,6 +161,146 @@ class EndToEndInMemoryTests(unittest.TestCase):
             self.assertEqual(pv.score_gold(p, claim), ("decisive", True))
         finally:
             conn.close()
+
+
+# ------------------------------------- S144-R-134: only real, long enough SR lanes
+_MIN = 60_000
+
+
+def _corpus(path, matches):
+    """Write a synthetic replay database, one TOP lane per match.
+
+    matches: (match_id, queue_id, patch, frame_minutes, champ_a, champ_b). Side A
+    leads on gold in every frame and solo-kills side B once.
+    """
+    conn = sqlite3.connect(str(path))
+    conn.execute("CREATE TABLE matches(match_id TEXT, queue_id INT, game_mode TEXT, "
+                 "has_timeline INT, game_creation_ts INT, patch TEXT)")
+    conn.execute("CREATE TABLE participants(match_id TEXT, participant_id INT, team_id INT, "
+                 "champion_name TEXT, team_position TEXT)")
+    conn.execute("CREATE TABLE timeline_frames(match_id TEXT, participant_id INT, "
+                 "timestamp_ms INT, total_gold INT)")
+    conn.execute("CREATE TABLE timeline_events(match_id TEXT, event_type TEXT, killer_id INT, "
+                 "victim_id INT, assisting_ids_json TEXT)")
+    for i, (mid, queue, patch, minutes, champ_a, champ_b) in enumerate(matches):
+        conn.execute("INSERT INTO matches VALUES(?,?,'CLASSIC',1,?,?)", (mid, queue, 1000 - i, patch))
+        conn.execute("INSERT INTO participants VALUES(?,1,100,?,'TOP')", (mid, champ_a))
+        conn.execute("INSERT INTO participants VALUES(?,6,200,?,'TOP')", (mid, champ_b))
+        conn.execute("INSERT INTO timeline_events VALUES(?,'CHAMPION_KILL',1,6,'[]')", (mid,))
+        for minute in minutes:
+            ts = int(minute * _MIN)
+            conn.execute("INSERT INTO timeline_frames VALUES(?,1,?,?)", (mid, ts, 900))
+            conn.execute("INSERT INTO timeline_frames VALUES(?,6,?,?)", (mid, ts, 500))
+    conn.commit()
+    conn.close()
+    return path
+
+
+def _run(path, targets=None, **kwargs):
+    return pv.run_validation(path, targets or _targets(), 0, 10, "both", **kwargs)
+
+
+def _decisive(report):
+    return tuple(report["buckets"][k]["n_decisive"] for k in ("gold", "trade"))
+
+
+def test_a_match_that_ended_early_is_not_scored(tmp_path):
+    # m0 is a remake; m10 reaches the gold minute.
+    db = _corpus(tmp_path / "t.db", [
+        ("m0", 420, "16.1", (0, 1), "Garen", "Aatrox"),
+        ("m10", 420, "16.1", (0, 10), "Garen", "Aatrox"),
+    ])
+    report = _run(db)
+    assert _decisive(report) == (1, 1)
+    assert report["matches_used"] == 1
+    assert report["matches_skipped"] == 1
+    assert report["matches_skipped_short"] == 1
+    assert report["pairs_total"] == 1
+
+
+def test_a_frame_within_a_minute_of_the_gold_minute_still_scores(tmp_path):
+    db = _corpus(tmp_path / "t.db", [
+        ("m9", 420, "16.1", (9,), "Garen", "Aatrox"),
+        ("m11", 420, "16.1", (11,), "Garen", "Aatrox"),
+        ("m8", 420, "16.1", (8.99,), "Garen", "Aatrox"),
+        ("m12", 420, "16.1", (11.01,), "Garen", "Aatrox"),
+    ])
+    report = _run(db)
+    assert report["matches_used"] == 2
+    assert report["matches_skipped_short"] == 2
+
+
+def test_a_lane_less_match_is_skipped_but_not_called_short(tmp_path):
+    db = _corpus(tmp_path / "t.db", [("m1", 420, "16.1", (10,), "Garen", "")])
+    report = _run(db)
+    assert (report["matches_skipped"], report["matches_skipped_short"]) == (1, 0)
+
+
+def test_only_pvp_rift_queues_are_selected_unless_asked(tmp_path):
+    queues = (400, 420, 430, 440, 490, 700, 830, 870, 3140)
+    db = _corpus(tmp_path / "t.db", [(f"q{q}", q, "16.1", (10,), "Garen", "Aatrox") for q in queues])
+    conn = sqlite3.connect(str(db))
+    assert pv.select_sr_match_ids(conn, 0) == ["q400", "q420", "q430", "q440", "q490", "q700"]
+    assert pv.select_sr_match_ids(conn, 2) == ["q400", "q420"]
+    conn.close()
+    assert _run(db)["queues"] == [400, 420, 430, 440, 490, 700]
+    bots = _run(db, queues=(830,))
+    assert (bots["queues"], bots["matches_used"]) == ([830], 1)
+
+
+def test_a_match_v5_spelling_finds_its_claim(tmp_path):
+    targets = {"Fiddlesticks": {"counters": set(), "good_against": {"Aatrox"}},
+               "Vex": {"counters": {"Fiddlesticks"}, "good_against": set()}}
+    db = _corpus(tmp_path / "t.db", [
+        ("m1", 420, "16.1", (10,), "FiddleSticks", "Aatrox"),
+        ("m2", 420, "16.1", (10,), "Vex", "FiddleSticks"),
+        ("m3", 420, "16.1", (10,), "Notachamp", "Aatrox"),  # an unknown name claims nothing
+    ])
+    report = _run(db, targets)
+    assert _decisive(report) == (2, 2)
+    assert report["buckets"]["gold"]["excluded"]["no_claim"] == 1
+
+
+def test_the_report_says_which_patches_it_scored(tmp_path):
+    db = _corpus(tmp_path / "t.db", [
+        ("m1", 420, "16.9", (10,), "Garen", "Aatrox"),
+        ("m2", 420, "16.10", (10,), "Garen", "Aatrox"),
+        ("m3", 420, "9.24", (10,), "Garen", "Aatrox"),
+        ("m4", 420, "16.10", (10,), "Garen", "Aatrox"),
+        ("m5", 420, None, (10,), "Garen", "Aatrox"),
+        ("short", 420, "16.14", (1,), "Garen", "Aatrox"),  # not scored, so not in the span
+    ])
+    span = _run(db)["patch_span"]
+    assert (span["min"], span["max"]) == ("9.24", "16.10")
+    assert span["matches"] == {"9.24": 1, "16.9": 1, "16.10": 2, "unknown": 1}
+    assert list(span["matches"]) == ["9.24", "16.9", "16.10", "unknown"]
+
+
+def test_the_span_is_empty_when_nothing_was_scored(tmp_path):
+    span = _run(_corpus(tmp_path / "t.db", []))["patch_span"]
+    assert span == {"min": None, "max": None, "matches": {}}
+
+
+def test_the_queues_option_reaches_the_report(tmp_path, capsys):
+    db = _corpus(tmp_path / "t.db", [
+        ("m1", 420, "16.1", (10,), "Garen", "Aatrox"),
+        ("m2", 830, "16.1", (10,), "Garen", "Aatrox"),
+        ("m3", 830, "16.1", (1,), "Garen", "Aatrox"),
+    ])
+    targets = tmp_path / "targets.json"
+    targets.write_text(json.dumps({"targets": {"Garen": {"good_against": [{"champion": "Aatrox"}]}}}),
+                       encoding="utf-8")
+    out = tmp_path / "out.json"
+    argv = ["--db", str(db), "--targets", str(targets), "--out", str(out)]
+    assert pv.main(argv) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["matches_used"] == 1
+    assert pv.main([*argv, "--queues", "420, 830"]) == 0
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert (report["queues"], report["matches_used"], report["matches_skipped_short"]) == ([420, 830], 2, 1)
+    assert "short=1" in capsys.readouterr().out
+    for bad in ("", "420,ranked"):
+        with pytest.raises(SystemExit):
+            pv.main([*argv, "--queues", bad])
 
 
 class AsciiHygieneTests(unittest.TestCase):

@@ -68,7 +68,7 @@ from typing import Any
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-from core.ds_patch_resolver import fallback_patch  # noqa: E402
+from core.ds_patch_resolver import fallback_patch, is_patch_name  # noqa: E402
 
 _LOADOUTS_PATH = _ROOT / "data" / "champion_loadouts.json"
 
@@ -77,13 +77,16 @@ def _read_current_patch(ds_dir: Path) -> str:
     """Active DS patch from ``ds_dir/current.txt``.
 
     A missing or empty file falls back to the newest patch directory
-    (core.ds_patch_resolver).
+    (core.ds_patch_resolver). So does an unreadable or non-UTF-8 file and
+    any token that is not one patch name (a path, ``..``, two lines), so the
+    item / champion reads never leave the DS root; a UTF-8 BOM is allowed
+    (S144-Q-488).
     """
     try:
-        text = (ds_dir / "current.txt").read_text(encoding="utf-8").strip()
-    except FileNotFoundError:
+        text = (ds_dir / "current.txt").read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
         text = ""
-    return text or fallback_patch(ds_dir)
+    return text if is_patch_name(text) else fallback_patch(ds_dir)
 
 
 _CURRENT_PATCH = _read_current_patch(_ROOT / "data" / "daemon_slayer")

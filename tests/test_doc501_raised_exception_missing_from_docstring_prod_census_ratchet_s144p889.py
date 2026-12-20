@@ -155,6 +155,7 @@ _CENSUS = {
     'core/mayhem_augment_source.py': 4,
     'core/minimap_identity.py': 1,
     'core/moment_marks.py': 3,
+    'core/obj_participation.py': 1,
     'core/operator_notify.py': 1,
     'core/polled_json.py': 1,
     'core/port_handoff.py': 2,
@@ -202,6 +203,7 @@ _CENSUS = {
     'dashboard/routes_ops_panels.py': 1,
     'dashboard/routes_scouting.py': 3,
     'dashboard/routes_snowball_elasticity.py': 1,
+    'dashboard/routes_spike_curve.py': 4,
     'dashboard/routes_vision_calibrator.py': 1,
     'dashboard/server.py': 1,
     'docs/_overlap/tally_overlap.py': 2,
@@ -236,7 +238,7 @@ _CENSUS = {
     'ops/launcher/update_cycle.py': 2,
     'ops/launcher/updater.py': 23,
     'ops/loop/drain_waves_2_3.py': 3,
-    'ops/loop/executor.py': 2,
+    'ops/loop/executor.py': 3,
     'ops/loop/fleet_route.py': 8,
     'ops/loop/headless_env.py': 1,
     'ops/loop/inbox_tick.py': 2,
@@ -270,7 +272,9 @@ _CENSUS = {
     'scripts/repair_tft_match_rows.py': 4,
     'scripts/rewind_catchup.py': 5,
     'scripts/tft_patch_delta.py': 2,
+    'scripts/validate_build_data.py': 2,
     'tft/assets/icon_cache.py': 3,
+    'tft/compbook_files.py': 1,
     'tft/cv/ocr_fields.py': 2,
     'tft/cv/profile.py': 4,
     'tft/rounds/schema.py': 1,
@@ -285,14 +289,15 @@ _CENSUS = {
     'tools/backup_irreplaceable.py': 7,
     'tools/build_icons.py': 1,
     'tools/build_order_coverage.py': 4,
-    'tools/capture_amberstone_demo_shots.py': 2,
-    'tools/build_portable.py': 6,   # s185 C49: derive_resolved_decisions TypeError, derived_startup_files BundleError
+    'tools/build_portable.py': 6,
     'tools/build_python_embed.py': 5,
     'tools/build_third_party_notices.py': 1,
     'tools/bytecode_hygiene.py': 1,
+    'tools/capture_amberstone_demo_shots.py': 2,
     'tools/champion_loadout_collapse_to_paths.py': 1,
     'tools/champion_loadout_sweep_item_s8.py': 4,
     'tools/ci_watchdog.py': 1,
+    'tools/cost_health_watchdog.py': 1,
     'tools/credential_history_scan.py': 1,
     'tools/daemon_slayer_build_orders_generate.py': 1,
     'tools/daemon_slayer_cdragon_ratio_extract.py': 7,
@@ -300,14 +305,14 @@ _CENSUS = {
     'tools/daemon_slayer_extract.py': 13,
     'tools/daemon_slayer_wiki_ability_extract.py': 3,
     'tools/daemon_slayer_wiki_stats_extract.py': 9,
-    'tools/ddragon_mirror_refresh.py': 3,
-    'tools/desktop_e2e/backend.py': 2,
+    'tools/ddragon_mirror_refresh.py': 4,
+    'tools/desktop_e2e/backend.py': 3,
     'tools/desktop_e2e/harness.py': 6,
     'tools/desktop_e2e/rails.py': 5,
     'tools/ds_cross_eval/probe_champion.py': 2,
     'tools/ds_feed_watch.py': 1,
     'tools/ds_patch_diff.py': 2,
-    'tools/ds_wiki_staleness_check.py': 1,
+    'tools/ds_wiki_staleness_check.py': 2,
     'tools/gated_ds_flag_eyeball.py': 1,
     'tools/gated_g101_cs_cards.py': 1,
     'tools/gated_g237_lband_shadow.py': 1,
@@ -324,6 +329,7 @@ _CENSUS = {
     'tools/gated_lx11_minimap_check.py': 1,
     'tools/gated_tft15_planner.py': 1,
     'tools/gated_tft_lt02r.py': 1,
+    'tools/gen_state_schema.py': 1,
     'tools/inbox_responder_export.py': 2,
     'tools/inbox_responder_prompt.py': 3,
     'tools/inbox_responder_runner.py': 2,
@@ -333,14 +339,16 @@ _CENSUS = {
     'tools/lcu_push_watcher.py': 1,
     'tools/md_guard_selector.py': 1,
     'tools/moon_sync_poller.py': 3,
+    'tools/perf/release_qa.py': 3,
     'tools/perf/sampler.py': 1,
     'tools/perf/soak.py': 1,
     'tools/perseus_recall.py': 1,
     'tools/phase_watcher.py': 1,
-    'tools/precommit_gate.py': 2,
+    'tools/precommit_gate.py': 4,
     'tools/progress_watch.py': 4,
     'tools/ratchet_rules_union.py': 1,
     'tools/rc_facts.py': 2,
+    'tools/rc_lane_cost.py': 1,
     'tools/regen_ranged_marksman_builds_item213.py': 4,
     'tools/repin_subagent_cli.py': 4,
     'tools/replay_session.py': 1,
@@ -362,15 +370,21 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 692   # s185 C49: +2 in tools/build_portable.py
-_BARE_RERAISES = 40
-_DISTINCT_FUNCTIONS = 671
+# +1 at s144 repo cycle 1136: ops/loop/executor.py permission_mode raises
+# ValueError on a junk config value (S144-P-1265); its one-line docstring
+# names the raise without a Raises section.
+# s185 C49: +2 in tools/build_portable.py. s144 lane/repo: +1 each in _read_prior_report
+# (S144-P-1349) and _parse_json (S144-P-1350); both docstrings name the raise in prose.
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_DIRECT_RAISES = 710   # s185 C49: +2 in tools/build_portable.py
+_BARE_RERAISES = 42
+_DISTINCT_FUNCTIONS = 690
 _ASYNC_FUNCTIONS = 4
 # +1 at s144 true-audit cycle 560: coaches/sr_user_builds.py
 # _read_cached_locked documents the OSError it re-raises (S144-T-2218); its
 # ValueError finding stays undocumented on purpose - that raise is caught by
 # the function's own corrupt-store handler and never escapes.
-_SECTION_DOCSTRINGS = 6
+_SECTION_DOCSTRINGS = 7
 
 # The reserved (frozen, byte-pinned or packaged-app) rows, pinned by name so such a file gaining a finding is visible.
 _RESERVED_ROWS = {
@@ -443,9 +457,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 732
-    assert len(_CENSUS) == 292
-    assert _DIRECT_RAISES + _BARE_RERAISES == 732
+    assert sum(_CENSUS.values()) == 752
+    assert len(_CENSUS) == 300
+    assert _DIRECT_RAISES + _BARE_RERAISES == 752
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 44

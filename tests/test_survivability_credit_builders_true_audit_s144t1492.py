@@ -94,7 +94,7 @@ def _row(mod, champ="Garen", bws=None) -> dict:
 
 
 def _build(mod, monkeypatch, rows) -> dict:
-    monkeypatch.setattr(mod, "_items_index", lambda: _catalog(mod))
+    monkeypatch.setattr(mod, "_items_index", lambda *_a: _catalog(mod))
     monkeypatch.setattr(mod, "_report_rows", lambda: rows)
     return mod.build()["champions"]
 
@@ -137,7 +137,7 @@ def test_a_built_table_is_strict_json(label, monkeypatch):
         ]),
         _row(mod, "Darius"),
     ]
-    monkeypatch.setattr(mod, "_items_index", lambda: _catalog(mod))
+    monkeypatch.setattr(mod, "_items_index", lambda *_a: _catalog(mod))
     monkeypatch.setattr(mod, "_report_rows", lambda: rows)
     text = render(mod.build())
     parsed = json.loads(text, parse_constant=_reject_constant)

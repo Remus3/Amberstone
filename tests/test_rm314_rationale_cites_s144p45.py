@@ -102,7 +102,7 @@ CLAIMS = (
      r"self\._model\s*=\s*SONNET_MODEL"),
     (RM314_TEST, SHARED_VISION, "GameVisionReader.USE_RELAY", r"=\s*True"),
     (RM314_TEST, TFT_READER, "TftVisionReader._extract",
-     r"moon_proxy\.extract_vision\("),
+     r"_spend_gate_off\(\)(?s:.*)return self\._extract_local\("),
     # modes/shared_vision.py header block.
     (SHARED_VISION, "core/moon_proxy.py", "TIMEOUT_S", r"=\s*8\b"),
     (SHARED_VISION, "coaches/arena_coach.py", "Coach._VISION_INTERVAL",

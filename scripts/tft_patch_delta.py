@@ -2,11 +2,15 @@
 
 Diffs two RAW raw.communitydragon.org/<dir>/cdragon/tft/en_us.json payloads
 for one set mutator (default TFTSet18) and writes a CLIENT-FILE DELTA, not
-patch notes: every unit stat / cost / trait list, trait breakpoint, augment
-and item effect the game files carry, including changes the official notes
-leave out, and nothing the files do not carry. Current-set ability numbers are
-absent from every CDragon source (BACKLOG RM-894 cycle 6 closed negative), so
-the output says so in `ability_values` rather than reporting "no change".
+patch notes: every field the extract of scripts/fetch_cdragon_tft.py keeps - unit
+name / role / cost / trait list / stats / ability, trait name / text /
+breakpoints, augment and item name / text / effects, an augment's associated
+traits and an item's composition (S144-R-108) - including changes the official
+notes leave out, and nothing the files do not carry. Fields the extract drops
+(icons, tags, unique, from, incompatibleTraits) are not compared. Current-set
+ability numbers are absent from every CDragon source (BACKLOG RM-894 cycle 6
+closed negative), so the output says so in `ability_values` rather than
+reporting "no change".
 
     python scripts/tft_patch_delta.py 16.20 16.21
     python scripts/tft_patch_delta.py latest pbe --mutator TFTSet18
@@ -15,8 +19,12 @@ the output says so in `ability_values` rather than reporting "no change".
 
 A directory is `latest`, `pbe` or a numbered patch directory (`16.21`);
 anything else is refused before any fetch or path is built. Reads go through
-scripts/fetch_cdragon_tft.py `_http_get`. A numbered directory never changes,
-so its raw payload is cached under the gitignored data/tft/cdragon_raw/; a
+scripts/fetch_cdragon_tft.py `_http_get`. A numbered directory's raw payload is
+cached under the gitignored data/tft/cdragon_raw/ with the content version it
+was read at. CommunityDragon can re-cut a directory under the same name, so its
+small content-metadata.json is re-read every run and another version (or a
+cached payload with none) is a cache miss (RM-2068); when that version cannot
+be read the cached payload is used and stderr says it was not checked. A
 moving branch is re-read every run. The delta goes to the gitignored
 data/tft/patch_delta/, never to tracked data/meta/ (the tree tracks reduced
 extracts only). Values are the payload's own, verbatim (float32 noise such as
@@ -46,8 +54,10 @@ no third-party stat or patch-note site.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,11 +86,13 @@ _VERSION_RE = re.compile(r"[!-~]{1,128}")
 # interpreter limit and the written delta never nests past it.
 _MAX_VALUE_DEPTH = 32
 _NOTE = ("Client-file delta between two CommunityDragon payloads, not patch "
-         "notes: it lists what the game files changed (unit stats, costs and "
-         "traits, trait breakpoints, augment and item effects and text), "
-         "including changes the official notes omit, and cannot show what the "
-         "files do not carry (see ability_values). Values verbatim; hashed "
-         "keys verbatim, never renamed.")
+         "notes: it lists what the game files changed (unit stats, costs, "
+         "traits, roles and ability text, trait breakpoints, augment and item "
+         "effects, associated traits and compositions, and every name and "
+         "text), including changes the official notes omit, and cannot show "
+         "what the files do not carry (see ability_values). Icons, tags and "
+         "other fields the set extract drops are not compared. Values "
+         "verbatim; hashed keys verbatim, never renamed.")
 
 
 def check_directory(directory) -> str:
@@ -212,12 +224,17 @@ def _ability_vars(champ: dict) -> dict:
     return fct._ability(champ.get("ability"))["variables"]
 
 
+def _changed(a: dict, b: dict, readers: dict) -> dict:
+    """Return {field: {"old", "new"}} for each field whose reader gives two values."""
+    pairs = {k: (read(a.get(k)), read(b.get(k))) for k, read in readers.items()}
+    return {k: {"old": x, "new": y} for k, (x, y) in pairs.items() if x != y}
+
+
 def _unit_entry(a: dict, b: dict, resolved: dict) -> dict:
-    e = {}
-    if _value(a.get("cost")) != _value(b.get("cost")):
-        e["cost"] = {"old": _value(a.get("cost")), "new": _value(b.get("cost"))}
-    if _strs(a.get("traits")) != _strs(b.get("traits")):
-        e["traits"] = {"old": _strs(a.get("traits")), "new": _strs(b.get("traits"))}
+    e = _changed(a, b, {"name": fct._text, "role": fct._role, "cost": _value, "traits": _strs})
+    texts = _changed(fct._ability(a.get("ability")), fct._ability(b.get("ability")),
+                     {"name": fct._text, "desc": fct._text})
+    e.update({f"ability_{k}": change for k, change in texts.items()})
     stats = _delta(_dict(a.get("stats")), _dict(b.get("stats")), resolved)
     if stats:
         e["stats"] = stats
@@ -255,22 +272,19 @@ def _breakpoints(a: dict, b: dict, resolved: dict) -> list:
 
 
 def _trait_entry(a: dict, b: dict, resolved: dict) -> dict:
-    e = {}
+    e = _changed(a, b, {"name": fct._text, "desc": fct._text})
     bps = _breakpoints(a, b, resolved)
     if bps:
         e["breakpoints"] = bps
-    if fct._text(a.get("desc")) != fct._text(b.get("desc")):
-        e["desc"] = {"old": fct._text(a.get("desc")), "new": fct._text(b.get("desc"))}
     return e
 
 
-def _item_entry(a: dict, b: dict, resolved: dict) -> dict:
-    e = {}
+def _item_entry(list_field: str, a: dict, b: dict, resolved: dict) -> dict:
+    """Compare one augment or item row; `list_field` is the name list its extract row keeps."""
+    e = _changed(a, b, {"name": fct._text, "desc": fct._text, list_field: _strs})
     effects = _delta(_dict(a.get("effects")), _dict(b.get("effects")), resolved)
     if effects:
         e["effects"] = effects
-    if fct._text(a.get("desc")) != fct._text(b.get("desc")):
-        e["desc"] = {"old": fct._text(a.get("desc")), "new": fct._text(b.get("desc"))}
     return e
 
 
@@ -339,10 +353,10 @@ def diff_set(old_raw, new_raw, mutator: str = DEFAULT_MUTATOR, *, old_label=None
             "units": _section(*units, _unit_entry),
             "traits": _section(_by_api(a.get("traits")), _by_api(b.get("traits")), _trait_entry),
         }
-        for key in ("augments", "items"):
+        for key, list_field in (("augments", "associatedTraits"), ("items", "composition")):
             sections[key] = _section({api: _dict(items[0].get(api)) for api in _strs(a.get(key))},
                                      {api: _dict(items[1].get(api)) for api in _strs(b.get(key))},
-                                     _item_entry)
+                                     partial(_item_entry, list_field))
         for key, (changed, added, removed, resolved) in sections.items():
             d[key] = changed
             d["added"][key] = added
@@ -404,32 +418,54 @@ def _cached_version(meta_path: Path) -> str | None:
         return None
 
 
+def _live_version(directory: str) -> str | None:
+    """Return the content version the directory has now, or None if it cannot be read."""
+    try:
+        return _version(fct._http_get(patch_metadata_url(directory)))
+    except (OSError, ValueError, WikiFetchRefused):
+        return None
+
+
+def _write_cache(cache: Path, raw_bytes: bytes, version: str | None) -> None:
+    """Write a payload and the content version it was read at into `cache`."""
+    cache.mkdir(parents=True, exist_ok=True)
+    meta_path = cache / "content-metadata.json"
+    # The old version goes first: a write cut short leaves a payload with no
+    # version (a miss), never new bytes under the old version.
+    meta_path.unlink(missing_ok=True)
+    _write_bytes_atomic(cache / "en_us.json", raw_bytes)
+    if version is not None:
+        _write_bytes_atomic(meta_path, json.dumps({"version": version}).encode("ascii"))
+
+
 def load_payload(directory: str, *, cache_dir: Path = DEFAULT_CACHE) -> tuple:
-    """(raw payload, content version) for one directory; a numbered directory
-    is read from / written to the cache, a moving branch is always fetched.
-    Only a payload that parsed to a JSON object is cached (and its metadata
-    only with a version string), so a bad body is never served again."""
+    """(raw payload, content version) for one directory; a moving branch is
+    always fetched, a numbered directory's cached payload is used while its
+    content version is the live one or the live one cannot be read (RM-2068).
+    The version is read before the payload: a re-cut between the two leaves the
+    older version on the newer bytes, which the next run re-fetches.
+    Only a payload that parsed to a JSON object is cached (and a version only
+    when there is one), so a bad body is never served again."""
     d = check_directory(directory)
     numbered = d not in BRANCHES
     cache = Path(cache_dir) / d
-    raw_path, meta_path = cache / "en_us.json", cache / "content-metadata.json"
+    raw_path = cache / "en_us.json"
+    version = _live_version(d)
     if numbered and raw_path.is_file():
-        raw = _cached_payload(raw_path)
-        if raw is not None:
-            return raw, _cached_version(meta_path)
+        cached_version = _cached_version(cache / "content-metadata.json")
+        if version is None or version == cached_version:
+            raw = _cached_payload(raw_path)
+            if raw is not None:
+                if version is None:
+                    sys.stderr.write(f"tft_patch_delta: {d}: live content version not readable; "
+                                     f"using the cached payload ({cached_version}), not "
+                                     "checked for a re-cut\n")
+                return raw, cached_version
     url = patch_url(d)
     raw_bytes = fct._http_get(url)
     raw = _parse(raw_bytes, url)
-    try:
-        meta_bytes = fct._http_get(patch_metadata_url(d))
-    except (OSError, ValueError, WikiFetchRefused):
-        meta_bytes = None
-    version = _version(meta_bytes)
     if numbered and isinstance(raw, dict):
-        cache.mkdir(parents=True, exist_ok=True)
-        _write_bytes_atomic(raw_path, raw_bytes)
-        if version is not None:
-            _write_bytes_atomic(meta_path, meta_bytes)
+        _write_cache(cache, raw_bytes, version)
     return raw, version
 
 

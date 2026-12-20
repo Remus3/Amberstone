@@ -14,6 +14,11 @@ Warnings (codes are stable; tests/test_w50_rc1_data_prefix_rule.py pins them):
 
 Called by scripts/precommit_msg_check.py main() after the subject passes. It never changes
 the exit code and fails open on any error: a lane commit is never blocked by it.
+
+Staged paths are read with `git diff --numstat -z`: without -z git C-quotes a path
+holding a tab, a double quote, a backslash or a control character even under
+core.quotepath=false, and a quoted `"data/..."` path would read as code (S144-T-2837).
+A patch id is ASCII digits only (S144-T-2840).
 """
 from __future__ import annotations
 
@@ -30,7 +35,7 @@ NUMSTAT_FIELDS = 3
 SHOWN_PATHS = 3
 
 _DATA_SUBJECT_RE = re.compile(r"^chore\(data\)!?:\s*(\S.*)?$")
-_PATCH_RE = re.compile(r"^(\d+\.\d+(?:\.\d+)?)\b")
+_PATCH_RE = re.compile(r"^(\d+\.\d+(?:\.\d+)?)\b", re.ASCII)
 _USE = "chore(data): <patch> <description>"
 _SKIP_PREFIXES = ("Merge ", "Revert ", "Reapply ", "fixup!", "squash!", "amend!", "merge")
 
@@ -55,12 +60,15 @@ def data_patch(subject: str) -> str:
 
 def parse_numstat(text: str) -> list[tuple[str, int]]:
     """Parse `git diff --numstat` output into (path, added) rows; binary rows count 0."""
+    # Reads NUL-terminated records (`-z`, the form staged_rows asks for, where a path is
+    # verbatim and may hold a tab) or, for text without a NUL, one record per line.
     rows: list[tuple[str, int]] = []
-    for line in text.splitlines():
-        parts = line.split("\t")
+    records = text.split("\0") if "\0" in text else text.splitlines()
+    for record in records:
+        parts = record.split("\t", NUMSTAT_FIELDS - 1)
         if len(parts) != NUMSTAT_FIELDS:
             continue
-        added = int(parts[0]) if parts[0].isdigit() else 0
+        added = int(parts[0]) if parts[0].isascii() and parts[0].isdigit() else 0
         rows.append((parts[2], added))
     return rows
 
@@ -99,7 +107,7 @@ def data_prefix_warnings(
 
 
 def _git_out(cwd: Path, *args: str) -> str:
-    """Run git in `cwd`; return stdout, or '' on any failure."""
+    """Run git in `cwd`; return stdout, or '' on any failure (a non-zero exit included)."""
     exe = shutil.which("git")
     if exe is None:
         return ""
@@ -111,12 +119,14 @@ def _git_out(cwd: Path, *args: str) -> str:
         )
     except (subprocess.SubprocessError, OSError):
         return ""
+    if res.returncode != 0:
+        return ""
     return res.stdout or ""
 
 
 def staged_rows(cwd: Path) -> list[tuple[str, int]]:
     """Return the staged (path, added) rows of the commit being made in `cwd`."""
-    return parse_numstat(_git_out(cwd, "diff", "--cached", "--numstat", "--no-renames"))
+    return parse_numstat(_git_out(cwd, "diff", "--cached", "--numstat", "--no-renames", "-z"))
 
 
 def prior_subjects(cwd: Path) -> list[str]:
@@ -129,8 +139,11 @@ def warn(subject: str, cwd: Path | None = None) -> None:
     """Write the rule's warnings for `subject` to stderr; never raise, never block."""
     try:
         here = cwd or Path.cwd()
+        stream = sys.stderr
+        if stream is None:  # a pythonw parent has no stderr; nothing to warn to (S144-T-2838)
+            return
         warnings = data_prefix_warnings(subject, staged_rows(here), prior_subjects(here))
         for w in warnings:
-            sys.stderr.write(f"commit-msg: data-prefix warning (not blocking) {w}\n")
+            stream.write(f"commit-msg: data-prefix warning (not blocking) {w}\n")
     except (OSError, ValueError, UnicodeError, subprocess.SubprocessError):
         return

@@ -8,11 +8,13 @@ of that match. Future cache hits for similar states are weighted by
 past success.
 
 Design rules:
-- One-call API: `apply_grade(grade, last_state)`. The state is keyed by
-  `modules.cache_engine.make_cache_key`, so it only reaches a cached row
-  when it has the coach-state shape (`CoachIntegration._convert`). The
-  live caller, performance_tracker.save_rating, passes the raw rating
-  game_state instead (filed S144-T-832), so its update matches no row.
+- The live caller, performance_tracker.save_rating, uses
+  `apply_served_grade(grade, champion, game_seconds)`, which grades the
+  last advice the cache stored or served in that game (S144-T-832: the
+  raw rating game_state it used to pass never matched a cached row).
+- `apply_grade(grade, last_state)` grades a given state. The state is
+  keyed by `modules.cache_engine.make_cache_key`, so it only reaches a
+  cached row when it has the coach-state shape (`CoachIntegration._convert`).
 - Non-fatal: apply_grade never raises. A skipped call (no state, unknown
   or non-text grade) is logged at debug level; an UNEXPECTED error (cache
   init or update raising) is logged at WARNING with its type and a capped,
@@ -45,6 +47,8 @@ import logging
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from modules.cache_engine import CacheEngine
 
 _log = logging.getLogger("rc.coaches.feedback")
@@ -82,6 +86,22 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {scrub_log(_cap(text))}"
 
 
+def _cache_module() -> ModuleType:
+    """Import modules.cache_engine on first use (see the design rules)."""
+    from modules import cache_engine
+    return cache_engine
+
+
+def apply_served_grade(grade: str, champion: str, game_seconds: float) -> bool:
+    """Apply a grade to the last advice served in the game just rated.
+
+    Returns apply_grade's result, so False when this game was served no
+    advice.
+    """
+    state = _cache_module().take_served_state(champion, game_seconds)
+    return apply_grade(grade, state)
+
+
 def apply_grade(grade: str, last_state: Optional[dict],
                 cache: CacheEngine | None = None,
                 db_path: Optional[str] = None) -> bool:
@@ -117,10 +137,10 @@ def apply_grade(grade: str, last_state: Optional[dict],
 
     if cache is None:
         try:
-            from modules.cache_engine import CacheEngine, decisions_db_path
+            engine = _cache_module()
             if db_path is None:
-                db_path = str(decisions_db_path())
-            cache = CacheEngine(db_path)
+                db_path = str(engine.decisions_db_path())
+            cache = engine.CacheEngine(db_path)
         except Exception as exc:  # noqa: BLE001 - never crash the rating save
             _log.warning("apply_grade: cache init failed (%s) - grade %s not applied",
                          _describe(exc), g)

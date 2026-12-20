@@ -149,15 +149,25 @@ def _answered(root: Path) -> set[str] | None:
 
     None means FAIL CLOSED at every call site. Failing open would answer the
     entire back catalogue in one burst the first time a crash truncates this
-    file, and the back catalogue here is 97 notes.
+    file. Only a missing file means "nothing answered": a lock, a damaged file
+    and a file without a list of names are all unreadable (S144-P-02). A byte
+    order mark is accepted, because an operator may delete an entry by hand.
     """
-    p = responder_state_path(root)
-    if not p.exists():
-        return set()
     try:
-        return set(json.loads(p.read_text(encoding="utf-8")).get("answered", []))
-    except (OSError, ValueError):
+        data = json.loads(responder_state_path(root).read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, RecursionError):
         return None
+    names = data.get("answered") if isinstance(data, dict) else None
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        return None
+    return set(names)
+
+
+def answered_record_unreadable(root: Path) -> bool:
+    """Return True when the record exists and cannot be used, so nothing may be answered."""
+    return _answered(root) is None
 
 
 def record_responded(root: Path, name: str) -> None:
@@ -165,9 +175,21 @@ def record_responded(root: Path, name: str) -> None:
 
     RM-258: through core.polled_json (per-writer scratch name, fsync, bounded
     WinError 5 retry, LF bytes) - every responder tick reads this file back,
-    and a torn read fails closed."""
+    and a torn read fails closed.
+
+    A record that cannot be read is left alone. Writing the one new name over
+    it would forget every earlier one, and the next tick would answer them all
+    (S144-P-02).
+
+    Raises:
+        RuntimeError: the record exists and cannot be read.
+
+    """
     p = responder_state_path(root)
-    known = _answered(root) or set()
+    known = _answered(root)
+    if known is None:
+        msg = f"{p.name} cannot be read; not replaced"
+        raise RuntimeError(msg)
     known.add(name)
     atomic_write_bytes(
         p, json.dumps({"answered": sorted(known)}, indent=2).encode("utf-8")

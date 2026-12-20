@@ -32,6 +32,7 @@ import json
 import pytest
 
 from tests.snapshot_panels._champ_names import wait_for_champ_names
+from tests.snapshot_panels._page_rerender import rerender_every_frame
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _LIST_NAME = "Items ranked by DPS gain for this fight model"
@@ -116,6 +117,24 @@ _READ = """([rowsSel, rowSel, pre]) => {
 }"""
 
 
+_READ_EMPTY = """(sel) => {
+  const e = document.querySelector(sel);
+  return e && /no items rank/.test(e.textContent)
+    ? { role: e.getAttribute('role'), label: e.getAttribute('aria-label') }
+    : null;
+}"""
+
+
+def _read_when(page, read, ok, arg):
+    # RM-2193: the read that satisfies the wait IS the answer. The page
+    # renders its own champion into the dashboard card whenever it likes, so
+    # a second read after the wait could find that render still resolving.
+    return page.wait_for_function(
+        f"(arg) => {{ const got = ({read})(arg);"
+        f" return got && ({ok})(got) ? got : null; }}",
+        arg=arg, timeout=10_000).json_value()
+
+
 def _stub(page, payload):
     def _handle(route):
         route.fulfill(status=200, content_type="application/json",
@@ -160,6 +179,7 @@ def _dashboard(mock_server, pw_browser, payload):
     ctx, page, errors = _open(
         mock_server, pw_browser, "/?ui_mock=1&mode=sr#active-match", payload)
     wait_for_champ_names(page, [222])
+    rerender_every_frame(page)
     page.evaluate(_MOUNT)
     return ctx, page, errors
 
@@ -176,10 +196,8 @@ def test_rows_paint_no_false_value_and_speak_their_units(
     opener, rows_sel, row_sel, pre = _CARDS[card]
     ctx, page, errors = opener(mock_server, pw_browser, _PAYLOAD)
     try:
-        page.wait_for_function(
-            "(s) => document.querySelectorAll(s).length === 5",
-            arg=f"{rows_sel} {row_sel}", timeout=10_000)
-        got = page.evaluate(_READ, [rows_sel, row_sel, pre])
+        got = _read_when(page, _READ, "(g) => g.rows.length === 5",
+                         [rows_sel, row_sel, pre])
     finally:
         page.close()
         ctx.close()
@@ -206,16 +224,9 @@ def test_empty_ranking_is_not_announced_as_a_list(
     payload = dict(_PAYLOAD, rows=[])
     ctx, page, errors = opener(mock_server, pw_browser, payload)
     try:
-        page.wait_for_function(
-            "(s) => { const e = document.querySelector(s);"
-            " return !!(e && /no items rank/.test(e.textContent)); }",
-            arg=f"{rows_sel} .{pre}-empty", timeout=10_000)
-        got = page.evaluate(
-            "(s) => { const e = document.querySelector(s);"
-            " return [e.getAttribute('role'), e.getAttribute('aria-label')]; }",
-            rows_sel)
+        got = _read_when(page, _READ_EMPTY, "(g) => true", rows_sel)
     finally:
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    assert got == [None, None], got
+    assert got == {"role": None, "label": None}, got

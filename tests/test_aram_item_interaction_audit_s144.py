@@ -57,10 +57,11 @@ from tests.test_aram_item_interaction import (
     _corpus,
     _schema,
 )
+from tests._tracked_db import tracked_db
 
 
 def _conn():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _schema(conn)
     return conn
 

@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, TypeVar
 from urllib import error as urllib_error
 from urllib import request as urllib_request
 
@@ -154,6 +154,8 @@ BUNDLE_NAMES = ("champion", "item", "runesReforged", "summoner", "profileicon")
 DEFAULT_LOCALE = "en_US"
 
 logger = logging.getLogger("ddragon_mirror_refresh")
+
+_T = TypeVar("_T")
 
 
 # ---------------------------------------------------------------------------
@@ -329,10 +331,35 @@ def resolve_latest_version() -> str:
     return validate_version(versions[0])
 
 
+def _parse_json(raw: bytes, kind: type[_T]) -> _T:
+    """Parse ``raw`` and return it, or raise ValueError when it is not a ``kind``.
+
+    S144-P-1350: a bad byte and a syntax error are already ValueErrors. A
+    too-deep document raises RecursionError, so it is re-raised as one.
+    """
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except RecursionError as e:
+        msg = "nested too deep"
+        raise ValueError(msg) from e
+    if not isinstance(data, kind):
+        msg = f"top level is {type(data).__name__}, not {kind.__name__}"
+        raise ValueError(msg)
+    return data
+
+
 def read_index() -> dict:
-    if INDEX_PATH.exists():
-        return json.loads(INDEX_PATH.read_text(encoding="utf-8"))
-    return {}
+    """Return the mirror index, or {} when it is absent or damaged.
+
+    A clean run rewrites it. A locked file still raises OSError.
+    """
+    if not INDEX_PATH.exists():
+        return {}
+    try:
+        return _parse_json(INDEX_PATH.read_bytes(), dict)
+    except ValueError as e:
+        logger.warning("index %s corrupt (%s) - reading it as absent", INDEX_PATH, e)
+        return {}
 
 
 def write_index(version: str, bundles: Iterable[str]) -> None:
@@ -351,18 +378,15 @@ def read_manifest(version: str) -> dict:
     p = manifest_path(version)
     if not p.exists():
         return {"version": version, "assets": {}}
-    raw = p.read_text(encoding="utf-8")
-    if not raw.strip():
-        return {"version": version, "assets": {}}
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        logger.warning("manifest %s corrupt - rebuilding from scratch", p)
-        return {"version": version, "assets": {}}
-    if not isinstance(data, dict):
+        data = _parse_json(p.read_bytes(), dict)
+    except ValueError as e:
+        logger.warning("manifest %s corrupt (%s) - rebuilding from scratch", p, e)
         return {"version": version, "assets": {}}
     data.setdefault("version", version)
-    data.setdefault("assets", {})
+    assets = data.get("assets")
+    data["assets"] = ({k: v for k, v in assets.items() if isinstance(v, dict)}
+                      if isinstance(assets, dict) else {})
     return data
 
 
@@ -375,6 +399,11 @@ def write_manifest(version: str, manifest: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _bundle_kind(name: str) -> type:
+    """Return the top-level JSON type DDragon publishes for a bundle."""
+    return list if name == "runesReforged" else dict
+
+
 def pull_bundle(version: str, name: str) -> Any:
     """Download a bundle JSON and persist it under data/meta_build/ddragon/<ver>/."""
     url = f"{DDRAGON_BASE}/cdn/{version}/data/{DEFAULT_LOCALE}/{name}.json"
@@ -382,8 +411,8 @@ def pull_bundle(version: str, name: str) -> Any:
     if res.status != 200:
         raise RuntimeError(f"bundle {name}@{version}: HTTP {res.status}")
     try:
-        data = json.loads(res.body.decode("utf-8"))
-    except json.JSONDecodeError as e:
+        data = _parse_json(res.body, _bundle_kind(name))
+    except ValueError as e:
         raise RuntimeError(f"bundle {name}@{version}: invalid JSON ({e})") from e
     if not data:
         raise RuntimeError(f"bundle {name}@{version}: empty body")
@@ -397,10 +426,10 @@ def read_or_pull_bundle(version: str, name: str, *, force: bool = False) -> Any:
     dest = META_DIR / version / f"{name}.json"
     if dest.exists() and not force:
         try:
-            data = json.loads(dest.read_text(encoding="utf-8"))
+            data = _parse_json(dest.read_bytes(), _bundle_kind(name))
             if data:
                 return data
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+        except (OSError, ValueError) as e:
             logger.warning("bundle cache %s corrupt (%s) - re-pulling", dest, e)
     return pull_bundle(version, name)
 
@@ -428,8 +457,8 @@ def pull_champion_detail(version: str, champion_key: str) -> dict | None:
         logger.warning("champion detail %s@%s: HTTP %d", champion_key, version, res.status)
         return None
     try:
-        data = json.loads(res.body.decode("utf-8"))
-    except json.JSONDecodeError as e:
+        data = _parse_json(res.body, dict)
+    except ValueError as e:
         logger.warning("champion detail %s@%s: invalid JSON (%s)", champion_key, version, e)
         return None
     dest = META_DIR / version / "champion_detail" / f"{champion_key}.json"
@@ -447,10 +476,10 @@ def read_or_pull_champion_detail(version: str, champion_key: str, *,
     dest = META_DIR / version / "champion_detail" / f"{champion_key}.json"
     if dest.exists() and not force:
         try:
-            data = json.loads(dest.read_text(encoding="utf-8"))
+            data = _parse_json(dest.read_bytes(), dict)
             if data:
                 return data
-        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+        except (OSError, ValueError) as e:
             logger.warning("champion detail cache %s corrupt (%s) - re-pulling", dest, e)
     return pull_champion_detail(version, champion_key)
 

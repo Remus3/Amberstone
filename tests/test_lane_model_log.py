@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from ops.loop import lane_model_log as ML
 
 OPUS = "claude-opus-5-5"
@@ -131,3 +133,68 @@ def test_str_paths_read_like_paths_and_usage_rows_reads_only_the_tail(tmp_path):
     tail = ML.usage_rows(str(usage), tail_bytes=200)
     assert tail and tail[-1] == whole[-1] and len(tail) < 60
     assert ML.usage_rows(str(tmp_path / "absent.jsonl")) == []
+
+
+# ------------------------------------------------------------------ S144-R-131, the CLI root
+
+def _linked_trees(tmp_path: Path) -> tuple[Path, Path]:
+    """A fake main checkout and a linked worktree whose .git FILE points back at it."""
+    main, linked = tmp_path / "main", tmp_path / "linked"
+    (main / ".git" / "worktrees" / "w").mkdir(parents=True)
+    linked.mkdir()
+    (linked / ".git").write_bytes(f"gitdir: {main.as_posix()}/.git/worktrees/w\n".encode())
+    return main, linked
+
+
+def _change(root: Path, lane: str) -> str:
+    rec = {"ts": "2026-11-14T10:00:00-06:00", "date": "2026-11-14", "lane": lane,
+           "old": OPUS, "new": SONNET, "reason": "r"}
+    ML.append(root / ML.LEDGER_REL, rec)
+    return ML.format_line(rec)
+
+
+@pytest.mark.parametrize("run_from", ["linked", "main"])
+def test_the_cli_default_root_is_the_main_checkout(tmp_path, monkeypatch, capsys, run_from):
+    main, linked = _linked_trees(tmp_path)
+    line = _change(main, "ds")
+    monkeypatch.setattr(ML, "_ROOT", {"linked": linked, "main": main}[run_from])
+    assert ML.main([]) == 0
+    out, err = capsys.readouterr()
+    assert out == line + "\n" and err == ""
+
+
+def test_an_explicit_root_is_taken_as_given(tmp_path, capsys):
+    """--root on a linked worktree reads that worktree, not its main checkout."""
+    main, linked = _linked_trees(tmp_path)
+    _change(main, "ds")
+    line = _change(linked, "repo")
+    assert ML.main(["--root", str(linked)]) == 0
+    assert capsys.readouterr().out == line + "\n"
+
+
+def test_the_cli_names_a_missing_change_ledger_on_stderr(tmp_path, capsys):
+    assert ML.main(["--root", str(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == f"lane_model_log: no change ledger at {tmp_path / ML.LEDGER_REL}\n"
+
+
+def test_the_cli_backfill_names_a_missing_usage_ledger(tmp_path, capsys):
+    _change(tmp_path, "ds")
+    assert ML.main(["--root", str(tmp_path), "--backfill"]) == 0
+    out, err = capsys.readouterr()
+    assert out.startswith("backfilled 0 line(s)\n")
+    assert err == f"lane_model_log: no usage ledger at {tmp_path / ML.USAGE_REL}\n"
+
+
+def test_the_cli_backfill_from_a_linked_worktree_writes_the_main_ledger(
+        tmp_path, monkeypatch, capsys):
+    main, linked = _linked_trees(tmp_path)
+    _usage(main / ML.USAGE_REL, [_row("2026-10-31T10:00:00-06:00", OPUS),
+                                 _row("2026-11-01T15:03:12-06:00", SONNET)])
+    monkeypatch.setattr(ML, "_ROOT", linked)
+    assert ML.main(["--backfill"]) == 0
+    out, err = capsys.readouterr()
+    assert out.startswith("backfilled 1 line(s)\n") and err == ""
+    assert len(_lines(main / ML.LEDGER_REL)) == 1
+    assert not (linked / "ops").exists()

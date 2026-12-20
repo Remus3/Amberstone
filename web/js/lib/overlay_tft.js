@@ -71,7 +71,7 @@ export const TFT_PLANNER_SLOT = Object.freeze({
   hotkey: "active",
 });
 
-// The /api/state lists the lobby panel reads, first non-empty wins: every
+// The /api/state lists the lobby panel reads, first with an opponent wins: every
 // player's {standing, health, you, board_size} by placement, opponents
 // anonymous (tft/tft_standalone.py _lobby). Served by the S134 P0-F
 // board-panel slice (liveclient.players, copied to coach.tft_players by
@@ -174,7 +174,7 @@ export function fmtClock(sec) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
-const CLOCK_RE = /^\d{1,3}:\d{2}$/;
+const CLOCK_RE = /^\d{1,3}:[0-5]\d$/;
 
 // RM-953: "as of <clock>" for the rows the standalone client's per-round
 // file carries (board, HP, placement, lobby), which it rewrites at combat
@@ -228,11 +228,15 @@ export function parseBoardStr(s) {
   if (typeof s !== "string" || !s.trim()) return [];
   const out = [];
   for (const part of s.split(",")) {
-    const m = /^\s*(.+?)\s*(?:\*\s*(\d+))?\s*$/.exec(part);
-    if (!m) continue;
-    const name = displayUnitName(m[1]);
+    // Split at the last "*" when only digits follow it. One regex for the whole
+    // part backtracked in cubic time on a run of blanks (802 ms at 1600).
+    const text = part.trim();
+    const at = text.lastIndexOf("*");
+    const tail = at > 0 ? text.slice(at + 1).trim() : "";
+    const starred = /^\d+$/.test(tail);
+    const name = displayUnitName(starred ? text.slice(0, at) : text);
     if (!name) continue;
-    const star = intIn(m[2] === undefined ? 1 : Number(m[2]), 1, 4) || 1;
+    const star = intIn(starred ? Number(tail) : 1, 1, 4) || 1;
     out.push({ name, star: Math.min(star, 3) });
   }
   return out;
@@ -257,10 +261,25 @@ function _boardUnits(lc, c) {
     }
     if (units.length) return units;
   }
-  return parseBoardStr(typeof lc.board_str === "string" ? lc.board_str : c.board_str);
+  const units = parseBoardStr(lc.board_str);
+  return units.length ? units : parseBoardStr(c.board_str);
 }
 
-// The opponents' HP from the lobby rows (LOBBY_FIELDS, first non-empty list):
+// The opponent rows of one served list as {hp, rank}, or null when it has none.
+function _opponentRows(list) {
+  if (!Array.isArray(list)) return null;
+  const rows = [];
+  for (const o of list) {
+    if (!o || typeof o !== "object" || Array.isArray(o) || o.you === true) continue;
+    const hp = intIn(o.health, 0, 100);
+    // rank: 0 alive (by HP), 1 unknown, 2 eliminated
+    rows.push({ hp, rank: hp === null ? 1 : hp === 0 ? 2 : 0 });
+  }
+  return rows.length ? rows : null;
+}
+
+// The opponents' HP from the lobby rows (LOBBY_FIELDS, the first list that
+// holds an opponent row; a list of junk or only the local row falls through):
 // the local row (you: true) is dropped - the vitals already carry it. Sorted
 // alive by HP, then unknown HP ("-"), then eliminated (health 0 -> "OUT").
 // Each chip carries the tftHpBand of its HP, the band the dashboard lobby bar
@@ -269,16 +288,8 @@ function _boardUnits(lc, c) {
 // active_match.js _amTftLobbyNode), so a bare "8" is never the announcement.
 // null when there are no opponent rows (the panel stays hidden).
 function _lobby(lc, c) {
-  const list = [lc.players, c.tft_players].find((l) => Array.isArray(l) && l.length);
-  if (!list) return null;
-  const rows = [];
-  for (const o of list) {
-    if (!o || typeof o !== "object" || Array.isArray(o) || o.you === true) continue;
-    const hp = intIn(o.health, 0, 100);
-    // rank: 0 alive (by HP), 1 unknown, 2 eliminated
-    rows.push({ hp, rank: hp === null ? 1 : hp === 0 ? 2 : 0 });
-  }
-  if (!rows.length) return null;
+  const rows = _opponentRows(lc.players) || _opponentRows(c.tft_players);
+  if (!rows) return null;
   rows.sort((a, b) => (a.rank - b.rank) || ((b.hp || 0) - (a.hp || 0)));
   return rows.slice(0, LOBBY_SLOTS).map((r) => ({
     text: r.rank === 2 ? "OUT" : r.hp === null ? DASH : String(r.hp),
@@ -324,12 +335,12 @@ export function tftOverlayModel(st) {
   const out = paired !== undefined && paired.hp <= 0;
   const hp = out ? null : firstIn([lc.hp, c.hp, c.health], 1, 100);
   const alive = firstIn([lc.players_alive, c.players_alive], 1, 8);
-  const stage = stageOf(lc.stage_round ? lc : c);
+  const stage = stageOf({ stage_round: lc.stage_round }) || stageOf(c);
   const level = firstIn([c.level, lc.level], 1, 10);
   const gold = firstIn([c.gold, lc.gold], 0, 999);
 
   let time = typeof lc.game_time === "string" && CLOCK_RE.test(lc.game_time) ? lc.game_time : null;
-  if (time === null) time = fmtClock(typeof lc.game_time_s === "number" ? lc.game_time_s : c.game_time_s);
+  if (time === null) time = fmtClock(lc.game_time_s) || fmtClock(c.game_time_s);
 
   // S144-U-809: the standalone client with no per-round file yet is a screen
   // read, never a "ROUND FEED"; an as-of clock (the round file's) still wins.
@@ -854,10 +865,34 @@ function _stampGame(doc, tft) {
   return true;
 }
 
+// What is failing now ("pass" or a mount id), so a fault on every state tick
+// is logged once per streak; a good render ends the streak.
+const _failing = new Set();
+
+function _noteFault(what, err) {
+  if (_failing.has(what)) return;
+  _failing.add(what);
+  console.warn(`[overlay-tft] ${what} failed, panel hidden:`, err);
+}
+
+// Run one panel's render. False when it threw: the caller hides that panel, so
+// it never keeps painting an earlier tick's numbers and the others still paint.
+function _paint(mountId, fn) {
+  try {
+    fn();
+  } catch (e) {
+    _noteFault(mountId, e);
+    return false;
+  }
+  _failing.delete(mountId);
+  return true;
+}
+
 /**
  * Render the TFT overlay panels from a full /api/state payload. No-op off the
  * overlay shell. Outside TFT it hides the panels (and hands the field back to
- * the League set). Never throws into the state stream.
+ * the League set). Never throws into the state stream: a panel that throws is
+ * hidden alone, and a pass that fails as a whole hides every TFT panel.
  * @returns {object|null} the model rendered, or null when nothing rendered.
  */
 export function renderTftOverlay(st) {
@@ -872,6 +907,7 @@ export function renderTftOverlay(st) {
     if (!m.active) {
       _hideAll(doc);
       if (flipped) placeOverlayField();
+      _failing.delete("pass");
       return null;
     }
     _ensureStyle(doc);
@@ -880,28 +916,29 @@ export function renderTftOverlay(st) {
     for (const p of BUILTIN) {
       const r = _ensureMount(doc, p.mountId, p.build);
       created = created || r.created;
-      p.render(r.el, m);
-      shown.push([r.el, !(p.gated && !m.lobby)]);
+      const ok = _paint(p.mountId, () => p.render(r.el, m));
+      shown.push([r.el, ok && !(p.gated && !m.lobby)]);
     }
     for (const [, p] of _extraPanels) {
       const r = _ensureMount(doc, p.mountId, null);
       created = created || r.created;
       if (r.el.getAttribute("aria-label") !== p.label) r.el.setAttribute("aria-label", p.label);
-      let ok = true;
-      try {
-        p.render(_body(r.el), m, st);
-      } catch (_e) {
-        ok = false; // a broken extra panel stays hidden; the built-ins still paint.
-      }
-      shown.push([r.el, ok]);
+      shown.push([r.el, _paint(p.mountId, () => p.render(_body(r.el), m, st))]);
     }
     // Place BEFORE un-hiding so a new mount never paints unpositioned.
     if (created || flipped) placeOverlayField();
     for (const [el, on] of shown) {
       if (el.hidden === on) el.hidden = !on;
     }
+    _failing.delete("pass");
     return m;
-  } catch (_e) {
+  } catch (e) {
+    _noteFault("pass", e);
+    try {
+      _hideAll(doc);
+    } catch (_e) {
+      // the document itself is what failed; nothing left to hide with.
+    }
     return null;
   }
 }

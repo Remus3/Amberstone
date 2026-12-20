@@ -116,27 +116,47 @@ _FALLBACK_CATEGORY = "wait"
 _MARKUP_RE = re.compile(r"\[/?[A-Za-z]+\]")
 
 
+_BOM = b"\xef\xbb\xbf"
+
+
+def _read_records(path: Path) -> tuple[list[dict], int]:
+    """Read the log into (records, skipped_lines) and never raise on bad bytes."""
+    # S144-T-2909: the file is split on b"\n" BEFORE any decode, and each line
+    # is decoded on its own. A whole-file read_text raised UnicodeDecodeError
+    # (a ValueError the old OSError guard never caught) on ONE bad byte, a
+    # deeply nested line raised RecursionError, and str.splitlines() also cut
+    # a row at a raw U+2028 / U+0085 inside a JSON string. A line that is not
+    # UTF-8, not JSON or not an object is counted in skipped_lines; a blank
+    # line is not damage and is not counted.
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return [], 0
+    data = data.removeprefix(_BOM)
+    out: list[dict] = []
+    skipped = 0
+    for raw_line in data.split(b"\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):
+            skipped += 1
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+        else:
+            skipped += 1
+    return out, skipped
+
+
 def load_jsonl(path: Path) -> list[dict]:
     """Read a jsonl file into a list of dicts (fail-soft to []).
 
     A missing file or any unreadable / malformed LINE is skipped, never raised -
     the same robustness the shadow writer itself promises."""
-    out: list[dict] = []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            out.append(rec)
-    return out
+    return _read_records(path)[0]
 
 
 def _strip_markup(text) -> str:
@@ -227,7 +247,17 @@ def is_test_leak_row(rec: dict) -> bool:
 def _both_present(rec: dict) -> bool:
     """True when the record carries BOTH a deterministic playbook_line AND a
     native_objective - the only rows where the two surfaces can be compared."""
-    return bool(rec.get("playbook_line")) and bool(rec.get("native_objective"))
+    # S144-T-2912: a surface is a non-blank STRING. A list / dict / number /
+    # True value, or "   ", was counted both-present and then scored as an
+    # unclassified non-alignment, deflating the headline rate.
+    return _is_surface(rec.get("playbook_line")) and _is_surface(
+        rec.get("native_objective"),
+    )
+
+
+def _is_surface(value: object) -> bool:
+    """Return True for a non-blank string surface."""
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _coverage_block(records: list[dict]) -> dict:
@@ -295,6 +325,16 @@ def summarize_alignment(records: list[dict]) -> dict:
             native_unclassified += 1
         if det_cat is not None and nat_cat is not None and det_cat == nat_cat:
             aligned += 1
+    # S144-T-2910: the native MAJORITY baseline. A predictor that always names
+    # the most common classified native category scores native_majority_n
+    # aligned rows with no information at all, so the headline means nothing
+    # unless it beats that. A constant det side can never beat it (its own
+    # aligned count IS one category's native count). Ties keep the first-seen
+    # category; the share is the same either way.
+    det_named = {k: v for k, v in det_dist.items() if k != "none"}
+    nat_named = Counter({k: v for k, v in native_dist.items() if k != "none"})
+    top = nat_named.most_common(1)
+    majority_cat, majority_n = top[0] if top else (None, 0)
     return {
         "both_present": both,
         "aligned": aligned,
@@ -303,6 +343,14 @@ def summarize_alignment(records: list[dict]) -> dict:
         "native_category_dist": dict(native_dist.most_common()),
         "det_unclassified": det_unclassified,
         "native_unclassified": native_unclassified,
+        "native_majority_category": majority_cat,
+        "native_majority_n": majority_n,
+        "native_majority_share": round(majority_n / both, 4) if both else 0.0,
+        "lift_over_native_majority": (
+            round((aligned - majority_n) / both, 4) if both else 0.0
+        ),
+        "det_distinct": len(det_named),
+        "native_distinct": len(nat_named),
     }
 
 
@@ -335,7 +383,8 @@ def _flip_hint(coverage: dict, alignment: dict) -> str:
     """A coarse human read of flip-readiness. NOT a flip authorization - the
     operator decides; this only flags the obvious not-ready states. Default is
     HOLD (do-not-flip-blind): a REVIEW needs objective alignment >= the floor
-    over a meaningful both-present sample."""
+    over a meaningful both-present sample AND strictly above the native
+    majority baseline (a constant predictor's score, S144-T-2910)."""
     both = coverage.get("both_present", 0)
     if both == 0:
         return "HOLD - no both-present rows yet; play real games to accrue data"
@@ -344,15 +393,27 @@ def _flip_hint(coverage: dict, alignment: dict) -> str:
             f"HOLD - only {both} both-present rows (< {_MIN_SAMPLE}); "
             "sample too small to judge"
         )
-    rate = alignment.get("alignment_rate", 0.0)
+    aligned = alignment.get("aligned", 0)
+    # S144-T-2911: gate on the exact rate. The stored alignment_rate is rounded
+    # to 4 places, so 69997 / 100000 read 0.7 and cleared the 0.70 floor.
+    rate = aligned / both
     if rate < _MIN_ALIGN:
         return (
-            f"HOLD - objective alignment {rate:.0%} < {_MIN_ALIGN:.0%}; Haiku "
+            f"HOLD - objective alignment {rate:.1%} < {_MIN_ALIGN:.0%}; Haiku "
             "names a different objective at these ticks, so flipping the served "
             "objective field onto the playbook would replace it"
         )
+    majority_n = alignment.get("native_majority_n", 0)
+    if aligned <= majority_n:
+        share = majority_n / both
+        cat = alignment.get("native_majority_category")
+        return (
+            f"HOLD - objective alignment {rate:.1%} does not beat the native "
+            f"majority baseline {share:.1%} (always naming {cat}); no lift "
+            "over a constant predictor"
+        )
     return (
-        f"REVIEW - objective alignment {rate:.0%} over {both} rows clears the "
+        f"REVIEW - objective alignment {rate:.1%} over {both} rows clears the "
         "floor; operator gate before any flip"
     )
 
@@ -362,10 +423,11 @@ def build_report(path: Path) -> dict:
 
     Test-leak rows (``is_test_leak_row``) are dropped before every block and
     counted in ``coverage.test_leak_excluded`` (RM-872)."""
-    raw = load_jsonl(path)
+    raw, skipped = _read_records(path)
     records = [r for r in raw if not is_test_leak_row(r)]
     coverage = _coverage_block(records)
     coverage["test_leak_excluded"] = len(raw) - len(records)
+    coverage["skipped_lines"] = skipped
     alignment = summarize_alignment(records)
     confusion = summarize_confusion(records)
     return {
@@ -377,6 +439,15 @@ def build_report(path: Path) -> dict:
     }
 
 
+def _esc(value: object) -> str:
+    """Escape a log-derived value to printable ASCII on one line."""
+    # S144-T-2913: mode / lead / phase / engine / champion come from the log.
+    # Printed raw, a non-ASCII value killed the CLI with UnicodeEncodeError on
+    # a cp1252 stdout, and a newline / CR / ESC could forge or erase a line of
+    # the dump. unicode_escape turns each into a visible backslash escape.
+    return str(value).encode("unicode_escape").decode("ascii")
+
+
 def _print_human(report: dict) -> None:
     cov = report.get("coverage") or {}
     al = report.get("alignment") or {}
@@ -384,38 +455,42 @@ def _print_human(report: dict) -> None:
     print(
         f"[coverage] total={cov.get('total', 0)} "
         f"both_present={cov.get('both_present', 0)} "
-        f"test_leak_excluded={cov.get('test_leak_excluded', 0)}"
+        f"test_leak_excluded={cov.get('test_leak_excluded', 0)} "
+        f"skipped_lines={cov.get('skipped_lines', 0)}"
     )
     if cov.get("by_mode"):
         modes = ", ".join(
-            f"{m}: {s.get('both', 0)}/{s.get('total', 0)}"
+            f"{_esc(m)}: {s.get('both', 0)}/{s.get('total', 0)}"
             for m, s in cov["by_mode"].items()
         )
         print(f"    by-mode (both/total): {modes}")
     if cov.get("by_lead_state"):
         leads = ", ".join(
-            f"{k}: {s.get('both', 0)}/{s.get('total', 0)}"
+            f"{_esc(k)}: {s.get('both', 0)}/{s.get('total', 0)}"
             for k, s in cov["by_lead_state"].items()
         )
         print(f"    by-lead (both/total): {leads}")
     if cov.get("by_phase"):
         phases = ", ".join(
-            f"{k}: {s.get('both', 0)}/{s.get('total', 0)}"
+            f"{_esc(k)}: {s.get('both', 0)}/{s.get('total', 0)}"
             for k, s in cov["by_phase"].items()
         )
         print(f"    by-phase (both/total): {phases}")
     if cov.get("by_engine_version"):
         eng = ", ".join(
-            f"{v} x{n}" for v, n in cov["by_engine_version"].items()
+            f"{_esc(v)} x{n}" for v, n in cov["by_engine_version"].items()
         )
         print(f"    engine: {eng}")
     if cov.get("by_champion_both_top15"):
         print("    top champions (both-present):")
         for champ, n in cov["by_champion_both_top15"].items():
-            print(f"        {champ} x{n}")
+            print(f"        {_esc(champ)} x{n}")
     print(
         f"[alignment] {al.get('aligned', 0)}/{al.get('both_present', 0)} "
-        f"aligned (rate {al.get('alignment_rate', 0.0)})"
+        f"aligned (rate {al.get('alignment_rate', 0.0)}; native majority "
+        f"{al.get('native_majority_category')} "
+        f"{al.get('native_majority_share', 0.0)}, lift "
+        f"{al.get('lift_over_native_majority', 0.0)})"
     )
     if al.get("det_category_dist"):
         dd = ", ".join(

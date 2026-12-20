@@ -1748,8 +1748,8 @@ def _route_rank_bruiser(body: dict) -> dict:
     target_current_hp_pct = _opt_float(body, "target_current_hp_pct", 1.0)
     # RM-39/RM-43 (DEFAULT-OFF): add the credited-type ability term to the AD
     # branch, which is auto-attack-only by design (dps.py's module docstring)
-    # for 84 of 173 champions. Routed here so the mandatory cohort-wide golden
-    # diff (ON vs OFF across every AD-axis champion) is measurable over HTTP;
+    # for every champion ``hybrid._damage_axis`` reads as "ad". Routed here so
+    # the mandatory cohort-wide golden diff (ON vs OFF across every AD-axis champion) is measurable over HTTP;
     # without the surface the ON path is unreachable from :8860. Default body
     # = byte-identical.
     apply_ad_axis_ability_damage = _opt_bool(
@@ -3731,7 +3731,7 @@ def start_server(
 # tests/test_rm740e_ds_spawn_owner.py), so every runtime WARNING / ERROR - the
 # engine-reject line among them - was lost in production. serve_forever now
 # also writes them to a size-capped file (core.log_rotation, the RM-718 bound)
-# under the repo root, anchored to this file rather than the process cwd, or
+# under the runtime-state root (_LOG_FILE below), never the process cwd, or
 # to the file a non-empty RC_DS_LOG_FILE names (the suite points it at tmp).
 LOG_FILE_ENV = "RC_DS_LOG_FILE"
 LOG_FILE_HANDLER_NAME = "rc-ds-log-file"
@@ -3746,7 +3746,7 @@ _LOG_FILE_LOCK = threading.Lock()
 def log_file_target(path: str | os.PathLike[str] | None = None) -> Path:
     """Return the DS log file: ``path``, a non-empty ``RC_DS_LOG_FILE``, or the default.
 
-    The default is ``<repo>/logs/daemon_slayer.log``.
+    The default is ``logs/daemon_slayer.log`` under the runtime-state root.
     """
     if path is not None:
         return Path(path)

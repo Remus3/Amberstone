@@ -31,8 +31,8 @@ H 900, 230..550 at H 960, 210..530 at H 920.
 
 Contract, headless Chromium, the real overlay page, the grid populated:
   1. at each short field the grid lies wholly inside the window and
-     overlaps no displayed widget (on a 1600 px wide field the grid over
-     w-ovds is the one S144-U-820 geometric exception, NARROW_OVERLAP_OK);
+     overlaps no displayed widget (the grid over w-ovds on a 1600 px wide
+     field was excepted until S144-U-1024);
   2. at each short field the grid's bottom edge is above the placed top of
      every bottom-row cue whose span crosses the grid's span - w-choices,
      w-nextbuy and w-callouts, data-gated ones included (their place is the
@@ -54,7 +54,6 @@ from tests.snapshot_panels.test_aram_balance_view import _BALANCE_MAP
 from tests.snapshot_panels.test_overlay_league_defaults_on_small_field_s144u820 import (
     LAYOUT_JS,
     _STATE,
-    NARROW_OVERLAP_OK,
     NOT_REGISTRY,
     _overlap,
     _registry,
@@ -106,15 +105,12 @@ def test_a_populated_aram_grid_overlaps_no_widget_on_a_short_field(
         g = shown.get(GRID)
         assert g, f"the ARAM grid is not displayed at {w}x{h}: {res}"
         # A populated grid, not the 62 px failure line.
-        assert g["b"] - g["t"] > 300 * res["z"], g
+        # S144-U-1025: these rows are compact here, 267 px in all.
+        assert g["b"] - g["t"] > 200 * res["z"], g
         assert g["l"] >= -0.5 and g["t"] >= -0.5 and g["r"] <= res["iw"] + 0.5 \
             and g["b"] <= res["ih"] + 0.5, f"grid off the {w}x{h} window: {g}"
         hits = sorted(k for k, v in shown.items()
                       if k != GRID and _overlap(g, v))
-        if res["fw"] < 1700:
-            hits = [k for k in hits
-                    if (GRID, k) not in NARROW_OVERLAP_OK
-                    and (k, GRID) not in NARROW_OVERLAP_OK]
         assert hits == [], (
             f"the populated ARAM grid overlaps {hits} at {w}x{h}: "
             f"grid {g}, " + ", ".join(f"{k} {shown[k]}" for k in hits))

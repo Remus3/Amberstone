@@ -214,9 +214,10 @@ _ABILITY_AMP_OVERRIDES: dict[tuple[str, str, int], AmpEntry] = {
         condition=_COND_ISOLATION,
         note="Q damage increase when only one enemy is hit (ed[0]).",
     ),
-    # --- AA-empowerment entries: base="aa" -> DOCUMENTED but INERT in
-    # ability_dps (they belong in the AA scorer compute_dps). amp_per_rank is
-    # a placeholder shape; it is never read because ability_dps skips base!="ability".
+    # --- AA-empowerment entries: base="aa" -> INERT in ability_dps, which
+    # skips base!="ability". compute_dps reads them through _aa_amp_multiplier
+    # when apply_ability_amps is on. Only Fiora E carries a real value; the
+    # other 4 are (0.0,) placeholders (factor 1.0).
     # Caitlyn W Yordle Snap Trap: the damage_block "Headshot Damage Increase"
     # (35:215 flat + 30% bonus AD) is a CONDITIONAL Caitlyn-Headshot bonus that
     # fires ONLY when an enemy springs the trap (ed[2]) - a separate passive

@@ -13,13 +13,13 @@ is read-only over the existing ``cc_conditional`` registry):
     root / fear / ...), the max-rank durations, and a ``condition`` tag
     (one of the ``COND_*`` constants).
 
-The existing ``cc_conditional`` consumers (cc_pressure / compute_ehp /
-compute_hybrid / routes_cc_conditional_pressure / coach prompt) all
-reduce the registry to a SCALAR - the probability-weighted
-``conditional_cc_seconds`` ratio that drives the balance chip.
-NONE of them surface the
-PAIRING data: for the operator's OWN team, which conditional CC entries
-are ones a TEAMMATE can set up, and what the teammate needs to do.
+The other direct readers are ``agents/daemon_slayer/cc_pressure.py`` and
+``dashboard/routes_pickban.py``. The first reduces a champion's entries to
+probability-weighted seconds, which the EHP scorer, the balance chip and the
+coach prompt read. The second keeps only the longest duration, to count
+heavy-CC enemies for its Cleanse tip. NEITHER surfaces the PAIRING
+data: for the operator's OWN team, which conditional CC entries are ones a
+TEAMMATE can set up, and what the teammate needs to do.
 
 That is the gap CS1 fills. The ``condition`` tag is the join key: some
 conditions are SELF-only (the picking champion sets them up alone -

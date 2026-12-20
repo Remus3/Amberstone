@@ -70,7 +70,7 @@ NEEDLES = {
         "(``_compute`` in dashboard/routes_ds_relscore.py)",
     ),
     "tests/test_routes_ds_relscore_full_build.py": (
-        '``log.warning("api/ds-relscore compute: %s",\nexc)`` in '
+        '``log.warning("api/ds-relscore compute: %s",\nexc)`` then in '
         "``_serve_ds_relscore``",
         "``_NON_INVENTORY_BASE_IDS`` in core/daemon_slayer_resolver.py",
         "``dashboard._liveclient.liveclient_summary`` applied no filter",
@@ -236,12 +236,12 @@ def test_relscore_symbols():
     compute = _top(rel, "_compute")
     assert "score_pct = round(float(r.delta_dps) / top_delta * 100.0, 1)" in (
         ast.unparse(compute))
-    serve = _top(rel, "_serve_ds_relscore")
+    answer = _top(rel, "_answer")
     msgs = [
-        ast.literal_eval(c.args[0]) for c in _calls_named(serve, "log.warning")
+        ast.literal_eval(c.args[0]) for c in _calls_named(answer, "log.warning")
         if c.args and isinstance(c.args[0], ast.Constant)
     ]
-    assert "api/ds-relscore compute: %s" in msgs
+    assert "api/ds-relscore %s: %s: %s" in msgs
     resolver = _tree("core/daemon_slayer_resolver.py")
     names = {
         t.id for n in resolver.body if isinstance(n, ast.Assign)

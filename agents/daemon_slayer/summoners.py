@@ -4,14 +4,16 @@ Net-new additive substrate. RC had ZERO summoner-spell layer before this module.
 A self-contained hardcoded registry in the same style as ``rune_procs.RUNE_PROCS``
 - a pure formula closure per spell, fail-soft, ``__all__``-exported.
 
-DEFAULT-OFF: nothing wires this into a live scorer in the shipping run, so the
-live ``rank.py`` / ``compute_dps`` / ``compute_ehp`` output is BYTE-IDENTICAL to
-the pre-DSP5 engine. ``SUMMONER_SEAM_IDS`` is the explicit marker for the ids
-this seam models. The live default-ON consumption (fight_report / matchup /
-coach reading these to adjust a caster's effective survivability, antiheal, and
-CC-duration) is operator-gated - see ``docs/LIVE_GAME_GATED_SYNC.md``. Per the
-seam contract, a WRONG precompute is worse than none, so the flip is validated
-against a real game before it is taken.
+DEFAULT-OFF: only ``dsp_live_consumers.py`` reads this module, and the
+``/summoner-fight-adj`` route serves it. No RC client posts to that route and no
+scorer reads the registry, so the live ``rank.py`` / ``compute_dps`` /
+``compute_ehp`` output is BYTE-IDENTICAL to the pre-DSP5 engine.
+``SUMMONER_SEAM_IDS`` is the explicit marker for the ids this seam models. The
+live default-ON consumption (fight_report / matchup / coach reading these to
+adjust a caster's effective survivability, antiheal, and CC-duration) is
+operator-gated - see ``docs/LIVE_GAME_GATED_SYNC.md``. Per the seam contract, a
+WRONG precompute is worse than none, so the flip is validated against a real
+game before it is taken.
 
 DATA SOURCE: DDragon ``summoner.json`` (16.12.1) and the CommunityDragon
 ``summoner-spells.json`` BOTH zero the numeric magnitudes for summoner spells
@@ -22,12 +24,12 @@ LoL wiki (``reference_lol_wiki_access``: ``wiki.leagueoflegends.com``), fetched
 CAVEAT: the wiki always reflects the live game patch, which post-dates the RC
 DDragon snapshot 16.12.1; summoner-spell magnitudes are structurally patch-stable
 but the exact endpoints (e.g. Ignite 70-525, Barrier 100-502.35) may drift a few
-points across patches. Because the seam ships DEFAULT-OFF the magnitude has ZERO
-live impact this revision; the operator's live default-ON flip re-anchors to the
+points across patches. Because no RC client calls the route the magnitude has ZERO
+live impact; the operator's live default-ON flip re-anchors to the
 then-current patch (the standard patch-refresh re-extract corrects any drift).
 Do NOT invent numbers - every value here is the cited wiki value.
 
-axis semantics (the scoring lane each spell feeds when a consumer is wired):
+axis semantics (the lane of the route's answer each spell feeds):
   * ``antiheal_true`` - Ignite: a true-damage DoT plus a Grievous Wounds
                         healing-reduction debuff on the target.
   * ``incoming_dr``   - Exhaust: reduces the exhausted enemy's damage dealt, so
@@ -310,8 +312,8 @@ SUMMONER_SPELLS: Dict[int, SummonerSpell] = {
 
 
 # DSP5 summoner-spell seam: the ids this seam models. Members exist in
-# SUMMONER_SPELLS (queryable by fight_report / matchup / a future coach) but NO
-# live scorer consumes them in this revision, so the live /rank path is
+# SUMMONER_SPELLS (read by dsp_live_consumers.py for /summoner-fight-adj) but NO
+# scorer reads them, so the live /rank path is
 # byte-identical to the pre-DSP5 engine. A live default-ON consumer flip joins
 # the operator's list in docs/LIVE_GAME_GATED_SYNC.md (do-not-flip-blind).
 SUMMONER_SEAM_IDS: frozenset[int] = frozenset(SUMMONER_SPELLS)

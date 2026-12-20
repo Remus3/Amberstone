@@ -55,13 +55,16 @@ DEFAULT_BUCKETS = (
 
 
 def _open_ro() -> Optional[sqlite3.Connection]:
+    # None means there is no db yet. One that exists but cannot be opened
+    # raises sqlite3.Error / OSError, so the caller can tell the two apart.
     if not _REWIND_DB.exists():
         return None
-    try:
-        return sqlite3.connect(_REWIND_DB.resolve().as_uri() + "?mode=ro", uri=True)
-    except sqlite3.Error as exc:
-        log.warning("duration_winrate open: %s", exc)
-        return None
+    return sqlite3.connect(_REWIND_DB.resolve().as_uri() + "?mode=ro", uri=True)
+
+
+def _unavailable(error: str) -> dict:
+    # A fixed reason, never exception text (same shape as playstyle_labels).
+    return {"ok": False, "source": "unavailable", "error": error}
 
 
 # SQLite binds a signed 64-bit INTEGER; a larger Python int raises
@@ -143,8 +146,10 @@ def compute_duration_winrate(mode: str = DEFAULT_MODE,
     ``conn`` injects a db connection for tests; when None a read-only handle to
     the local rewind db is opened + closed. Only a resolved result
     (tracked_win 0 or 1) is counted; an unknown one is skipped, never read as
-    a loss. Never raises - an unavailable db or empty corpus returns an ok
-    payload with every bucket present and winrate None.
+    a loss. Never raises. An absent db or empty corpus returns an ok payload
+    with every bucket present and winrate None. A db that exists but cannot
+    be opened or queried is not an empty corpus: it returns ok False, source
+    "unavailable" and error "open" or "query" (S144-T-3059).
     """
     if not isinstance(mode, str) or mode not in MODE_MAPS:
         mode = DEFAULT_MODE
@@ -158,7 +163,11 @@ def compute_duration_winrate(mode: str = DEFAULT_MODE,
 
     own = conn is None
     if own and matchable:
-        conn = _open_ro()
+        try:
+            conn = _open_ro()
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("duration_winrate open: %s", exc)
+            return _unavailable("open")
 
     rows: list = []
     if conn is not None and matchable:
@@ -173,7 +182,7 @@ def compute_duration_winrate(mode: str = DEFAULT_MODE,
             rows = conn.execute(sql, params).fetchall()
         except sqlite3.Error as exc:
             log.warning("duration_winrate query: %s", exc)
-            rows = []
+            return _unavailable("query")
         finally:
             if own:
                 try:

@@ -244,4 +244,5 @@ def test_only_inprogress_is_live_in_render_active_match():
     assert 'const phase = (ctx && ctx.lcuPhase) || "-";' in js
     assert 'const isLive = (phase === "InProgress");' in js
     main = _read("web/js/main.js")
-    assert "lcuPhase: (state.latest && state.latest.lcu && state.latest.lcu.phase)" in main
+    # S144-U-1007: a blank phase reads InProgress only while the feed answers.
+    assert "lcuPhase: liveMatchPhase(state.latest)," in main

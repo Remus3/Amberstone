@@ -11,10 +11,13 @@ harness only produces the verdict, never flips anything).
 How it works
 ------------
 1. Select Summoner's Rift / Classic matches from the local ``rewind_history.db``
-   (game_mode='CLASSIC'). Limit with ``--limit N`` (0 = all).
+   (game_mode='CLASSIC') on a PvP queue; ``--queues`` overrides which. Limit with
+   ``--limit N`` (0 = all). A match with no frame within a minute of the gold
+   minute ended early and is skipped (``matches_skipped_short``).
 2. Per match, pair same-lane opponents across the two teams by ``team_position``
-   (team 100 = side A, team 200 = side B). Champion names in both the DB and the
-   replay use the DDragon-KEY form (Khazix / Velkoz), so they match directly.
+   (team 100 = side A, team 200 = side B). The DB keys by DDragon id; the replay
+   holds the Match-V5 spelling, which differs in casing for "FiddleSticks", so
+   each replay name is resolved to its DDragon id first.
 3. For each pair (A vs B) read the DB CLAIM: B in A.counters -> B favored; B in
    A.good_against -> A favored; symmetrically A in B.counters / B.good_against.
    Agreeing claims collapse to one; conflicting claims (top_k truncation can
@@ -36,14 +39,15 @@ runtime artifact; override with ``--out``) + a concise stdout summary.
 Fail-soft: a malformed match / pair / claim never aborts the run - it is skipped
 and counted. ASCII-only by hard rule. No network, no LLM, stdlib + sqlite3 only.
 
-REAL-DB VERDICT (2026-06-02, --limit 0 over rewind_history.db, 614 matches /
-3064 pairs): NO_SIGNAL. gold ground truth n=416 agreement 46.9% Wilson
-[42.1, 51.7]; solo-kill-duel n=184 agreement 48.4% Wilson [41.3, 55.5]. Both
-CIs bracket 0.50 = a coin-flip. This mirrors the matchup-engine W3B finding -
-the pickban DB is derived from the same compute_matchup engine, so it inherits
-the coin-flip. CONCLUSION: do NOT flip champ-select pick/ban onto this DB; it
-stays a SECONDARY hint. (2646/3064 pairs were no_claim - the top_k DB only
-opines on a small fraction of random lane matchups, which is expected.)
+REAL-DB VERDICT (2026-12-19, --limit 0 over rewind_history.db, DB patch 16.24.1,
+648 matches / 3240 pairs from patches 13.12 to 16.14, 15 more ended early):
+NO_SIGNAL. gold ground truth n=421 agreement 46.8% Wilson [42.1, 51.6];
+solo-kill-duel n=203 agreement 49.8% Wilson [42.9, 56.6]. Both CIs bracket
+0.50 = a coin-flip. This mirrors the matchup-engine W3B finding - the pickban
+DB is derived from the same compute_matchup engine, so it inherits the
+coin-flip. CONCLUSION: do NOT flip champ-select pick/ban onto this DB; it stays
+a SECONDARY hint. (2819/3240 pairs were no_claim - the top_k DB only opines on
+a small fraction of random lane matchups, which is expected.)
 
 """
 from __future__ import annotations
@@ -54,12 +58,26 @@ import json
 import math
 import sqlite3
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 _THIS = Path(__file__).resolve()
 _ROOT = _THIS.parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+# The corpus rules (which matches count, which frame is minute N) have one
+# owner, so this gate and the matchup gate cannot drift apart (S144-R-134).
+from core.archetype_picks import canonical_champion_id  # noqa: E402
+from tools.replay_matchup_validate import (  # noqa: E402
+    SR_PVP_QUEUES,
+    ended_before,
+    nearest_frame_ts,
+    select_sr_match_ids,
+)
+
 _DEFAULT_DB = _ROOT / "data" / "rewind_history.db"
 _DEFAULT_OUT = _ROOT / "ops" / "runtime" / "pickban_validation.json"
 _DS_DATA = _ROOT / "data" / "daemon_slayer"
@@ -148,10 +166,16 @@ def wilson_interval(successes: int, n: int, z: float = 1.96) -> Tuple[Optional[f
 
 
 def _current_patch() -> str:
+    # The pointer may carry a UTF-8 BOM; anything but one patch name is ""
+    # (no targets), so load_targets never reads outside the DS root
+    # (S144-Q-488). Imported here for the reason _write_report gives.
+    from core.ds_patch_resolver import is_patch_name
+
     try:
-        return (_DS_DATA / "current.txt").read_text(encoding="utf-8").strip()
-    except OSError:
+        text = (_DS_DATA / "current.txt").read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
         return ""
+    return text if is_patch_name(text) else ""
 
 
 def load_targets(path: Optional[Path] = None) -> Dict[str, Dict[str, set]]:
@@ -201,31 +225,6 @@ def db_claim(targets: Dict[str, Dict[str, set]], a: str, b: str) -> Optional[str
     return None
 
 
-def select_sr_match_ids(conn: sqlite3.Connection, limit: int) -> List[str]:
-    sql = (
-        "SELECT match_id FROM matches WHERE game_mode = ? AND has_timeline = 1 "
-        "ORDER BY game_creation_ts DESC"
-    )
-    try:
-        rows = conn.execute(sql, (_SR_GAME_MODE,)).fetchall()
-    except sqlite3.Error:
-        return []
-    ids = [r[0] for r in rows if r and r[0]]
-    return ids[:limit] if (limit and limit > 0) else ids
-
-
-def _nearest_frame_ts(conn: sqlite3.Connection, match_id: str, target_ms: int) -> Optional[int]:
-    try:
-        rows = conn.execute(
-            "SELECT DISTINCT timestamp_ms FROM timeline_frames WHERE match_id = ?",
-            (match_id,),
-        ).fetchall()
-    except sqlite3.Error:
-        return None
-    stamps = [r[0] for r in rows if r and r[0] is not None]
-    return min(stamps, key=lambda t: abs(t - target_ms)) if stamps else None
-
-
 def extract_lane_pairs(conn: sqlite3.Connection, match_id: str, gold_frame_min: int) -> List[LanePair]:
     try:
         prows = conn.execute(
@@ -245,20 +244,21 @@ def extract_lane_pairs(conn: sqlite3.Connection, match_id: str, gold_frame_min: 
         side = "B" if (team_id == 200 or (team_id != 100 and int(pid) > 5)) else "A"
         by_lane.setdefault(lane, {})[int(pid)] = (champ, side)
 
-    frame_ts = _nearest_frame_ts(conn, match_id, gold_frame_min * 60 * 1000)
+    frame_ts = nearest_frame_ts(conn, match_id, gold_frame_min * 60 * 1000)
+    if frame_ts is None:
+        return []
     gold_by_pid: Dict[int, float] = {}
-    if frame_ts is not None:
-        try:
-            grows = conn.execute(
-                "SELECT participant_id, total_gold FROM timeline_frames "
-                "WHERE match_id = ? AND timestamp_ms = ?",
-                (match_id, frame_ts),
-            ).fetchall()
-            for pid, gold in grows:
-                if pid is not None and gold is not None:
-                    gold_by_pid[int(pid)] = float(gold)
-        except sqlite3.Error:
-            pass
+    try:
+        grows = conn.execute(
+            "SELECT participant_id, total_gold FROM timeline_frames "
+            "WHERE match_id = ? AND timestamp_ms = ?",
+            (match_id, frame_ts),
+        ).fetchall()
+        for pid, gold in grows:
+            if pid is not None and gold is not None:
+                gold_by_pid[int(pid)] = float(gold)
+    except sqlite3.Error:
+        pass
 
     pairs: List[LanePair] = []
     for lane, members in by_lane.items():
@@ -269,7 +269,8 @@ def extract_lane_pairs(conn: sqlite3.Connection, match_id: str, gold_frame_min: 
         pid_a, champ_a = side_a[0]
         pid_b, champ_b = side_b[0]
         pairs.append(LanePair(
-            match_id=match_id, lane=lane, champ_a=champ_a, champ_b=champ_b,
+            match_id=match_id, lane=lane,
+            champ_a=canonical_champion_id(champ_a), champ_b=canonical_champion_id(champ_b),
             gold_a=gold_by_pid.get(pid_a, 0.0), gold_b=gold_by_pid.get(pid_b, 0.0),
             pid_a=pid_a, pid_b=pid_b,
         ))
@@ -350,23 +351,54 @@ def _apply(bucket: ScoreBucket, pair: LanePair, status: str, agreed: bool) -> No
         bucket.record(pair.lane, agreed)
 
 
+def _patch_key(patch: str) -> tuple[int, ...]:
+    """Order patches as numbers, so 16.9 comes before 16.10."""
+    return tuple(int(part) for part in patch.split("."))
+
+
+def patch_span(conn: sqlite3.Connection, match_ids: Sequence[str]) -> dict:
+    """Report the patches the scored matches come from: oldest, newest, counts.
+
+    The DB is one patch's table, so the span says how far the evidence is from
+    it. A patch that is missing or not a number is counted as "unknown".
+    """
+    try:
+        by_match = dict(conn.execute("SELECT match_id, patch FROM matches"))
+    except sqlite3.Error:
+        by_match = {}
+    counts = Counter(str(by_match.get(mid)) for mid in match_ids)
+    known = sorted((p for p in counts if all(n.isdecimal() for n in p.split("."))), key=_patch_key)
+    matches = {patch: counts[patch] for patch in known}
+    if len(known) < len(counts):
+        matches["unknown"] = len(match_ids) - sum(matches.values())
+    return {
+        "min": known[0] if known else None,
+        "max": known[-1] if known else None,
+        "matches": matches,
+    }
+
+
 def run_validation(db_path: Path, targets: Dict[str, Dict[str, set]], limit: int,
-                   gold_frame_min: int, ground_truth: str) -> dict:
+                   gold_frame_min: int, ground_truth: str, *,
+                   queues: Sequence[int] = SR_PVP_QUEUES) -> dict:
     conn = sqlite3.connect(str(db_path))
     gold = ScoreBucket(label="gold_at_frame")
     trade = ScoreBucket(label="solo_kill_duel")
-    n_used = n_skipped = n_pairs = 0
+    used: list[str] = []
+    skipped = Counter()
+    n_pairs = 0
     try:
-        for mid in select_sr_match_ids(conn, limit):
+        for mid in select_sr_match_ids(conn, limit, queues):
             try:
                 pairs = extract_lane_pairs(conn, mid, gold_frame_min)
             except Exception:  # noqa: BLE001
-                n_skipped += 1
+                skipped["all"] += 1
                 continue
             if not pairs:
-                n_skipped += 1
+                skipped["all"] += 1
+                skipped["short"] += ended_before(conn, mid, gold_frame_min)
                 continue
-            n_used += 1
+            used.append(mid)
             n_pairs += len(pairs)
             for pair in pairs:
                 claim = db_claim(targets, pair.champ_a, pair.champ_b)
@@ -377,6 +409,7 @@ def run_validation(db_path: Path, targets: Dict[str, Dict[str, set]], limit: int
                     a_b, b_a = extract_kill_counts(conn, mid, pair.pid_a, pair.pid_b)
                     st, ag = score_trade(pair, claim, a_b, b_a)
                     _apply(trade, pair, st, ag)
+        span = patch_span(conn, used)
     finally:
         conn.close()
 
@@ -386,18 +419,20 @@ def run_validation(db_path: Path, targets: Dict[str, Dict[str, set]], limit: int
     if ground_truth in ("trade", "both"):
         buckets["trade"] = trade.to_dict()
 
-    verdict = _verdict(buckets)
     return {
         "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "db": str(db_path),
         "game_mode": _SR_GAME_MODE,
+        "queues": list(queues),
+        "patch_span": span,
         "gold_frame_min": gold_frame_min,
         "limit": limit,
-        "matches_used": n_used,
-        "matches_skipped": n_skipped,
+        "matches_used": len(used),
+        "matches_skipped": skipped["all"],
+        "matches_skipped_short": skipped["short"],
         "pairs_total": n_pairs,
         "gate_threshold_lo": _GATE_LO,
-        "verdict": verdict,
+        "verdict": _verdict(buckets),
         "buckets": buckets,
         "interpretation": (
             "agreement ~0.50 = the pickban DB is a coin-flip vs real lane outcomes "
@@ -425,10 +460,7 @@ def _write_report(report: dict, out_path: Path) -> None:
     RM-258: per-writer scratch, fsync, a bounded WinError 5 retry and no
     scratch left on failure; the parent is created on demand. Imported here,
     not at module level, so the tests that import this module for its
-    readers stay unchanged; a script run has tools/ (not the repo root) on
-    sys.path, hence the insert."""
-    if str(_ROOT) not in sys.path:
-        sys.path.insert(0, str(_ROOT))
+    readers stay unchanged."""
     from core import polled_json
 
     body = json.dumps(report, indent=2, ensure_ascii=True)
@@ -443,7 +475,9 @@ def print_summary(report: dict) -> None:
     print()
     print("=== Replay pickban-DB counter-quality gate ===")
     print(f"db={report['db']}  verdict={report['verdict']}  "
-          f"matches_used={report['matches_used']}  pairs={report['pairs_total']}")
+          f"matches_used={report['matches_used']}  short={report['matches_skipped_short']}  "
+          f"pairs={report['pairs_total']}  "
+          f"patches={report['patch_span']['min']}..{report['patch_span']['max']}")
     for key, b in report["buckets"].items():
         ci = ""
         if b["wilson_95_lo"] is not None:
@@ -459,6 +493,11 @@ def print_summary(report: dict) -> None:
     print()
 
 
+def _parse_queues(raw: str) -> tuple[int, ...]:
+    """Parse ``420,440`` into queue ids; argparse reports the ValueError."""
+    return tuple(int(part) for part in raw.split(","))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Replay-validate the pickban-targets DB (counter-quality gate).")
     ap.add_argument("--db", default=str(_DEFAULT_DB))
@@ -467,6 +506,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out", default=str(_DEFAULT_OUT))
     ap.add_argument("--targets", default=None, help="Override pickban_targets.json path.")
     ap.add_argument("--ground-truth", choices=("gold", "trade", "both"), default="both")
+    ap.add_argument("--queues", type=_parse_queues, default=SR_PVP_QUEUES,
+                    help="Comma-separated queue ids to score. Default: the PvP Rift queues.")
     args = ap.parse_args(argv)
 
     db_path = Path(args.db)
@@ -478,7 +519,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("ERROR: pickban targets empty / not found", file=sys.stderr)
         return 2
 
-    report = run_validation(db_path, targets, args.limit, args.gold_frame, args.ground_truth)
+    report = run_validation(db_path, targets, args.limit, args.gold_frame, args.ground_truth,
+                            queues=args.queues)
     _write_report(report, Path(args.out))
     print_summary(report)
     print(f"gate artifact written: {args.out}", file=sys.stderr)

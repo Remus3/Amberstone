@@ -86,6 +86,12 @@ needs its own handler and is the one usually missed: decoding raises
 single `except OSError` lets a corrupt file crash the caller instead of
 degrading.
 
+A UTF-8 byte-order mark is NOT a degraded input. Windows PowerShell 5.1
+(`Set-Content -Encoding UTF8`) and older Notepad write one, and the stdlib's
+own `json.loads(bytes)` accepts it, so the read decodes with `utf-8-sig`: one
+leading mark is dropped and every other byte decodes exactly as UTF-8. A
+second mark, or one inside the text, is left alone.
+
 Returning the default is not the same as reporting it, and the split is worth
 knowing before you rely on the logs. **Three of those five log a warning** to
 the `win32_atomic_io` logger: non-UTF-8 bytes (the `UnicodeDecodeError`
@@ -118,10 +124,10 @@ inert data.
 
 | Function | Behaviour |
 | --- | --- |
-| `atomic_write_json(path, payload, *, indent=2)` | `json.dumps` then atomic byte write. `ensure_ascii=False`, except a payload with no UTF-8 encoding (a lone surrogate), which is written with `ensure_ascii=True`. |
+| `atomic_write_json(path, payload, *, indent=2)` | `json.dumps` then atomic byte write. `ensure_ascii=False`, except a payload with no UTF-8 encoding (a lone surrogate), which is written with `ensure_ascii=True`. A float `nan` / `inf` is written as the bare token `NaN` / `Infinity`: Python reads it back, a strict parser (JavaScript `JSON.parse`) rejects the whole file. |
 | `atomic_write_bytes(path, data)` | Atomic byte write. Use this whenever the byte count matters. |
 | `atomic_write_text(path, content)` | UTF-8 encode then atomic byte write. |
-| `read_json_dict(path, default=None) -> dict` | Always returns a `dict`; a deep copy of `default` (or `{}`) on any degraded input. |
+| `read_json_dict(path, default=None) -> dict` | Always returns a `dict`; a deep copy of `default` (or `{}`) on any degraded input. One leading UTF-8 byte-order mark is accepted, as `json.loads(bytes)` accepts it. |
 
 Every writer creates parent directories on demand.
 

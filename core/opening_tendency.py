@@ -55,6 +55,11 @@ timestamp, string assists) costs that row, never the whole game. A
 min_games that is not a positive int falls back to MIN_GAMES, so a sample
 of zero never reports a mode. Results handed out are copies, so a caller
 mutating one cannot poison the cache; an absent DB is not cached.
+
+A read that FAILED is not a player without games: when SQLite could not
+read the DB, opening_tendencies maps that puuid to None and caches nothing
+(S144-T-3078). A TEXT cell that is not valid UTF-8 is junk that costs only
+its own row (S144-T-3077).
 """
 from __future__ import annotations
 
@@ -182,6 +187,23 @@ def _min_games(value) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return MIN_GAMES
     return max(1, value)
+
+
+def _is_bindable(puuid: object) -> bool:
+    """Tell whether sqlite3 can bind this puuid."""
+    if not isinstance(puuid, str) or not puuid:
+        return False
+    # A lone surrogate has no UTF-8 form, so no row can match it
+    # (S144-T-3079).
+    try:
+        puuid.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _decode_text(raw: bytes) -> str:
+    return raw.decode("utf-8", "replace")
 
 
 # --- geometry -----------------------------------------------------------------
@@ -388,7 +410,7 @@ def load_games(conn: sqlite3.Connection, puuids: Iterable[str],
     """Read eligible games (SR, not queue 2400, has_timeline) for the given
     puuids from a rewind_history.db-shaped connection. Only the player's own
     early frames (to 2:15) and the pre-5:00 kills are loaded."""
-    puuids = [p for p in puuids if isinstance(p, str) and p]
+    puuids = [p for p in puuids if _is_bindable(p)]
     match_ids = []
     for p in puuids:
         rows = conn.execute(
@@ -454,10 +476,20 @@ def load_games(conn: sqlite3.Connection, puuids: Iterable[str],
     return games
 
 
+def _connect_ro(path: Path) -> sqlite3.Connection:
+    """Open the DB read-only."""
+    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    # sqlite3 raises on TEXT that is not valid UTF-8, which would fail the
+    # read for every puuid over one cell.
+    conn.text_factory = _decode_text
+    return conn
+
+
 def opening_tendencies(puuids: Iterable[str], db_path=None,
                        min_games: int = MIN_GAMES) -> dict:
-    """Fail-soft entry point: {puuid: metrics}. A missing / unreadable DB
-    yields the empty-sample shape (all '-') for every puuid.
+    """Fail-soft entry point: {puuid: metrics}. A missing DB yields the
+    empty-sample shape (all '-') for every puuid; a puuid whose read FAILED
+    (DB busy, corrupt, not a database) is None, never an empty sample.
 
     Each puuid is scored over ITS OWN most-recent PER_PUUID_LIMIT eligible
     games only. Results are cached per (db, puuid, min_games) for
@@ -487,14 +519,14 @@ def opening_tendencies(puuids: Iterable[str], db_path=None,
             # must be read on the next poll, not _CACHE_TTL_S later.
             out.update((p, aggregate([], min_games)) for p in missing)
             return out
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn = _connect_ro(path)
         for p in missing:
             games = load_games(conn, [p])
             fresh[p] = tendencies_from_games(games, [p], min_games)[p]
     except sqlite3.Error as exc:
         log.warning("opening_tendency load: %s", exc)
         for p in missing:
-            fresh.setdefault(p, aggregate([], min_games))
+            fresh.setdefault(p, None)
         # A failed read is not cached: the next poll retries.
         out.update(fresh)
         return out

@@ -128,6 +128,9 @@ _REV_REQUIRED_VERBS = frozenset({"log", "show", "diff", "cat-file", "rev-parse"}
 _REV_THEN_PATHS_VERBS = frozenset({"log", "show", "cat-file", "rev-parse"})
 _PATHS_ONLY_VERBS = frozenset({"ls-files"})
 
+# The full name: git takes a tag or local branch named `origin/main` before the
+# remote one, so the short name could call an unpushed commit public (S144-Q-531).
+PUBLIC_REF = "refs/remotes/origin/main"
 _PUBLIC_REF_PREFIXES = ("refs/remotes/origin/", "refs/tags/")
 
 FILTER_GATES = {
@@ -322,7 +325,7 @@ def precheck_measure(
     *,
     runner: Callable[..., Any],
     timeout_s: float,
-    ref: str = "origin/main",
+    ref: str = PUBLIC_REF,
 ) -> Optional[str]:
     """Hold any measure that could print a byte not reachable from `ref`.
 

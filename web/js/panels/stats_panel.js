@@ -93,7 +93,7 @@ const _MODE_MAP = {
 let _role = "mid";        // seeded from the detected lane/class; the DS Settings override wins
 let _roleUserSet = false; // true once the operator sets the role override in DS Settings
 let _bracket = "mid";
-let _lastLc = null;       // remembered so a settings change can repaint immediately
+let _lastLc = null;       // the live block on screen, for a settings-change repaint (null when hidden)
 let _lastMode = "";       // last rc mode string threaded in
 let _syncWired = false;   // one-time storage / custom-event listener guard
 const _cache = Object.create(null);     // "tier|mode|bracket" -> response JSON
@@ -146,14 +146,13 @@ function _detectRole(lc, tagsLookup) {
 }
 
 // lc.kda is the "k/d/a" string; the benchmark is the (k+a)/max(d,1) ratio, so the
-// You cell computes that same ratio for a like-for-like compare.
+// You cell computes that same ratio for a like-for-like compare. S144-T-3005:
+// only three whole counts make a ratio; anything else is null (the honest "-"),
+// not a 0 filled in for the part that did not read.
 function _kdaRatio(kda) {
-  const parts = String(kda == null ? "" : kda).split("/");
-  if (parts.length !== 3) return null;
-  const k = Number(parts[0]) || 0;
-  const d = Number(parts[1]) || 0;
-  const a = Number(parts[2]) || 0;
-  return (k + a) / (d > 0 ? d : 1);
+  const m = typeof kda === "string" ? /^\s*(\d+)\s*\/\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(kda) : null;
+  if (!m) return null;
+  return (Number(m[1]) + Number(m[3])) / Math.max(Number(m[2]), 1);
 }
 
 // Live KP normalizer. The producer (dashboard/_liveclient.py) emits a STRING
@@ -170,8 +169,10 @@ function _kpPct(v) {
   return isFinite(n) ? n : null;
 }
 
+// S144-T-3005: only a number or a non-blank numeric string is a value. Number()
+// alone reads true as 1 and "" / [] as 0, a figure nobody measured.
 function _fmt(v) {
-  if (v === null || v === undefined) return "-";
+  if (typeof v !== "number" && !(typeof v === "string" && v.trim() !== "")) return "-";
   const n = Number(v);
   if (!isFinite(n)) return "-";
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
@@ -182,10 +183,7 @@ function _fmt(v) {
 // parses to the integer 2) would otherwise print "2" beside a "2.5" (S144-U-530).
 // LVL / CS / KP stay on _fmt: they are whole numbers on both sides.
 function _fmtRatio(v) {
-  if (v === null || v === undefined) return "-";
-  const n = Number(v);
-  if (!isFinite(n)) return "-";
-  return n.toFixed(1);
+  return _fmt(v) === "-" ? "-" : Number(v).toFixed(1);
 }
 
 // S144-U-742: what a cell of the hidden table says for a painted value. The
@@ -319,8 +317,11 @@ function _badgeText(benchMode, tier, data) {
   if (_NO_SEED_MODES[benchMode] || (data && !data.mode)) {
     return ["no benchmark", "no benchmark for this mode"];
   }
-  if (data && data.n === 0) return [label + " -", label + ", no averages"];
-  if (data && data.source === "live") return [label + " live avg", label + " live average"];
+  // S144-T-3004: no answer yet, or a failed one. The column is "-", so the badge
+  // must not name an estimate that is not on screen.
+  if (!data) return [label + " -", label + ", averages not loaded"];
+  if (data.n === 0) return [label + " -", label + ", no averages"];
+  if (data.source === "live") return [label + " live avg", label + " live average"];
   return [label + " estimate", label + " estimate"];
 }
 
@@ -330,8 +331,10 @@ function _fetchBench(mount, benchMode, tier) {
   // Off (no tier) or a mode with no seed (Arena, Brawl) does not hit the route.
   if (!tier || _NO_SEED_MODES[benchMode]) return;
   const key = tier + "|" + benchMode + "|" + _bracket;
-  const now = Date.now();
-  if (_cache[key] && _ts[key] && (now - _ts[key]) < _TTL_MS) return;
+  // S144-T-3006: a negative age means the wall clock stepped back since the
+  // answer; ask again rather than trust it until the clock catches up.
+  const age = Date.now() - _ts[key];
+  if (_cache[key] && age >= 0 && age < _TTL_MS) return;
   const url =
     _BENCH_URL +
     "?tier=" + encodeURIComponent(tier) +
@@ -358,12 +361,13 @@ function _fetchBench(mount, benchMode, tier) {
 export function renderStatsPanel(lc, opts) {
   const mount = document.getElementById("am-statspanel");
   if (!mount) return;
-  if (!document.body || document.body.dataset.shell !== "overlay") {
-    mount.hidden = true;
-    return;
-  }
   // hp_max is the cheapest "are we actually in a game" gate (0 out of game).
-  if (!lc || !Number(lc.hp_max)) {
+  // S144-T-3003: hiding also forgets the live block. A rank change, the
+  // champion tags landing and the benchmark's own retry all repaint from it, and
+  // each put a finished game's numbers back on the overlay.
+  if (!document.body || document.body.dataset.shell !== "overlay"
+      || !lc || !Number(lc.hp_max)) {
+    _lastLc = null;
     mount.hidden = true;
     return;
   }
@@ -390,8 +394,8 @@ export function renderStatsPanel(lc, opts) {
   // key is optional on the snapshot, so _kpPct -> _fmt keeps the honest "-"
   // when it is absent (Arena never asks: its row set is lvl/kda only).
   const keys = _ROWS_BY_MODE[benchMode] || _ROWS_BY_MODE.SR;
-  if (keys.indexOf("lvl") >= 0) _setCell(mount, "sp-you", "lvl", lc.level == null ? "-" : String(lc.level));
-  if (keys.indexOf("cs") >= 0) _setCell(mount, "sp-you", "cs", lc.cs == null ? "-" : String(lc.cs));
+  if (keys.indexOf("lvl") >= 0) _setCell(mount, "sp-you", "lvl", _fmt(lc.level));
+  if (keys.indexOf("cs") >= 0) _setCell(mount, "sp-you", "cs", _fmt(lc.cs));
   if (keys.indexOf("kda") >= 0) _setCell(mount, "sp-you", "kda", _fmtRatio(_kdaRatio(lc.kda)));
   if (keys.indexOf("kp") >= 0) _setCell(mount, "sp-you", "kp", _fmt(_kpPct(lc.kill_participation_pct)));
   // Benchmark side - cached rank-tier averages for the selected tier.

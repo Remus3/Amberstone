@@ -18,8 +18,15 @@ renderSpikeMarkers(blockEl, payload) takes the backend payload directly (no
 fetch), so we drive the real renderer into its live #am-spike-markers mount
 with a deterministic payload (3 level + 3 item marks, the level-11 mark NEXT),
 then assert the strip structure + grid tokens + screenshot it.
+
+RM-2193: the page renders its own strip into that mount too, on its 2 s state
+poll and whenever item costs or an answer land, and the mock server's {}
+answer hid ours. Paint and read are one synchronous step now.
 """
+import json
 from pathlib import Path
+
+from tests.snapshot_panels._page_rerender import rerender_every_frame
 
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 
@@ -42,6 +49,30 @@ _SPM_PAYLOAD = {
 }
 
 
+# No await after the render: nothing else can paint before the read.
+_PAINT_AND_READ = """async (payload) => {
+  const m = await import('/js/panels/spike_markers.js');
+  const el = document.getElementById('am-spike-markers');
+  m._resetSpikeMarkers();
+  // Clear any inline display:none the page's own hide path stamped.
+  el.style.display = '';
+  m.renderSpikeMarkers(el, payload);
+  const css = (n) => getComputedStyle(n);
+  const cell = el.querySelector('.spm-cell');
+  return {
+    visible: el.checkVisibility() && el.getBoundingClientRect().height > 0,
+    cells: el.querySelectorAll('.spm-cell').length,
+    nexts: el.querySelectorAll(".spm-cell[data-spm-state='next']").length,
+    next: el.querySelector('.spm-next').textContent.trim(),
+    cardRadius: css(el).borderTopLeftRadius,
+    cardToken: css(el).getPropertyValue('--radius').trim(),
+    cellRadius: css(cell).borderTopLeftRadius,
+    cellToken: css(cell).getPropertyValue('--panel-radius-sm').trim(),
+    headGap: css(el.querySelector('.spm-head')).columnGap,
+  };
+}"""
+
+
 def test_spike_markers_strip_renders(mock_server, pw_browser):
     from tests.snapshot_panels.conftest import _WS_STUB
 
@@ -52,6 +83,9 @@ def test_spike_markers_strip_renders(mock_server, pw_browser):
     )
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.route("**/api/spike-markers*", lambda r: r.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps(_SPM_PAYLOAD)))
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
@@ -61,54 +95,25 @@ def test_spike_markers_strip_renders(mock_server, pw_browser):
         mock_server.url + "/?ui_mock=1&mode=sr#active-match",
         wait_until="domcontentloaded", timeout=15_000,
     )
-    # Let the one-shot mock render settle FIRST: _amMockLoad fetches the
-    # active_match_sr fixture and re-fires renderActiveMatch (phase InProgress),
-    # whose _renderSpikeMarkersFromCtx pass clears #am-spike-markers (no spike
-    # payload in the fixture). Waiting on data-am-state="live" on #am-sub means that
-    # one-shot pass is done, so our direct render below is the LAST DOM write
-    # (the WS is stubbed - no further state ticks to clobber it).
+    # The fixture has landed and the strip's host view is painted.
     page.wait_for_function(
         "document.querySelector('#am-sub') && "
         "document.querySelector('#am-sub').dataset.amState === 'live'",
         timeout=10_000,
     )
 
-    # Render the real strip into its live mount with the deterministic payload
-    # (renderSpikeMarkers takes the payload directly - no fetch race). Clear any
-    # inline display:none the ctx hide-path may have stamped so the strip paints.
-    page.evaluate(
-        """async (payload) => {
-          const m = await import('/js/panels/spike_markers.js');
-          if (m._resetSpikeMarkers) m._resetSpikeMarkers();
-          const el = document.getElementById('am-spike-markers');
-          el.style.display = '';
-          m.renderSpikeMarkers(el, payload);
-        }""",
-        _SPM_PAYLOAD,
-    )
-
-    page.wait_for_function(
-        "document.querySelectorAll('#am-spike-markers .spm-cell').length > 0",
-        timeout=10_000,
-    )
+    rerender_every_frame(page)
 
     try:
-        block = page.locator("#am-spike-markers")
-        assert block.is_visible(), "#am-spike-markers not visible after render"
+        got = page.evaluate(_PAINT_AND_READ, _SPM_PAYLOAD)
+        assert got["visible"], "#am-spike-markers not visible after render"
 
         # Structure: 3 level + 3 item = 6 cells; exactly one NEXT cell.
-        cells = page.eval_on_selector_all(
-            "#am-spike-markers .spm-cell", "els => els.length"
-        )
-        assert cells == 6, f"expected 6 spike cells, got {cells}"
-        nexts = page.eval_on_selector_all(
-            "#am-spike-markers .spm-cell[data-spm-state='next']", "els => els.length"
-        )
-        assert nexts == 1, f"expected exactly 1 NEXT cell, got {nexts}"
-        next_txt = page.eval_on_selector(
-            "#am-spike-markers .spm-next", "el => el.textContent.trim()"
-        )
-        assert "NEXT SPIKE" in next_txt, f"spm-next missing caption: {next_txt!r}"
+        assert got["cells"] == 6, f"expected 6 spike cells, got {got['cells']}"
+        assert got["nexts"] == 1, (
+            f"expected exactly 1 NEXT cell, got {got['nexts']}")
+        assert "NEXT SPIKE" in got["next"], (
+            f"spm-next missing caption: {got['next']!r}")
 
         # Grid-compliance teeth (RED before the R28 sweep, GREEN after): both radii
         # must CONSUME a grid token, not a raw px. The card root uses --radius (the
@@ -116,36 +121,20 @@ def test_spike_markers_strip_renders(mock_server, pw_browser):
         # --panel-radius-sm. Assert each equals its own token's resolved value so the
         # test stays correct across theme swaps (Terminal default = 8px, Hextech = 16px)
         # instead of pinning one theme's literal.
-        card_radius = page.eval_on_selector(
-            "#am-spike-markers",
-            "el => getComputedStyle(el).borderTopLeftRadius",
-        )
-        card_token = page.eval_on_selector(
-            "#am-spike-markers",
-            "el => getComputedStyle(el).getPropertyValue('--radius').trim()",
-        )
-        assert card_radius == card_token, (
-            f"card radius should consume --radius ({card_token}): {card_radius}"
-        )
-        cell_radius = page.eval_on_selector(
-            "#am-spike-markers .spm-cell",
-            "el => getComputedStyle(el).borderTopLeftRadius",
-        )
-        cell_token = page.eval_on_selector(
-            "#am-spike-markers .spm-cell",
-            "el => getComputedStyle(el).getPropertyValue('--panel-radius-sm').trim()",
-        )
-        assert cell_radius == cell_token, (
-            f"cell radius should consume --panel-radius-sm ({cell_token}): {cell_radius}"
-        )
-        head_gap = page.eval_on_selector(
-            "#am-spike-markers .spm-head",
-            "el => getComputedStyle(el).columnGap",
-        )
-        assert head_gap == "8px", f"head gap != 8px (--space-2 on-grid): {head_gap}"
+        assert got["cardRadius"] == got["cardToken"], (
+            f"card radius should consume --radius ({got['cardToken']}): "
+            f"{got['cardRadius']}")
+        assert got["cellRadius"] == got["cellToken"], (
+            f"cell radius should consume --panel-radius-sm "
+            f"({got['cellToken']}): {got['cellRadius']}")
+        assert got["headGap"] == "8px", (
+            f"head gap != 8px (--space-2 on-grid): {got['headGap']}")
 
+        # The page's own strip paints the same payload (routed above), so the
+        # capture shows it whoever painted last.
         SCREENSHOTS.mkdir(exist_ok=True)
-        block.screenshot(path=str(SCREENSHOTS / "spike-markers_strip.png"))
+        page.locator("#am-spike-markers").screenshot(
+            path=str(SCREENSHOTS / "spike-markers_strip.png"))
     finally:
         page.close()
         ctx.close()

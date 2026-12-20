@@ -106,7 +106,6 @@
   font-size: 20px; font-weight: 400;
   outline: none;
 }
-#input-text::placeholder     { color: var(--text-faint); }
 .input-clear {
   background: transparent;
   border: none;
@@ -221,7 +220,7 @@
   margin-bottom: 4px;
   word-break: break-word;
 }
-.turn-user::before { content: "› "; opacity: 0.6; }
+.turn-user::before { content: "\203A  "; opacity: 0.6; }
 .turn-reply {
   font-size: 16px;
   color: var(--text);

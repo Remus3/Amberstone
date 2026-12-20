@@ -93,9 +93,10 @@ _DAY_STEM_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # docs/COST_TRACE.md. Guards: tests/test_cost_health_watchdog_purposes_baseline.py,
 # tests/test_cost_health_watchdog_vision_lever_s144p58.py.
 PURPOSE_MAP = {
-    # HAIKU, not SONNET: the relay bills the model its caller sends, and since
-    # RM-868 / RM-869 the coach readers go direct, so the TFT reader and its
-    # Haiku default are the only live sender.
+    # HAIKU, not SONNET: the relay bills the model its caller sends and
+    # defaults to Haiku. Nothing live sends since S144-R-92 took the TFT reader
+    # direct, as RM-868 / RM-869 did the coach readers; the row stays for old
+    # ledgers and for an RC that predates the change.
     "vision_relay":   ("HAIKU",  "vision_server/_inference.py"),
     "vision_direct":  ("SONNET", "modes/shared_vision.py"),
     "coach_relay":    ("HAIKU",  "vision_server/_inference.py"),
@@ -122,9 +123,11 @@ PURPOSE_MAP = {
 # purpose gets the lever that really paces that purpose.
 _VISION_ADVICE = {
     "vision_relay": (
-        "its only live sender is the TFT reader, so widen the "
-        "TftLiveAnalysis._loop cadence in tft/tft_live_analysis.py (one "
-        "planning scan a round, 20s on augment and god rounds)"),
+        "it has no live sender since S144-R-92, so spend here means the "
+        "running RC is older than that fix: restart RC on current code"),
+    "tft_vision": (
+        "widen the TftLiveAnalysis._loop cadence in tft/tft_live_analysis.py "
+        "(one planning scan a round, 20s on augment and god rounds)"),
     "vision_direct": (
         "widen the calling coach's _VISION_INTERVAL (coaches/aram_coach.py, "
         "coaches/arena_coach.py, coaches/brawl_coach.py; forced scans and "
@@ -133,10 +136,38 @@ _VISION_ADVICE = {
 
 
 def _read_json(p: Path, default):
+    """Parsed JSON at `p`, or `default` when unreadable OR of the wrong type."""
+    # S144-T-2860: every caller here reads a top-level OBJECT and calls `.get`
+    # on it, so a valid document of another type (a list, a number, null) is
+    # as unusable as a torn one. It used to raise AttributeError deep in a
+    # probe, which ended the run in a traceback (exit 1, the breach code) with
+    # no state written and no log line. A document whose type differs from
+    # `default`'s is now read as absent.
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        doc = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+    if default is not None and not isinstance(doc, type(default)):
+        return default
+    return doc
+
+
+def _as_dict(val: object) -> dict:
+    """`val` when it is a dict, else an empty dict (S144-T-2861)."""
+    return val if isinstance(val, dict) else {}
+
+
+def _finite_or_none(val: object) -> int | float | None:
+    """A finite int / float (never a bool) passed through, anything else None."""
+    # S144-T-2863: json.loads accepts the bare NaN / Infinity tokens, so a pid
+    # or stamp read from health.json or the state file could carry one into
+    # the state this run writes, and json.dumps re-emits it as a non-strict
+    # token.
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    if isinstance(val, float) and not math.isfinite(val):
+        return None
+    return val
 
 
 def _finite(val, default: float = 0.0) -> float:
@@ -159,17 +190,38 @@ def _finite(val, default: float = 0.0) -> float:
     return f if math.isfinite(f) else default
 
 
+def _strict(obj: object) -> object:
+    """`obj` with every non-finite float replaced by None, at any depth."""
+    # S144-T-2863: the state carries forward values read back from disk
+    # (incidents, stamps), and json.loads accepts NaN / Infinity, so one bad
+    # value would otherwise be re-emitted as a non-strict token on every run.
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _strict(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_strict(v) for v in obj]
+    return obj
+
+
+def _dumps(obj: object, **kw: object) -> str:
+    """Strict JSON: non-finite floats become null, never a bare NaN token."""
+    return json.dumps(_strict(obj), allow_nan=False, **kw)
+
+
 def _atomic_write_json(p: Path, obj) -> None:
     """RM-258: through core.polled_json (per-writer scratch name, bounded
-    WinError 5 retry, LF bytes)."""
-    atomic_write_text(p, json.dumps(obj, indent=2, sort_keys=True))
+    WinError 5 retry, LF bytes). Strict JSON (S144-T-2863)."""
+    atomic_write_text(p, _dumps(obj, indent=2, sort_keys=True))
 
 
 def _age_s(ts):
-    if ts is None:
+    if ts is None or isinstance(ts, bool):
         return None
     try:
         if isinstance(ts, (int, float)):
+            if not math.isfinite(float(ts)):
+                return None
             return max(0.0, time.time() - float(ts))
         dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
         if dt.tzinfo is None:
@@ -237,11 +289,14 @@ def iter_day_ledgers(spend_dir: Path) -> list[Path]:
     return out
 
 
-def probe_health(path: Path = _HEALTH) -> dict:
-    h = _read_json(path, {})
+def probe_health(path: Path | None = None) -> dict:
+    """Summarize health.json; `path` None reads `_HEALTH` at CALL time."""
+    # The old default was bound at import, so a patched `_HEALTH` was never
+    # the file main read.
+    h = _read_json(_HEALTH if path is None else path, {})
     return {
         "ok": bool(h),
-        "pid": h.get("pid"),
+        "pid": _finite_or_none(h.get("pid")),
         "alive": bool(h.get("alive")),
         "last_reload_ok": bool(h.get("last_reload_ok", True)),
         "mode": h.get("mode"),
@@ -282,7 +337,7 @@ def spend_baseline(spend_dir: Path, today: str) -> dict:
         "baseline_usd": round(baseline, 6),
         "samples": len(prior),
         "breach": breach,
-        "by_purpose": today_doc.get("by_purpose", {}),
+        "by_purpose": _as_dict(today_doc.get("by_purpose")),
     }
 
 
@@ -294,7 +349,10 @@ def percentile(samples: list[float] | tuple[float, ...], pct: float) -> float:
     list 1..20, p95 -> ceil(0.95*20)=19 -> sorted[18] == 19; p50 ->
     ceil(0.50*20)=10 -> sorted[9] == 10. Empty -> 0.0.
     """
-    vals = sorted(float(s) for s in samples)
+    if not math.isfinite(pct):
+        raise ValueError("pct must be finite")
+    # A NaN sample makes sorted() order-dependent; drop non-finite samples.
+    vals = sorted(f for f in (float(s) for s in samples) if math.isfinite(f))
     n = len(vals)
     if n == 0:
         return 0.0
@@ -302,7 +360,6 @@ def percentile(samples: list[float] | tuple[float, ...], pct: float) -> float:
         return vals[0]
     if pct >= 100:
         return vals[-1]
-    import math
     rank = math.ceil((pct / 100.0) * n)
     rank = max(1, min(rank, n))
     return vals[rank - 1]
@@ -310,9 +367,12 @@ def percentile(samples: list[float] | tuple[float, ...], pct: float) -> float:
 
 def _lane_mean_cost(doc: dict) -> dict:
     """{purpose -> mean usd/call} for one day's ledger doc. Lanes with 0
-    calls are skipped (no meaningful per-call cost)."""
+    calls are skipped (no meaningful per-call cost); so is a non-dict block
+    or entry (S144-T-2861)."""
     out = {}
-    for name, pb in (doc.get("by_purpose") or {}).items():
+    for name, pb in _as_dict(doc.get("by_purpose")).items():
+        if not isinstance(pb, dict):
+            continue
         calls = _finite(pb.get("calls", 0) or 0)
         usd = _finite(pb.get("usd", 0.0) or 0.0)
         if calls > 0:
@@ -335,9 +395,9 @@ def lane_cost_signals(spend_dir: Path, today: str) -> dict:
     """
     today_doc = _read_json(spend_dir / (today + ".json"), {})
     today_means = _lane_mean_cost(today_doc)
+    today_block = _as_dict(today_doc.get("by_purpose"))
     today_calls = {
-        name: _finite((today_doc.get("by_purpose") or {})
-                      .get(name, {}).get("calls", 0) or 0)
+        name: _finite(today_block[name].get("calls", 0) or 0)
         for name in today_means
     }
     prior_series: dict = {}
@@ -376,12 +436,17 @@ def lane_cost_signals(spend_dir: Path, today: str) -> dict:
 def detect_flap(prev_state: dict, health: dict, now: float) -> dict:
     """Track pid changes in a rolling window. Flap = >=N changes, or
     alive=false, or last_reload_ok=false."""
+    # S144-T-2862: the stamps come from a file. A non-list, a non-number, a
+    # bool or a non-finite stamp is dropped, and so is a FUTURE stamp: one
+    # written under a skewed clock stayed "inside" the window until the clock
+    # caught up, pinning a flap count for as long as the skew lasted.
+    raw = prev_state.get("pid_change_ts", [])
     changes = [
-        t for t in prev_state.get("pid_change_ts", [])
-        if now - t <= FLAP_WINDOW_S
+        t for t in (raw if isinstance(raw, list) else [])
+        if _finite_or_none(t) is not None and 0 <= now - t <= FLAP_WINDOW_S
     ]
-    last_pid = prev_state.get("last_pid")
-    cur_pid = health.get("pid")
+    last_pid = _finite_or_none(prev_state.get("last_pid"))
+    cur_pid = _finite_or_none(health.get("pid"))
     if last_pid is not None and cur_pid is not None and cur_pid != last_pid:
         changes.append(now)
     flap = (
@@ -399,11 +464,15 @@ def detect_flap(prev_state: dict, health: dict, now: float) -> dict:
 
 def classify(by_purpose: dict) -> dict:
     """Hottest purpose by usd -> tier, caller file, remediation proposal."""
-    if not by_purpose:
+    # S144-T-2861: only dict entries compete, and usd goes through _finite -
+    # a non-numeric usd raised ValueError, and a NaN key made max() pick the
+    # NaN entry whenever it came first (every compare against NaN is False).
+    rows = [(k, v) for k, v in _as_dict(by_purpose).items()
+            if isinstance(v, dict)]
+    if not rows:
         return {"hot_purpose": None, "tier": None, "file": None,
                 "proposal": "no per-purpose data; inspect data/spend"}
-    hot = max(by_purpose.items(),
-              key=lambda kv: float(kv[1].get("usd", 0.0) or 0.0))
+    hot = max(rows, key=lambda kv: _finite(kv[1].get("usd", 0.0) or 0.0))
     name = hot[0]
     tier, fil = PURPOSE_MAP.get(name, ("UNKNOWN", "unmapped"))
     if name in _VISION_ADVICE:
@@ -455,8 +524,11 @@ def main(argv: list[str] | None = None) -> int:
     state_path = Path(args.state)
     prev = _read_json(state_path, {})
     health = probe_health()
-    spend = spend_baseline(Path(args.spend_dir), date.today().isoformat())
-    lanes = lane_cost_signals(Path(args.spend_dir), date.today().isoformat())
+    # S144-T-2865: ONE day per run, or a run straddling midnight compares one
+    # day's total with the next day's lanes.
+    today = date.today().isoformat()
+    spend = spend_baseline(Path(args.spend_dir), today)
+    lanes = lane_cost_signals(Path(args.spend_dir), today)
     flap = detect_flap(prev, health, now)
     if spend["breach"] or flap["flap"] or lanes["p95_doubled"]:
         cls = classify(spend["by_purpose"])
@@ -480,7 +552,11 @@ def main(argv: list[str] | None = None) -> int:
                "proposal": None}
 
     breached = bool(spend["breach"] or flap["flap"] or lanes["p95_doubled"])
-    incidents = list(prev.get("incidents", []))[-49:]
+    # S144-T-2864: list() of a string split it into characters, and of a
+    # number raised; anything but a list of dicts starts a fresh history.
+    raw_inc = prev.get("incidents", [])
+    incidents = [i for i in (raw_inc if isinstance(raw_inc, list) else [])
+                 if isinstance(i, dict)][-49:]
     if breached:
         incident = {
             "at": datetime.now(timezone.utc).isoformat(),
@@ -496,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
             "classification": cls,
         }
         incidents.append(incident)
-        _log_line("BREACH " + json.dumps({
+        _log_line("BREACH " + _dumps({
             "cost": spend["breach"], "flap": flap["flap"],
             "p95_doubled": lanes["p95_doubled"],
             "p95_flagged_lanes": lanes["flagged_lanes"],
@@ -517,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     _atomic_write_json(state_path, state)
 
-    print(json.dumps({
+    print(_dumps({
         "breached": breached,
         "cost_breach": spend["breach"],
         "flap": flap["flap"],

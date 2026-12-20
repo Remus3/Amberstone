@@ -15,6 +15,8 @@
 //   ?ui_mock=1 -> /data/ui_mock/champ_benchmarks.json for SR and
 //   champ_benchmarks_<mode>.json for ARAM / ARENA, each the route's measured
 //   payload for that mode (S144-U-570).
+//   Only a body with ok: true that names no other mode than the one asked for
+//   is an answer (S144-T-3031, S144-T-3033).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-mode cache +
 // TTL, guarded fetch (S144-U-636), sig-dedup so an unchanged payload skips the rebuild, no
@@ -52,12 +54,13 @@ let _mode = 'sr';
 // data. S144-U-570: a gold median or quartile arrives fractional (7200.5, the
 // median of an even count; 4250.75, an interpolated quartile) and gold reads
 // as whole gold, so the two gold columns round; the rest keep one decimal.
+// S144-T-3034: the last entry is the most a value can be (KP is a percent).
 const _COLS = [
-  ['cs_at_10', 'CS@10', false],
-  ['gold_at_10', 'Gold@10', true],
-  ['gold_at_15', 'Gold@15', true],
-  ['kill_participation_pct', 'KP%', false],
-  ['level_at_10', 'Lvl@10', false],
+  ['cs_at_10', 'CS@10', false, Infinity],
+  ['gold_at_10', 'Gold@10', true, Infinity],
+  ['gold_at_15', 'Gold@15', true, Infinity],
+  ['kill_participation_pct', 'KP%', false, 100],
+  ['level_at_10', 'Lvl@10', false, Infinity],
 ];
 
 function _isMock() {
@@ -160,15 +163,20 @@ function _count(v) {
   return (x !== null && x >= 0) ? Math.floor(x) : null;
 }
 
+// S144-T-3034: every column counts something, so a value below 0 or past the
+// column's own ceiling is unreadable, not a stat.
+function _stat(v, max) {
+  const x = _finite(v);
+  return (x !== null && x >= 0 && x <= max) ? x : null;
+}
+
 function _games(n) {
   return `${n} game${n === 1 ? '' : 's'}`;
 }
 
 const _NA = `<span aria-hidden="true">-</span><span class="cb-sr">not available</span>`;
 
-function _fmt(v, whole) {
-  const n = _finite(v);
-  if (n === null) return '-';
+function _fmt(n, whole) {
   // A whole column (gold) rounds to the unit; elsewhere an integral value
   // reads without a trailing .0 and any other keeps one decimal.
   if (whole) return String(Math.round(n));
@@ -183,15 +191,17 @@ function _fmt(v, whole) {
 // so. Guard: tests/snapshot_panels/test_champ_benchmarks_cell_spoken.py.
 // S144-U-421: a median that is not a number is the "not available" cell,
 // and a stat n that is not a count leaves the tooltip's n out.
-function _statCell(stat, whole) {
-  if (!stat || typeof stat !== 'object' || _finite(stat.p50) === null) {
-    return `<td class="cb-stat cb-dim">${_NA}</td>`;
-  }
-  const p50 = _fmt(stat.p50, whole);
-  const p25 = _fmt(stat.p25, whole);
-  const p75 = _fmt(stat.p75, whole);
+// S144-T-3034: a spread that runs backwards (p25 over p75) is no spread.
+function _statCell(stat, whole, max = Infinity) {
+  const mid = (stat && typeof stat === 'object') ? _stat(stat.p50, max) : null;
+  if (mid === null) return `<td class="cb-stat cb-dim">${_NA}</td>`;
+  const lo = _stat(stat.p25, max);
+  const hi = _stat(stat.p75, max);
+  const spread = lo !== null && hi !== null && lo <= hi;
+  const p50 = _fmt(mid, whole);
+  const p25 = spread ? _fmt(lo, whole) : '';
+  const p75 = spread ? _fmt(hi, whole) : '';
   const nn = _count(stat.n);
-  const spread = p25 !== '-' && p75 !== '-';
   const nTxt = nn === null ? '' : `, n=${nn}`;
   const title = spread ? `p25 ${p25} - p75 ${p75}${nTxt}`
                        : `spread not available${nTxt}`;
@@ -229,7 +239,8 @@ function _champId(raw) {
 
 function _row(r) {
   const stats = (r.stats && typeof r.stats === 'object') ? r.stats : {};
-  const cells = _COLS.map(([key, , whole]) => _statCell(stats[key], whole)).join('');
+  const cells = _COLS.map(([key, , whole, max]) =>
+    _statCell(stats[key], whole, max)).join('');
   const champ = _champId((typeof r.champion === 'string' && r.champion) ? r.champion : '');
   const name = champ
     ? _esc(champDisplayName(champ))
@@ -415,6 +426,15 @@ document.addEventListener('rc:champs-ready', () => {
   if (mount && mount.firstChild) { _sig = ''; renderChampBenchmarks(); }
 });
 
+// S144-T-3033: the route echoes the mode it computed for. A body naming
+// another mode than its request asked for is a failed answer, asked again;
+// before, its rows were captioned as the asked-for mode's and kept for 5
+// minutes. A body that names no mode is taken as is.
+function _forRequest(data, mode) {
+  return !Object.prototype.hasOwnProperty.call(data, 'mode') ||
+    data.mode === mode;
+}
+
 /** Render the Benchmarks tab. Idempotent - safe on every tab activation. */
 export function renderChampBenchmarks() {
   const mount = document.getElementById(_MOUNT);
@@ -426,14 +446,19 @@ export function renderChampBenchmarks() {
   // the refresh is out, so a mode pressed back to never shows the mode it
   // left under its own selected button.
   if (cached) _paint(cached);
-  if (cached && _TS[mode] && (now - _TS[mode]) < _TTL_MS) return;
+  // S144-T-3032: an answer stamped in the future (the wall clock stepped
+  // back) is stale, not fresh until the clock catches up.
+  const age = now - _TS[mode];
+  if (cached && age >= 0 && age < _TTL_MS) return;
   // S144-U-692: the failed mark is restored when no ask starts (in flight,
   // or held off after a failure); a started ask clears it, and its own
   // failure sets it again.
   const wasFailed = !!_FAILED[mode];
   _FAILED[mode] = false;
   const started = _GUARD.get(mode, _url(mode),
-    (data) => data.ok !== false,
+    // S144-T-3031: only ok: true is an answer. A body without it was kept
+    // for 5 minutes and read "No SR benchmark data yet."
+    (data) => data.ok === true && _forRequest(data, mode),
     (data) => {
       _FAILED[mode] = false;
       _CACHE[mode] = data; _TS[mode] = Date.now();

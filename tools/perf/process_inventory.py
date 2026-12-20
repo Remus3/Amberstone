@@ -15,7 +15,14 @@ Checks (exit 1 on any; exit 0 clean; exit 3 usage):
   listener on --ports, still present;
 - with --allow-names a,b (REL-8): a selected process whose image name is not
   in the list (case-insensitive);
-- with --require-ports P,Q (REL-8): a port no selected process listens on.
+- with --require-ports P,Q (REL-8): a port no selected process holds a TCP
+  LISTEN socket on (a UDP bind on the port does not count).
+
+Usage errors exit 3, argparse's own included: no selector, a --pid that is
+not an integer or "self", a port that is not a plain ASCII number in
+1..65535, an unknown option, or an --out path that cannot be written (the
+snapshot is still printed to stdout first). A usage error never reads as a
+violation (1), so a typo cannot pass or fail the gate on its own.
 
 Read-only: it launches nothing and never launches League, the Riot client,
 Vanguard or a game.
@@ -48,6 +55,7 @@ EXIT_OK, EXIT_VIOLATION, EXIT_USAGE = 0, 1, 3
 _SOCK_DGRAM = 2
 _PAIR = 2
 CHAIN_MAX = 8
+PORT_MIN, PORT_MAX = 1, 65535
 
 
 def is_loopback(ip: str) -> bool:
@@ -141,7 +149,14 @@ def evaluate(
     (case-insensitive); None = no name check. require_ports (REL-8): a
     selected process must listen on each of these ports.
     """
-    selected = snap.get("_selected", set())
+    # "_selected" is the snapshot's private key and main() drops it before
+    # printing, so a caller that evaluates a read-back --out JSON (or builds
+    # its own dict) used to get an EMPTY selection - and the loopback check
+    # passed every wildcard listener (S144-T-2702). The selected processes'
+    # own pids are always part of the selection, so they are folded in.
+    selected = set(snap.get("_selected") or ()) | {
+        p.get("pid") for p in snap.get("processes", ()) if p.get("pid") is not None
+    }
     bad = [
         f"non-loopback listener {r['proto']} {r['ip']}:{r['port']} pid {r['pid']}"
         for r in snap.get("listeners", ())
@@ -154,7 +169,13 @@ def evaluate(
             for p in snap.get("processes", ())
             if str(p.get("name") or "").lower() not in allowed
         )
-    held = {r.get("port") for r in snap.get("listeners", ()) if r.get("pid") in selected}
+    # A required port is an RC server port: only a TCP LISTEN socket serves
+    # it, so a UDP bind on the same number must not satisfy it (S144-T-2707).
+    held = {
+        r.get("port")
+        for r in snap.get("listeners", ())
+        if r.get("pid") in selected and r.get("proto", "tcp") == "tcp"
+    }
     bad.extend(
         f"no listener on required port {port}"
         for port in require_ports
@@ -206,9 +227,32 @@ def snapshot(
     }
 
 
-def parse_ports(value: str) -> list:
-    """Return the ints of a comma list ('' -> []); ValueError on a non-integer."""
-    return [int(p) for p in str(value or "").split(",") if p.strip()]
+def parse_ports(value: str | None) -> list:
+    """Return the ports of a comma list ('' -> []).
+
+    Each part must be plain ASCII digits naming a port in 1..65535, else
+    ValueError. int() alone also read "1_000", "+8888" and full-width digits,
+    and took 0, negatives and 70000, so a typo silently watched a port no
+    socket can hold (S144-T-2703).
+
+    Raises:
+        ValueError: a part that is not a port number in 1..65535.
+
+    """
+    out = []
+    for part in str(value or "").split(","):
+        text = part.strip()
+        if not text:
+            continue
+        if not (text.isascii() and text.isdigit()):
+            msg = f"not a port number: {text!r}"
+            raise ValueError(msg)
+        port = int(text)
+        if not PORT_MIN <= port <= PORT_MAX:
+            msg = f"port out of range {PORT_MIN}..{PORT_MAX}: {port}"
+            raise ValueError(msg)
+        out.append(port)
+    return out
 
 
 def main(argv: list | None = None) -> int:
@@ -236,8 +280,19 @@ def main(argv: list | None = None) -> int:
         help="comma list of ports a selected process must listen on",
     )
     ap.add_argument("--out", type=Path, default=None)
-    args = ap.parse_args(argv)
-    root = sampler_mod.parse_pid(args.pid)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        # argparse exits 2 on a bad option; the documented usage code is 3
+        # (S144-T-2705). --help / --version exit 0 and stay 0.
+        return EXIT_OK if exc.code in {0, None} else EXIT_USAGE
+    try:
+        root = sampler_mod.parse_pid(args.pid)
+    except ValueError:
+        # An uncaught ValueError was a traceback and exit 1 - the VIOLATION
+        # code - for a typo (S144-T-2704).
+        sys.stderr.write("process_inventory: --pid must be an integer or 'self'\n")
+        return EXIT_USAGE
     match = sampler_mod.split_match(args.match)
     if root is None and not match and not args.exe_dir:
         sys.stderr.write(
@@ -247,8 +302,8 @@ def main(argv: list | None = None) -> int:
     try:
         ports = parse_ports(args.ports)
         required = parse_ports(args.require_ports)
-    except ValueError:
-        sys.stderr.write("process_inventory: --ports / --require-ports must be integers\n")
+    except ValueError as exc:
+        sys.stderr.write(f"process_inventory: --ports / --require-ports: {exc}\n")
         return EXIT_USAGE
     allow = None if args.allow_names is None else sampler_mod.split_match(args.allow_names)
     snap = snapshot(root_pid=root, match=match, exe_dir=args.exe_dir, ports=ports)
@@ -261,9 +316,19 @@ def main(argv: list | None = None) -> int:
     snap.pop("_selected", None)
     snap["violations"] = violations
     text = json.dumps(snap, indent=2, ensure_ascii=True) + "\n"
-    if args.out is not None:
-        importlib.import_module("core.polled_json").atomic_write_bytes(args.out, text.encode("ascii"))
     sys.stdout.write(text)
+    if args.out is not None:
+        try:
+            importlib.import_module("core.polled_json").atomic_write_bytes(
+                args.out, text.encode("ascii"),
+            )
+        except OSError as exc:
+            # A traceback here exited 1, which a gate reads as a violation
+            # of the inventory, not as a broken --out (S144-T-2706).
+            sys.stderr.write(
+                f"process_inventory: --out could not be written: {type(exc).__name__}\n",
+            )
+            return EXIT_USAGE
     return EXIT_VIOLATION if violations else EXIT_OK
 
 

@@ -83,6 +83,9 @@ MAX_SAMPLES = 1800
 # A longer gap is not a sampler any more; 1e308 made time.sleep raise OverflowError
 # and 86400 waited a day per sample in silence.
 MAX_INTERVAL_S = 60.0
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
 MAX_REFUSAL_CHARS = 300
 TFT_STANDALONE = "tft_standalone"
 FROZEN_CAUSES = ("the cache poll task froze and did not self-heal (G4-19)",
@@ -213,11 +216,13 @@ def parse_started_at(text: Any) -> datetime:
     dt = datetime.fromisoformat(text)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
+    msg = "started_at is outside the representable local range"
+    if not 0 <= dt.timestamp() < _EPOCH_MAX_S:
+        raise ValueError(msg)
     try:
         local = dt.astimezone().replace(tzinfo=None)
-        local.timestamp()  # count_reloads needs it; year 1 raises OSError on Windows
+        local.timestamp()  # count_reloads needs it; Windows can still refuse near 1970
     except (OverflowError, OSError) as exc:
-        msg = "started_at is outside the representable local range"
         raise ValueError(msg) from exc
     return local
 

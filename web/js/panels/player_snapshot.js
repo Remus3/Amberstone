@@ -162,9 +162,23 @@ function _tagHtml(tag) {
   );
 }
 
+// S144-U-1002: the route emits 1 to 3 tags, but the empty card's reserve
+// lays out 3, and below the wide layout the row count of the 11em tag
+// grid is ceil(cells / columns). A graded card with fewer tags pads its
+// row to 3 cells with invisible, unread slots shaped like a chip, so it
+// is the reserve's height at every width. A pad is not .ps-tag: it is
+// never a tag, only room (player_snapshot.css hides it in the wide
+// layout, whose side column never sizes a row).
+const _TAG_SLOTS = 3;
+
 function _tagsHtml(tags) {
   const list = Array.isArray(tags) ? tags : [];
-  return '<div class="ps-tags">' + list.map(_tagHtml).join("") + "</div>";
+  let pads = "";
+  for (let i = list.length; i < _TAG_SLOTS; i++) {
+    pads += '<span class="ps-tag-pad" aria-hidden="true">-</span>';
+  }
+  return '<div class="ps-tags">' + list.map(_tagHtml).join("") + pads +
+    "</div>";
 }
 
 // Streak chip - "3W" / "2L" in the header, or nothing when there is no streak

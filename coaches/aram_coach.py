@@ -21,6 +21,7 @@ from core.safe_coach_output import safe_coach_output
 from pathlib import Path
 from typing import ClassVar
 
+from coaches import _live_client_fields as lcf
 from coaches._base_coach import (
     BaseCoach,
     finite,
@@ -809,7 +810,10 @@ class Coach(BaseCoach):
         return _parse_state(raw)
 
     def _on_state_received(self, state: dict) -> None:
-        """AUDIT-OPUS BUG-2: eagerly write my_team for CHAOS-side orientation."""
+        """AUDIT-OPUS BUG-2: eagerly write my_team for CHAOS-side orientation.
+
+        An unknown side ("") keeps the side already in the artifact.
+        """
         try:
             mt = state.get("my_team")
             if mt:
@@ -1147,7 +1151,7 @@ class Coach(BaseCoach):
             enemy_items = state.get("enemy_items", "unknown"),
             matchup_ctx = matchup_ctx or "none",
             dead        = ", ".join(state.get("dead_enemies",  [])) or "none",
-            alive       = ", ".join(state.get("alive_enemies", [])) or "all",
+            alive       = _alive_text(state),
             dead_resp   = state.get("dead_respawn_str", "") or "none",
             my_t        = vs.get("my_tower_hp")    if vs.get("my_tower_hp")    is not None else "?",
             en_t        = vs.get("enemy_tower_hp") if vs.get("enemy_tower_hp") is not None else "?",
@@ -1331,7 +1335,7 @@ class Coach(BaseCoach):
             "items_display": _items_display,
             "game_mode":     gm,
             "mayhem":        is_mayhem_mode,
-            "my_team":       state.get("my_team", "ORDER"),
+            "my_team":       state.get("my_team") or cur.get("my_team") or "ORDER",
             # Strip already-owned items from the build path so the
             # Recommended tile never highlights a completed legendary
             # (the "Zhonya's bug" - see _dedup_build_vs_owned docstring).
@@ -1362,17 +1366,23 @@ class Coach(BaseCoach):
         if _ds_dispatch is not None:
             cur["daemon_slayer_picks"] = _ds_dispatch.display_rows
 
-        safe_write(self._out, cur)
-
         # -- Same-state Haiku-skip debounce: record the signature + ts
         # of THIS just-coached state so the next tick can skip a
         # redundant call. Only tracked when the gate is ON; inert (and
         # byte-identical) when OFF. Computed from the same state/vs that
         # drove this call so the cached artifact matches the signature.
-        if _STATE_DEBOUNCE:
-            import time as _time_dbnc2
-            self._state_dbnc_sig = _coach_state_signature(state, vs)
-            self._state_dbnc_ts = _time_dbnc2.time()
+        # S144-Q-543: only advice that landed counts as already shown.
+        if safe_write(self._out, cur):
+            if _STATE_DEBOUNCE:
+                import time as _time_dbnc2
+                self._state_dbnc_sig = _coach_state_signature(state, vs)
+                self._state_dbnc_ts = _time_dbnc2.time()
+            # S144-Q-544: the stamp is the last SUCCESSFUL coaching time.
+            try:
+                from core.coaching_timestamps import write_coaching_ts as _wts
+                _wts("aram")
+            except Exception:  # noqa: BLE001
+                pass
 
         # -- Live metric streaming (feature-flagged) --------------
         # Shared gate + per-match streamer dispatch in core.live_metrics
@@ -1380,12 +1390,6 @@ class Coach(BaseCoach):
         # internally whether this tick crosses a milestone + emits 60s
         # periodic samples. Never crashes the coach.
         live_metrics.stream(self, cur, state, self._MODE_NAME)
-
-        try:
-            from core.coaching_timestamps import write_coaching_ts as _wts
-            _wts("aram")
-        except Exception:  # noqa: BLE001
-            pass
 
     @safe_coach_output("ARAM")
     def _handle_augment_select(self, vs: dict) -> None:
@@ -1432,96 +1436,49 @@ class Coach(BaseCoach):
 # State parser
 # ==============================================================================
 
-def _dict_or_empty(value: object) -> dict:
-    """Return *value* when it is a dict, else {} (a foreign :2999 field)."""
-    return value if isinstance(value, dict) else {}
-
-
-def _list_or_empty(value: object) -> list:
-    """Return *value* when it is a list, else [] (a foreign :2999 field)."""
-    return value if isinstance(value, list) else []
-
-
-def _str_or(value: object, default: str) -> str:
-    """Return a non-empty str *value*, else *default*."""
-    return value if isinstance(value, str) and value else default
-
-
-def _name_head(value: object) -> str:
-    """Return the part of a str name before any '#' tag; '' for a non-str."""
-    return value.split("#")[0] if isinstance(value, str) else ""
-
-
-def _count(value: object) -> int:
-    """Return a finite, non-negative real number as an int (truncated), else 0."""
-    # A bool is not a count (True would render as 1 kill), and a str / NaN /
-    # negative score renders as 0 instead of reaching the coach prompt verbatim.
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
-    n = finite(value) if isinstance(value, float) else value
-    return int(n) if n > 0 else 0
-
-
-def _pct(cur: int, cap: int) -> int:
-    """Return cur / cap as a percent clamped to 0..100 (cap 0 reads as 1)."""
-    return max(0, min(100, int(100 * cur / max(cap, 1))))
-
-
-def _item_names(row: dict) -> list[str]:
-    """Return the non-empty str item displayNames of one allPlayers row."""
-    return [
-        _it["displayName"]
-        for _it in _list_or_empty(row.get("items"))
-        if isinstance(_it, dict) and _str_or(_it.get("displayName"), "")
-    ]
+def _alive_text(state: dict) -> str:
+    """Return the prompt's alive-enemies text; "none" only on a full wipe."""
+    alive = ", ".join(state.get("alive_enemies", []))
+    return alive or ("none" if state.get("dead_enemies") else "unknown")
 
 
 def _parse_state(raw: dict) -> dict:
     # S144-T-2190: every container is foreign :2999 JSON. A wrong-typed one
     # reads as absent instead of raising out of the parse (the BaseCoach poll
     # loop swallows the raise at debug level and the whole tick is lost).
-    raw = _dict_or_empty(raw)
-    ap    = _dict_or_empty(raw.get("activePlayer"))
-    gd    = _dict_or_empty(raw.get("gameData"))
-    all_p = [p for p in _list_or_empty(raw.get("allPlayers")) if isinstance(p, dict)]
+    raw = lcf.dict_or_empty(raw)
+    ap    = lcf.dict_or_empty(raw.get("activePlayer"))
+    gd    = lcf.dict_or_empty(raw.get("gameData"))
+    all_p = lcf.dict_rows(raw.get("allPlayers"), "allPlayers")
 
     # S144-T-2192: a negative clock read "-1:59".
     game_time = max(0.0, finite(gd.get("gameTime", 0)))
-    game_mode = _str_or(gd.get("gameMode"), "ARAM")
+    game_mode = lcf.str_or(gd.get("gameMode"), "ARAM")
 
-    stats  = _dict_or_empty(ap.get("championStats"))
+    stats  = lcf.dict_or_empty(ap.get("championStats"))
     hp     = int(finite(stats.get("currentHealth",  0)))
     hp_max = int(finite(stats.get("maxHealth",      1), 1))
     mp     = int(finite(stats.get("resourceValue",  0)))
     mp_max = int(finite(stats.get("resourceMax",    1), 1))
 
-    # S144-T-2187: only a non-empty name or a non-empty str championName
-    # matches. A nameless active player used to adopt the first nameless
-    # row ('' == '') and a championName-less one the first championName-less
-    # row (None == None), serving a stranger's scores, items and team.
-    my_name = _name_head(ap.get("summonerName")) or _name_head(ap.get("riotIdGameName"))
-    my_champ = _str_or(ap.get("championName"), "")
-    me = None
-    my_team = "ORDER"
-    for p in all_p:
-        pn = _name_head(p.get("summonerName"))
-        if (my_name and pn == my_name) or (my_champ and p.get("championName") == my_champ):
-            me = p
-            my_team = _str_or(p.get("team"), "ORDER")
-            break
-
-    allies  = [p for p in all_p if p.get("team") == my_team]
-    enemies = [p for p in all_p if p.get("team") != my_team]
-    sc = _dict_or_empty((me or {}).get("scores"))
-    items = _item_names(me or {})
+    # S144-T-3308: a game name shared by two tags is never settled by roster
+    # order. Unknown side = no ally and no enemy list, not a guessed ORDER.
+    rows = lcf.operator_rows(raw, all_p)
+    me = rows[0] if len(rows) == 1 else None
+    my_team = lcf.only_text(rows, "team")
+    allies  = [p for p in all_p if my_team and p.get("team") == my_team]
+    enemies = [p for p in all_p if my_team and p.get("team") != my_team]
+    sc = lcf.dict_or_empty((me or {}).get("scores"))
+    items = lcf.item_names(me or {})
+    kda = "/".join(str(lcf.count(sc.get(k))) for k in ("kills", "deaths", "assists"))
 
     enemy_items_map = {}
     enemies_struct: list[dict] = []
     for _e in enemies:
         # S144-T-2191: a non-str championName (list / dict) raised TypeError
         # as an enemy_items_map key; it reads as "?" like an absent one.
-        _en = _str_or(_e.get("championName"), "?")
-        _ei = _item_names(_e)
+        _en = lcf.str_or(_e.get("championName"), "?")
+        _ei = lcf.item_names(_e)
         if _ei:
             enemy_items_map[_en] = _ei
         # s74 - structured per-enemy entries for daemon_slayer
@@ -1546,21 +1503,21 @@ def _parse_state(raw: dict) -> dict:
         "game_mode":     game_mode,
         "game_time":     f"{int(game_time // 60)}:{int(game_time % 60):02d}",
         "game_seconds":  game_time,
-        "champion":      _str_or((me or ap).get("championName"), "Unknown"),
+        "champion":      lcf.only_text(rows or [ap], "championName") or "Unknown",
         # S144-T-2192: clamped to 0..100 (maxHealth 0 read as 50000 percent).
-        "hp_pct":        _pct(hp, hp_max),
+        "hp_pct":        lcf.pct(hp, hp_max),
         # R5 self-HP: raw numeric hp/hp_max so dispatch_for_coach can derive
         # caster_missing_hp_pct (state.get("hp") was absent -> seam zeroed).
         "hp":            hp,
         "hp_max":        hp_max,
-        "mana_pct":      _pct(mp, mp_max),
+        "mana_pct":      lcf.pct(mp, mp_max),
         "gold":          int(finite(ap.get("currentGold", 0))),
         "level":         int(finite(ap.get("level", 1), 1)),
-        "kda":           f"{_count(sc.get('kills',0))}/{_count(sc.get('deaths',0))}/{_count(sc.get('assists',0))}",
+        "kda":           kda,
         "items":         items,
         "my_team":       my_team,
         "ally_comp":     [
-            _str_or(a.get("championName"), "?") for a in allies
+            lcf.str_or(a.get("championName"), "?") for a in allies
             if a is not me
         ],
         "enemy_comp":    [e["name"] for e in enemies_struct],

@@ -71,6 +71,7 @@ _TEST_CENSUS = {
     ("S311", "tests/test_carry_share_hardening_s144t597.py"): 2,
     ("S311", "tests/test_comp_coverage.py"): 1,
     ("S311", "tests/test_credential_patterns_left_edge.py"): 1,
+    ("S311", "tests/test_credential_patterns_true_audit_s144t819.py"): 1,
     ("S311", "tests/test_gated_g238_top_pick_flip.py"): 1,
     ("S311", "tests/test_input_parser_redos_codeql.py"): 1,
     ("S311", "tests/test_live_item_tape.py"): 1,

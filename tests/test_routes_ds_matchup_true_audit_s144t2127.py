@@ -113,7 +113,8 @@ def engine(monkeypatch):
 
     monkeypatch.setattr(daemon_slayer_client, "matchup", _matchup)
     # A module-local clock, never a process-wide stdlib fake: elapsed_ms is 0.
-    monkeypatch.setattr(rt, "time", types.SimpleNamespace(time=lambda: 1000.0))
+    monkeypatch.setattr(rt, "time",
+                        types.SimpleNamespace(monotonic=lambda: 1000.0))
     yield calls, box
     rt._reset_caches()
 

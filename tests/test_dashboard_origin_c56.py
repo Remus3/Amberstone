@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import core.dashboard_origin as do  # noqa: E402
+import tools.hotkey_listener as hk  # noqa: E402
 from tests._module_view import bind_urlopen  # noqa: E402
 
 
@@ -114,14 +115,6 @@ def test_the_dashboard_and_the_resolver_share_one_cert_rule(tmp_path):
 
 # -- the hotkey listener -----------------------------------------------------------
 
-# A first-party module: a failed import must FAIL, never skip
-# (tests/test_skip_condition_hygiene.py). It is Windows-only, so it loads there.
-if sys.platform == "win32":
-    from tools import hotkey_listener as hk
-else:
-    hk = None
-
-
 class _Resp:
     status = 200
 
@@ -138,7 +131,6 @@ class _Resp:
         return self._body
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Win32 hotkey listener")
 def test_the_listener_polls_the_resolved_origin(monkeypatch):
     seen: list[str] = []
     monkeypatch.setattr(hk, "dashboard_origin", lambda: "http://127.0.0.1:8888")
@@ -153,7 +145,6 @@ def test_the_listener_polls_the_resolved_origin(monkeypatch):
     assert seen == ["http://127.0.0.1:8888/api/decisions"]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Win32 hotkey listener")
 def test_the_listener_rereads_the_origin_after_its_ttl(monkeypatch):
     answers = iter(["https://127.0.0.1:8888", "http://127.0.0.1:8888"])
     monkeypatch.setattr(hk, "dashboard_origin", lambda: next(answers))
@@ -166,7 +157,6 @@ def test_the_listener_rereads_the_origin_after_its_ttl(monkeypatch):
     assert hk.dashboard_base(now=lambda: clock[0]) == "http://127.0.0.1:8888"
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Win32 hotkey listener")
 @pytest.mark.parametrize("token", ["tok-123", ""])
 def test_the_choice_post_carries_the_dash_token_only_when_set(monkeypatch, token):
     captured: dict[str, object] = {}
@@ -188,7 +178,6 @@ def test_the_choice_post_carries_the_dash_token_only_when_set(monkeypatch, token
     assert captured["tok"] == (token or None)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Win32 hotkey listener")
 def test_the_listener_has_no_hard_coded_dashboard_scheme():
     src = (ROOT / "tools" / "hotkey_listener.py").read_text(encoding="utf-8")
     assert "https://127.0.0.1:8888" not in src

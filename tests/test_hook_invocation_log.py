@@ -32,6 +32,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import tools.inbox_responder_runner as runner  # noqa: E402
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 from tools.rc_facts import (  # noqa: E402
     _LOG_KEEP,
     _hook_source,
@@ -428,7 +429,7 @@ def test_cli_does_not_hang_without_stdin(tmp_path):
         env=env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    proc.communicate(timeout=30)
+    proc.communicate(timeout=fleet_test_guard.budget(30))
     assert proc.returncode == 0
 
     after = live.read_bytes() if live.exists() else None

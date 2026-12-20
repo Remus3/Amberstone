@@ -63,6 +63,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 _GIT = "'git -C ../rc commit -n'"
@@ -141,11 +142,14 @@ OVER_COUNTS = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("rc", "other", "caller"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -169,16 +173,16 @@ def _walk_only(command):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_a_body_split_substitution_runs_in_its_subshell(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_body_split_substitution_runs_in_its_subshell(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_each_new_count_was_a_miss_before_this_row(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_each_new_count_was_a_miss_before_this_row(shape, repos):
+    caller, rc_common = repos
     assert _old(gate._has_bypass, shape) is False
     assert _old(gate._bypass_targets, shape, caller) == []
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
@@ -186,8 +190,8 @@ def test_each_new_count_was_a_miss_before_this_row(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", NOW_COUNTED)
 def test_a_top_level_split_substitution_keeps_its_assignments(shape,
-                                                              tmp_path):
-    caller, rc_common = _repos(tmp_path)
+                                                              repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _old(gate._has_bypass, shape) is False
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
@@ -196,8 +200,8 @@ def test_a_top_level_split_substitution_keeps_its_assignments(shape,
 
 
 @pytest.mark.parametrize(("shape", "names"), UNCHANGED)
-def test_unchanged_answers(shape, names, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_unchanged_answers(shape, names, repos):
+    caller, _ = repos
     assert gate._has_bypass(shape) is bool(names)
     assert _old(gate._has_bypass, shape) is bool(names)
     assert _names(gate._bypass_targets(shape, caller)) == names
@@ -205,8 +209,8 @@ def test_unchanged_answers(shape, names, tmp_path):
 
 
 @pytest.mark.parametrize("shape", OVER_COUNTS)
-def test_over_counts_leave_the_walk_and_stay_counted(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_over_counts_leave_the_walk_and_stay_counted(shape, repos):
+    caller, rc_common = repos
     assert _walk_only(shape) is False
     assert _old(_walk_only, shape) is True
     assert gate._has_bypass(shape) is True
@@ -218,16 +222,16 @@ def test_over_counts_leave_the_walk_and_stay_counted(shape, tmp_path):
 @pytest.mark.parametrize(
     "shape",
     NOW_AT_RC + NOW_COUNTED + OVER_COUNTS + [s for s, _n in UNCHANGED])
-def test_the_old_answer_is_a_prefix(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_the_old_answer_is_a_prefix(shape, repos):
+    caller, _ = repos
     old = _old(gate._bypass_targets, shape, caller)
     new = gate._bypass_targets(shape, caller)
     assert new[:len(old)] == old
 
 
-def test_the_layer_base_is_the_walk_with_the_mode_off(tmp_path,
+def test_the_layer_base_is_the_walk_with_the_mode_off(repos,
                                                        monkeypatch):
-    caller, _ = _repos(tmp_path)
+    caller, _ = repos
     seen = []
     inner = gate._bypass_targets_func_paren_cd
 
@@ -241,8 +245,8 @@ def test_the_layer_base_is_the_walk_with_the_mode_off(tmp_path,
     assert True in seen
 
 
-def test_a_command_with_no_hint_is_walked_once(tmp_path, monkeypatch):
-    caller, _ = _repos(tmp_path)
+def test_a_command_with_no_hint_is_walked_once(repos, monkeypatch):
+    caller, _ = repos
     seen = []
     inner = gate._bypass_targets_func_paren_cd
 

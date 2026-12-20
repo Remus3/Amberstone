@@ -43,6 +43,14 @@ _TAG_WORDS: dict[str, tuple[str, str]] = {
     "consistency": ("Consistent", "Streaky"),
 }
 
+# The words above are the Rift's. ARAM and Arena have no jungler, so nobody is
+# ganked there (S144-U-1083); an axis not listed here reads the same in every
+# mode.
+_MODE_TAG_WORDS: dict[str, dict[str, tuple[str, str]]] = {
+    "aram": {"survival": ("Survivor", "Dies Often")},
+    "arena": {"survival": ("Survivor", "Dies Often")},
+}
+
 # Spec 4.6: only the 6 RELATIVE skill axes may fill the strong (green) and
 # weak (red) slots; the two shape axes are a playstyle descriptor (neutral
 # slot only) - a one-trick reads low on versatility by choice, not weakness.
@@ -73,17 +81,21 @@ def _axis_scores(gpi: dict) -> dict[str, dict]:
     return out
 
 
-def _derive_snapshot_tags(gpi: dict) -> list[dict]:
-    """Tags in [strong, neutral, weak] order (spec 4.6).
+def _derive_snapshot_tags(gpi: dict, mode: str = "sr") -> list[dict]:
+    """Tags in [strong, neutral, weak] order (spec 4.6), in ``mode``'s words.
 
     Normally three. A slot is OMITTED rather than invented when its axis is
-    missing, unknown or a shape axis. A FLAT profile drops both the strong
-    and the weak slot: compute_gpi's max() and min() name the same axis only
-    when every relative axis ties, and that is the norm whenever the window
-    holds the whole history (the mean midrank percentile of a full set is
-    exactly 50), which used to tag the first axis "Aggressive" and "Passive"
-    at once.
+    missing, unknown or a shape axis. compute_gpi names no strongest axis at
+    or below the operator's typical game, no weakest one at or above it, and
+    never vision in a mode with no wards (S144-U-1081).
+
+    A FLAT profile drops both the strong and the weak slot: compute_gpi's
+    max() and min() name the same axis only when every relative axis ties,
+    and that is the norm whenever the window holds the whole history (the
+    mean midrank percentile of a full set is exactly 50), which used to tag
+    the first axis "Aggressive" and "Passive" at once.
     """
+    words = {**_TAG_WORDS, **_MODE_TAG_WORDS.get(mode, {})}
     strong_key = gpi.get("strongest_axis")
     weak_key = gpi.get("weakest_axis")
     if strong_key == weak_key:
@@ -95,13 +107,13 @@ def _derive_snapshot_tags(gpi: dict) -> list[dict]:
     shape_score = versat if shape_key == "versatility" else consist
     # High word when the shape axis reads at/above its midpoint, else low word;
     # either way it is a descriptor, never a weakness.
-    shape_label = _TAG_WORDS[shape_key][0 if shape_score >= 50.0 else 1]
+    shape_label = words[shape_key][0 if shape_score >= 50.0 else 1]
     tags: list[dict] = []
     if strong_key in _RELATIVE_TAG_AXES:
-        tags.append({"label": _TAG_WORDS[strong_key][0], "tone": "strong"})
+        tags.append({"label": words[strong_key][0], "tone": "strong"})
     tags.append({"label": shape_label, "tone": "neutral"})
     if weak_key in _RELATIVE_TAG_AXES:
-        tags.append({"label": _TAG_WORDS[weak_key][1], "tone": "weak"})
+        tags.append({"label": words[weak_key][1], "tone": "weak"})
     return tags
 
 
@@ -113,8 +125,10 @@ def _band(value: float) -> str:
     return "poor"
 
 
-def _mean(*vals: float) -> float:
-    return round(sum(vals) / len(vals), 1)
+def _mean(*vals: float | None) -> float | None:
+    """Mean of the scores that are not None; None when no score is left."""
+    scores = [v for v in vals if v is not None]
+    return round(sum(scores) / len(scores), 1) if scores else None
 
 
 def _fmt_kda(gpi: dict) -> str:
@@ -150,7 +164,14 @@ def _build_snapshot_model(gpi: dict, mode: str, hours: int) -> dict:
     empty = insufficient or window_n == 0
     label = f"{mode.upper()} last {hours}h"
 
+    # An axis the mode's map offers nothing to do about has no score
+    # (S144-U-1085): every game ties at zero there, which reads a typical 50.
+    # The card paints a None bar as "-" with an empty track.
+    unplayed = player_gpi.unplayed_axes(mode)
+
     def _score(k):
+        if k in unplayed:
+            return None
         return float((axes.get(k) or {}).get("score") or 0.0)
 
     if empty:
@@ -191,7 +212,7 @@ def _build_snapshot_model(gpi: dict, mode: str, hours: int) -> dict:
                    "streak": gpi.get("win_streak"), "champion_id": _top_champ(gpi),
                    "result": None},
         "dial": {"value": round(overall), "band": _band(overall), "label": label},
-        "minis": minis, "bars": bars, "tags": _derive_snapshot_tags(gpi),
+        "minis": minis, "bars": bars, "tags": _derive_snapshot_tags(gpi, mode),
         "profile_ref": {"mode": mode, "window": f"{hours}h", "match_id": None},
         "confidence": _window_confidence(gpi, window_n),
         "sample_n": window_n, "empty": False,

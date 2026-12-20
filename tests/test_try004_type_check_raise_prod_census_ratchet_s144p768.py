@@ -90,11 +90,12 @@ _CENSUS = {
     "tools/champion_loadout_invariants.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_extract.py": 2,
-    "tools/ddragon_mirror_refresh.py": 1,
+    "tools/ddragon_mirror_refresh.py": 2,
     "tools/gated_g412_capgap_chip.py": 1,
     "tools/gated_g416_counter_chips.py": 1,
     "tools/gated_g417_onhit_render.py": 1,
     "tools/gated_g419_cache_freeze.py": 1,
+    "tools/perf/release_qa.py": 1,
     "tools/progress_watch.py": 1,
     "tools/slot_bucket_audit.py": 1,
     "tools/tft_cv_accuracy.py": 1,
@@ -182,8 +183,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 99
-    assert len(_CENSUS) == 56
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 101
+    assert len(_CENSUS) == 57
 
 
 def test_every_site_is_a_non_type_error_raise_under_a_type_check():
@@ -199,9 +201,9 @@ def test_every_site_is_a_non_type_error_raise_under_a_type_check():
         assert names <= {"isinstance", "callable"}, f"{rel}:{row} the if-test is not a type check: {names}"
         checks["callable" if "callable" in names else "isinstance"] += 1
         checked += 1
-    assert checked == 99
-    assert dict(raised) == {"ValueError": 95, "RuntimeError": 4}, f"the raised-type split moved: {dict(raised)}"
-    assert dict(checks) == {"isinstance": 97, "callable": 2}, f"the type-check split moved: {dict(checks)}"
+    assert checked == 101
+    assert dict(raised) == {"ValueError": 97, "RuntimeError": 4}, f"the raised-type split moved: {dict(raised)}"
+    assert dict(checks) == {"isinstance": 99, "callable": 2}, f"the type-check split moved: {dict(checks)}"
 
 
 def test_probe_is_live():

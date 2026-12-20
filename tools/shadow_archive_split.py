@@ -109,15 +109,34 @@ def is_enemy_less_row(line: bytes) -> bool:
         return False
     try:
         rec = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     if not isinstance(rec, dict):
         return False
     return not has_enemy_comp(rec)
 
 
+def is_champ_select_fixture_row(line: bytes) -> bool:
+    """Match a champ-select row with no trace of a game (S144-R-133).
+
+    Every team list is present and empty AND ``queue_id`` is present and null.
+    A real pick never looks like this: the panel sends ``my_team``, which holds
+    the player's own champion. A row missing one of those keys is not the
+    writer's shape, so it is left alone like any other unreadable line.
+    """
+    try:
+        rec = json.loads(line)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(rec, dict):
+        return False
+    return (all(rec.get(key) == [] for key in ("my_team", "their_team", "bench"))
+            and "queue_id" in rec and rec["queue_id"] is None)
+
+
 PREDICATES: dict[str, Callable[[bytes], bool]] = {
     "aram-enemy-less": is_enemy_less_row,
+    "champ-select-fixture": is_champ_select_fixture_row,
 }
 
 
@@ -180,7 +199,7 @@ def window_months(lines: list[bytes]) -> str:
     for line in lines:
         try:
             ts = json.loads(line).get("ts")
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             continue
         if isinstance(ts, str) and len(ts) >= 7:
             months.append(ts[:7])

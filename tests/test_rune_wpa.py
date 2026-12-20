@@ -15,6 +15,7 @@ from pathlib import Path
 
 from core import rune_wpa
 from core.smoothed_rates import shrink
+from tests._tracked_db import tracked_db
 
 # Real runesReforged ids: 8112 Electrocute (keystone, Domination tree);
 # 8126 Cheap Shot (a minor in Domination). 5008 is a stat shard (NOT a
@@ -33,7 +34,7 @@ P100_BEHIND = 0.1824  # team 100 -5000 gold at the baseline frame
 
 def _build_db() -> sqlite3.Connection:
     """In-memory rewind_history.db with the columns rune_wpa reads."""
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

@@ -56,6 +56,7 @@ if str(_ROOT) not in sys.path:
 from core.polled_json import atomic_write_text  # noqa: E402
 from ops.audit.ds_perm_swarm.credit_table_check import (  # noqa: E402
     committed_matches,
+    read_ds_patch,
     read_items_index,
     read_report_rows,
     render,
@@ -113,11 +114,13 @@ _MIN_LIFT = 0.0      # win-rate lift over the champ baseline (>0)
 
 
 def _ds_patch() -> str:
-    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+    # S144-T-2800: one plain patch name or ValueError (exit 3), never a path
+    # that leaves _DS_DIR; see credit_table_check.read_ds_patch.
+    return read_ds_patch(_DS_DIR)
 
 
-def _items_index() -> dict:
-    return read_items_index(_DS_DIR / _ds_patch() / "items.json")
+def _items_index(patch: str | None = None) -> dict:
+    return read_items_index(_DS_DIR / (_ds_patch() if patch is None else patch) / "items.json")
 
 
 def _report_rows() -> list:
@@ -127,9 +130,12 @@ def _report_rows() -> list:
 def build() -> dict:
     # S144-T-1492..1498: the selection rule is shared with RF1 / RF2 so a fix
     # cannot reach one lane only; see credit_table_check.select_survivability_credit.
+    # S144-T-2801: read the pointer ONCE, so the stamp names the catalog
+    # the table was built from even if current.txt moves mid-build.
+    patch = _ds_patch()
     champs = select_survivability_credit(
         _report_rows(),
-        _items_index(),
+        _items_index(patch),
         scorer=_SCORER,
         exclude=_EXCLUDE_CHAMPS,
         names=_SURVIVABILITY_NAMES,
@@ -140,7 +146,7 @@ def build() -> dict:
         "_meta": {
             "source": "RF3 build_survivability_item_credit_tank.py",
             "anchored_to": "ops/audit/ds_perm_swarm/report/dsp10_consolidated.json (tank/ehp scorer lane)",
-            "ds_patch": _ds_patch(),
+            "ds_patch": patch,
             "min_rewind_n": _MIN_N,
             "scorer_lane": _SCORER,
             "note": "DEFAULT-OFF prefer_survivability_by_win seam input (ehp/tank ranker). Tabled ids are already POOLED by the EHP scorer; the seam FLOATS them above the max-EHP ordering by win-table membership. Cluster A excluded (operator-gated). Components + boots excluded.",

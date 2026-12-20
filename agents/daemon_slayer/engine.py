@@ -269,9 +269,9 @@ def _apply_mode_modifiers(
         item AH before the cooldown math.
       * ``aramTenacity`` - multiplier on effective CC duration applied
         against THIS champion. Surfaced into
-        ``scaled["aram_tenacity_mult"]`` (default 1.0). Same exposure-only
-        posture as the AH delta; an EHP-side scorer that ingests enemy CC
-        duration can read this value directly to amortize it.
+        ``scaled["aram_tenacity_mult"]`` (default 1.0). The multiplier is
+        reported by ``ehp.py`` and ``ability_dps.py`` and changes no EHP
+        or DPS number.
 
     Plus one mode-wide (not per-champion) term:
       * melee +15 bonus MR (RM-666, ``ARAM_MELEE_BONUS_MR``), added to the
@@ -294,20 +294,16 @@ def _apply_mode_modifiers(
         scaled["as"] = base_as + bonus_as * aram_as
         notes.append(f"ARAM aramAttackSpeed={aram_as:.2f} on bonus AS")
 
-    # ARAM ability-haste delta (22 champs non-zero in 16.10.1 - Aurora +10,
-    # Azir +20, Brand -10, Camille +10, Corki -20, Hecarim +10, Irelia +20,
-    # Katarina +10, Leblanc +20, Lucian +10, Mel -10, Milio -10, Naafiri +10,
-    # Rakan +10, Seraphine -20, Sion -10, Smolder -10, Soraka +10, Syndra +5,
-    # Teemo -15, Ziggs -20, Zyra -10). Consumed since ENGINE 1.23.0 by
-    # ability_dps._total_ability_haste - NOT exposure-only.
+    # ARAM ability-haste delta, positive or negative per champion (the live
+    # set is in champions.json, never recited here). Consumed since ENGINE
+    # 1.23.0 by ability_dps._total_ability_haste - NOT exposure-only.
     aram_ah = float(aram.get("aramAbilityHaste", 0.0))
     scaled["aram_ability_haste"] = aram_ah
     if aram_ah != 0.0:
         notes.append(f"ARAM aramAbilityHaste={aram_ah:+.0f}")
 
-    # ARAM tenacity (17 champs non-1.0 in 16.10.1 - all assassin-shaped
-    # +20% / +10% values). Exposure-only; EHP scorer can read this once
-    # it ingests enemy CC duration.
+    # ARAM tenacity: a value above 1.0 lengthens the CC this champion takes.
+    # Who reads the key: see the docstring.
     aram_ten = float(aram.get("aramTenacity", 1.0))
     scaled["aram_tenacity_mult"] = aram_ten
     if aram_ten != 1.0:

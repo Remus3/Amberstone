@@ -9,15 +9,19 @@ Why this exists: the original rewind.lol scraper (rewind_scraper.py) lost
 the upstream feed mid-2025. FU04 (2026-05-09) approved a Personal-tier
 Riot API key, so we can now pull our own match history straight from
 Match-V5. This script paginates ``/lol/match/v5/matches/by-puuid/{puuid}/ids``
-forward from the newest ``game_creation_ts`` in the DB, fetches detail +
-timeline for each missing match, and writes into the existing 5-table
-schema (matches, participants, teams, timeline_frames, timeline_events).
+from the time up to which every match is known to be handled (see
+window_start_ms), fetches detail + timeline for each missing match, and writes
+into the existing 5-table schema (matches, participants, teams,
+timeline_frames, timeline_events).
 
 Idempotent + resumable:
   * INSERT OR IGNORE on all writes - existing rows survive.
-  * Progress sentinel at ``data/rewind_catchup.state.json`` records the
-    last seen ``game_creation_ts`` and next page cursor; safe to Ctrl+C
-    and re-run.
+  * Progress sentinel at ``data/rewind_catchup.state.json`` records, per
+    account, where the next walk starts. Only a run that reached the end
+    moves it, so an interrupted or a --limit run is finished by the next one.
+  * A sentinel that is there but cannot be read ends the run with exit 5 and
+    is left as it is: it holds the saved Riot ID. Repair it, or delete it and
+    pass --riot-id once.
   * Token bucket from core.riot_api throttles to Personal-tier headline
     (20/s + 100/2min) with 429 cooldown.
 
@@ -29,9 +33,9 @@ Usage:
   $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --no-timeline  # skip timeline (faster)
   $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --retry-only   # drain 429-parked matches only
 
-A Riot 429 is never recorded as "no data": a match whose detail or timeline
-stays rate-limited is parked in the ``fetch_retry`` table and re-fetched by
-every later run (see drain_retry_queue).
+A Riot 429 or a failed call (no connection, a 5xx reply) is never recorded as
+"no data": a match whose detail or timeline could not be fetched is parked in
+the ``fetch_retry`` table and re-fetched by later runs (see drain_retry_queue).
 """
 
 from __future__ import annotations
@@ -77,6 +81,11 @@ REGION_REGIONAL = "americas"  # Match-V5 lives on the regional cluster
 COLD_START_DAYS = 30
 COLD_START_SECS = COLD_START_DAYS * 86400
 
+# How far before the start of a complete run the next walk begins. A game that
+# is being played, or that Riot has not indexed yet, was created before the run
+# but is not listed by it.
+WINDOW_OVERLAP_S = 86400
+
 # --- 429 handling ------------------------------------------------------
 #
 # Every Match-V5 helper returns a bare None for BOTH "Riot has no such
@@ -95,6 +104,14 @@ COLD_START_SECS = COLD_START_DAYS * 86400
 FETCH_OK = "ok"
 FETCH_ABSENT = "absent"
 FETCH_RATE_LIMITED = "rate_limited"
+FETCH_FAILED = "failed"
+
+# Riot gave no answer about the match, so it is asked again by a later run.
+RETRY_LATER = frozenset({FETCH_RATE_LIMITED, FETCH_FAILED})
+
+# core.riot_api outcomes that say nothing about the match: no reply, a 5xx or
+# 401 reply, a body that is no JSON, or no key to ask with (S144-P-1396).
+_NO_ANSWER_OUTCOMES = frozenset({"error", "no_key"})
 
 # Seconds to wait before each in-call re-attempt after a 429. The bucket in
 # core.riot_api already enforces the Retry-After cooldown; these waits keep
@@ -217,9 +234,9 @@ def fetch_with_rate_limit_retry(
 ):
     """Run ``call()`` (a Riot helper returning data-or-None) with 429 retry.
 
-    Returns ``(result, status)``; status is FETCH_OK, FETCH_ABSENT (None for
-    any reason other than a rate limit - permanent) or FETCH_RATE_LIMITED
-    (still throttled after ``len(backoff_s) + 1`` attempts).
+    Returns ``(result, status)``; status is FETCH_OK, FETCH_ABSENT (Riot
+    answered 404 or 403 - permanent), FETCH_RATE_LIMITED (still throttled after
+    ``len(backoff_s) + 1`` attempts) or FETCH_FAILED (the call got no answer).
 
     ``outcomes_out``, when given, is extended with the raw ``track_outcomes``
     labels of the final attempt (``forbidden`` / ``error`` / ``not_found`` /
@@ -238,7 +255,8 @@ def fetch_with_rate_limit_retry(
         if result is not None:
             return result, FETCH_OK
         if not scope.rate_limited:
-            return None, FETCH_ABSENT
+            failed = scope.last in _NO_ANSWER_OUTCOMES
+            return None, FETCH_FAILED if failed else FETCH_ABSENT
         if i < attempts - 1:
             sleep(backoff_s[i])
     return None, FETCH_RATE_LIMITED
@@ -313,6 +331,32 @@ def existing_match_ids(conn: sqlite3.Connection) -> set[str]:
 def newest_creation_ts(conn: sqlite3.Connection) -> int:
     row = conn.execute("SELECT MAX(game_creation_ts) FROM matches").fetchone()
     return int(row[0] or 0)
+
+
+def window_start_ms(state: dict, puuid: str, newest_ms: int) -> int:
+    """Return the time from which this account's matches are listed again.
+
+    The newest row is not that time: the live writer adds the last game even
+    when an earlier one was missed, and the walk writes newest first, so a run
+    that ends early leaves older matches behind it (S144-P-1395). The state
+    keeps the time up to which a complete run handled every match. A state
+    from before that has the newest row of the last run that stored something.
+    """
+    marks = state.get("listed_through_ms")
+    mark = marks.get(puuid) if isinstance(marks, dict) else None
+    if mark is None:
+        mark = state.get("newest_creation_ts_ms")
+    if type(mark) is not int or mark <= 0:  # a bool is an int too
+        return newest_ms
+    return min(mark, newest_ms)
+
+
+def set_window_mark(state: dict, puuid: str, mark_ms: int) -> None:
+    """Record that every match of this account before ``mark_ms`` is handled."""
+    marks = state.get("listed_through_ms")
+    if not isinstance(marks, dict):
+        marks = state["listed_through_ms"] = {}
+    marks[puuid] = mark_ms
 
 
 def operator_puuid_from_db(conn: sqlite3.Connection) -> str:
@@ -429,13 +473,33 @@ def resolve_current_puuid(
 
 # --- State sentinel ---------------------------------------------------
 
+class StateUnreadableError(Exception):
+    """The state file is there but cannot be read, so it must not be rewritten."""
+
+
 def load_state() -> dict:
-    if not STATE_PATH.exists():
-        return {}
+    """Return the saved state; only an absent file reads as empty.
+
+    The file holds the operator's saved Riot ID. Read as empty, it would be
+    rewritten without that ID, and the walk would go to whichever account
+    fills most of the DB (S144-P-1332).
+
+    Raises:
+        StateUnreadableError: the file is there but is not a readable object.
+
+    """
+    path = Path(STATE_PATH)
     try:
-        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        data = json.loads(path.read_bytes().decode("utf-8-sig"))
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, RecursionError) as exc:
+        msg = f"{path.name} cannot be read ({type(exc).__name__}); repair or delete it"
+        raise StateUnreadableError(msg) from exc
+    if not isinstance(data, dict):
+        msg = f"{path.name} is not a JSON object; repair or delete it"
+        raise StateUnreadableError(msg)
+    return data
 
 
 def save_state(state: dict) -> None:
@@ -498,8 +562,14 @@ def write_match(
     # Tracked player resolution: match against the current operator PUUID
     # first; if not found, fall back to the legacy stale PUUID stored on
     # earlier rows (kept in state["stale_puuid"]) so cross-Match-V5/rewind
-    # rows stay consistent.
-    state = load_state()
+    # rows stay consistent. An unreadable state costs only the tracked_*
+    # columns: dropping the match would lose it, because a later one moves
+    # the catch-up window past it.
+    try:
+        state = load_state()
+    except StateUnreadableError as exc:
+        _log.warning("%s written without its tracked player: %s", match_id, exc)
+        state = {}
     candidates = {
         (state.get("puuid") or "").lower(),
         (state.get("stale_puuid") or "").lower(),
@@ -635,11 +705,12 @@ def record_hydrated(
     timeline_status: str,
 ) -> None:
     """write_match, plus parking the match for a timeline re-fetch when the
-    timeline was rate-limited (instead of leaving has_timeline=0 as if Riot
-    had said "no timeline"). Caller commits, so both land in one txn."""
+    timeline was rate-limited or its call failed (instead of leaving
+    has_timeline=0 as if Riot had said "no timeline"). Caller commits, so both
+    land in one txn."""
     write_match(conn, match_id, detail, timeline)
-    if timeline is None and timeline_status == FETCH_RATE_LIMITED:
-        enqueue_retry(conn, match_id, "timeline", "timeline 429")
+    if timeline is None and timeline_status in RETRY_LATER:
+        enqueue_retry(conn, match_id, "timeline", f"timeline {timeline_status}")
 
 
 def drain_retry_queue(
@@ -654,14 +725,16 @@ def drain_retry_queue(
 
     Per entry: success -> write / attach timeline, dequeue ("recovered");
     404/403 -> dequeue, has_timeline stays 0 ("permanent" - the event-mode
-    case); still 429 -> attempts += 1 and stop draining this run, because
-    the bucket is hot ("deferred"), or dequeue once attempts reaches
-    ``max_runs`` ("abandoned").
+    case); still 429, or the call failed -> attempts += 1 and stop draining
+    this run, because the next call would go the same way ("deferred"), or
+    dequeue once attempts reaches ``max_runs`` ("abandoned"). The entries with
+    the fewest attempts go first, so one bad match cannot hold up the rest.
     """
     ensure_retry_table(conn)
     conn.commit()
     counts = {"recovered": 0, "permanent": 0, "deferred": 0, "abandoned": 0}
-    sql = "SELECT match_id, kind, attempts FROM fetch_retry ORDER BY enqueued_at, match_id"
+    sql = ("SELECT match_id, kind, attempts FROM fetch_retry "
+           "ORDER BY attempts, enqueued_at, match_id")
     if limit:
         sql += f" LIMIT {int(limit)}"
     rows = conn.execute(sql).fetchall()
@@ -672,7 +745,7 @@ def drain_retry_queue(
         ).fetchone() is None:
             kind = "match"
 
-        rate_limited = False
+        no_answer = False
         if kind == "match":
             detail, d_status = fetch_with_rate_limit_retry(
                 lambda m=match_id: riot_api.get_match(m, region=REGION_REGIONAL),
@@ -683,7 +756,7 @@ def drain_retry_queue(
                         m, region=REGION_REGIONAL),
                     backoff_s=backoff_s, sleep=sleep)
                 write_match(conn, match_id, detail, timeline)
-                if t_status == FETCH_RATE_LIMITED:
+                if t_status in RETRY_LATER:
                     # Detail landed; only the timeline is still owed.
                     conn.execute(
                         "UPDATE fetch_retry SET kind='timeline', "
@@ -696,7 +769,7 @@ def drain_retry_queue(
             elif d_status == FETCH_ABSENT:
                 outcome = "permanent"
             else:
-                rate_limited = True
+                no_answer = True
         else:
             timeline, t_status = fetch_with_rate_limit_retry(
                 lambda m=match_id: riot_api.get_match_timeline(
@@ -708,12 +781,12 @@ def drain_retry_queue(
             elif t_status == FETCH_ABSENT:
                 outcome = "permanent"
             else:
-                rate_limited = True
+                no_answer = True
 
-        if rate_limited:
+        if no_answer:
             if attempts + 1 >= max_runs:
                 conn.execute("DELETE FROM fetch_retry WHERE match_id=?", (match_id,))
-                _log.warning("rewind_catchup: %s still rate-limited after %d runs; "
+                _log.warning("rewind_catchup: %s still not fetched after %d runs; "
                              "abandoned (has_timeline stays 0)", match_id, attempts + 1)
                 counts["abandoned"] += 1
             else:
@@ -742,9 +815,14 @@ def collect_new_match_ids(
     limit: int = 0,
     backoff_s: tuple[float, ...] = DEFAULT_BACKOFF_S,
     sleep=time.sleep,
+    cut_out: list[str] | None = None,
 ) -> list[str]:
     """Walk Match-V5 pages forward from start_time_unix_s until we see an
     empty page or hit max_pages. Returns NEW match ids only.
+
+    ``cut_out``, when given, gets the name of the cap that ended the walk
+    (``limit`` / ``max_pages``); it stays empty when the window was walked to
+    its end.
 
     Raises PaginationRateLimited when a page stays rate-limited after the
     bounded retries - see that class for why this must not end the window.
@@ -787,10 +865,15 @@ def collect_new_match_ids(
         if limit and len(new_ids) >= limit:
             new_ids = new_ids[:limit]
             print(f"    --limit {limit} reached, stopping pagination")
+            if cut_out is not None:
+                cut_out.append("limit")
             break
         if len(ids) < page_size:
             # Riot returns fewer than page_size on the last page.
             break
+    else:
+        if cut_out is not None:
+            cut_out.append("max_pages")
     return new_ids
 
 
@@ -843,6 +926,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"fetch_retry pending: {pending_retry_counts(DB_PATH)}")
         return 0
 
+    try:
+        state = load_state()
+    except StateUnreadableError as exc:
+        # No receipt: it would replace the file this run must leave alone.
+        print(f"ERROR: {exc}. No account was chosen and nothing was fetched.")
+        _log.error("run refused: %s", exc)
+        return 5
+
     if not riot_api.is_configured():
         print("ERROR: Riot API key not configured. "
               "Place RGAPI-... in 'API-Key-Riot.txt' at project root.")
@@ -850,12 +941,11 @@ def main(argv: list[str] | None = None) -> int:
         # is_configured() only checks the key file's SHAPE, never its
         # liveness (core/riot_api.py `is_configured`), so a dead-but-well-formed
         # key sails past here and is caught by PaginationApiFailure instead.
-        record_run(load_state(), RUN_NO_API_KEY, 2, dry_run=args.dry_run)
+        record_run(state, RUN_NO_API_KEY, 2, dry_run=args.dry_run)
         return 2
 
     # --dry-run never writes: DB opened read-only, state sentinel not saved.
     conn = open_db_readonly() if args.dry_run else open_db()
-    state = load_state()
     puuid = resolve_current_puuid(
         conn,
         explicit_puuid=args.puuid,
@@ -886,23 +976,32 @@ def main(argv: list[str] | None = None) -> int:
 
     newest_ms = newest_creation_ts(conn)
     if newest_ms <= 0:
-        start_unix_s = int(time.time()) - COLD_START_SECS
+        start_ms = (int(time.time()) - COLD_START_SECS) * 1000
         print(f"Cold start (empty DB): starting {COLD_START_DAYS} days back")
     else:
-        start_unix_s = newest_ms // 1000
-        print(f"Newest match in DB: {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(start_unix_s))} UTC")
+        start_ms = window_start_ms(state, puuid, newest_ms)
+        print(f"Listing matches from: {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(start_ms // 1000))} UTC")
+    start_unix_s = start_ms // 1000
+
+    # Saved before the first write: a run that ends early must leave the window
+    # where it was, whatever rows it added. A complete run moves it.
+    set_window_mark(state, puuid, start_ms)
+    if not args.dry_run:
+        save_state(state)
+    complete_mark_ms = (int(time.time()) - WINDOW_OVERLAP_S) * 1000
 
     existing = existing_match_ids(conn)
     print(f"Already in DB: {len(existing):,} matches")
 
     print("\nFetching new match ids...")
+    cut: list[str] = []
     try:
         new_ids = collect_new_match_ids(
             puuid, start_unix_s, existing,
             max_pages=args.max_pages, limit=args.limit,
             # Read at CALL time, not bound as a def-time default, so the
             # backoff stays overridable.
-            backoff_s=DEFAULT_BACKOFF_S, sleep=time.sleep,
+            backoff_s=DEFAULT_BACKOFF_S, sleep=time.sleep, cut_out=cut,
         )
     except PaginationRateLimited as exc:
         print(f"Riot rate-limited the match-id walk ({exc}); nothing hydrated "
@@ -924,6 +1023,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run:
             conn.close()
             return 0
+        if not cut:
+            set_window_mark(state, puuid, complete_mark_ms)
         drain_rc = _drain_and_report(conn)
         record_run(state, RUN_NO_NEW_MATCHES, drain_rc, dry_run=args.dry_run)
         return drain_rc
@@ -938,27 +1039,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     done = errs = 0
+    complete = not cut
     t0 = time.time()
     for i, mid in enumerate(new_ids, 1):
         detail, timeline, d_status, t_status = hydrate_match(
             mid, not args.no_timeline)
         if detail is None:
             errs += 1
-            if d_status == FETCH_RATE_LIMITED:
-                # Park it: newer matches written this run advance the window
-                # past it, so only the retry queue can bring it back.
-                enqueue_retry(conn, mid, "match", "detail 429")
+            if d_status in RETRY_LATER:
+                # Park it: a complete run moves the window past it, so only
+                # the retry queue can bring it back.
+                enqueue_retry(conn, mid, "match", f"detail {d_status}")
                 conn.commit()
-                print(f"  [{i}/{len(new_ids)}] {mid}: detail rate-limited "
+                print(f"  [{i}/{len(new_ids)}] {mid}: detail {d_status} "
                       f"- parked in fetch_retry")
             else:
-                print(f"  [{i}/{len(new_ids)}] {mid}: detail fetch failed")
+                print(f"  [{i}/{len(new_ids)}] {mid}: Riot has no detail")
             continue
         try:
             record_hydrated(conn, mid, detail, timeline, t_status)
             conn.commit()
-            if t_status == FETCH_RATE_LIMITED:
-                print(f"  [{i}/{len(new_ids)}] {mid}: timeline rate-limited "
+            if t_status in RETRY_LATER:
+                print(f"  [{i}/{len(new_ids)}] {mid}: timeline {t_status} "
                       f"- parked in fetch_retry")
             done += 1
             if done % 5 == 0 or done == 1:
@@ -969,7 +1071,15 @@ def main(argv: list[str] | None = None) -> int:
                       f"(rate={rate:.2f}/s, ETA={int(eta // 60)}m)")
         except sqlite3.Error as e:
             errs += 1
+            complete = False  # listed again by the next run
             print(f"  [{i}/{len(new_ids)}] {mid}: write failed: {e}")
+            conn.rollback()
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            # The reply is cached for good, so a later run would raise on it
+            # again, before it got to the older matches.
+            errs += 1
+            _log.warning("%s has a malformed reply and is not stored: %r", mid, e)
+            print(f"  [{i}/{len(new_ids)}] {mid}: malformed reply: {e!r}")
             conn.rollback()
 
     # State checkpoint with the new max ts.
@@ -978,6 +1088,8 @@ def main(argv: list[str] | None = None) -> int:
     state["last_run_done"] = done
     state["last_run_errors"] = errs
     state["newest_creation_ts_ms"] = new_newest
+    if complete:
+        set_window_mark(state, puuid, complete_mark_ms)
     save_state(state)
 
     bucket = riot_api.bucket_snapshot()

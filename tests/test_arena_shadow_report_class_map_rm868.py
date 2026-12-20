@@ -336,8 +336,8 @@ def test_partner_or_enemy_dead_is_not_player_dead(action, strategy):
 
 # -- the post-fix cohort (--since) -------------------------------------------------
 # The 617 live rows predate the camp_phase fix; the G7-17 live check must score
-# the post-fix rows only, never mixed. The writer stamps ts as UTC isoformat
-# (core/arena_coach_shadow.py log_arena_coach), which sorts as a string.
+# the post-fix rows only, never mixed. The time compare itself is pinned in
+# tests/test_arena_shadow_report_since_time_s144p1307.py.
 
 def test_since_scores_only_the_post_fix_cohort(tmp_path):
     old = [dict(_row(champ=f"O{i}", det_action="PLAY AGGRO",

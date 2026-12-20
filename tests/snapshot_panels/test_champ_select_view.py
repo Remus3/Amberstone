@@ -697,6 +697,64 @@ def test_champ_select_team_damage_meter(mock_server, pw_browser):
     assert not errors, f"JS errors [team-damage]: {errors[:3]}"
 
 
+# S144-U-960: .csv-rune-side sits inside .csv-builds-row, which the
+# champ-select render rebuilds through innerHTML whenever an async fetch
+# lands (_csvScheduleRender). A Locator.screenshot that overlapped such a
+# render raised "Element is not attached to the DOM": measured headless, a
+# second render replaced the node ~11 ms after the seed in 1 of 6 runs, and
+# test_champ_select_rune_side_panel failed that way 3 times in tier-1
+# batches (cycles 895-896) while passing alone. The capture now waits until
+# no render has replaced the node for _RUNE_SIDE_QUIET_MS AND the seeded
+# state still holds, so it can neither race a render nor record a frame that
+# is not the asserted one. No retry on purpose: a replacement after a quiet
+# window is a render-loop finding, not noise to swallow.
+_RUNE_SIDE_QUIET_MS = 500
+
+_RUNE_SIDE_WATCH = """() => {
+  window.__csvRuneSideLast = performance.now();
+  const host = document.getElementById('view-champ-select');
+  new MutationObserver((recs) => {
+    for (const r of recs) {
+      for (const n of r.removedNodes) {
+        if (n.nodeType === 1 && (n.matches('.csv-rune-side')
+            || n.querySelector('.csv-rune-side'))) {
+          window.__csvRuneSideLast = performance.now();
+        }
+      }
+    }
+  }).observe(host, {childList: true, subtree: true});
+}"""
+
+# The seeded state the capture must show: three options, p2 selected.
+_RUNE_SIDE_SEEDED = (
+    "document.querySelectorAll('.csv-rune-side-opt').length === 3"
+    " && !!document.querySelector("
+    "'.csv-rune-side-opt.is-selected[data-page-id=\"p2\"]')"
+)
+
+_RUNE_SIDE_MODEL = """{
+  pages: [
+    {pageId: 'p1', keystone: 'Lethal Tempo',
+     primary: 'Precision', secondary: 'Domination', perk_ids: []},
+    {pageId: 'p2', keystone: 'Fleet Footwork',
+     primary: 'Precision', secondary: 'Resolve', perk_ids: []},
+    {pageId: 'p3', keystone: 'Hail of Blades',
+     primary: 'Domination', secondary: 'Precision', perk_ids: []},
+  ],
+  builds: [{buildId: side.dataset.buildId, recommendedPageId: 'p2'}],
+}"""
+
+
+def _capture_rune_side_when_quiet(page, path):
+    """Screenshot .csv-rune-side once renders have stopped replacing it."""
+    page.wait_for_function(
+        f"(performance.now() - window.__csvRuneSideLast"
+        f" >= {_RUNE_SIDE_QUIET_MS}) && ({_RUNE_SIDE_SEEDED})",
+        polling=50, timeout=10_000,
+    )
+    element_screenshot(page, ".csv-rune-side", path)
+
+
 def test_champ_select_rune_side_panel(mock_server, pw_browser):
     """Item 1 Phase 2/3: the champ-wide rune SIDE panel renders one option per
     deduped rune page, ALWAYS stars the recommended page (even when a different
@@ -719,6 +777,7 @@ def test_champ_select_rune_side_panel(mock_server, pw_browser):
             " return !!(s && s.dataset.buildId); })()",
             timeout=10_000,
         )
+        page.evaluate(_RUNE_SIDE_WATCH)
         res = page.evaluate(
             """() => {
               const side0 = document.querySelector('.csv-rune-side');
@@ -784,14 +843,66 @@ def test_champ_select_rune_side_panel(mock_server, pw_browser):
             f"save button must meet the --hit-min 42px floor, got {res['saveH']}"
         )
         SCREENSHOTS.mkdir(exist_ok=True)
-        # RM-2229: .csv-rune-side is rebuilt by every live render, so no
-        # element handle may be held across the shot.
-        element_screenshot(page, ".csv-rune-side",
-                           SCREENSHOTS / "champ-select_rune-side.png")
+        _capture_rune_side_when_quiet(
+            page, SCREENSHOTS / "champ-select_rune-side.png")
     finally:
         page.close()
         ctx.close()
     assert not errors, f"JS errors [rune-side]: {errors[:3]}"
+
+
+def test_rune_side_capture_waits_out_a_render_burst(
+        mock_server, pw_browser, tmp_path):
+    """S144-U-960: the capture survives renders that keep replacing the node.
+
+    A 1.2 s burst re-seeds (a synchronous full re-render) every 4 ms, the
+    worst case of the async fetch renders that detached the node mid-capture.
+    The capture must finish, start only after the burst ended, and record the
+    seeded state. A bare Locator.screenshot in this burst is the red check.
+    """
+    ctx, page, errors = _open_champ_select(pw_browser, mock_server, "sr")
+    try:
+        page.wait_for_function(
+            "(() => { const s = document.querySelector('.csv-rune-side');"
+            " return !!(s && s.dataset.buildId); })()",
+            timeout=10_000,
+        )
+        page.evaluate(_RUNE_SIDE_WATCH)
+        page.evaluate(
+            "() => {"
+            " const side = document.querySelector('.csv-rune-side');"
+            " const builds = document.querySelector('.csv-builds');"
+            " const champ = side.dataset.champion;"
+            " const mode = builds ? (builds.dataset.mode || 'sr') : 'sr';"
+            f" const model = {_RUNE_SIDE_MODEL};"
+            " window.__csvSeedRunePages(champ, mode, model);"
+            " window.__burstEnd = 0; window.__burstRenders = 0;"
+            " const t0 = performance.now();"
+            " const id = setInterval(() => {"
+            "   window.__csvSeedRunePages(champ, mode, model);"
+            "   window.__burstRenders += 1;"
+            "   if (performance.now() - t0 > 1200) {"
+            "     clearInterval(id); window.__burstEnd = performance.now(); }"
+            " }, 4);"
+            "}")
+        out = tmp_path / "rune-side-burst.png"
+        _capture_rune_side_when_quiet(page, out)
+        done = page.evaluate(
+            "({end: window.__burstEnd, renders: window.__burstRenders,"
+            " last: window.__csvRuneSideLast})")
+        seeded = page.evaluate(f"({_RUNE_SIDE_SEEDED})")
+    finally:
+        page.close()
+        ctx.close()
+    assert done["renders"] >= 20, f"the burst barely re-rendered: {done}"
+    # The burst replaces the node every 4 ms, so a 500 ms quiet window can
+    # only open once the interval is cleared: end > 0 is that proof.
+    assert done["end"] > 0, f"the capture ran before the burst ended: {done}"
+    assert done["last"] >= done["end"] - 50, (
+        f"the watch missed the burst's replacements: {done}")
+    assert seeded, "the captured panel is not the seeded state"
+    assert out.stat().st_size > 0, "no capture written"
+    assert not errors, f"JS errors [rune-side burst]: {errors[:3]}"
 
 
 def test_champ_select_rune_side_shot_survives_a_live_rerender(

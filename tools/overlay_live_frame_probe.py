@@ -23,6 +23,7 @@ import json
 import ssl
 import time
 import urllib.request
+from pathlib import Path
 
 import websocket
 
@@ -81,8 +82,8 @@ def _api_state():
         return json.load(fh)
 
 
-# Stage + trinket mirrors of web/js/lib/next_buy_model.js (NB_STAGE:39-44,
-# NB_TRINKETS:55-58, NB_TRINKET_FROM:50). Recorded per sample so the TRINKET
+# Stage + trinket mirrors of web/js/lib/next_buy_model.js (NB_STAGE,
+# NB_COMPLETED_GOLD_MIN, NB_TRINKET_FROM). Recorded per sample so the TRINKET
 # acceptance line is adjudicable from the capture alone: without owned_items
 # and the stage they imply, a "-" row is indistinguishable from a gate miss
 # and a correctly-gated quiet row (the 2026-07-23 session lost criterion 2 to
@@ -92,8 +93,8 @@ _LATE_CLOCK_S = 1320
 _MID_OWNED = 2
 _LATE_OWNED = 4
 _STAGE_ORDER = {"early": 0, "mid": 1, "late": 2}
-_TRINKETS = {"farsight alteration", "stealth ward", "oracle lens",
-             "scrying orb", "warding totem"}
+_COMPLETED_GOLD_MIN = 2000
+_COSTS_PATH = Path(__file__).resolve().parents[1] / "web" / "data" / "items_costs.json"
 _TRINKET_FROM = {"stealth ward", "warding totem"}
 
 
@@ -105,6 +106,17 @@ def _stage_for(clock_s, owned_count):
     by_owned = ("early" if owned_count < _MID_OWNED
                 else "mid" if owned_count < _LATE_OWNED else "late")
     return by_clock if _STAGE_ORDER[by_clock] >= _STAGE_ORDER[by_owned] else by_owned
+
+
+def _completed_ids(owned_ids: list | None, costs: dict) -> list:
+    """Mirror completedCount (next_buy_model.js): the owned ids of finished items."""
+    out = []
+    for iid in owned_ids or []:
+        cost = costs.get(str(iid))
+        if (isinstance(cost, (int, float)) and not isinstance(cost, bool)
+                and cost >= _COMPLETED_GOLD_MIN):
+            out.append(iid)
+    return out
 
 
 def sample(ws, msg_id):
@@ -120,7 +132,9 @@ def sample(ws, msg_id):
     # always read null - that is the widget-vs-probe null the 2026-07-23
     # WAKEUP flagged as unconfirmed.
     owned = [x for x in (lc.get("owned_items") or []) if x]
-    completed = [x for x in owned if str(x).strip().lower() not in _TRINKETS]
+    completed = _completed_ids(
+        lc.get("owned_item_ids"),
+        json.loads(_COSTS_PATH.read_text(encoding="utf-8"))["byId"])
     clock = lc.get("game_time_s")
     stage = _stage_for(clock, len(completed))
     sr_items = lc.get("sr_items") or []

@@ -30,6 +30,7 @@ from core import log_rotation                                    # noqa: E402
 from core import polled_json                                     # noqa: E402
 from core import riot_api                                        # noqa: E402
 from core import replay_roster as rr                             # noqa: E402
+from core.jsonl_append import open_log_sink                      # noqa: E402
 from core.riot_retry import fetch_unthrottled                    # noqa: E402
 from core.rofl_archive import (download_replays, extract_archive,  # noqa: E402
                                record_pull_observation)
@@ -220,7 +221,7 @@ def _open_log_sink(sink: Path):
     except OSError:
         oversize = False
     err = log_rotation.try_rotate(sink, _LOG_SINK_BACKUPS) if oversize else None
-    stream = sink.open("a", encoding="utf-8", newline="\n", buffering=1)
+    stream = open_log_sink(sink)
     if err is not None:
         stream.write(log_rotation.refusal_note(sink, err))
     return stream
@@ -262,7 +263,12 @@ def main(argv=None) -> int:
     else:
         logging.basicConfig(level=level, format="%(levelname)s %(message)s")
 
-    entries = rr.load_roster(args.roster)
+    roster = Path(args.roster) if args.roster else rr.default_roster_path()
+    try:
+        entries = rr.load_roster(roster)
+    except (OSError, ValueError) as exc:
+        print(f"cannot read the roster {roster}: {exc}")
+        return 1
     if args.role:
         wanted = {r.upper() for r in args.role}
         entries = [e for e in entries if e.role in wanted]
@@ -288,8 +294,10 @@ def main(argv=None) -> int:
 
 def _blocked_acknowledged(fingerprint: str) -> bool:
     try:
-        blob = json.loads(_ACK_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        # utf-8-sig: the operator edits this file by hand, and PowerShell 5.1
+        # saves it with a BOM.
+        blob = json.loads(_ACK_PATH.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return False
     acks = blob.get("replays_forbidden_ack") if isinstance(blob, dict) else None
     return isinstance(acks, dict) and fingerprint in acks

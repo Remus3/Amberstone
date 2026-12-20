@@ -56,6 +56,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core.event_callouts import wave_callout  # noqa: E402
+from tools.hand_saved_text import read_hand_saved
 
 # Cadence brackets of the cannon rule, by the spawning wave's own time. The
 # bounds restate core/event_callouts.py _CANNON_BRK_EVERY2_S / _EVERY1_S and are
@@ -126,7 +127,10 @@ def predicted_cannons(anchor_s: float, until_s: float = DEFAULT_UNTIL_S) -> list
 def _finite(v: Any) -> Optional[float]:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    f = float(v)
+    try:
+        f = float(v)
+    except OverflowError:  # an int past float range
+        return None
     return f if math.isfinite(f) else None
 
 
@@ -239,13 +243,13 @@ def grade_shadow(implied: list[float], observed: list[float],
 
 def _read_jsonl(path: Path) -> list[dict]:
     rows: list[dict] = []
-    with path.open("r", encoding="utf-8", errors="replace") as fh:
+    with path.open("r", encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             if '"wave"' not in line:
                 continue  # cheap prefilter: the log is large and wave rows are rare
             try:
                 rows.append(json.loads(line))
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
     return rows
 
@@ -285,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "state":
-            res = grade_state(json.loads(args.file.read_text(encoding="utf-8")))
+            res = grade_state(json.loads(read_hand_saved(args.file)))
             good = res["verdict"] == "ANCHOR_OK"
         else:
             if not (math.isfinite(args.tolerance_s) and 0 < args.tolerance_s <= 30):
@@ -295,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
             res = grade_shadow(implied_spawns(_read_jsonl(args.file), since),
                                observed, args.tolerance_s)
             good = res["verdict"] == "MATCH"
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"unreadable input: {type(exc).__name__}", file=sys.stderr)
         return 2
     if args.json:

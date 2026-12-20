@@ -39,7 +39,9 @@ RC_BUILD_TAG = ""
 # semver rule that a numeric prerelease identifier has no leading zero.
 _NUM = r"(?:0|[1-9][0-9]*)"
 _PRE_ID = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
-SEMVER_RE = re.compile(rf"^{_NUM}\.{_NUM}\.{_NUM}(?:-{_PRE_ID}(?:\.{_PRE_ID})*)?$")
+# Anchored with \Z, never `$`: `$` also matches before a trailing newline,
+# so "1.0.0\n" passed the stamp gate (S144-T-2774).
+SEMVER_RE = re.compile(rf"^{_NUM}\.{_NUM}\.{_NUM}(?:-{_PRE_ID}(?:\.{_PRE_ID})*)?\Z")
 
 
 def version_string() -> str:
@@ -48,21 +50,54 @@ def version_string() -> str:
     return f"{RC_VERSION}+{RC_BUILD_TAG}" if RC_BUILD_TAG else RC_VERSION
 
 
+def _binds_rc_version(target: ast.expr) -> bool:
+    """True when an assignment target (or a tuple / list / starred part of
+    one) binds the name RC_VERSION."""
+    if isinstance(target, ast.Name):
+        return target.id == "RC_VERSION"
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return any(_binds_rc_version(t) for t in target.elts)
+    if isinstance(target, ast.Starred):
+        return _binds_rc_version(target.value)
+    return False
+
+
+def _literal_str(value: ast.expr | None) -> str | None:
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return value.value
+    return None
+
+
 def read_rc_version(root: Path) -> str | None:
     """Return the RC_VERSION string literal in `<root>/core/version.py`.
 
     Read with ast, never imported, so a build or stamp of another tree reads
     THAT tree's version. None when the file or a string literal is absent.
+
+    The file is parsed as BYTES, the way an import reads it, so a UTF-8 BOM
+    or a coding cookie is honoured (S144-T-2775). The value is the LAST
+    top-level binding, the one an import leaves bound; a plain or annotated
+    assignment of a string literal reads as that string, and any other
+    binding of the name (a call, a number, an augmented or unpacking
+    assignment) reads as None rather than as an earlier literal (S144-T-2776).
     """
     path = Path(root) / "core" / "version.py"
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, SyntaxError, ValueError):
+        tree = ast.parse(path.read_bytes(), filename=str(path))
+    except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
         return None
+    found: str | None = None
     for node in tree.body:
-        if (isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == "RC_VERSION" for t in node.targets)
-                and isinstance(node.value, ast.Constant)
-                and isinstance(node.value.value, str)):
-            return node.value.value
-    return None
+        if isinstance(node, ast.Assign):
+            if not any(_binds_rc_version(t) for t in node.targets):
+                continue
+            simple = all(isinstance(t, ast.Name) or not _binds_rc_version(t)
+                         for t in node.targets)
+            found = _literal_str(node.value) if simple else None
+        elif isinstance(node, ast.AnnAssign):
+            if node.value is not None and _binds_rc_version(node.target):
+                found = _literal_str(node.value)
+        elif isinstance(node, ast.AugAssign):
+            if _binds_rc_version(node.target):
+                found = None
+    return found

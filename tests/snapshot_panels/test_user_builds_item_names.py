@@ -231,7 +231,9 @@ _LATE = """async (index) => {
 def test_rows_drawn_before_the_index_are_redrawn_in_place(
         mock_server, pw_browser):
     index = _index()
-    empty = dict(index, byId={}, byName={})
+    # An index that names none of the items below. An empty one is a failed
+    # load that items_index.js asks for again, so it never reads as ready.
+    empty = dict(index, byId={"1": "Zz Other"}, byName={"zzother": "1"})
     builds = [
         {"id": "ub_l1", "label": "late", "items": [
             "Kraken Slayer", 3006, "zzqx no such thing"]},

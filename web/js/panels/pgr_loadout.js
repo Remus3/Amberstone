@@ -98,20 +98,34 @@ function _textOf(v) {
   return typeof v === 'string' ? v.trim() : '';
 }
 
+// S144-T-2973: a rune, style or augment id as a positive integer (a number or
+// a digit string), else 0. The LCU sends 0 for a slot that was not filled; a
+// 0 in sub_style or the keystone used to draw a "name unavailable" box, and
+// text such as "constructor" resolved through Object.prototype.
+function _idOf(v) {
+  const n = typeof v === 'string' && /^[0-9]+$/.test(v.trim()) ? Number(v) : v;
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
+function _listOf(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+// S144-T-2974: a junk tree, slot or rune costs only itself. A slots / runes
+// value that is not a list used to throw, which failed the whole dictionary.
 function _indexRunes(trees) {
   const by = {};
-  (Array.isArray(trees) ? trees : []).forEach((tree) => {
-    if (tree && tree.id != null) {
-      by['style:' + tree.id] = { name: tree.name || '', icon: tree.icon || '' };
+  const add = (prefix, row) => {
+    if (row && row.id != null) {
+      by[prefix + row.id] = { name: _textOf(row.name), icon: _textOf(row.icon) };
     }
-    (tree && tree.slots ? tree.slots : []).forEach((slot) => {
-      (slot && slot.runes ? slot.runes : []).forEach((rune) => {
-        if (rune && rune.id != null) {
-          by[String(rune.id)] = { name: rune.name || '', icon: rune.icon || '' };
-        }
-      });
-    });
-  });
+  };
+  for (const tree of _listOf(trees)) {
+    add('style:', tree);
+    for (const slot of _listOf(tree && tree.slots)) {
+      for (const rune of _listOf(slot && slot.runes)) add('', rune);
+    }
+  }
   return by;
 }
 
@@ -218,15 +232,18 @@ function _runeIconTag(perkId, runeById, opts) {
   );
 }
 
+// S144-T-2975: a picked augment always gets its tile. One whose dictionary row
+// is missing or has no icon used to be dropped, so the rest read as the whole
+// loadout.
 function _augTag(augId, augById) {
-  const info = augById[String(augId)];
-  if (!info || !info.icon_url) return '';
-  const name = info.name || `augment ${augId}`;
-  const rar = String(info.rarity || '').replace(/^k/, '').toLowerCase();
+  const info = augById[String(augId)] || {};
+  const name = _textOf(info.name) || 'Augment - name unavailable';
+  const icon = _textOf(info.icon_url);
+  const rar = _textOf(info.rarity).replace(/^k/, '').toLowerCase();
   return (
     `<div class="pld-aug" data-rarity="${_escHtml(rar)}" title="${_escHtml(name)}">` +
-    `<img class="pld-aug-icon" src="${_escHtml(info.icon_url)}" alt=""` +
-    ` loading="lazy" onerror="this.style.display='none'">` +
+    (icon ? `<img class="pld-aug-icon" src="${_escHtml(icon)}" alt=""` +
+      ` loading="lazy" onerror="this.style.display='none'">` : '') +
     `<span class="pld-aug-name">${_escHtml(name)}</span></div>`
   );
 }
@@ -244,17 +261,17 @@ function _spellTag(spellId) {
 // --- row builders ---------------------------------------------------
 function _runeRowHtml(runes, runeById) {
   const r = runes || {};
-  const primary = Array.isArray(r.primary) ? r.primary : [];
-  const secondary = Array.isArray(r.secondary) ? r.secondary : [];
-  const keystone = r.keystone != null ? r.keystone : primary[0];
-  if (keystone == null && !primary.length) return '';
-  const primMinors = primary.slice(1).filter((x) => x);
-  const secRunes = secondary.filter((x) => x);
-  const keyTag = keystone != null ? _runeIconTag(keystone, runeById, { key: true }) : '';
-  const primTags = primMinors.map((id) => _runeIconTag(id, runeById, {})).join('');
-  const styleTag = r.sub_style != null
-    ? _runeIconTag('style:' + r.sub_style, runeById, { style: true }) : '';
-  const secTags = secRunes.map((id) => _runeIconTag(id, runeById, {})).join('');
+  const primary = _listOf(r.primary).map(_idOf);
+  const keystone = _idOf(r.keystone) || primary[0];
+  const subStyle = _idOf(r.sub_style);
+  const tagsOf = (ids) => ids.filter((id) => id)
+    .map((id) => _runeIconTag(id, runeById, {})).join('');
+  const keyTag = keystone ? _runeIconTag(keystone, runeById, { key: true }) : '';
+  const primTags = tagsOf(primary.slice(1));
+  if (!keyTag && !primTags) return '';
+  const styleTag = subStyle
+    ? _runeIconTag('style:' + subStyle, runeById, { style: true }) : '';
+  const secTags = tagsOf(_listOf(r.secondary).map(_idOf));
   return (
     `<div class="pld-row pld-row-runes">` +
     `<span class="pld-label">Runes</span>` +
@@ -266,8 +283,10 @@ function _runeRowHtml(runes, runeById) {
 }
 
 function _augRowHtml(augArr, augById) {
-  const ids = (Array.isArray(augArr) ? augArr : []).filter((x) => Number(x) > 0);
-  const tags = ids.map((id) => _augTag(id, augById)).filter((s) => s).join('');
+  // No dictionary (failed, or empty on this patch): nothing to show by name.
+  if (!Object.keys(augById).length) return '';
+  const tags = _listOf(augArr).map(_idOf).filter((id) => id)
+    .map((id) => _augTag(id, augById)).join('');
   if (!tags) return '';
   return (
     `<div class="pld-row pld-row-augs">` +
@@ -279,6 +298,10 @@ function _augRowHtml(augArr, augById) {
 function _spellRowHtml(sp1, sp2) {
   const tags = [_spellTag(sp1), _spellTag(sp2)].filter((s) => s).join('');
   if (!tags) return '';
+  return _spellShellHtml(tags);
+}
+
+function _spellShellHtml(tags) {
   return (
     `<div class="pld-row pld-row-spells">` +
     `<span class="pld-label">Spells</span>` +
@@ -289,8 +312,7 @@ function _spellRowHtml(sp1, sp2) {
 /** True when this match's loadout headlines augments (Arena) over runes. */
 function _isAugmentMode(match) {
   const en = (match && match.enriched) || {};
-  const augs = en.arena_augments;
-  if (Array.isArray(augs) && augs.some((x) => Number(x) > 0)) return true;
+  if (_listOf(en.arena_augments).some((x) => _idOf(x))) return true;
   return /CHERRY|ARENA/i.test(_textOf(match && match.mode));
 }
 
@@ -304,15 +326,32 @@ function _cardHtml(match, dicts) {
   const spellRow = _spellRowHtml(en.spell1_id, en.spell2_id);
   if (!loadoutRow && !spellRow) return '';
   const sub = augMode ? 'augments + spells (descriptive)' : 'runes + spells (descriptive)';
+  return _shellHtml(champ, sub, loadoutRow + spellRow);
+}
+
+function _shellHtml(champ, sub, rows) {
   return (
     `<div class="pld-card">` +
     `<div class="pld-head">` +
     `<span class="pld-title">LOADOUT</span>` +
     `<span class="pld-sub">${champ ? _escHtml(champ) + ' . ' : ''}${sub}</span>` +
     `</div>` +
-    loadoutRow + spellRow +
+    rows +
     `</div>`
   );
+}
+
+/** S144-U-1100: the card before its first answer, a full one that is hidden
+ *  but for its title and "loading..." and only keeps the room. */
+export function waitPgrLoadout() {
+  const mount = document.getElementById(MOUNT_ID);
+  if (!mount) return;
+  const runes = { primary: [1, 1, 1, 1], secondary: [1, 1], sub_style: 1 };
+  mount.innerHTML = _shellHtml('Champ', 'runes + spells (descriptive)',
+    '<span class="pld-wait">loading...</span>' + _runeRowHtml(runes, {}) +
+    _spellShellHtml('<span class="pld-spell"></span>'.repeat(2)));
+  mount.setAttribute('aria-busy', 'true');
+  mount.hidden = false;
 }
 
 /** Render the descriptive loadout strip for the reviewed match. Idempotent.
@@ -322,6 +361,7 @@ export function renderPgrLoadout(data) {
   if (!mount) return;
   _VIEW.data = data;
   if (!data || !data.found || !data.match) {
+    mount.removeAttribute('aria-busy');
     mount.innerHTML = '';
     mount.hidden = true;
     return;
@@ -331,6 +371,7 @@ export function renderPgrLoadout(data) {
     // A newer render owns the card (an older match, or a hide, must not
     // be painted back when this render's dictionaries land late).
     if (_VIEW.data !== data) return;
+    mount.removeAttribute('aria-busy');
     try {
       const html = _cardHtml(match, dicts || {});
       mount.innerHTML = html;

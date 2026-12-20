@@ -70,6 +70,9 @@ _LIVENESS = "liveness probe: os.kill(pid, 0) sends no signal on Python 3.14 (pro
 _SITES = {
     ("tools/desktop_e2e/backend.py", "str:taskkill", "RealBackend.kill"):
         "the desktop E2E backend force-kills a pid IT launched (taskkill /F, CREATE_NO_WINDOW); tools venv, operator-gated harness (ADR-019)",
+    # s201 landing merge: re-measured on the merged tree (RealBackend.kill now also ends a pid it started through its own Popen handle)
+    ("tools/desktop_e2e/backend.py", "call:kill", "RealBackend.kill"):
+        "RealBackend.kill() terminates, through its own handle, a pid the backend itself launched after taskkill left it running; tools venv, operator-gated (ADR-019)",
     ("tools/desktop_e2e/harness.py", "call:kill", "Harness.finish"):
         "Harness.finish() kills the app process the harness launched; tools venv, operator-gated (ADR-019)",
     ("agents/_supervisor_common.py", "call:kill", "_pid_alive"): _LIVENESS,
@@ -156,7 +159,7 @@ _SITES = {
         "terminates the MCP server child this call started, in a finally",
     ("tools/perseus_sync.py", "call:terminate", "Vault.close"):
         "terminates the MCP server child this sync started, in close()",
-    ("tools/replay_chain_watch.py", "str:enable-scheduledtask", "main"):
+    ("tools/replay_chain_watch.py", "str:enable-scheduledtask", "_keep_task_enabled"):
         "re-enables the one existing RC replay-chain task if it was Disabled; only when no ingest is running",
     ("tools/run_packaged_smoke.py", "call:kill", "check_launcher_from_unpacked"):
         "kills the launcher Popen the smoke started; its job object then ends the services (PKG tool)",

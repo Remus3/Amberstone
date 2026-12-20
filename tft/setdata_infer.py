@@ -71,7 +71,14 @@ INFERRED_NAME = "tft_set{n}_inferred.json"
 MATCH_V1_DIR = ("data", "tft", "match_v1")
 POSTGAME_DB = ("data", "postgame_stats.db")
 HISTORY_DIR = ("data", "tft_matches")
-_OPEN_UPPER = 90
+# A trait has a handful of tiers (Riot's tier_total); an observation claiming
+# more than MAX_TIERS, or a tier past it, is a corrupt record and not evidence
+# (S144-T-2911: an absurd tier_total drove the O(tiers^2) solver for minutes).
+MAX_TIERS = 16
+# An unbounded breakpoint is tracked as this sentinel and reported as None; the
+# strictly-increasing pass lowers it by at most MAX_TIERS, so it can never decay
+# into a fabricated finite bound (S144-T-2912).
+_UNBOUNDED = 1 << 30
 _REGIONAL = {
     "NA1": "americas", "BR1": "americas", "LA1": "americas", "LA2": "americas",
     "EUW1": "europe", "EUN1": "europe", "TR1": "europe", "RU": "europe", "ME1": "europe",
@@ -90,11 +97,15 @@ class Infeasible(Exception):
 # -- boards --------------------------------------------------------------------------
 
 def _int(value: object) -> int:
+    # A count field as an int; anything else (bool, None, a container, a
+    # non-finite float that json.loads reads from Infinity / NaN) is 0. int()
+    # of an infinite float raises OverflowError, which no caller expects
+    # (S144-T-2910).
     if isinstance(value, bool):
         return 0
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -143,7 +154,9 @@ def _decode(body: object) -> object:
     for fn in (gzip.decompress, zlib.decompress, lambda b: b):
         try:
             return json.loads(fn(raw))
-        except (OSError, ValueError, zlib.error, EOFError):
+        except (OSError, ValueError, zlib.error, EOFError, RecursionError):
+            # RecursionError: a deeply nested body blows the decoder's stack;
+            # that document is unreadable, not fatal to every board (S144-T-2914)
             continue
     return None
 
@@ -159,7 +172,10 @@ def _boards_raw_documents(root: Path, n: int) -> dict:
     if not db.is_file():
         return {}
     out: dict = {}
-    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    # as_uri() percent-encodes the path: a raw '#' or '?' in the root would end
+    # the URI early, dropping mode=ro and opening (creating) another file
+    # read-write (S144-T-2913).
+    con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
     try:
         rows = con.execute(
             "SELECT match_id, body FROM raw_documents WHERE kind = 'match' ORDER BY match_id",
@@ -388,10 +404,12 @@ class _System:
 
 
 def _intervals(rows: list) -> list:
+    # rows are in-range (breakpoint_intervals filters on MAX_TIERS), so tot is
+    # bounded and the fixpoint below is cheap.
     totals = {tot for _, _, tot in rows if tot}
     tot = max(totals) if totals else max(k for _, k, _ in rows)
     lb = [1] * (tot + 1)
-    ub = [_OPEN_UPPER + 9] * (tot + 1)
+    ub = [_UNBOUNDED] * (tot + 1)
     for n, k, _ in rows:
         for i in range(1, tot + 1):
             if i <= k:
@@ -403,15 +421,24 @@ def _intervals(rows: list) -> list:
             lb[i] = max(lb[i], lb[i - 1] + 1)
         for i in range(tot - 1, 0, -1):
             ub[i] = min(ub[i], ub[i + 1] - 1)
-    return [[lb[i], ub[i] if ub[i] < _OPEN_UPPER else None] for i in range(1, tot + 1)]
+    open_floor = _UNBOUNDED - MAX_TIERS - 1
+    return [[lb[i], ub[i] if ub[i] < open_floor else None] for i in range(1, tot + 1)]
+
+
+def _in_range(row: tuple) -> bool:
+    n, tier, total = row
+    return 0 <= n <= _UNBOUNDED // 2 and 0 <= tier <= MAX_TIERS and 0 <= total <= MAX_TIERS
 
 
 def breakpoint_intervals(boards: list) -> dict:
     """Return trait api -> {intervals, determined, observations} from (n, tier, total)."""
+    # An observation with a negative value, or a tier / tier_total past
+    # MAX_TIERS, is dropped (not counted); a trait left with none is absent.
     obs: dict = defaultdict(list)
     for b in boards:
         for t, row in b["traits"].items():
-            obs[t].append(tuple(row))
+            if _in_range(tuple(row)):
+                obs[t].append(tuple(row))
     out = {}
     for t in sorted(obs):
         ivs = _intervals(obs[t])
@@ -624,7 +651,11 @@ def reduce_match_v1(doc: object) -> dict | None:
         units = [{"character_id": _str(u.get("character_id")),
                   "itemNames": [i for i in u.get("itemNames") or [] if isinstance(i, str)]}
                  for u in p.get("units") or [] if isinstance(u, dict) and _str(u.get("character_id"))]
-        traits = [{k: t.get(k) for k in ("name", "num_units", "tier_current", "tier_total", "style")}
+        # counts coerced to ints: a non-finite or non-scalar value would make
+        # _write_json raise mid-pull and lose every later match (S144-T-2915)
+        traits = [{"name": _str(t.get("name")),
+                   **{k: _int(t.get(k)) for k in ("num_units", "tier_current", "tier_total",
+                                                  "style")}}
                   for t in p.get("traits") or [] if isinstance(t, dict) and _str(t.get("name"))]
         parts.append({"placement": _int(p.get("placement")), "units": units, "traits": traits})
     return {"match_id": mid, "tft_set_number": _int(info.get("tft_set_number")),

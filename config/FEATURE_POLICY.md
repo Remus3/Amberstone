@@ -17,9 +17,9 @@ It controls which features are active per game mode.
 `feature_policy.py` uses a `_PolicyCache` object that performs a lazy pull
 hot-reload on each gate call:
 
-- **mtime check**: every call to `is_allowed()` or `get_policy_state()` performs
-  a cheap `os.stat()` call to compare the current file mtime to the cached mtime.
-  If unchanged, no I/O occurs.
+- **mtime and size check**: every call to `is_allowed()` or `get_policy_state()`
+  performs a cheap `os.stat()` call to compare the file's mtime and size to the
+  cached pair. If unchanged, the file is not read.
 
 - **Valid reload**: if the file has changed and parses successfully with valid
   decision values, the new policy replaces the active effective policy. The
@@ -32,21 +32,28 @@ hot-reload on each gate call:
   A warning is recorded on the policy state. (It is not displayed: see the
   OPS Visibility section - the renderer this doc used to name is gone.)
 
-- **File disappears after valid load**: if `feature_flags.json` is deleted or
-  temporarily unavailable after a valid load, the last-known-good policy remains
-  active. The policy source status changes to `"last_known_good"`.
+- **File that cannot be opened**: while another process holds the file, at
+  startup or later, the current policy stays active (the safe defaults if nothing
+  was loaded yet), the status is `"invalid_reload_retained"` with an "unreadable"
+  warning, and every call tries again until the file can be read.
+
+- **File disappears after valid load**: if `feature_flags.json` is deleted after
+  a valid load, the last-known-good policy remains active. The policy source
+  status changes to `"last_known_good"`. A file that comes back is read again.
+
+- **Encoding**: UTF-8, with or without a BOM.
 
 - **Startup with no file**: every decision takes its safe default: `"allow"`,
   except `vod_record`, which defaults to `"disabled"` (see Default Behavior).
   Policy source status is `"missing"`.
-- **Startup with an unreadable file**: bad JSON or an invalid decision at the
+- **Startup with an invalid file**: bad JSON or an invalid decision at the
   first load gives the same safe defaults, status `"invalid_reload_retained"`
   and an "Initial load failed" warning (there is no last-known-good yet).
 
 **Propagation time**: changes take effect within one gate call:
   - During gameplay: within ~1.5s (worker poll interval).
   - In idle/client mode: within ~5s (MetricsCache refresh interval calls
-    `get_policy_state()` which also triggers the mtime check).
+    `get_policy_state()` which also triggers the file check).
 
 ---
 
@@ -58,7 +65,7 @@ hot-reload on each gate call:
 | `loaded` | File parsed and validated successfully |
 | `missing` | File was absent at startup; safe defaults apply |
 | `last_known_good` | File disappeared after a valid load; prior policy retained |
-| `invalid_reload_retained` | File invalid at startup (safe defaults) or changed to something invalid (prior policy retained) |
+| `invalid_reload_retained` | File invalid at startup (safe defaults) or changed to something invalid (prior policy retained), or the file exists but cannot be opened yet |
 | `error` | `get_policy_state()` failed internally; no decisions are reported |
 
 These values are computed into `MetricsSummary.policy_source_status` by

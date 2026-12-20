@@ -14,7 +14,9 @@
 // but a parenthetical group that fits in a row is never split: the row
 // breaks before the group. A group longer than a row starts a fresh row
 // and wraps at six words. An unclosed "(" is a plain word. Text with no
-// parenthetical wraps exactly as before.
+// parenthetical wraps exactly as before. The optional row length must be
+// a number of at least 1 (a fraction rounds down); any other value falls
+// back to six (S144-T-2762).
 //
 // Pinned by web/js/lib/tooltip_wrap.test.mjs and
 // tests/snapshot_panels/test_tooltip_wrap_keeps_groups_s144u833.py.
@@ -50,7 +52,20 @@ function _units(words) {
   return units;
 }
 
+// S144-T-2762: the row length is a whole number of words, at least one.
+// A fraction rounds down; anything else (0, a negative, NaN, a string,
+// null) falls back to TOOLTIP_WORDS_PER_LINE, because both break checks
+// below compare against it and a non-integer or string limit let a group
+// run past the row while plain words still broke. Infinity is a usable
+// limit: one row per source line.
+function _rowLimit(perLine) {
+  if (typeof perLine !== "number") return TOOLTIP_WORDS_PER_LINE;
+  const n = Math.floor(perLine);
+  return n >= 1 ? n : TOOLTIP_WORDS_PER_LINE;
+}
+
 export function wrapTooltipText(text, perLine = TOOLTIP_WORDS_PER_LINE) {
+  perLine = _rowLimit(perLine);
   const out = [];
   for (const line of String(text).split("\n")) {
     const words = line.split(/\s+/).filter(Boolean);

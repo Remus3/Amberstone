@@ -23,6 +23,7 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 87 findings in 28 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-P-1390: scripts/data_pipeline.py took the future import and left the census (87 -> 85 findings, 27 files).
 """
 from __future__ import annotations
 
@@ -62,17 +63,20 @@ _CENSUS = {
     "dashboard/builders.py": 2,
     "dashboard/builders_home.py": 11,
     "dashboard/builders_last_match.py": 4,
+    "dashboard/builders_lcu_enrich.py": 2,
     "dashboard/routes_coach.py": 1,
     "dashboard/routes_history.py": 2,
     "dashboard/routes_last_match.py": 2,
-    "dashboard/routes_loadout.py": 4,
+    "dashboard/routes_loadout.py": 5,
     "dashboard/routes_lobby_aux.py": 6,
     "dashboard/routes_sr_user_builds.py": 1,
     "dashboard/routes_state.py": 4,
-    "scripts/data_pipeline.py": 2,
+    "game_reader/snapshot_normalizer.py": 6,
+    "lcu/lcu_postgame_collector.py": 2,
     "scripts/fetch_external_tft_meta.py": 1,
     "scripts/rewind_scraper.py": 2,
     "tft/tft_coach_engine.py": 3,
+    "tft/tft_state_reader.py": 1,
     "tools/lcu_agent.py": 10,
     "tools/match_monitor.py": 3,
     "tools/screen_agent.py": 9,
@@ -158,8 +162,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 87
-    assert len(_CENSUS) == 28
+    assert sum(_CENSUS.values()) == 97
+    assert len(_CENSUS) == 31
 
 
 def test_every_site_is_a_union_in_an_annotation_and_split_holds():
@@ -167,8 +171,9 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
     findings = _prod_findings()
     positions = sorted(set(findings))
     chained = sorted(p for p in positions if findings.count(p) > 1)
-    assert (len(findings), len(positions)) == (87, 85)
-    assert chained == [("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 32, 52)]
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert (len(findings), len(positions)) == (97, 94)
+    assert chained == [("dashboard/builders_lcu_enrich.py", 112, 38), ("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 32, 52)]
 
     trees: dict[str, ast.Module] = {}
     split: Counter[str] = Counter()
@@ -176,13 +181,13 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
         if rel not in trees:
             trees[rel] = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         split[_context_of(trees[rel], row, col)] += 1
-    assert dict(split) == {"func": 75, "assign": 10}, split
+    assert dict(split) == {"func": 84, "assign": 10}, split
 
     with_future = sorted(
         rel for rel, tree in trees.items()
         if any(isinstance(s, ast.ImportFrom) and s.module == "__future__" for s in tree.body))
     assert with_future == [], f"a census file carries a __future__ import, so ruff would not flag it: {with_future}"
-    assert len(trees) == 28
+    assert len(trees) == 31
 
 
 def test_probe_is_live():

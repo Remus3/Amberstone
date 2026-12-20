@@ -189,7 +189,7 @@ class _StubStore:
     def __init__(self, doc, accept):
         self.doc, self.accept, self.calls = doc, accept, []
 
-    def get_match(self, match_id):
+    def get_match(self, match_id, *, strict=False):
         return self.doc
 
     def put_accuracy(self, match_id, rows):

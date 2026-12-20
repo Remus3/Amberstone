@@ -63,7 +63,17 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Optional
+
+# tools/ is not a package: a bare CLI run has only tools/ on sys.path.
+try:
+    from tools import shadow_jsonl
+except ImportError:  # pragma: no cover - the bare CLI path
+    import shadow_jsonl
+
+# build_report streams; load_jsonl is for a caller that wants whole rows.
+iter_jsonl = shadow_jsonl.iter_jsonl
+load_jsonl = shadow_jsonl.load_jsonl
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DATA = _ROOT / "data"
@@ -75,57 +85,6 @@ DEFAULT_PATH = _DATA / "det_coach_shadow.jsonl"
 _MIN_DOMAIN_ALIGN = 0.50
 _MIN_WITHIN_TRADE = 0.70
 _MIN_TRADE_SAMPLE = 50
-
-
-_BOM = b"\xef\xbb\xbf"
-
-
-def iter_jsonl(path: Path) -> Iterator[dict]:
-    """Yield each dict row of a jsonl file, streaming (fail-soft).
-
-    Read as bytes, one line at a time; each line is decoded on its own, so a
-    non-UTF-8 line, a malformed or torn line, a line too deeply nested for the
-    JSON parser (RecursionError, not a ValueError) and a non-dict row are each
-    skipped alone. A missing / unreadable file, or a read error part-way, ends
-    the stream - never raised. A UTF-8 BOM on the first line is dropped."""
-    try:
-        fh = Path(path).open("rb")  # noqa: SIM115 - closed in the finally below
-    except (OSError, ValueError):  # ValueError: an embedded NUL in the path
-        return
-    try:
-        first = True
-        while True:
-            try:
-                raw = fh.readline()
-            except OSError:
-                return
-            if not raw:
-                return
-            if first:
-                first = False
-                raw = raw.removeprefix(_BOM)
-            try:
-                line = raw.decode("utf-8").strip()
-            except UnicodeDecodeError:
-                continue
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except (ValueError, RecursionError):
-                continue
-            if isinstance(rec, dict):
-                yield rec
-    finally:
-        fh.close()
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    """Read a jsonl file into a list of FULL dict rows (fail-soft to []).
-
-    The same line rules as ``iter_jsonl``. build_report does not use this (it
-    streams and slims); it stays for callers that want whole rows."""
-    return list(iter_jsonl(path))
 
 
 # The only row fields the report reads, and the only choice fields.

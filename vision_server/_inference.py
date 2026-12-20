@@ -42,8 +42,8 @@ Never output trait names as unit names. Spectating -> board_units=["SPECTATING"]
 # AUDIT 2026-08-30 (lane 8 cycle 20): the model id is caller-controlled on
 # both /vision and /coach. A membership allowlist was REJECTED as the guard -
 # `modes/shared_vision.py` legitimately sends SONNET_MODEL for escalation
-# and `tft/` sends its own, so pinning to VISION_MODEL/COACH_MODEL would break
-# the escalation path this server exists to serve. Validate SHAPE instead:
+# (`tft/` sent its own until S144-R-92), so pinning to VISION_MODEL/COACH_MODEL
+# would break the escalation path this server exists to serve. Validate SHAPE instead:
 # printable, bounded, no control characters, no path separators.
 # FENCE for a future migration: this pattern rejects Bedrock-style
 # (`anthropic.claude-...-v2:0`, colon) and OpenRouter-style
@@ -53,12 +53,14 @@ Never output trait names as unit names. Spectating -> board_units=["SPECTATING"]
 # `SONNET_MODEL` in `modes/shared_vision.py`, `TftCoachEngine.__init__` in
 # `tft/tft_coach_engine.py`), all of which match. If RC ever routes
 # through Bedrock or a proxy, widen this REGEX rather than deleting the gate.
-_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+# Matched with fullmatch: a trailing "$" also matches BEFORE a final newline,
+# so "claude-x\n" passed the no-control-characters rule above.
+_MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 # RM-314: per-request bound on both Anthropic calls below. Without it each
 # inherits the SDK default of 600s, and no client construction anywhere in the
-# repo sets one (`_get_client` in `_config.py` passes only api_key +
-# base_url), so the
+# repo sets one (`_get_client` in `_config.py` passes api_key, base_url and
+# max_retries), so the
 # per-call kwarg is the ONLY bound that exists.
 #
 # `handle_vision` and `handle_coach` are DIFFERENT call shapes - image plus a
@@ -74,6 +76,11 @@ _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 # its caller would still have accepted, low enough that orphaned work is
 # bounded. It is also the value the repo already uses for its shortest model
 # call (`Coach._handle_anvil` in `coaches/arena_coach.py`).
+#
+# The kwarg bounds one ATTEMPT. `_get_client` builds the client with
+# max_retries=0, so it bounds the whole call too: at the SDK default of 2 a
+# hung call held its worker for three timeouts plus backoff, each a new
+# request nobody was waiting for.
 #
 # Deliberately TIGHTER than the two reader-side sites (modes/shared_vision.py
 # 20s, tft/tft_vision_reader.py 15s): those are direct SDK calls with no
@@ -117,30 +124,51 @@ def _resolve_model(d: dict, default: str) -> tuple[str | None, dict | None]:
     m = d.get("model")
     if m is None or m == "":
         m = default
-    if not isinstance(m, str) or not _MODEL_RE.match(m):
+    if not isinstance(m, str) or not _MODEL_RE.fullmatch(m):
         return None, {"error": "bad_model"}
     return m, None
 
 
 def _first_text(resp) -> str | None:
-    """First content block carrying str ``.text``, else None.
+    """First content block whose str ``.text`` is not blank, stripped, else None.
 
     AUDIT 2026-08-30 (lane 8 cycle 20): both handlers read
     ``resp.content[0].text``, which assumes a non-empty content list whose
     FIRST block is a text block. Measured: an empty list raises IndexError and
     a leading thinking block raises AttributeError - the thinking-block class
     CLAUDE.md names explicitly. Scan for the first text block instead.
+
+    A blank block is no answer: it hid a real one behind it, and /coach
+    served a whitespace-only reply as ok with an empty text.
     """
     for blk in (getattr(resp, "content", None) or []):
         t = getattr(blk, "text", None)
-        if isinstance(t, str):
-            return t
+        if isinstance(t, str) and t.strip():
+            return t.strip()
     return None
 
 
+# Runs after the call is billed, so it must not raise: a None count used to
+# raise TypeError, which dropped both the answer and its cost record.
+def _usage_tokens(resp: object) -> int:
+    """Input plus output tokens of a reply; an absent or junk count is 0."""
+    u = getattr(resp, "usage", None)
+    counts = (getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0))
+    return sum(n for n in counts if isinstance(n, int))
+
+
+# ValueError covers JSONDecodeError and the 4300-digit int limit, and deep
+# nesting raises RecursionError. NaN / Infinity are not JSON: the field reads
+# as null, the prompt's own spelling of "not visible".
+def _loads_reply(text: str) -> object:
+    """One JSON value from a model reply, or None when it is not JSON."""
+    try:
+        return json.loads(text, parse_constant=lambda _name: None)
+    except (ValueError, RecursionError):
+        return None
+
+
 def _parse_json(raw: str) -> dict | None:
-    # AUDIT (2026-04-22): bare `except: pass` replaced with specific
-    # JSONDecodeError catches so SystemExit/KeyboardInterrupt propagate.
     # AUDIT 2026-08-30 (lane 8 cycle 20): the annotation has always said
     # `dict | None`, but a model answering `[1,2,3]` / `123` / `"x"` / `true`
     # returned that value straight through, and handle_vision then counted it
@@ -159,19 +187,13 @@ def _parse_json(raw: str) -> dict | None:
     # cycle-20 verifier refuted it by measurement.
     for t in [raw, raw.strip("`").strip()]:
         t2 = t[4:].strip() if t.startswith("json") else t
-        try:
-            v = json.loads(t2)
-        except json.JSONDecodeError:
-            continue
+        v = _loads_reply(t2)
         if isinstance(v, dict):
             return v
     fb = raw.find("{")
     lb = raw.rfind("}")
     if fb != -1 and lb > fb:
-        try:
-            v = json.loads(raw[fb:lb + 1])
-        except json.JSONDecodeError:
-            return None
+        v = _loads_reply(raw[fb:lb + 1])
         if isinstance(v, dict):
             return v
     return None
@@ -183,6 +205,12 @@ def _parse_json(raw: str) -> dict | None:
 # default 89 MP decompression-bomb threshold was the only bound before.
 _VISION_MAX_W = 7680
 _VISION_MAX_H = 4320
+
+
+# Image formats the Messages API takes, by Pillow format name. Anything else
+# Pillow can read (BMP, TIFF) is re-encoded as JPEG before it is sent.
+_API_MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png",
+                    "GIF": "image/gif", "WEBP": "image/webp"}
 
 
 class FrameRefused(ValueError):
@@ -202,7 +230,8 @@ def _crop_to_primary(img_b64: str) -> tuple[str, str]:
     the original b64 + best-guess media type - the worst case is "we burned
     3.6 s instead of 1.8 s on this one call".
 
-    Disable via env: RC_VISION_NO_CROP=1.
+    Disable the crop via env: RC_VISION_NO_CROP=1. The dimension cap and the
+    media type still apply: the switch used to return before both.
     """
     # AUDIT 2026-08-30 (lane 8 cycle 20): every `startswith` below assumed a
     # str. On a wrong-typed `image_b64` the b64decode inside the try raised,
@@ -210,27 +239,28 @@ def _crop_to_primary(img_b64: str) -> tuple[str, str]:
     # non-string - so the recovery path was itself a crash. Guard once here.
     if not isinstance(img_b64, str):
         return img_b64, "image/png"
-    if os.environ.get("RC_VISION_NO_CROP") == "1":
-        mt = "image/jpeg" if img_b64.startswith("/9j/") else "image/png"
-        return img_b64, mt
     try:
         from PIL import Image
-        import io as _io
         raw = base64.b64decode(img_b64)
-        img = Image.open(_io.BytesIO(raw))
-        w, h = img.size
-        # RM-247: Image.open reads the HEADER only, so this refuses an
-        # oversized or bomb-class frame before a single pixel is decoded.
-        if not (0 < w <= _VISION_MAX_W and 0 < h <= _VISION_MAX_H):
-            raise FrameRefused(
-                f"frame {w}x{h} outside 1..{_VISION_MAX_W}x{_VISION_MAX_H}")
-        # Already small? Skip - this is a non-stitched frame from a
-        # single-monitor capture (or a future cropped agent).
-        if w <= 1920 and h <= 1080:
-            mt = "image/jpeg" if img_b64.startswith("/9j/") else "image/png"
-            return img_b64, mt
-        cropped = img.crop((0, 0, min(1920, w), min(1080, h)))
-        buf = _io.BytesIO()
+        with Image.open(BytesIO(raw)) as img:
+            w, h = img.size
+            # RM-247: Image.open reads the HEADER only, so this refuses an
+            # oversized or bomb-class frame before a single pixel is decoded.
+            if not (0 < w <= _VISION_MAX_W and 0 < h <= _VISION_MAX_H):
+                raise FrameRefused(
+                    f"frame {w}x{h} outside 1..{_VISION_MAX_W}x{_VISION_MAX_H}")
+            # Already small? Skip - this is a non-stitched frame from a
+            # single-monitor capture (or a future cropped agent).
+            whole = (os.environ.get("RC_VISION_NO_CROP") == "1"
+                     or (w <= 1920 and h <= 1080))
+            media_type = _API_MEDIA_TYPES.get(img.format or "")
+            if whole and media_type is not None:
+                return img_b64, media_type
+            box = (0, 0, w, h) if whole else (0, 0, min(1920, w), min(1080, h))
+            # JPEG has no alpha or palette: without the convert, save raised on
+            # an RGBA or P frame and the recovery below sent it uncropped.
+            cropped = img.crop(box).convert("RGB")
+        buf = BytesIO()
         # JPEG quality 85 keeps text legible while being ~70% smaller than
         # PNG. Sonnet sees the same content either way.
         cropped.save(buf, format="JPEG", quality=85, optimize=True)
@@ -311,7 +341,7 @@ def handle_vision(body: bytes) -> dict:
         log.warning("Vision frame refused: %s", exc)
         _record("vision", 0, ok=False)
         return {"error": "frame_refused"}
-    t0 = time.time()
+    t0 = time.monotonic()
     try:
         # AUDIT 2026-04-29 (gap E): _VISION_PROMPT is identical for every
         # vision call this session - promote to a cache_control:ephemeral
@@ -326,13 +356,11 @@ def handle_vision(body: bytes) -> dict:
                                              "media_type": media_type,
                                              "data": img_send}}]}],
             timeout=_REQUEST_TIMEOUT_S)
-        ms = int((time.time() - t0) * 1000)
+        ms = int((time.monotonic() - t0) * 1000)
         # AUDIT 2026-08-30 (lane 8 cycle 20): was resp.content[0].text.
-        _raw_txt = _first_text(resp)
-        raw = _raw_txt.strip() if _raw_txt is not None else ""
+        raw = _first_text(resp) or ""
         result = _parse_json(raw) if raw else None
-        tok = getattr(resp, "usage", None)
-        tokens = (tok.input_tokens + tok.output_tokens) if tok else 0
+        tokens = _usage_tokens(resp)
         # AUDIT 2026-04-29 (gap B): feed cost_tracker.
         _record_to_cost_tracker(resp, model=model, purpose="vision_relay")
         if result is None:
@@ -342,7 +370,7 @@ def handle_vision(body: bytes) -> dict:
         log.info("Vision OK %dms tok=%d", ms, tokens)
         return {"ok": True, "result": result, "latency_ms": ms}
     except Exception:
-        ms = int((time.time() - t0) * 1000)
+        ms = int((time.monotonic() - t0) * 1000)
         _record("vision", ms, ok=False)
         raise
 
@@ -361,28 +389,27 @@ def handle_coach(body: bytes) -> dict:
     if err is not None:
         _record("coach", 0, ok=False)
         return err
-    t0 = time.time()
+    t0 = time.monotonic()
     try:
         resp = _get_client().messages.create(
             model=model, max_tokens=600,
             messages=[{"role": "user", "content": p}],
             timeout=_REQUEST_TIMEOUT_S)
-        ms = int((time.time() - t0) * 1000)
+        ms = int((time.monotonic() - t0) * 1000)
+        tokens = _usage_tokens(resp)
+        # AUDIT 2026-04-29 (gap B): feed cost_tracker. Before the empty-reply
+        # return: a reply with no usable text was billed all the same.
+        _record_to_cost_tracker(resp, model=model, purpose="coach_relay")
         # AUDIT 2026-08-30 (lane 8 cycle 20): was resp.content[0].text.
         text = _first_text(resp)
         if text is None:
             _record("coach", ms, ok=False)
             return {"error": "empty_response"}
-        text = text.strip()
-        tok = getattr(resp, "usage", None)
-        tokens = (tok.input_tokens + tok.output_tokens) if tok else 0
-        # AUDIT 2026-04-29 (gap B): feed cost_tracker.
-        _record_to_cost_tracker(resp, model=model, purpose="coach_relay")
         _record("coach", ms, ok=True, tokens=tokens)
         log.info("Coach OK %dms tok=%d", ms, tokens)
         return {"ok": True, "text": text, "latency_ms": ms}
     except Exception:
-        ms = int((time.time() - t0) * 1000)
+        ms = int((time.monotonic() - t0) * 1000)
         _record("coach", ms, ok=False)
         raise
 
@@ -437,7 +464,7 @@ def handle_ocr(body: bytes) -> dict:
     ):
         pytesseract.pytesseract.tesseract_cmd = _TESSERACT_DEFAULT
     results: dict = {}
-    t0 = time.time()
+    t0 = time.monotonic()
 
     def _pre(b64, scale=3):
         """Decode + upscale one crop. Raises ValueError on anything unusable.
@@ -524,7 +551,7 @@ def handle_ocr(body: bytes) -> dict:
         except _OCR_EXC as _oe:
             fails += 1
             log.debug("OCR crop skipped: %s", _oe)
-    ms = int((time.time() - t0) * 1000)
+    ms = int((time.monotonic() - t0) * 1000)
     # AUDIT 2026-08-30 (lane 8 cycle 20): this was an unconditional ok=True,
     # so a call in which EVERY crop threw was indistinguishable in /stats from
     # a clean read. A call that simply found no legible text is still a

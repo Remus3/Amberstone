@@ -170,6 +170,40 @@ class RoadmapMarkerBinding(unittest.TestCase):
         text = "- **RM-9201 OPEN** and **RM-92 OPEN**"
         self.assertEqual(set(), _markers(text, 920))
 
+    def test_a_marker_never_binds_to_an_id_announced_as_free(self) -> None:
+        """RM-2076: pointer prose says the id is FREE, so no verb is its own.
+
+        The first two shapes are real. LEDGER 2077 ran a next-free pointer into
+        the next sentence's `/DONE`, and that read as a closure of an id nobody
+        had minted, so the id was skipped for good. The second let the pointer
+        inherit its neighbour's verb through the enumeration rule.
+        """
+        for text in (
+            'BACKLOG "S155 filings"); next free RM-920. /DONE: README moved',
+            "next free id RM-920. RM-919 CLOSED by read-back",
+            "next-free pin; pin moved to RM-920. FILED under NOW: RM-919",
+            "Next free id = **RM-920** (OPEN rows are above)",
+            "next free RM-920 DONE",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(set(), _markers(text, 920))
+
+    def test_a_pointer_does_not_hide_the_markers_around_it(self) -> None:
+        """Only the announced id loses the verb, never its line mates."""
+        text = "RM-918 SHIPPED; next free id RM-920. RM-919 CLOSED; RM-921 OPEN"
+        self.assertEqual({"SHIPPED"}, _markers(text, 918))
+        self.assertEqual({"CLOSED"}, _markers(text, 919))
+        self.assertEqual({"OPEN"}, _markers(text, 921))
+
+    def test_an_id_announced_as_free_and_later_closed_is_closed(self) -> None:
+        """The pointer is graded per occurrence, not per id or per line."""
+        text = "next free RM-920. /DONE: moved. Later **RM-920 SHIPPED**"
+        self.assertEqual(["SHIPPED"], _marker_list(text, 920))
+
+    def test_prose_about_a_pointer_does_not_unbind_a_real_closure(self) -> None:
+        text = "every mention was next-free pointer prose. RM-920 CLOSED"
+        self.assertEqual({"CLOSED"}, _markers(text, 920))
+
     def test_a_confusable_neighbour_id_is_not_credited(self) -> None:
         """`RM-250` vs `RM-350`, `RM-291` vs `RM-391` - all four are live."""
         text = "- **RM-921 OPEN**"
@@ -405,6 +439,19 @@ class LedgerClosureReading(unittest.TestCase):
         self.assertNotIn(920, reg.ledger_closed_ids(text))
         self.assertIn(921, reg.ledger_closed_ids(text))
 
+    def test_a_next_free_pointer_is_not_a_closure_record(self) -> None:
+        """RM-2076, through the reader that burned the id, and its drift arm."""
+        text = "2077. DONE 2026-11-08 - filings; next free RM-920. /DONE: README"
+        self.assertNotIn(920, reg.ledger_closed_ids(text))
+        self.assertEqual(
+            (), reg.backlog_ledger_drift("- **RM-920 OPEN (filed)** - live.", text)
+        )
+
+    def test_the_live_ledger_pointer_to_rm_2051_is_not_a_closure(self) -> None:
+        """The line that was misread. RM-2051 was skipped, never minted."""
+        closed = reg.ledger_closed_ids(reg.read(REPO_ROOT / LEDGER))
+        self.assertNotIn(2051, closed)
+
     def test_ledger_carries_no_row_bodies_so_the_row_rule_is_the_wrong_one(
         self,
     ) -> None:
@@ -559,8 +606,12 @@ class LiveDocsAgreeWithTheLedger(unittest.TestCase):
         )
 
 
+def _marker_list(text: str, rm_id: int) -> list[str]:
+    return [d.marker for d in reg.roadmap_dispositions(text).get(rm_id, [])]
+
+
 def _markers(text: str, rm_id: int) -> set[str]:
-    return {d.marker for d in reg.roadmap_dispositions(text).get(rm_id, [])}
+    return set(_marker_list(text, rm_id))
 
 
 if __name__ == "__main__":

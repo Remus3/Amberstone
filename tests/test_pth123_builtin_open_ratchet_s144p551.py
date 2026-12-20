@@ -65,7 +65,7 @@ _BASELINE: dict[str, int] = {
     "tools/ds_threatrange_build.py": 2,
     "tools/ds_zonecontrol_build.py": 2,
     "tools/sibling_name_sweep.py": 1,
-    "tools/stop_claim_gate.py": 2,
+    "tools/stop_claim_gate.py": 1,
     # unconverted: binary / exclusive-create / handle-held opens and writers that other ratchets (RM-481 LF, RM-258 atomic) read by shape, plus plain reads not yet swept
     "core/hud_settings.py": 1,
     "dashboard/routes_diag.py": 1,
@@ -204,6 +204,7 @@ _FIXED = (
     "ops/loop/lane_run_ledger.py",
     "ops/loop/lanes.py",
     "tools/det_coach_shadow_report.py",
+    "tools/shadow_jsonl.py",
     # S144-P-566: seven files fully clean (five LF or binary appenders and one binary tmp write on Path objects, one child-log append handle): the module-level open name is patched by no test of any of them; core/death_recap.py and coaches/_base_coach.py give up their last baselined row
     "coaches/_base_coach.py",
     "core/death_recap.py",

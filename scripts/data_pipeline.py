@@ -21,9 +21,10 @@ Downloads to:
     data/icons/spells/        (summoner spell PNGs)
     data/icons/runes/         (keystone + rune tree PNGs)
 
-Version-aware: skips downloads if patch version unchanged.
+Version-aware: skips downloads if the patch is unchanged and the files are usable.
 Logs to logs/data_pipeline.log
 """
+from __future__ import annotations
 
 import json
 import math
@@ -32,6 +33,8 @@ import time
 import logging
 import urllib.request
 import urllib.error
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT     = Path(__file__).parent.parent
@@ -43,7 +46,7 @@ from core import external_sources  # noqa: E402
 from core.log_rotation import LFFileHandler  # noqa: E402
 from core.polled_json import atomic_write_bytes  # noqa: E402
 # RM-379: the RM-359 filename validator, applied before every icon write.
-from lib.icons.downloader import _safe_basename  # noqa: E402
+from lib.icons.downloader import _looks_like_image, _safe_basename  # noqa: E402
 # RM-1441 (ruling 51): both fetchers open through the consent opener, so a
 # Data Dragon (or configured tier-source) url answering 3xx into the League
 # wiki host is refused before a wiki socket opens; urlopen's default opener
@@ -188,27 +191,155 @@ def _get_live_version() -> str:
     return versions[0]
 
 
+def _read_cached_json(path: Path) -> object:
+    # None for a file that is absent or cannot be used. Every file read here
+    # comes from the CDN, so the caller fetches it again (S144-P-1335).
+    try:
+        return json.loads(path.read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _is_image(value: object) -> bool:
+    return isinstance(value, dict) and isinstance(value.get("full", ""), str)
+
+
+_ROW_KEY_DIGITS_MAX = 9
+
+
+def _is_row_key(value: object) -> bool:
+    # A whole number, as the text DDragon ships or as a plain number. An empty
+    # text counts as an absent key, which every step has a fallback for.
+    text = str(value)
+    return not text or (text.isascii() and text.isdigit() and len(text) <= _ROW_KEY_DIGITS_MAX)
+
+
+def _is_list(value: object) -> bool:
+    return isinstance(value, list)
+
+
+# The row fields the icon and index steps read, per table. Only a field that is
+# PRESENT is judged: every step has its own fallback for an absent one.
+_ROW_FIELDS = {
+    "ddragon_champions.json":       {"name": _is_text, "image": _is_image, "key": _is_row_key},
+    "ddragon_items.json":           {"name": _is_text},
+    "ddragon_summoner_spells.json": {"name": _is_text, "image": _is_image, "key": _is_row_key,
+                                     "cooldown": _is_list},
+}
+
+
+def _checked_meta_doc(doc: object, filename: str) -> dict:
+    # A DDragon data file: an object whose "data" is a non-empty table of
+    # objects, each readable by the later steps (S144-P-1339). Raises on
+    # anything else, so a wrong reply never replaces a good file (S144-P-1337)
+    # and a reader never meets a half-shaped one (S144-P-1336).
+    rows = doc.get("data") if isinstance(doc, dict) else None
+    if not isinstance(rows, dict) or not rows or not all(isinstance(row, dict) for row in rows.values()):
+        problem = "no table of objects under 'data'"
+        raise ValueError(problem)
+    for row_id, row in rows.items():
+        for field, is_usable in _ROW_FIELDS[filename].items():
+            if field in row and not is_usable(row[field]):
+                problem = f"row {row_id!r} has an unusable {field!r}"
+                raise ValueError(problem)
+    return doc
+
+
+def _load_meta_doc(path: Path) -> dict:
+    doc = _checked_meta_doc(json.loads(path.read_bytes().decode("utf-8-sig")), path.name)
+    # Raises on a lone surrogate, which an index step could not write out.
+    json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    return doc
+
+
+def _usable_meta_doc(path: Path) -> dict:
+    # {} for a file that is absent or cannot be used; a usable one is never empty.
+    try:
+        return _load_meta_doc(path)
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
+def _is_rune_row(row: object) -> bool:
+    return isinstance(row, dict) and isinstance(row.get("icon"), str)
+
+
+def _is_rune_tree(tree: object) -> bool:
+    # Everything cmd_runes walks to reach an icon (S144-P-1338).
+    slots = tree.get("slots") if _is_rune_row(tree) else None
+    return isinstance(slots, list) and bool(slots) and all(
+        isinstance(slot, dict)
+        and isinstance(slot.get("runes"), list)
+        and all(_is_rune_row(rune) for rune in slot["runes"])
+        for slot in slots)
+
+
+def _is_rune_list(doc: object) -> bool:
+    return isinstance(doc, list) and bool(doc) and all(_is_rune_tree(tree) for tree in doc)
+
+
+def _fetch_rune_list(url: str) -> list:
+    # Raises on a reply of any other shape, before it can replace the runes
+    # file (S144-P-1337).
+    doc = _fetch_json(url)
+    if not _is_rune_list(doc):
+        problem = "the reply is not a list of rune trees"
+        raise ValueError(problem)
+    return doc
+
+
 def _get_cached_version() -> str:
     p = META / "ddragon_version.json"
+    doc = _read_cached_json(p)
+    version = doc.get("version") if isinstance(doc, dict) else None
+    if isinstance(version, str):
+        return version
     if p.exists():
-        return json.loads(p.read_text(encoding="utf-8")).get("version", "")
+        log.warning("%s is unreadable or names no patch - counted as not downloaded", p.name)
     return ""
 
 
-def _download_icon(url: str, dest: Path, label: str = "") -> bool:
-    """Download a single icon. Returns True on success, False on skip/fail."""
-    if dest.exists():
+def _is_stored_image(path: Path) -> bool:
+    try:
+        with path.open("rb") as f:
+            return _looks_like_image(f.read(8))
+    except OSError:
+        return False
+
+
+def _checked_image(data: bytes) -> bytes:
+    # A 200 is no proof of an image: an error page stored as Ahri.png would
+    # read as "already on disk" on every later run (S144-P-1391).
+    if not _looks_like_image(data):
+        problem = f"the reply is not an image ({len(data)} bytes)"
+        raise ValueError(problem)
+    return data
+
+
+def _download_icon(url: str, dest: Path, label: str = "") -> bool | None:
+    """Download a single icon: True = downloaded, False = already on disk, None = failed."""
+    if _is_stored_image(dest):
         return False  # already have it
     try:
-        data = _fetch_bytes(url)
-        _write_bytes(dest, data)
+        _write_bytes(dest, _checked_image(_fetch_bytes(url)))
         if label:
             log.debug("  icon: %s", label)
         time.sleep(0.05)  # polite rate limit
         return True
     except Exception as e:  # noqa: BLE001
         log.warning("  icon failed %s: %s", url, e)
-        return False
+        return None
+
+
+def _log_icon_tally(kind: str, tally: Counter) -> bool:
+    """Log the ``_download_icon`` results of one icon kind; False when any icon failed."""
+    log.info("%s icons: %d downloaded, %d already existed, %d failed",
+             kind, tally[True], tally[False], tally[None])
+    return not tally[None]
 
 
 def _wr_to_tier(raw, thresholds: list[tuple[float, str]]) -> str | None:
@@ -265,7 +396,7 @@ def cmd_items_index(force: bool = False) -> bool:
         log.error("ddragon_items.json missing - run `data_pipeline.py ddragon` first")
         return False
     try:
-        d = json.loads(src.read_text(encoding="utf-8"))
+        d = _load_meta_doc(src)
     except Exception as e:  # noqa: BLE001
         log.error("ddragon_items.json parse failed: %s", e)
         return False
@@ -330,7 +461,7 @@ def cmd_champions_index(force: bool = False) -> bool:
         log.error("ddragon_champions.json missing - run `data_pipeline.py ddragon` first")
         return False
     try:
-        d = json.loads(src.read_text(encoding="utf-8"))
+        d = _load_meta_doc(src)
     except Exception as e:  # noqa: BLE001
         log.error("ddragon_champions.json parse failed: %s", e)
         return False
@@ -393,7 +524,7 @@ def cmd_spells_index(force: bool = False) -> bool:
         log.error("ddragon_summoner_spells.json missing - run `data_pipeline.py ddragon` first")
         return False
     try:
-        d = json.loads(src.read_text(encoding="utf-8"))
+        d = _load_meta_doc(src)
     except Exception as e:  # noqa: BLE001
         log.error("ddragon_summoner_spells.json parse failed: %s", e)
         return False
@@ -470,7 +601,7 @@ def cmd_meta():
 
 
 def cmd_ddragon(force: bool = False):
-    """Download DDragon champion, item, spell JSON files."""
+    """Download the DDragon champion, item and spell files unless all are current and usable."""
     log.info("=== DDragon meta download ===")
     try:
         live = _get_live_version()
@@ -478,12 +609,6 @@ def cmd_ddragon(force: bool = False):
         log.error("Cannot fetch version list: %s", e)
         return False
 
-    cached = _get_cached_version()
-    if cached == live and not force:
-        log.info("Already on patch %s - skipping (use force=True to override)", live)
-        return True
-
-    log.info("Downloading patch %s meta...", live)
     base = f"{DDRAGON_BASE}/cdn/{live}/data/en_US"
 
     targets = {
@@ -492,13 +617,24 @@ def cmd_ddragon(force: bool = False):
         "ddragon_summoner_spells.json": f"{base}/summoner.json",
     }
 
+    if _get_cached_version() == live and not force:
+        # The version file alone is no proof: a data file can be lost or
+        # damaged after it was written (S144-P-1336).
+        unusable = [name for name in targets if not _usable_meta_doc(META / name)]
+        if not unusable:
+            log.info("Already on patch %s - skipping (use force=True to override)", live)
+            return True
+        log.warning("Patch %s is recorded as downloaded but %s cannot be used - downloading again",
+                    live, ", ".join(unusable))
+
+    log.info("Downloading patch %s meta...", live)
     ok = True
     for filename, url in targets.items():
         dest = META / filename
         try:
             log.info("  Fetching %s...", filename)
             data = _fetch_json(url)
-            data = _drop_throwback_rows(filename, data)
+            data = _checked_meta_doc(_drop_throwback_rows(filename, data), filename)
             _write_json(dest, data)
             log.info("  OK: %s (%d bytes)", filename, dest.stat().st_size)
         except Exception as e:  # noqa: BLE001
@@ -536,15 +672,16 @@ def cmd_runes(force: bool = False):
     if rune_version_dest.exists():
         try:
             rune_version = json.loads(
-                rune_version_dest.read_bytes().decode("utf-8")).get("version", "")
-        except (OSError, ValueError, AttributeError):
+                rune_version_dest.read_bytes().decode("utf-8-sig")).get("version", "")
+        except (OSError, ValueError, AttributeError, RecursionError):
             rune_version = ""
 
-    if not rune_dest.exists() or force or rune_version != live:
+    data = _read_cached_json(rune_dest)
+    if not _is_rune_list(data) or force or rune_version != live:
         try:
             log.info("  Fetching runesReforged.json for patch %s (had %s)...",
                      live, rune_version or "unknown")
-            data = _fetch_json(rune_url)
+            data = _fetch_rune_list(rune_url)
             _write_json(rune_dest, data)
             _write_json(rune_version_dest, {"version": live})
             log.info("  OK: ddragon_runes.json (%d bytes)", rune_dest.stat().st_size)
@@ -553,37 +690,30 @@ def cmd_runes(force: bool = False):
             return False
     else:
         log.info("  ddragon_runes.json already on patch %s - skipping JSON fetch", live)
-        data = json.loads(rune_dest.read_text(encoding="utf-8"))
 
     rune_icon_dir = ICONS / "runes"
     rune_icon_dir.mkdir(parents=True, exist_ok=True)
 
-    downloaded = skipped = failed = 0
+    tally = Counter()
     for tree in data:
-        tree_icon_url  = f"{DDRAGON_BASE}/cdn/img/{tree.get('icon', '')}"
-        # RM-379: flatten to the basename as before, then VALIDATE it - a
-        # wire-supplied ".." or dotfile name must never become a write target.
-        tree_icon_name = _safe_basename(Path(tree.get("icon", "")).name)
-        if tree_icon_name:
-            result = _download_icon(tree_icon_url, rune_icon_dir / tree_icon_name, tree.get("name", ""))
-            if result: downloaded += 1
-            else: skipped += 1
+        for row in (tree, *(rune for slot in tree["slots"] for rune in slot["runes"])):
+            icon, label = row["icon"], row.get("name", "")
+            if not icon:
+                continue  # the row names no icon
+            # RM-379: flatten to the basename as before, then VALIDATE it - a
+            # wire-supplied ".." or dotfile name must never become a write target.
+            icon_name = _safe_basename(Path(icon).name)
+            if not icon_name:
+                log.warning("  rune %r: unsafe icon - skipped", label)
+                tally[None] += 1
+                continue
+            tally[_download_icon(f"{DDRAGON_BASE}/cdn/img/{icon}", rune_icon_dir / icon_name, label)] += 1
 
-        for slot in tree.get("slots", []):
-            for rune in slot.get("runes", []):
-                rune_icon_url  = f"{DDRAGON_BASE}/cdn/img/{rune.get('icon', '')}"
-                rune_icon_name = _safe_basename(Path(rune.get("icon", "")).name)
-                if rune_icon_name:
-                    result = _download_icon(rune_icon_url, rune_icon_dir / rune_icon_name, rune.get("name", ""))
-                    if result: downloaded += 1
-                    else: skipped += 1
-
-    log.info("Rune icons: %d downloaded, %d already existed, %d failed", downloaded, skipped, failed)
-    return True
+    return _log_icon_tally("Rune", tally)
 
 
 def cmd_icons(force: bool = False):
-    """Download champion square icons and summoner spell icons."""
+    """Download champion and spell icons; False when a table is unusable or an icon failed."""
     log.info("=== Champion + spell icon download ===")
 
     try:
@@ -593,52 +723,51 @@ def cmd_icons(force: bool = False):
         return False
 
     base_img = f"{DDRAGON_BASE}/cdn/{live}/img"
+    ok = True
 
     champ_dir = ICONS / "champions"
     champ_dir.mkdir(parents=True, exist_ok=True)
 
-    champ_json = META / "ddragon_champions.json"
-    if not champ_json.exists():
-        log.warning("ddragon_champions.json missing - run 'ddragon' first")
+    champ_doc = _usable_meta_doc(META / "ddragon_champions.json")
+    if not champ_doc:
+        log.warning("ddragon_champions.json is missing or cannot be used - run 'ddragon' first")
     else:
-        champs = json.loads(champ_json.read_text(encoding="utf-8")).get("data", {})
+        champs = champ_doc["data"]
         log.info("  Downloading %d champion icons...", len(champs))
-        dl = sk = 0
+        tally = Counter()
         for name, info in champs.items():
             icon_file = _safe_basename(info.get("image", {}).get("full", f"{name}.png"))
             if not icon_file:  # RM-379: hostile image.full - never a path
                 log.warning("  champion %r: unsafe image.full - skipped", name)
-                sk += 1
+                tally[None] += 1
                 continue
             url  = f"{base_img}/champion/{icon_file}"
             dest = champ_dir / icon_file
-            if _download_icon(url, dest, name): dl += 1
-            else: sk += 1
-        log.info("  Champion icons: %d downloaded, %d already existed", dl, sk)
+            tally[_download_icon(url, dest, name)] += 1
+        ok &= _log_icon_tally("Champion", tally)
 
     spell_dir = ICONS / "spells"
     spell_dir.mkdir(parents=True, exist_ok=True)
 
-    spell_json = META / "ddragon_summoner_spells.json"
-    if not spell_json.exists():
-        log.warning("ddragon_summoner_spells.json missing - run 'ddragon' first")
+    spell_doc = _usable_meta_doc(META / "ddragon_summoner_spells.json")
+    if not spell_doc:
+        log.warning("ddragon_summoner_spells.json is missing or cannot be used - run 'ddragon' first")
     else:
-        spells = json.loads(spell_json.read_text(encoding="utf-8")).get("data", {})
+        spells = spell_doc["data"]
         log.info("  Downloading %d summoner spell icons...", len(spells))
-        dl = sk = 0
+        tally = Counter()
         for name, info in spells.items():
             icon_file = _safe_basename(info.get("image", {}).get("full", f"{name}.png"))
             if not icon_file:  # RM-379
                 log.warning("  spell %r: unsafe image.full - skipped", name)
-                sk += 1
+                tally[None] += 1
                 continue
             url  = f"{base_img}/spell/{icon_file}"
             dest = spell_dir / icon_file
-            if _download_icon(url, dest, name): dl += 1
-            else: sk += 1
-        log.info("  Spell icons: %d downloaded, %d already existed", dl, sk)
+            tally[_download_icon(url, dest, name)] += 1
+        ok &= _log_icon_tally("Spell", tally)
 
-    return True
+    return bool(ok and champ_doc and spell_doc)
 
 
 def cmd_aram_builds(force: bool = False) -> bool:
@@ -821,19 +950,23 @@ def cmd_rank_tiers(force: bool = False) -> bool:
     return True
 
 
+def _run_step(step: Callable[[], bool]) -> bool:
+    # Under pythonw.exe an uncaught error leaves no trace, and it would keep
+    # the later steps of the weekly run from starting (S144-P-1392).
+    try:
+        return step()
+    except Exception:
+        log.exception("%s raised", step.__name__)
+        return False
+
+
 def cmd_all():
-    """Run full pipeline: ddragon + items_index + runes + icons + aram_builds
-    + rank_tiers."""
+    """Run every step in order; False when any step returned False or raised."""
     log.info("=== Full data pipeline run ===")
     ok = True
-    ok &= cmd_ddragon()
-    ok &= cmd_items_index()
-    ok &= cmd_champions_index()
-    ok &= cmd_spells_index()
-    ok &= cmd_runes()
-    ok &= cmd_icons()
-    ok &= cmd_aram_builds()
-    ok &= cmd_rank_tiers()
+    for step in (cmd_ddragon, cmd_items_index, cmd_champions_index, cmd_spells_index,
+                 cmd_runes, cmd_icons, cmd_aram_builds, cmd_rank_tiers):
+        ok &= _run_step(step)
     if ok:
         log.info("=== Pipeline complete ===")
     else:

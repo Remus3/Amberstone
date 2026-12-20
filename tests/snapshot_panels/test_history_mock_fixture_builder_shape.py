@@ -32,9 +32,11 @@ Contract pinned here:
     the same in every scope, recomputed from the rows the way the builder
     computes them over the rewind store;
   - rendered (headless Chromium, /?ui_mock=1#history): each session row
-    paints and names its played time from time_played_s ("2h 3m", "28m"),
+    paints and names its played time from time_played_s ("1h 31m", "28m"),
     the "all" tab lists every session, and a missing or junk
     time_played_s falls back to the duration_label text.
+S144-U-1033 replaced the 2026-05-22 rows with the four games home.json shows,
+so the figures measured above are the older rows'.
 Values are synthetic (no real game id, match id, puuid or Riot ID).
 """
 import copy
@@ -67,7 +69,7 @@ SEASON_KEYS = {
 }
 # The 14d sessions, newest first: (date, played time the row paints).
 PLAYED_14D = [
-    ("2026-05-22", "2h 3m"),
+    ("2026-05-22", "1h 31m"),
     ("2026-05-20", "1h 8m"),
     ("2026-05-18", "2h 17m"),
     ("2026-05-15", "28m"),
@@ -243,7 +245,7 @@ def test_history_all_tab_lists_every_session(mock_server, pw_browser):
 def test_history_played_time_falls_back_to_the_label(mock_server, pw_browser):
     body = _body()
     sess = body["scopes"]["14d"]["sessions"]
-    sess[0]["time_played_s"] = "7382"
+    sess[0]["time_played_s"] = "5504"
     sess[1]["time_played_s"] = -60
     sess[2]["time_played_s"] = 8228.5
     sess[3]["time_played_s"] = True
@@ -256,5 +258,5 @@ def test_history_played_time_falls_back_to_the_label(mock_server, pw_browser):
         page.close()
         ctx.close()
     assert not errors, errors
-    assert [r["played"] for r in got] == ["123m", "68m", "137m", "28m", ""], got
+    assert [r["played"] for r in got] == ["91m", "68m", "137m", "28m", ""], got
     assert got[4]["label"].endswith("1 game - show its matches"), got[4]

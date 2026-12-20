@@ -35,6 +35,9 @@ with the feed.
 
 Time moves with Playwright's clock (installed before navigation). Drive
 path: /?ui_mock=1&mode=<mayhem|sr>#active-match with an empty /api/state.
+S144-Q-524: the clock is stopped once the pane is up, so only the test moves
+the feed's age. It used to run on while a tick waited for its answer, and an
+answer 700 ms late read as a stall 5 s in.
 """
 import json
 import re
@@ -43,6 +46,7 @@ import zlib
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import close_watched, freeze_clock
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _ENEMIES = ["Sett", "Jinx", "Brand", "Malphite", "Lux"]
@@ -134,7 +138,10 @@ class _Feed:
     kind: 'live' writes a new t_now on
     every poll, 'frozen' serves one file forever, 'dead' answers 503.
     (main.js's Home minimap polls the same route, so a feed switches state
-    by an explicit call, never by a hit count.)"""
+    by an explicit call, never by a hit count.) hold_ms keeps back every
+    answer."""
+
+    hold_ms = 0
 
     def __init__(self, kind, shape=_vs):
         self.kind = kind
@@ -143,19 +150,22 @@ class _Feed:
 
     def __call__(self, route):
         self.hits += 1
-        if self.kind == "dead":
+        hit, kind = self.hits, self.kind
+        if self.hold_ms:
+            route.request.frame.page.wait_for_timeout(self.hold_ms)
+        if kind == "dead":
             route.fulfill(status=503, content_type="application/json",
                           body="{}")
             return
-        t_now = 1_700_000_000.0 + (self.hits if self.kind == "live" else 0)
+        t_now = 1_700_000_000.0 + (hit if kind == "live" else 0)
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(self.shape(t_now)))
 
 
 # The open-request count, measured in the page: wraps window.fetch and counts
 # the /api/vision-state requests active_match.js sends (by the caller's stack;
-# main.js's Home minimap polls the same route) until each settles or its
-# signal aborts. test_ui_mock_active_match_map_hung_feed.py reads it too.
+# main.js's Home minimap polls the same route) until each is answered in full,
+# fails, or its signal aborts. test_ui_mock_active_match_map_hung_feed.py reads it too.
 _COUNT_JS = r"""
 (() => {
   const s = { open: 0, max: 0, started: 0 };
@@ -173,7 +183,7 @@ _COUNT_JS = r"""
     const close = () => { if (!closed) { closed = true; s.open -= 1; } };
     const sig = opts && opts.signal;
     if (sig) sig.addEventListener('abort', close);
-    p.then(close, close);
+    p.then((r) => r.clone().arrayBuffer()).then(close, close);
     return p;
   };
 })();
@@ -210,14 +220,21 @@ def _open(pw_browser, mock_server, feed, mode="mayhem", fresh=_FRESH,
     page.wait_for_function(
         f"({_STATUS_JS})() === {json.dumps(fresh)}", timeout=10_000,
     )
+    freeze_clock(page)
     return ctx, page, errors
+
+
+def _answered(page):
+    """Wait until the pane's poll has no request open."""
+    page.wait_for_function("() => window.__amVs.open === 0", timeout=5_000)
 
 
 def _land(page):
     """Let the polls the clock fired land, then read the status line."""
-    page.wait_for_timeout(400)
-    page.clock.run_for(500)
-    page.wait_for_timeout(400)
+    _answered(page)
+    page.clock.run_for(_TICK_MS)
+    _answered(page)
+    page.wait_for_timeout(100)      # the page's own turn to paint
     return page.evaluate(_STATUS_JS)
 
 
@@ -254,8 +271,7 @@ def _advance_answered(page, ms):
     )
     for _ in range(ms // _TICK_MS):
         page.clock.run_for(_TICK_MS)
-        page.wait_for_function("() => window.__amVs.open === 0",
-                               timeout=5_000)
+        _answered(page)
     return _land(page)
 
 
@@ -274,18 +290,22 @@ def test_a_live_feed_keeps_its_counts(mock_server, pw_browser):
     assert not errors, errors[:3]
 
 
+@pytest.mark.parametrize("hold_ms", [0, 700], ids=["at_once", "held"])
 @pytest.mark.parametrize("kind", ["frozen", "dead"])
 def test_a_stalled_feed_says_so_instead_of_repeating_its_counts(
-    kind, mock_server, pw_browser
+    kind, hold_ms, mock_server, pw_browser
 ):
     """frozen: the tracker stopped writing and the server keeps serving its
-    last file. dead: the poll itself fails with an answer cached."""
+    last file. dead: the poll itself fails with an answer cached. held: the
+    answers of the first 5 s come 700 ms late, which must not age the feed."""
     feed = _Feed("live")
     ctx, page, errors = _open(pw_browser, mock_server, feed)
     try:
         feed.kind = kind
         # Under the 10 s threshold the last counts still stand.
+        feed.hold_ms = hold_ms
         got = _advance(page, 5_000)
+        feed.hold_ms = 0
         assert got == _FRESH, (kind, got)
         assert page.evaluate(_ROSTER_JS) == _ROSTER_FRESH, kind
         got = _advance(page, 10_000)
@@ -305,8 +325,7 @@ def test_a_stalled_feed_says_so_instead_of_repeating_its_counts(
         assert got == _FRESH, (kind, got)
         assert page.evaluate(_ROSTER_JS) == _ROSTER_FRESH, kind
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, ())
     assert not errors, errors[:3]
 
 

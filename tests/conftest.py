@@ -800,6 +800,11 @@ _PROD_PATH_GLOBALS = (
     # (CoachIntegration.reset_state in tests/test_p2w1_app_b.py, the App write
     # in tests/test_rm277_app_write_data_lock.py) contended with the live app.
     ("core.coaching_data_lock", "_LOCK_FILE", "coaching_data_lock/coaching_data.lock", False),
+    # s144 true-audit: core.live_metrics.stream() writes here through the
+    # process-wide recorder, which reads DB_PATH at flush time. The coach tests
+    # enable no switch themselves, but the operator's coach_settings.json does,
+    # so in that checkout every suite run added fixture games to the live store.
+    ("core.match_metrics", "DB_PATH", "match_metrics/match_metrics.db", False),
     ("tft.placement_aggregator", "_RATINGS_DIR", "placement_ratings", True),
     ("tft.placement_aggregator", "_HEATMAP_FILE", "placement_heatmap.json", False),
     # RM-616: the append-only TFT post-game store (data/tft_matches/), written

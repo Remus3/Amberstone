@@ -307,14 +307,19 @@ def test_every_other_check_step_runs_on_every_check_event():
     """Only the selector, the slice and the full suite are event-gated. The
     fast guards (py_compile, ruff, ASCII hygiene, docs-guard wiring, the git
     hook gate, the build-order tables, the orphan trees, the DS feed index)
-    run on every push - that is half of item 1's acceptance."""
+    run on every push - that is half of item 1's acceptance.
+
+    The `if:` is evaluated, not refused on sight: the mypy report carries
+    `!cancelled()` (RM-2197), which widens when it runs and gates no event."""
     def gated_by_design(step):
         return step.get("id") == "impact" or _is_slice_step(step) or _is_verdict_step(step)
 
     steps = _check_steps()
     assert sum(1 for s in steps if gated_by_design(s)) == 3, "selector, slice, full suite"
     offenders = [s.get("name") or s.get("uses") for s in steps
-                 if s.get("if") is not None and not gated_by_design(s)]
+                 if not gated_by_design(s)
+                 and not all(_eval_if(s.get("if"), event=event, mode=mode)
+                             for event in _EVENTS if event != "schedule" for mode in _MODES)]
     assert offenders == [], offenders
 
 

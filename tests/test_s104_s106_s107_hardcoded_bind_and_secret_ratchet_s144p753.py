@@ -47,6 +47,8 @@ _TEST_CENSUS = {
     ("S104", "tests/test_local_hosts_config.py"): 1,
     # s185 C35: the listener lock feeds wildcards to every listener to prove they are ignored.
     ("S104", "tests/test_loopback_only_listeners_s185c35.py"): 8,
+    # s201 landing merge: re-measured on the merged tree (process_inventory fixtures name the all-interfaces address as DATA fed to a port parser; nothing binds)
+    ("S104", "tests/test_process_inventory_true_audit_s144t674.py"): 3,
     ("S104", "tests/test_perf_harness_rel8a.py"): 5,
     ("S104", "tests/test_phase3_bind_loopback_rm231.py"): 2,
     ("S104", "tests/test_port_handoff_residuals_rm834.py"): 1,

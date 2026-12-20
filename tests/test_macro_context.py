@@ -99,8 +99,8 @@ class BuildMacroContextTests(unittest.TestCase):
         events = [{"name": "dragon", "killer_team": "CHAOS",
                    "down_at_s": 2000.0, "dragon_type": "elder"}]
         ctx = build_macro_context("sr", 2100.0, objective_events=events)
-        # Falls back to the static first-spawn anchor (long past).
-        self.assertAlmostEqual(ctx.next_dragon_eta_s, 300.0 - 2100.0)
+        # An Elder take proves a soul: no elemental drake spawns again.
+        self.assertIsNone(ctx.next_dragon_eta_s)
 
     def test_baron_eta_tracks_last_take(self) -> None:
         events = [{"name": "baron", "killer_team": "ORDER",

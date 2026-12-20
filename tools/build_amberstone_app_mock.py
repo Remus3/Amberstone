@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -87,106 +88,173 @@ _FORBIDDEN_EXACT = frozenset(
 )
 
 
+def _is_forbidden_key(k: str) -> bool:
+    return (
+        "augment" in k
+        or k.startswith("god_")
+        or k.endswith("rate")
+        or "winrate" in k
+        or "top4" in k
+        or k in _FORBIDDEN_EXACT
+    )
+
+
 def forbidden_keys(obj: object, path: str = "") -> list[str]:
-    """Return the dotted path of every forbidden key found in obj."""
+    """Return the dotted path of every forbidden key, or augment value, in obj."""
+    # A TEXT VALUE naming an augment (an augment api id such as TFT9_Augment_X
+    # in a board or item list) is augment data however it is keyed.
     hits: list[str] = []
     if isinstance(obj, dict):
         for key, val in obj.items():
-            k = str(key).lower()
             here = f"{path}.{key}" if path else str(key)
-            if "augment" in k or k.startswith("god_") or k.endswith("rate") or "winrate" in k or k in _FORBIDDEN_EXACT:
+            if _is_forbidden_key(str(key).lower()):
                 hits.append(here)
             hits.extend(forbidden_keys(val, here))
     elif isinstance(obj, list):
         for i, val in enumerate(obj):
             hits.extend(forbidden_keys(val, f"{path}[{i}]"))
+    elif isinstance(obj, str) and "augment" in obj.lower():
+        hits.append(path)
     return hits
 
 
+# The shapers below are a WHITELIST: every emitted field is a plain scalar or
+# a list of plain text ids, never a structure copied from the fixture, so a
+# nested key the scan above does not name cannot ride through (S144-T-2778).
+
+
+def _obj(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _seq(value: object) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _scalar(value: object) -> str | int | float | None:
+    """Return value when it is text or a finite non-bool number, else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str | int):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
+
+
+def _text(value: object, default: str = "") -> str:
+    return value if isinstance(value, str) and value else default
+
+
+def _ids(value: object) -> list[str]:
+    return [v for v in _seq(value) if isinstance(v, str)]
+
+
+def _count(value: object) -> int | None:
+    """Return a whole non-negative int count, else None (True is not 1)."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
 def _shape_comp(comp: dict) -> dict:
-    carry = comp.get("carry") or {}
-    item_ids = list(carry.get("items") or [])
-    item_names = list(carry.get("item_names") or [])
-    items = [{"api": api, "name": item_names[i] if i < len(item_names) else api} for i, api in enumerate(item_ids)]
-    sample = comp.get("sample") or {}
-    games = sample.get("games") if isinstance(sample, dict) else None
+    carry = _obj(comp.get("carry"))
+    item_names = _seq(carry.get("item_names"))
+    items = [
+        {"api": api, "name": _text(item_names[i] if i < len(item_names) else None, api)}
+        for i, api in enumerate(_ids(carry.get("items")))
+    ]
+    boards = _obj(comp.get("boards"))
     return {
         "comp_id": comp["comp_id"],
-        "origin": comp.get("origin") or "solver",
-        "label": comp.get("label") or "",
+        "origin": _text(comp.get("origin"), "solver"),
+        "label": _text(comp.get("label")),
         "carry": {
-            "unit_api": carry.get("unit_api"),
-            "name": carry.get("name") or "",
-            "cost": carry.get("cost"),
+            "unit_api": _text(carry.get("unit_api")) or None,
+            "name": _text(carry.get("name")),
+            "cost": _scalar(carry.get("cost")),
             "items": items,
         },
-        "boards": {stage: list((comp.get("boards") or {}).get(stage) or []) for stage in ("early", "mid", "late")},
+        "boards": {stage: _ids(boards.get(stage)) for stage in ("early", "mid", "late")},
         "units": {
-            api: {"name": u.get("name") or api, "cost": u.get("cost")} for api, u in (comp.get("units") or {}).items()
+            str(api): {"name": _text(_obj(u).get("name"), str(api)), "cost": _scalar(_obj(u).get("cost"))}
+            for api, u in _obj(comp.get("units")).items()
         },
-        "trait_targets": [{"trait": t.get("trait"), "count": t.get("count")} for t in comp.get("trait_targets") or []],
-        "three_star": list(comp.get("three_star") or []),
-        "games": games if isinstance(games, int) else None,
-        "notes": comp.get("notes") or "",
-        "inferred": bool(comp.get("inferred")),
+        "trait_targets": [
+            {"trait": _scalar(t.get("trait")), "count": _scalar(t.get("count"))}
+            for t in _seq(comp.get("trait_targets"))
+            if isinstance(t, dict)
+        ],
+        "three_star": _ids(comp.get("three_star")),
+        "games": _count(_obj(comp.get("sample")).get("games")),
+        "notes": _text(comp.get("notes")),
+        "inferred": comp.get("inferred") is True,
     }
 
 
-def shape_compbook(resp: dict) -> dict:
+def shape_compbook(resp: object) -> dict:
     """Shape a Comp Book route response into the renderer's Comp Book block."""
-    book = resp.get("book") or {}
+    # A comp that is not an object, or carries no text comp_id, is skipped: the
+    # renderer keys and selects rows by that id.
+    book = _obj(_obj(resp).get("book"))
     # RM-2162 B1 (2a RULING B): the first public submission ships without the
     # "lobby" comp origin (clusters of the other players' final boards from the
     # user's own finished games). The RC dashboard keeps it; only this public
     # shaper drops those rows.
-    kept = [c for c in book.get("comps") or [] if c.get("origin") not in PUBLIC_DROPPED_ORIGINS]
+    kept = [
+        c
+        for c in _seq(book.get("comps"))
+        if isinstance(c, dict) and _text(c.get("comp_id")) and c.get("origin") not in PUBLIC_DROPPED_ORIGINS
+    ]
     comps = [_shape_comp(c) for c in kept]
     selected = book.get("selected_comp_id")
     if selected not in {c["comp_id"] for c in comps}:
         selected = comps[0]["comp_id"] if comps else None  # never dangle on a dropped row
     return {
-        "set_id": book.get("set_id"),
-        "set_content_version": book.get("set_content_version"),
+        "set_id": _scalar(book.get("set_id")),
+        "set_content_version": _scalar(book.get("set_content_version")),
         "selected_comp_id": selected,
         "comps": comps,
     }
 
 
 def _shape_unit(unit: dict) -> dict:
+    items = [_obj(i) for i in _seq(unit.get("items")) if isinstance(i, dict)]
     return {
-        "name": unit.get("name") or unit.get("character_id") or "",
-        "star": unit.get("star"),
-        "cost": unit.get("cost"),
-        "items": [i.get("name") or i.get("name_id") for i in unit.get("items") or []],
-        "traits": [t.get("name") for t in unit.get("traits") or []],
+        "name": _text(unit.get("name")) or _text(unit.get("character_id")),
+        "star": _scalar(unit.get("star")),
+        "cost": _scalar(unit.get("cost")),
+        "items": [n for n in (_text(i.get("name")) or _text(i.get("name_id")) for i in items) if n],
+        "traits": [n for n in (_text(t.get("name")) for t in _seq(unit.get("traits")) if isinstance(t, dict)) if n],
     }
 
 
-def shape_post_game(resp: dict) -> dict:
+def shape_post_game(resp: object) -> dict:
     """Shape a /api/last-match TFT payload into the user's-own-data review."""
-    m = resp.get("match") or {}
-    queue_type = m.get("queue_type") or ""
+    m = _obj(_obj(resp).get("match"))
+    queue_type = m.get("queue_type")
     return {
-        "mode": m.get("mode") or "TFT",
-        "queue_label": _QUEUE_LABELS.get(queue_type, "TFT"),
-        "set_number": m.get("set_number"),
-        "timestamp": m.get("timestamp"),
-        "duration_s": m.get("duration_s"),
-        "placement": m.get("placement"),
-        "lobby_size": m.get("lobby_size"),
-        "hp_final": m.get("hp_final"),
-        "level": m.get("level"),
-        "gold_left": m.get("gold_left"),
-        "last_round": m.get("last_round"),
-        "board": [_shape_unit(u) for u in m.get("board") or []],
+        "mode": _text(m.get("mode"), "TFT"),
+        "queue_label": _QUEUE_LABELS.get(queue_type, "TFT") if isinstance(queue_type, str) else "TFT",
+        "set_number": _scalar(m.get("set_number")),
+        "timestamp": _scalar(m.get("timestamp")),
+        "duration_s": _scalar(m.get("duration_s")),
+        "placement": _scalar(m.get("placement")),
+        "lobby_size": _scalar(m.get("lobby_size")),
+        "hp_final": _scalar(m.get("hp_final")),
+        "level": _scalar(m.get("level")),
+        "gold_left": _scalar(m.get("gold_left")),
+        "last_round": _scalar(m.get("last_round")),
+        "board": [_shape_unit(u) for u in _seq(m.get("board")) if isinstance(u, dict)],
         "traits": [
             {
-                "name": t.get("name"),
-                "units": t.get("units"),
-                "tier": t.get("tier"),
-                "active": bool(t.get("active")),
+                "name": _scalar(t.get("name")),
+                "units": _scalar(t.get("units")),
+                "tier": _scalar(t.get("tier")),
+                "active": t.get("active") is True,
             }
-            for t in m.get("traits") or []
+            for t in _seq(m.get("traits"))
+            if isinstance(t, dict)
         ],
     }
 
@@ -209,7 +277,7 @@ def build_mock(compbook_resp: dict, post_game_resp: dict) -> dict:
     }
     hits = forbidden_keys(doc)
     if hits:
-        raise ValueError("forbidden keys in app mock: " + ", ".join(hits))
+        raise ValueError("forbidden keys or augment values in app mock: " + ", ".join(hits))
     return doc
 
 
@@ -242,7 +310,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="exit 1 if the module is stale")
     args = ap.parse_args(argv)
-    want = expected_text().encode("ascii")
+    try:
+        want = expected_text().encode("ascii")
+    except (OSError, ValueError) as exc:
+        # A missing / unreadable / non-JSON fixture or a refused scrub: one
+        # line and exit 2, never a traceback, and nothing is written.
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
     if args.check:
         have = OUT.read_bytes() if OUT.exists() else b""
         if have != want:

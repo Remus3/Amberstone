@@ -21,8 +21,12 @@ beside its source (outside ``__pycache__``) is out of scope.
 Everything removed is regenerable (FLEET-COMMON item 9 allows a plain delete);
 the run prints the method before acting.
 
+Listed paths print as 7-bit ASCII (non-ASCII as backslash escapes).
+
 Usage: python tools/bytecode_hygiene.py [--root DIR] [--apply]
-Exit: 0 = listed (or removed); 2 = bad root or an unreadable git index.
+Exit: 0 = listed (or every candidate removed); 1 = --apply left a candidate
+it could not remove (each named on stderr); 2 = bad root or an unreadable
+git index.
 """
 
 from __future__ import annotations
@@ -41,6 +45,13 @@ REPO = Path(__file__).resolve().parent.parent
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 _TEMP_RE = re.compile(r"\.pyc\.\d+$")
+# A __pycache__ name is <source stem>.<cache tag>[-pytest-<ver>][.opt-<n>].pyc
+# (importlib.util.cache_from_source; pytest's assertion rewrite appends its own
+# tag). The stem may itself hold dots ("foo.bar.py"), so it is everything
+# before the cache tag, never the text before the first dot (S144-T-2906).
+_CACHE_NAME_RE = re.compile(
+    r"^(?P<stem>.+)\.(?!opt-\d)[A-Za-z][A-Za-z0-9_]*-\d+[A-Za-z]?(?:-pytest-[^/\\]+)?"
+    r"(?:\.opt-\d+)?\.pyc$")
 _INBOX = "moon_sync_inbox"
 _CACHE = ".pytest_cache"
 # Every suffix the import system compiles into __pycache__. Windows imports
@@ -164,8 +175,17 @@ def _classify_pyc(rel: str, name: str, dirpath: str) -> str | None:
         return None
     if in_inbox:
         return "inbox_pyc"
-    stem = name.split(".", 1)[0]
-    if any((here.parent / f"{stem}{suffix}").exists() for suffix in _SOURCE_SUFFIXES):
+    m = _CACHE_NAME_RE.match(name)
+    if m is not None:
+        stems = [m.group("stem")]
+    else:
+        # A name outside the cache-tag grammar: keep it if ANY dot-prefix
+        # names a source, because a live module's bytecode called an orphan
+        # is the costly direction.
+        parts = name[:-len(".pyc")].split(".")
+        stems = [".".join(parts[:i]) for i in range(1, len(parts) + 1)]
+    if any((here.parent / f"{stem}{suffix}").exists()
+           for stem in stems for suffix in _SOURCE_SUFFIXES):
         return None
     return "orphan_pyc"
 
@@ -245,15 +265,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     root = Path(args.root)
     if not root.is_dir():
-        print(f"bytecode_hygiene: root is not a directory: {root}", file=sys.stderr)
+        print(f"bytecode_hygiene: root is not a directory: {_ascii(str(root))}", file=sys.stderr)
         return 2
     try:
         cands = find_candidates(root)
     except GitIndexError as exc:
-        print(f"bytecode_hygiene: {exc}", file=sys.stderr)
+        print(f"bytecode_hygiene: {_ascii(str(exc))}", file=sys.stderr)
         return 2
     for c in cands:
-        print(f"{c.cls}\t{c.size}\t{c.rel}{'/' if c.is_dir else ''}")
+        print(f"{c.cls}\t{c.size}\t{_ascii(c.rel)}{'/' if c.is_dir else ''}")
     for cls in CLASSES:
         sel = [c for c in cands if c.cls == cls]
         print(f"# {cls}: {len(sel)} paths, {sum(c.size for c in sel)} bytes")
@@ -263,9 +283,16 @@ def main(argv: list[str] | None = None) -> int:
     print("# method: plain delete (os unlink / shutil.rmtree), regenerable files only")
     removed, errors = remove(root, cands)
     for line in errors:
-        print(f"# error: {line}", file=sys.stderr)
+        print(f"# error: {_ascii(line)}", file=sys.stderr)
     print(f"# removed {removed} of {len(cands)}")
-    return 0
+    return 1 if errors else 0
+
+
+def _ascii(text: str) -> str:
+    """Return ``text`` as 7-bit ASCII with backslash escapes (S144-T-2908)."""
+    # Any stream encoding can carry the result, and a lone surrogate from an
+    # undecodable file name escapes too instead of raising.
+    return text.encode("ascii", "backslashreplace").decode("ascii")
 
 
 if __name__ == "__main__":

@@ -191,7 +191,13 @@ def record(text, *, tier=DEFAULT_TIER, key=None, source="dashboard") -> dict:
     with winmutex.hold(_MUTEX_NAME, timeout=_MUTEX_TIMEOUT_S):
         rec["id"] = _next_id()
         line = (json.dumps(rec, ensure_ascii=True) + "\n").encode("utf-8")
-        with STEER_LOG.open("ab") as fh:
+        with STEER_LOG.open("a+b") as fh:
+            # A write the disk cut short leaves half a record and no newline.
+            # End it first, or this steer joins it and is lost (S144-P-1376).
+            if fh.seek(0, 2):
+                fh.seek(-1, 2)
+                if fh.read(1) != b"\n":
+                    line = b"\n" + line
             fh.write(line)
             fh.flush()
             os.fsync(fh.fileno())
@@ -202,8 +208,11 @@ def _read_all() -> list:
     """Every record in the log. A malformed line is SKIPPED, never fatal - a
     half-written tail must not make the whole channel unreadable."""
     try:
-        raw = STEER_LOG.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        # errors="replace": one bad byte damages its own line, not the whole
+        # log. Read as empty, the next steer got id 1 again, behind the
+        # cursor, and no session saw it (S144-P-1376).
+        raw = STEER_LOG.read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return []
     out = []
     for raw_line in raw.splitlines():
@@ -212,7 +221,7 @@ def _read_all() -> list:
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):  # a too-deep line is malformed too (S144-P-1302)
             continue
         if isinstance(rec, dict) and rec.get("id") is not None:
             out.append(rec)

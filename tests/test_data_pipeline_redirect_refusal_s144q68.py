@@ -201,12 +201,12 @@ def test_a_redirect_to_a_non_wiki_target_still_resolves(net, origin):
 
 
 def test_an_icon_redirected_into_the_wiki_writes_nothing(net, origin, tmp_path):
-    """The icon caller's existing failure path: False, no file, run moves on."""
+    """The icon caller's existing failure path: None, no file, run moves on."""
     base, _hits = origin
     dest = tmp_path / "icons" / "champions" / "Ahri.png"
     dest.parent.mkdir(parents=True)
     with record_sleeps() as sleeps:
-        assert dp._download_icon(f"{base}/to-wiki/vanity", dest, "Ahri") is False
+        assert dp._download_icon(f"{base}/to-wiki/vanity", dest, "Ahri") is None
     assert net == [] and sleeps == []
     assert not dest.exists()
     # The same caller still lands an icon from a non-wiki origin.

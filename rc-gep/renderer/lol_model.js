@@ -109,6 +109,33 @@ function text(v) {
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
 }
 
+// An array, or [] for anything else (S144-T-2814: a malformed GEP field that
+// should be a list - players, items, snapshot items - is skipped, never
+// iterated as a string or called .some() on as an object).
+function list(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+function isObj(v) {
+  return v != null && typeof v === "object" && !Array.isArray(v);
+}
+
+// A label table hit on an OWN key only (every table value is a string); else
+// null (S144-T-2813:
+// an event or dragon type named "toString" or "constructor" once resolved to
+// an Object.prototype function and reached the page as its source text).
+function label(table, key) {
+  if (key == null) return null;
+  const k = String(key);
+  return Object.prototype.hasOwnProperty.call(table, k) ? table[k] : null;
+}
+
+// A non-negative whole count, or null (S144-T-2815).
+function count(v) {
+  const n = num(v);
+  return n != null && n >= 0 && Number.isInteger(n) ? n : null;
+}
+
 // "31450" -> "31,450". Non-numbers -> null.
 export function groupThousands(v) {
   const n = num(v);
@@ -129,12 +156,23 @@ export function perMinute(value, durationS, decimals = 1) {
 
 export function queueLabel(queueId) {
   const n = num(queueId);
-  return n == null ? null : LOL_QUEUE_LABELS[n] || null;
+  return n == null ? null : label(LOL_QUEUE_LABELS, n);
 }
 
 export function roleLabel(position) {
   const p = text(position);
-  return p ? ROLE_LABELS[p.toUpperCase()] || null : null;
+  return p ? label(ROLE_LABELS, p.toUpperCase()) : null;
+}
+
+// A name as { full, base, tagged }, lower-cased: full is the whole text
+// ("name#tag" or "name"), base the part before any "#". An empty base is no
+// name at all (S144-T-2812: "#TAG" once matched every "#..." name).
+function nameParts(value) {
+  const t = text(value);
+  if (!t) return null;
+  const full = t.toLowerCase();
+  const base = full.split("#")[0].trim();
+  return base ? { full, base, tagged: full.includes("#") } : null;
 }
 
 // Every lower-cased spelling of the local player's name the record carries
@@ -142,10 +180,10 @@ export function roleLabel(position) {
 export function ownNames(record) {
   const names = new Set();
   const add = (v) => {
-    const t = text(v);
-    if (!t) return;
-    names.add(t.toLowerCase());
-    if (t.includes("#")) names.add(t.split("#")[0].toLowerCase());
+    const p = nameParts(v);
+    if (!p) return;
+    names.add(p.full);
+    names.add(p.base);
   };
   const lcd = gepValue(record && record.live_client_data) || {};
   const ap = gepValue(lcd.active_player) || {};
@@ -158,29 +196,52 @@ export function ownNames(record) {
   return names;
 }
 
+function hasTaggedName(names) {
+  for (const n of names) if (typeof n === "string" && n.includes("#")) return true;
+  return false;
+}
+
+// Tag-aware (S144-T-2812): when the user's tagged Riot ID is known, a tagged
+// candidate must equal it - "Name#EUW" is another player than "Name#AMB" even
+// though they share a game name. A bare candidate (event killer names carry
+// no tag) can only be compared by name.
 function isOwn(names, value) {
-  const t = text(value);
-  return Boolean(t) && (names.has(t.toLowerCase()) || names.has(t.split("#")[0].toLowerCase()));
+  const p = nameParts(value);
+  if (!p) return false;
+  if (p.tagged && hasTaggedName(names)) return names.has(p.full);
+  return names.has(p.base);
 }
 
 function playerNames(p) {
   return [p.riotId, p.riotIdGameName, p.summonerName, p.gameName];
 }
 
+// A player row is decided by its tagged Riot ID when both sides know one;
+// only a row (or a user) with no tag falls back to the bare-name fields.
+function isOwnRow(names, row) {
+  if (!isObj(row)) return false;
+  const fields = playerNames(row);
+  if (hasTaggedName(names)) {
+    const tagged = fields.map(nameParts).filter((p) => p && p.tagged);
+    if (tagged.length) return tagged.some((p) => names.has(p.full));
+  }
+  return fields.some((n) => isOwn(names, n));
+}
+
 // The user's own end_game player row and its team, or {player: null}.
 export function ownEndGamePlayer(record, names = ownNames(record)) {
   const eg = gepValue(record && record.end_game) || {};
-  const teams = Array.isArray(eg.teams) ? eg.teams : [];
+  const teams = list(eg.teams).filter(isObj);
   for (const team of teams) {
-    for (const p of (team && team.players) || []) {
-      if (p && playerNames(p).some((n) => isOwn(names, n))) return { player: p, team };
+    for (const p of list(team.players)) {
+      if (isOwnRow(names, p)) return { player: p, team };
     }
   }
   // Fallback: the player team's row with the user's own championId.
   const champ = num(eg.championId);
-  const mine = teams.find((t) => t && t.isPlayerTeam === true);
+  const mine = teams.find((t) => t.isPlayerTeam === true);
   if (mine && champ != null) {
-    const p = ((mine.players) || []).find((r) => r && num(r.championId) === champ);
+    const p = list(mine.players).find((r) => isObj(r) && num(r.championId) === champ);
     if (p) return { player: p, team: mine };
   }
   return { player: null, team: mine || null };
@@ -191,14 +252,14 @@ export function ownLivePlayer(record, names = ownNames(record)) {
   const lcd = gepValue(record && record.live_client_data) || {};
   const all = gepValue(lcd.all_players);
   if (!Array.isArray(all)) return null;
-  return all.find((p) => p && playerNames(p).some((n) => isOwn(names, n))) || null;
+  return all.find((p) => isOwnRow(names, p)) || null;
 }
 
 function sortedSnapshots(record) {
   const snaps = gepValue(record && record.snapshots);
   if (!Array.isArray(snaps)) return [];
   return snaps
-    .filter((s) => s && num(s.gameTime) != null)
+    .filter((s) => isObj(s) && num(s.gameTime) != null)
     .slice()
     .sort((a, b) => num(a.gameTime) - num(b.gameTime));
 }
@@ -212,8 +273,8 @@ function itemCatalog(record, live) {
     if (id == null || id === 0 || !name) return;
     if (!cat.has(id)) cat.set(id, { name, consumable: it.consumable === true });
   };
-  for (const s of sortedSnapshots(record)) for (const it of s.items || []) take(it);
-  for (const it of (live && live.items) || []) take(it);
+  for (const s of sortedSnapshots(record)) for (const it of list(s.items)) take(it);
+  for (const it of list(live && live.items)) take(it);
   return cat;
 }
 
@@ -229,7 +290,10 @@ export function finalBuild(record, player, live) {
     });
     return out;
   }
-  const items = ((live && live.items) || []).slice().sort((a, b) => (num(a.slot) || 0) - (num(b.slot) || 0));
+  const items = list(live && live.items)
+    .filter(isObj)
+    .slice()
+    .sort((a, b) => (num(a.slot) || 0) - (num(b.slot) || 0));
   for (const it of items) {
     const id = num(it.itemID);
     if (id == null || id === 0 || !cat.has(id)) continue;
@@ -250,7 +314,7 @@ export function buildOrder(record, build, live) {
     if (it.trinket || seen.has(it.id)) continue;
     seen.add(it.id);
     if (cat.get(it.id) && cat.get(it.id).consumable) continue;
-    const first = snaps.find((s) => (s.items || []).some((x) => num(x && x.itemID) === it.id));
+    const first = snaps.find((s) => list(s.items).some((x) => num(x && x.itemID) === it.id));
     if (first) out.push({ t: num(first.gameTime), name: it.name });
   }
   return out.sort((a, b) => a.t - b.t);
@@ -303,14 +367,14 @@ export function ownEvents(record, names = ownNames(record)) {
       }
     } else if (name === "Multikill" && isOwn(names, e.KillerName)) {
       const k = lastKillAt(t);
-      const label = MULTIKILL_LABELS[num(e.KillStreak)];
-      if (k && label) k.detail = label;
+      const streak = label(MULTIKILL_LABELS, num(e.KillStreak));
+      if (k && streak) k.detail = streak;
     } else if (name === "FirstBlood" && isOwn(names, e.Recipient)) {
       const k = lastKillAt(t);
       if (k && !k.detail) k.detail = "First blood";
-    } else if (name === "DragonKill" || name in OBJECTIVE_LABELS) {
+    } else if (name === "DragonKill" || label(OBJECTIVE_LABELS, name)) {
       if (!involves(names, e)) continue;
-      let what = name === "DragonKill" ? DRAGON_LABELS[e.DragonType] || "Dragon" : OBJECTIVE_LABELS[name];
+      let what = name === "DragonKill" ? label(DRAGON_LABELS, e.DragonType) || "Dragon" : label(OBJECTIVE_LABELS, name);
       if (String(e.Stolen).toLowerCase() === "true") what += " (stolen)";
       rows.push({ t, kind: "objective", label: "Objective", detail: what });
     }
@@ -336,15 +400,15 @@ export function lolFacts(stats) {
   const s = stats || {};
   const facts = [];
   const dead = num(s.TOTAL_TIME_SPENT_DEAD);
-  if (dead != null) {
+  if (dead != null && dead >= 0) {
     const m = Math.floor(dead / 60);
     facts.push("Spent " + m + ":" + String(Math.floor(dead % 60)).padStart(2, "0") + " dead");
   }
-  const spree = num(s.LARGEST_KILLING_SPREE);
+  const spree = count(s.LARGEST_KILLING_SPREE);
   if (spree != null && spree > 0) facts.push("Longest killing spree: " + spree);
-  const placed = num(s.WARD_PLACED);
-  const cleared = num(s.WARD_KILLED);
-  const control = num(s.VISION_WARDS_BOUGHT_IN_GAME);
+  const placed = count(s.WARD_PLACED);
+  const cleared = count(s.WARD_KILLED);
+  const control = count(s.VISION_WARDS_BOUGHT_IN_GAME);
   const wardBits = [];
   if (placed != null) wardBits.push("placed " + placed + (placed === 1 ? " ward" : " wards"));
   if (cleared != null) wardBits.push("cleared " + cleared);

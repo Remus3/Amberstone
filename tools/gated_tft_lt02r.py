@@ -130,7 +130,7 @@ def check_read(level: int, read: list[int], odds: dict) -> dict[str, Any]:
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return None
 
 
@@ -201,7 +201,7 @@ def game_frames(match_dir: Path) -> list[dict[str, Any]]:
     for ln in lines:
         try:
             rec = json.loads(ln)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(rec, dict) and rec.get("kind") in FRAME_KINDS and rec.get("file"):
             out.append({"file": rec["file"], "kind": rec["kind"], "gt": _int(rec.get("gt")),

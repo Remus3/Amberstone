@@ -129,18 +129,29 @@ def stamp(root, lanes=LANES, *, status_path=None, counts=None, run=None, cache=N
           now=None) -> dict:
     """Merge the LAND DUE block into the lane status file as "land_due", atomically.
     The counts are taken FIRST, so the read-modify-write window holds no git call.
-    Raises OSError / ValueError on an unreadable status file; the driver's caller
-    swallows them. Returns the block."""
+    Raises OSError / ValueError on an unreadable status file, a too-deep one included
+    (its RecursionError on read or write-back becomes ValueError, S144-P-1304); the
+    driver's caller swallows them. A UTF-8 BOM is read and not written back.
+    Returns the block."""
     from core.polled_json import atomic_write_bytes  # noqa: PLC0415
     path = Path(status_path) if status_path else Path(root) / STATUS_REL
     if counts is None:
         counts = cached_counts(root, lanes, run=run, cache=cache, now=now)
     block = land_due_block(counts)
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except RecursionError:
+        msg = f"status file nests too deep: {path}"
+        raise ValueError(msg) from None
     if not isinstance(doc, dict):
         raise ValueError(f"status file is not an object: {path}")
     doc["land_due"] = block
-    atomic_write_bytes(path, json.dumps(doc).encode("ascii", "replace"))
+    try:
+        body = json.dumps(doc).encode("ascii", "replace")
+    except RecursionError:
+        msg = f"status file nests too deep to write back: {path}"
+        raise ValueError(msg) from None
+    atomic_write_bytes(path, body)
     return block
 
 

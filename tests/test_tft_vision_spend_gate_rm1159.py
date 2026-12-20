@@ -1,4 +1,8 @@
-"""RM-1159: the TFT board-vision scan honours the tft and vision spend gates."""
+"""RM-1159: the TFT board-vision scan honours the tft and vision spend gates.
+
+Since S144-R-92 the scan has one paid path, the reader's direct call. The relay
+stub below would record a call to the old first path; no gate state may reach it.
+"""
 import sys
 import threading
 import types
@@ -87,14 +91,14 @@ def test_unreadable_gate_stays_open_in_cycle(monkeypatch):
     assert obj._vision.calls == 1
 
 
-def test_vision_gate_off_skips_direct_fallback(monkeypatch):
+def test_vision_gate_off_skips_the_direct_call(monkeypatch):
     _patch_tracker(monkeypatch, _Tracker({"vision"}))
     r, calls = _mk_reader(monkeypatch)
     assert r._extract("img") is None
     assert calls == []
 
 
-def test_gates_enabled_fallback_unchanged(monkeypatch):
+def test_gates_enabled_direct_call_unchanged(monkeypatch):
     _patch_tracker(monkeypatch, _Tracker())
     r, calls = _mk_reader(monkeypatch)
     assert r._extract("img") == {"ok": True}
@@ -116,7 +120,7 @@ def test_vision_gate_off_skips_moon_proxy(monkeypatch):
     assert calls == []
 
 
-def test_tft_gate_off_skips_moon_proxy_and_fallback(monkeypatch):
+def test_tft_gate_off_skips_moon_proxy_and_the_direct_call(monkeypatch):
     _patch_tracker(monkeypatch, _Tracker({"tft"}))
     r, calls = _mk_reader(monkeypatch)
     assert r._extract("img") is None
@@ -124,15 +128,17 @@ def test_tft_gate_off_skips_moon_proxy_and_fallback(monkeypatch):
     assert calls == []
 
 
-def test_gates_enabled_moon_proxy_still_called(monkeypatch):
+def test_gates_enabled_never_calls_moon_proxy(monkeypatch):
     _patch_tracker(monkeypatch, _Tracker())
     r, calls = _mk_reader(monkeypatch)
     r._extract("img")
-    assert len(r._proxy_calls) == 1
+    assert r._proxy_calls == []
+    assert calls == ["img"]
 
 
-def test_unreadable_gate_still_calls_moon_proxy(monkeypatch):
+def test_unreadable_gate_never_calls_moon_proxy(monkeypatch):
     _patch_tracker(monkeypatch, _Tracker(boom=True))
     r, calls = _mk_reader(monkeypatch)
     r._extract("img")
-    assert len(r._proxy_calls) == 1
+    assert r._proxy_calls == []
+    assert calls == ["img"]

@@ -67,13 +67,15 @@ Every reply is strict JSON (S144-T-2252, S144-R-37).
 
 The snapshot and the DDragon id map are re-read when their file changes
 (S144-T-2247): a DS data pull or a patch bump is seen without a restart, and a
-read that fails keeps the last good copy and is retried on the next miss. A
-response cached from the previous snapshot can be served for up to its TTL.
+read that fails keeps the last good copy and is retried on the next request.
 
-5-min TTL in-process cache keyed (champion, mode), bounded at ``_CACHE_MAX``
-entries (expired entries dropped on write; an entry stamped in the future -
-the wall clock stepped back - counts as expired, S144-T-2251). cached flag +
-elapsed_ms on every 200. A cache hit replies outside ``_CACHE_LOCK``
+5-min TTL in-process cache keyed (champion, mode, snapshot signature), so an
+answer is never served once its snapshot has changed (S144-T-3204). It is aged
+on the monotonic clock (S144-T-3208) and bounded at ``_CACHE_MAX`` entries
+(expired entries dropped on write; an entry stamped in the future counts as
+expired, S144-T-2251). An answer from a last-good copy (S144-T-3204) and a
+numeric key the id map could not resolve (S144-T-3205) are sent, never cached.
+cached flag + elapsed_ms on every 200. A cache hit replies outside ``_CACHE_LOCK``
 (S144-T-2250). _reset_caches() clears the response cache, the loaded
 snapshot and the id map.
 """
@@ -134,7 +136,7 @@ _SNAPSHOT_FILE = "champions.json"
 # a patch bump was never seen. Each now remembers the signature (path,
 # st_mtime_ns, st_size) of the read it came from and is re-read when that
 # changes. A failed or empty read keeps the last good copy and records no
-# signature, so the next miss retries it.
+# signature, so the next request retries it.
 _ID_MAP: dict = {"map": {}, "sig": None}
 _ID_MAP_LOCK = threading.Lock()
 
@@ -222,19 +224,22 @@ def _snapshot_path() -> Path:
     return _DS_ROOT / patch / _SNAPSHOT_FILE
 
 
-def _load_champions() -> dict:
-    """Return the active DS champions.json ``["data"]`` map (slug -> doc).
+def _load_snapshot() -> tuple[dict, tuple | None]:
+    """Return the active champions.json ``["data"]`` map and its signature.
+
+    The signature is None when the map is a last-good copy, not what is on
+    disk now; such an answer must not be cached (S144-T-3204).
 
     {} when no usable snapshot has ever been read. Re-read when the resolved
     file or its signature changes (S144-T-2247). A snapshot that cannot be
     read, is not an object or carries no non-empty ``data`` object keeps the
-    last good one and is retried on the next miss.
+    last good one and is retried on the next request.
     """
     with _CHAMPIONS_LOCK:
         path = _snapshot_path()
         sig = _signature(path)
         if sig is not None and sig == _SNAPSHOT["sig"]:
-            return _SNAPSHOT["data"]
+            return _SNAPSHOT["data"], sig
         raw = _read_json(path, _SNAPSHOT_FILE) if sig else None
         data = raw.get("data") if isinstance(raw, dict) else None
         if isinstance(data, dict) and data:
@@ -245,7 +250,7 @@ def _load_champions() -> dict:
                 log.warning("ds-skill-order: %s has no champion data",
                             _SNAPSHOT_FILE)
             _SNAPSHOT["sig"] = None
-        return _SNAPSHOT["data"]
+        return _SNAPSHOT["data"], _SNAPSHOT["sig"]
 
 
 def _resolve_champion(token: str) -> str:
@@ -325,12 +330,11 @@ def _collapse(skill_order: list[str]) -> tuple[list[str], str, list[int]]:
     return max_order, max_order_str, ult_levels
 
 
-def _compute(champion: str, mode: str) -> dict | None:
+def _compute(champion: str, mode: str, champions: dict) -> dict | None:
     """Build the response payload from scratch (no cache).
 
     None when no usable champions.json snapshot exists (-> 503, S144-T-2248).
     """
-    champions = _load_champions()
     if not champions:
         return None
     skill_order = _skill_order_for(champions, champion)
@@ -357,9 +361,8 @@ def _compute(champion: str, mode: str) -> dict | None:
 def _fresh(ts: float, now: float) -> bool:
     """Return True while an entry stamped ``ts`` is inside its TTL at ``now``.
 
-    An entry stamped in the future (the wall clock stepped back) is stale
-    (S144-T-2251) - it was served, and kept by the sweep, until the clock
-    caught up.
+    Both are monotonic (S144-T-3208). An entry stamped in the future is
+    stale (S144-T-2251).
     """
     return 0.0 <= (now - ts) < _CACHE_TTL_S
 
@@ -392,6 +395,15 @@ def _elapsed_ms(t0: float) -> int:
     return max(0, int((time.perf_counter() - t0) * 1000))
 
 
+def _reply(h: object, status: int, body: bytes) -> None:
+    """Send ``body``; a client that has gone is not an error (S144-T-3206)."""
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        # A second reply cannot reach the client either, so the request ends.
+        log.debug("api/ds-skill-order: client gone: %s", type(exc).__name__)
+
+
 def _serve_ds_skill_order(h) -> None:
     """Serve GET /api/ds-skill-order."""
     t0 = time.perf_counter()
@@ -407,23 +419,27 @@ def _serve_ds_skill_order(h) -> None:
             # superscript digit int() refuses and for Arabic-Indic digits).
             error = "invalid champion"
         if error:
-            h._send(400, _dumps({"ok": False, "error": error}),
-                    "application/json")
+            _reply(h, 400, _dumps({"ok": False, "error": error}))
             return
         champion = _resolve_champion(token)
 
-        mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
+        # S144-T-3207: ASCII before folding - str.upper() maps the long s
+        # U+017F to "S", so a non-ASCII "<long s>r" used to pass as SR.
+        mode_raw = (qs.get("mode") or ["SR"])[0].strip()
+        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
         if mode not in _SUPPORTED_MODES:
-            h._send(400, _dumps({
+            _reply(h, 400, _dumps({
                 "ok": False,
                 # RM-1330: a fixed line, never the caller's value.
                 "error": "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }), "application/json")
+            }))
             return
 
-        key = (champion, mode)
-        now = time.time()
+        # S144-T-3204: the snapshot the answer comes from is part of the key.
+        champions, sig = _load_snapshot()
+        key = (champion, mode, sig)
+        now = time.monotonic()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
         # S144-T-2250: reply OUTSIDE the lock - a slow client socket held it
@@ -432,35 +448,38 @@ def _serve_ds_skill_order(h) -> None:
         if cached and _fresh(cached[0], now):
             raw = _dumps({**cached[1], "cached": True,
                           "elapsed_ms": _elapsed_ms(t0)})
-            h._send(200, raw, "application/json")
+            _reply(h, 200, raw)
             return
 
         try:
-            payload = _compute(champion, mode)
+            payload = _compute(champion, mode, champions)
         except Exception as exc:  # noqa: BLE001
             # Raw exception text stays in the log; the UI gets the same
             # generic degraded-mode message as the sibling routes.
             log.warning("api/ds-skill-order compute: %s", type(exc).__name__)
-            h._send(503, _dumps({
+            _reply(h, 503, _dumps({
                 "ok": False,
                 "error": "DS engine compute failed",
-            }), "application/json")
+            }))
             return
 
         if payload is None:
             # S144-T-2248: never cached, so the panel's backoff retries.
-            h._send(503, _dumps({
+            _reply(h, 503, _dumps({
                 "ok": False,
                 "error": "DS skill-order data unavailable",
-            }), "application/json")
+            }))
             return
 
         # S144-T-2252: serialise BEFORE caching. A non-finite number raises
         # here, into the outer guard's fixed 500, and is never cached.
         raw = _dumps({**payload, "cached": False,
                       "elapsed_ms": _elapsed_ms(t0)})
-        _cache_put(key, now, payload)
-        h._send(200, raw, "application/json")
+        # S144-T-3205: digits left here are a key the id map could not resolve,
+        # which says nothing about the champion once the mirror is readable.
+        if sig is not None and not champion.isdigit():
+            _cache_put(key, now, payload)
+        _reply(h, 200, raw)
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause

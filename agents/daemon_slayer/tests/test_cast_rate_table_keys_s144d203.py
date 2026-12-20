@@ -2,8 +2,8 @@
 
 ``ult_rates.get_spell_casts_per_sec`` / ``get_ult_casts_per_sec`` index
 ``by_champ_mode`` with the caller's champion id verbatim (the canonical-key
-seam is DEFAULT-OFF, and even when on, ``canonical_champion_id`` is
-case-sensitive). A row whose key is not a roster id is unreachable: its
+seam is DEFAULT-OFF, and when on, ``canonical_champion_id`` returns the
+roster id in any input casing). A row whose key is not a roster id is unreachable: its
 champion silently reads the file-level ``global_fallback`` instead of its own
 measured median, with no error anywhere.
 

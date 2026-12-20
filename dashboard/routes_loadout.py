@@ -30,10 +30,17 @@ TRUST BOUNDARY (lane 8 cycle 38, 2026-08-31)
     is forwarded unexamined. Per-command payload schemas are filed as
     RM-296 rather than guessed at here - each of the 28 verbs has its own
     shape and a wrong guess breaks champ-select silently.
+
+ONE REPLY PER REQUEST (S144-T-3387)
+    Each route works out its (status, body) first and sends it once, outside
+    any try. A send that fails goes to the handler's `_guarded_dispatch`,
+    which already handles a client that went away; it is never logged as a
+    route fault or answered a second time.
 """
 import functools
 import json
 import logging
+import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -71,6 +78,24 @@ def _lcu_queue_write(route: _Route) -> _Route:
 # Raw exception text can leak file paths - log it, never render it
 # (same policy as dashboard/_handler.do_POST; audit cycle 8 slice E).
 _GENERIC_ERR = "internal error - see logs"
+
+
+def _reply(h: object, where: str, answer: Callable[..., tuple[int, object]],
+           *args: object) -> None:
+    """Send the (status, body) of `answer(*args)` once.
+
+    A fault in `answer` is logged and becomes the generic 500. The send is
+    outside the try, so its own failure reaches `_guarded_dispatch`. A bytes
+    body is sent as it is, anything else as JSON.
+    """
+    try:
+        status, body = answer(*args)
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("%s: %s", where, exc)
+        status, raw = 500, json.dumps({"error": _GENERIC_ERR}).encode()
+    h._send(status, raw, "application/json")
+
 
 # Summoner-spell ids are small positive ints (Riot's live set tops out in
 # the low hundreds; Arena's pair sits near 2200). The bound exists to reject
@@ -150,9 +175,10 @@ _LCU_ALLOWED_CMDS = {
 # cancel_matchmaking, lobby.create_practice_tool.
 # Kinds (a "?" suffix also accepts JSON null, used only where the agent reads
 # the key through an `or default`):
-#   int   - a JSON integer (not bool), an integral float, or a decimal-digit
-#           string: the agent int()s these, and the champ-select DOM hands
-#           over dataset strings ("3"), so a string id is LEGITIMATE traffic.
+#   int   - a JSON integer (not bool), an integral float, or a string of at
+#           most 19 ASCII digits with an optional minus (a 64-bit id): the
+#           agent int()s these, and the champ-select DOM hands over dataset
+#           strings ("3"), so a string id is LEGITIMATE traffic.
 #   str / bool / list - exactly that JSON type.
 # A key the verb does not read is DROPPED before forwarding (the agent never
 # reads it, so this cannot reject legitimate traffic); a declared key of the
@@ -193,6 +219,12 @@ _LCU_CMD_SCHEMA: dict[str, dict[str, str]] = {
 }
 
 
+# Not str.isdigit(): it accepts superscripts, and stripping every leading "-"
+# let "--5" through. int() refuses both, so the agent failed on a command this
+# edge had already accepted.
+_INT_TEXT = re.compile(r"-?[0-9]{1,19}")
+
+
 def _kind_ok(kind: str, val) -> bool:
     if kind.endswith("?"):
         if val is None:
@@ -205,7 +237,7 @@ def _kind_ok(kind: str, val) -> bool:
             return True
         if isinstance(val, float):
             return val.is_integer()
-        return isinstance(val, str) and val.strip().lstrip("-").isdigit()
+        return isinstance(val, str) and bool(_INT_TEXT.fullmatch(val.strip()))
     if kind == "str":
         return isinstance(val, str)
     if kind == "bool":
@@ -358,86 +390,86 @@ def _urlopen(req, timeout=None):
     return open_local(req, timeout=timeout)
 
 
-def _serve_loadout_list_post(h, payload) -> None:
+def _loadout_list_answer(payload: dict) -> tuple[int, object]:
     # GET-style query in POST body for symmetry: {champion, mode}.
     # Returns [{key, label, is_default}, ...] for variants visible
     # in this mode for this champion.
+    from coaches.loadout_resolver import list_variants, default_variant
+    champ = _text(payload, "champion")
+    mode  = _text(payload, "mode", "sr")
+    if not champ:
+        return 400, {"error": "champion required"}
+    vs = list_variants(champ, mode)
+    df = default_variant(champ, mode)
+    # 2026-05-28: merge operator user-curated builds (sr_user_builds)
+    # into the chooser for EVERY champ-select mode (operator
+    # directive). The store is SR-authored today but a saved build is
+    # selectable whether the live game is SR / ARAM / Arena. Keys are
+    # namespaced "userbuild_<id>" (colon-free so the item-178
+    # "<variant>:<path>" savedChoice split does not mis-parse them) so
+    # /api/loadout/apply routes them to _resolve_user_build instead of
+    # champion_loadouts.json. Appended AFTER the curated rows so the
+    # engine defaults stay the operator's eye-line; user builds sit
+    # below. (item 213: the synthetic experimental row was removed.)
     try:
-        from coaches.loadout_resolver import list_variants, default_variant
-        champ = _text(payload, "champion")
-        mode  = _text(payload, "mode", "sr")
-        if not champ:
-            h._send(400, b'{"error":"champion required"}', "application/json"); return
-        vs = list_variants(champ, mode)
-        df = default_variant(champ, mode)
-        # 2026-05-28: merge operator user-curated builds (sr_user_builds)
-        # into the chooser for EVERY champ-select mode (operator
-        # directive). The store is SR-authored today but a saved build is
-        # selectable whether the live game is SR / ARAM / Arena. Keys are
-        # namespaced "userbuild_<id>" (colon-free so the item-178
-        # "<variant>:<path>" savedChoice split does not mis-parse them) so
-        # /api/loadout/apply routes them to _resolve_user_build instead of
-        # champion_loadouts.json. Appended AFTER the curated rows so the
-        # engine defaults stay the operator's eye-line; user builds sit
-        # below. (item 213: the synthetic experimental row was removed.)
-        try:
-            from coaches.sr_user_builds import (
-                format_for_display as _ub_fmt,
-                list_for as _ub_list,
-            )
-            from coaches.loadout_resolver import _normalize_mode
-            ub_mode = _normalize_mode(mode)
-            for rec in _ub_list(champ):
-                # S144-U-588: the row's item ids are legal on THIS mode's map.
-                shaped = _ub_fmt(rec, mode_key=ub_mode)
-                if not shaped:
-                    continue
-                ub_runes = shaped.get("runes") or {}
-                vs.append({
-                    "key":         "userbuild_" + (shaped.get("key") or ""),
-                    "label":       shaped.get("label") or "user build",
-                    "is_default":  False,
-                    "is_user":     True,
-                    "keystone":    shaped.get("keystone") or "",
-                    "primary":     ub_runes.get("primary") or "",
-                    "secondary":   ub_runes.get("secondary") or "",
-                    "summoners":   shaped.get("summoner_spells") or [],
-                    "item_names":  shaped.get("build_path") or [],
-                    "item_ids":    shaped.get("item_ids") or [],
-                    "build_paths": [],
-                    "_collapsed":  False,
-                })
-        except Exception as exc:  # noqa: BLE001
-            log.warning("loadout/list user-build merge: %s", exc)
-        h._send(200, json.dumps({
-            "champion": champ, "mode": mode,
-            "variants": vs, "default": df,
-        }).encode(), "application/json")
+        from coaches.sr_user_builds import (
+            format_for_display as _ub_fmt,
+            list_for as _ub_list,
+        )
+        from coaches.loadout_resolver import _normalize_mode
+        ub_mode = _normalize_mode(mode)
+        for rec in _ub_list(champ):
+            # S144-U-588: the row's item ids are legal on THIS mode's map.
+            shaped = _ub_fmt(rec, mode_key=ub_mode)
+            if not shaped:
+                continue
+            ub_runes = shaped.get("runes") or {}
+            vs.append({
+                "key":         "userbuild_" + (shaped.get("key") or ""),
+                "label":       shaped.get("label") or "user build",
+                "is_default":  False,
+                "is_user":     True,
+                "keystone":    shaped.get("keystone") or "",
+                "primary":     ub_runes.get("primary") or "",
+                "secondary":   ub_runes.get("secondary") or "",
+                "summoners":   shaped.get("summoner_spells") or [],
+                "item_names":  shaped.get("build_path") or [],
+                "item_ids":    shaped.get("item_ids") or [],
+                "build_paths": [],
+                "_collapsed":  False,
+            })
     except Exception as exc:  # noqa: BLE001
-        log.warning("api/loadout/list: %s", exc)
-        h._send(500, json.dumps({"error": _GENERIC_ERR}).encode(), "application/json")
+        log.warning("loadout/list user-build merge: %s", exc)
+    return 200, {
+        "champion": champ, "mode": mode,
+        "variants": vs, "default": df,
+    }
 
 
-def _serve_rune_pages_post(h, payload) -> None:
+def _serve_loadout_list_post(h, payload) -> None:
+    _reply(h, "api/loadout/list", _loadout_list_answer, payload)
+
+
+def _rune_pages_answer(payload: dict) -> tuple[int, object]:
     # {champion, mode} -> the deduped rune-page model for rune-follows-build
-    # (item 1 Phase 1). Mirrors _serve_loadout_list_post: mode defaults to
+    # (item 1 Phase 1). Mirrors _loadout_list_answer: mode defaults to
     # "sr", champion is required, and enumerate_pages(champ, mode) is spliced
     # back with the echoed champion + mode. coaches.rune_pages only IMPORTS
     # build_perk_ids - it writes nothing. (Neither module is frozen; the
     # "frozen build_perk_ids" claim here was wrong, corrected lane 8 cycle 39.)
-    try:
-        from coaches.rune_pages import enumerate_pages
-        champ = _text(payload, "champion")
-        mode  = _text(payload, "mode", "sr")
-        if not champ:
-            h._send(400, b'{"error":"champion required"}', "application/json"); return
-        h._send(200, json.dumps({
-            "champion": champ, "mode": mode,
-            **enumerate_pages(champ, mode),
-        }).encode(), "application/json")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("api/loadout/rune-pages: %s", exc)
-        h._send(500, json.dumps({"error": _GENERIC_ERR}).encode(), "application/json")
+    from coaches.rune_pages import enumerate_pages
+    champ = _text(payload, "champion")
+    mode  = _text(payload, "mode", "sr")
+    if not champ:
+        return 400, {"error": "champion required"}
+    return 200, {
+        "champion": champ, "mode": mode,
+        **enumerate_pages(champ, mode),
+    }
+
+
+def _serve_rune_pages_post(h, payload) -> None:
+    _reply(h, "api/loadout/rune-pages", _rune_pages_answer, payload)
 
 
 # item 213 (2026-05-28): the synthetic auto-build chooser row was
@@ -475,7 +507,7 @@ _FIXED_RESOLVE_ERRS = frozenset({_UB_NOT_FOUND, _UB_MALFORMED})
 def _resolve_user_build(champion: str, variant: str, mode: str,
                         override_summ: list | None) -> dict:
     from coaches.loadout_resolver import (
-        _load_champ_id_by_name, _norm, _normalize_mode,
+        _champ_id_of, _norm, _normalize_mode,
     )
     from coaches.sr_user_builds import format_for_display, list_for
     from lcu.lcu_rune_writer import build_perk_ids, resolve_tree_ids
@@ -517,12 +549,11 @@ def _resolve_user_build(champion: str, variant: str, mode: str,
     item_ids = [str(x) for x in (shaped.get("item_ids") or []) if x]
     item_cmd = None
     if item_ids:
-        champ_id = _load_champ_id_by_name().get(champion, 0)
         item_cmd = {
             "cmd":         "apply_item_set",
             "set_uid":     f"RC-{_norm(champion)}-{mode_key}-ub-{uid}",
             "title":       f"RC: {champion} {label} ({mode_key.upper()})"[:50],
-            "champion_id": champ_id,
+            "champion_id": _champ_id_of(champion),
             "blocks": [{
                 "type":  "User Build (RC)",
                 "items": [{"id": i, "count": 1} for i in item_ids],
@@ -577,8 +608,7 @@ def _resolve_variant(champ: str, variant: str, mode: str,
     return resolved
 
 
-@_lcu_queue_write
-def _serve_loadout_apply_post(h, payload) -> None:
+def _loadout_apply_answer(payload: dict) -> tuple[int, object]:
     # Body: {champion, variant, mode, push_runes?, push_items?, push_summoners?,
     #        override_runes?:{keystone,primary,secondary},
     #        override_items?:[id1,...],
@@ -592,112 +622,114 @@ def _serve_loadout_apply_post(h, payload) -> None:
     # one-by-one through the vision server's LCU endpoint. Returns
     # immediately; results come back via the LCU command queue
     # (best-effort).
-    try:
-        champ   = _text(payload, "champion")
-        variant = _text(payload, "variant")
-        mode    = _text(payload, "mode", "sr")
-        # RM-296d: coerced, never bare-truthy. See `_coerce_push_flag` for
-        # the contract. A None here means the value was AMBIGUOUS; it is
-        # reported below, AFTER the champion+variant check, so that error's
-        # existing precedence is unchanged.
-        push_runes = _coerce_push_flag(payload, "push_runes")
-        push_items = _coerce_push_flag(payload, "push_items")
-        push_summ  = _coerce_push_flag(payload, "push_summoners")
-        bad_flag = next(
-            (name for name, val in (("push_runes", push_runes),
-                                    ("push_items", push_items),
-                                    ("push_summoners", push_summ))
-             if val is None), None)
-        # s209: optional override of the variant's stored summoners.
-        # Used by the champ-select build chooser's adaptive-summoners
-        # pipeline - when enemy comp pressures a different second spell
-        # (Cleanse vs CC / Barrier vs burst) the JS sends the swapped
-        # pair as [d_id, f_id]. Falls through to the variant's stored
-        # summoners when omitted or malformed.
-        override_summ = _coerce_override_summoners(
-            payload.get("override_summoners"))
-        # item 213 (2026-05-28): the experimental override_runes +
-        # override_items inline-build path was removed with the
-        # experimental chooser row. The apply route now routes only
-        # userbuild_* + the variant resolver.
-        if not champ or not variant:
-            h._send(400, b'{"error":"champion+variant required"}', "application/json"); return
-        if bad_flag:
-            h._send(400, json.dumps({"error": "bad_push_flag",
-                                     "field": bad_flag}).encode(),
-                    "application/json"); return
-        # 2026-05-28: operator user-curated build. Namespaced
-        # "userbuild_<id>" by /api/loadout/list; routed here BEFORE the
-        # experimental + resolver paths so the colon-free key never
-        # reaches resolve()'s "<variant>:<path>" partition logic.
-        resolved = _resolve_variant(champ, variant, mode, override_summ)
-        if not resolved.get("ok"):
-            # RM-1374: a fixed body, never the resolver's dict - its `err`
-            # (and any other key) can quote the caller's own values.
-            raw_err = resolved.get("err")
-            if isinstance(raw_err, str) and raw_err in _FIXED_RESOLVE_ERRS:
-                err = raw_err
-            else:
-                err = _VARIANT_NOT_FOUND
-                log.info("api/loadout/apply 404 (raw, not sent): %r", raw_err)
-            h._send(404, json.dumps({"ok": False, "err": err}).encode(),
-                    "application/json"); return
-        queued = []
-        queued_ids = []
-        failed = []
-        def _enqueue(cmd_obj):
-            if not cmd_obj: return
-            try:
-                body = _post_lcu_cmd(cmd_obj)
-                queued.append(cmd_obj.get("cmd"))
-                # RM-296b: the vision server answers {"id": N}; this route
-                # used to read and DISCARD it, so a push the LCU agent later
-                # REJECTED could never be learned about - the id needed to
-                # poll /api/lcu-cmd-result was gone before the response was
-                # built. Surfaced additively (`queued` keeps its str shape).
-                queued_ids.append({"cmd": cmd_obj.get("cmd"),
-                                   "id": _queue_id(body)})
-            except Exception as exc:  # noqa: BLE001
-                # Still non-fatal per command - one dead push must not abort
-                # the other two - but it is now REPORTED. See the `ok` note
-                # below for why swallowing it silently was the real defect.
-                failed.append(cmd_obj.get("cmd"))
-                log.warning("loadout enqueue %s: %s",
-                            cmd_obj.get("cmd"), exc)
-        if push_runes: _enqueue(resolved.get("rune_cmd"))
-        if push_items: _enqueue(resolved.get("item_cmd"))
-        if push_summ:  _enqueue(resolved.get("summ_cmd"))
-        # Pull item IDs back out of item_cmd.blocks for UI rendering
-        # (frontend needs IDs to load /data/ddragon/<v>/img/item/<id>.png).
-        item_ids = []
-        if resolved.get("item_cmd"):
-            for blk in resolved["item_cmd"].get("blocks", []):
-                for it in blk.get("items", []):
-                    iid = it.get("id")
-                    if iid: item_ids.append(str(iid))
-        # Lane 8 cycle 38: `ok` was hardcoded True, so a run in which every
-        # enqueue raised still answered {"ok": true} with an empty `queued`.
-        # That is not a cosmetic inaccuracy - `_ibPushItems` in
-        # `web/js/panels/item_build.js` ALREADY reads this field (`if (!data || !data.ok) _ibSetStatus(
-        # "push failed", "err")`), so the operator was shown a green
-        # "check <label>" for a push that never reached the League client, and
-        # the panel's own failure branch could never fire. Reporting honestly
-        # activates UI that was written for it and has been dead since.
-        # `failed` is additive; the build-variant apply in `champ_select.js`
-        # ignores the body.
-        h._send(200, json.dumps({
-            "ok": not failed,
-            "champion": champ, "variant": variant, "mode": resolved.get("mode"),
-            "label":    resolved.get("label"),
-            "queued":   queued,
-            "queued_ids": queued_ids,
-            "failed":   failed,
-            "raw_items": resolved.get("raw_items", []),
-            "item_ids":  item_ids,
-        }).encode(), "application/json")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("api/loadout/apply: %s", exc)
-        h._send(500, json.dumps({"error": _GENERIC_ERR}).encode(), "application/json")
+    champ   = _text(payload, "champion")
+    variant = _text(payload, "variant")
+    mode    = _text(payload, "mode", "sr")
+    # RM-296d: coerced, never bare-truthy. See `_coerce_push_flag` for
+    # the contract. A None here means the value was AMBIGUOUS; it is
+    # reported below, AFTER the champion+variant check, so that error's
+    # existing precedence is unchanged.
+    push_runes = _coerce_push_flag(payload, "push_runes")
+    push_items = _coerce_push_flag(payload, "push_items")
+    push_summ  = _coerce_push_flag(payload, "push_summoners")
+    bad_flag = next(
+        (name for name, val in (("push_runes", push_runes),
+                                ("push_items", push_items),
+                                ("push_summoners", push_summ))
+         if val is None), None)
+    # s209: optional override of the variant's stored summoners.
+    # Used by the champ-select build chooser's adaptive-summoners
+    # pipeline - when enemy comp pressures a different second spell
+    # (Cleanse vs CC / Barrier vs burst) the JS sends the swapped
+    # pair as [d_id, f_id]. Falls through to the variant's stored
+    # summoners when omitted or malformed.
+    override_summ = _coerce_override_summoners(
+        payload.get("override_summoners"))
+    # item 213 (2026-05-28): the experimental override_runes +
+    # override_items inline-build path was removed with the
+    # experimental chooser row. The apply route now routes only
+    # userbuild_* + the variant resolver.
+    if not champ or not variant:
+        return 400, {"error": "champion+variant required"}
+    if bad_flag:
+        return 400, {"error": "bad_push_flag", "field": bad_flag}
+    # 2026-05-28: operator user-curated build. Namespaced
+    # "userbuild_<id>" by /api/loadout/list; routed here BEFORE the
+    # experimental + resolver paths so the colon-free key never
+    # reaches resolve()'s "<variant>:<path>" partition logic.
+    resolved = _resolve_variant(champ, variant, mode, override_summ)
+    if not resolved.get("ok"):
+        # RM-1374: a fixed body, never the resolver's dict - its `err`
+        # (and any other key) can quote the caller's own values.
+        raw_err = resolved.get("err")
+        if isinstance(raw_err, str) and raw_err in _FIXED_RESOLVE_ERRS:
+            err = raw_err
+        else:
+            err = _VARIANT_NOT_FOUND
+            log.info("api/loadout/apply 404 (raw, not sent): %r", raw_err)
+        return 404, {"ok": False, "err": err}
+    queued = []
+    queued_ids = []
+    failed = []
+    def _enqueue(cmd_obj):
+        if not cmd_obj: return
+        try:
+            body = _post_lcu_cmd(cmd_obj)
+            queued.append(cmd_obj.get("cmd"))
+            # RM-296b: the vision server answers {"id": N}; this route
+            # used to read and DISCARD it, so a push the LCU agent later
+            # REJECTED could never be learned about - the id needed to
+            # poll /api/lcu-cmd-result was gone before the response was
+            # built. Surfaced additively (`queued` keeps its str shape).
+            queued_ids.append({"cmd": cmd_obj.get("cmd"),
+                               "id": _queue_id(body)})
+        except Exception as exc:  # noqa: BLE001
+            # Still non-fatal per command - one dead push must not abort
+            # the other two - but it is now REPORTED. See the `ok` note
+            # below for why swallowing it silently was the real defect.
+            failed.append(cmd_obj.get("cmd"))
+            log.warning("loadout enqueue %s: %s",
+                        cmd_obj.get("cmd"), exc)
+    if push_runes: _enqueue(resolved.get("rune_cmd"))
+    if push_items: _enqueue(resolved.get("item_cmd"))
+    if push_summ:  _enqueue(resolved.get("summ_cmd"))
+    # Pull item IDs back out of item_cmd.blocks for UI rendering
+    # (frontend needs IDs to load /data/ddragon/<v>/img/item/<id>.png).
+    item_ids = []
+    if resolved.get("item_cmd"):
+        for blk in resolved["item_cmd"].get("blocks", []):
+            for it in blk.get("items", []):
+                iid = it.get("id")
+                if iid: item_ids.append(str(iid))
+    # Lane 8 cycle 38: `ok` was hardcoded True, so a run in which every
+    # enqueue raised still answered {"ok": true} with an empty `queued`.
+    # That is not a cosmetic inaccuracy - `_ibPushItems` in
+    # `web/js/panels/item_build.js` ALREADY reads this field (`if (!data || !data.ok) _ibSetStatus(
+    # "push failed", "err")`), so the operator was shown a green
+    # "check <label>" for a push that never reached the League client, and
+    # the panel's own failure branch could never fire. Reporting honestly
+    # activates UI that was written for it and has been dead since.
+    # `failed` is additive; the build-variant apply in `champ_select.js`
+    # ignores the body.
+    # A push that was asked for and queued nothing (a build with no item set,
+    # asked for its items only) put the same green check up, so it is not ok
+    # either. A part the build does not declare is fine when another went.
+    asked = push_runes or push_items or push_summ
+    return 200, {
+        "ok": not failed and (bool(queued) or not asked),
+        "champion": champ, "variant": variant, "mode": resolved.get("mode"),
+        "label":    resolved.get("label"),
+        "queued":   queued,
+        "queued_ids": queued_ids,
+        "failed":   failed,
+        "raw_items": resolved.get("raw_items", []),
+        "item_ids":  item_ids,
+    }
+
+
+@_lcu_queue_write
+def _serve_loadout_apply_post(h, payload) -> None:
+    _reply(h, "api/loadout/apply", _loadout_apply_answer, payload)
 
 
 @_lcu_queue_write
@@ -708,7 +740,7 @@ def _serve_lcu_cmd_post(h, payload) -> None:
     # the Legion LCU agent.
     # Lane 8 cycle 38: this block used to read
     #     cmd_name = (payload.get("cmd") or "").strip()
-    # and sat OUTSIDE the try below. `payload` is a guaranteed dict
+    # outside any try. `payload` is a guaranteed dict
     # (LEDGER 1181) but its VALUES are not, and .strip() on a truthy
     # non-str raises AttributeError - which nothing catches, because
     # `_handler.do_POST` wraps `_dispatch.dispatch_post` in no try at all.
@@ -736,27 +768,13 @@ def _serve_lcu_cmd_post(h, payload) -> None:
                                  "field": bad_field}).encode(),
                 "application/json")
         return
-    try:
-        from web_dashboard import _VISION_TOKEN
-        # Lane 8 cycle 38: the edge validated the STRIPPED name and then
-        # forwarded the payload UNSTRIPPED, so `{"cmd":" accept_ready "}`
-        # passed here and reached `execute_command` in `lcu_agent.py`, whose `name ==
-        # "accept_ready"` is False - the agent answered "unknown cmd" while
-        # this route had already reported acceptance. Forward the same
-        # bytes that were validated (RM-296a: only the schema's keys).
-        req = urllib.request.Request(
-            "http://127.0.0.1:8889/lcu-cmd",
-            data=json.dumps(forwarded).encode(),
-            method="POST",
-            headers={"X-RC-Token": _VISION_TOKEN,
-                     "Content-Type": "application/json"},
-        )
-        with _urlopen(req, timeout=2) as r:
-            body = r.read()
-        h._send(200, body, "application/json")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("api/lcu-cmd: %s", exc)
-        h._send(500, json.dumps({"error": _GENERIC_ERR}).encode(), "application/json")
+    # Lane 8 cycle 38: the edge validated the STRIPPED name and then
+    # forwarded the payload UNSTRIPPED, so `{"cmd":" accept_ready "}`
+    # passed here and reached `execute_command` in `lcu_agent.py`, whose `name ==
+    # "accept_ready"` is False - the agent answered "unknown cmd" while
+    # this route had already reported acceptance. Forward the same
+    # bytes that were validated (RM-296a: only the schema's keys).
+    _reply(h, "api/lcu-cmd", lambda: (200, _post_lcu_cmd(forwarded)))
 
 
 def _scrub_result_err(body: bytes) -> bytes:
@@ -800,50 +818,60 @@ def _scrub_result_err(body: bytes) -> bytes:
     return json.dumps(parsed).encode()
 
 
+# (None, scrubbed result), or (status, raw body) when the relay answers an error.
+def _fetch_lcu_result(rid: str) -> tuple[int | None, bytes]:
+    from web_dashboard import _VISION_TOKEN
+    # parse_qs already DECODED rid - re-encode it so a value with
+    # spaces / & / = cannot smuggle params into (or break) the
+    # outbound vision-server URL (audit cycle 8 slice E).
+    req = urllib.request.Request(
+        f"http://127.0.0.1:8889/lcu-cmd-result?id={quote(rid, safe='')}",
+        headers={"X-RC-Token": _VISION_TOKEN},
+    )
+    try:
+        with _urlopen(req, timeout=2) as r:
+            return None, _scrub_result_err(r.read())
+    except urllib.error.HTTPError as e:
+        # Lane 8 cycle 38: `e` was read and dropped, which this audit
+        # first filed as a socket leak on the hot polled path. THAT WAS
+        # REFUTED by the adversarial pass and the claim is corrected
+        # here rather than quietly dropped: CPython `urllib.request`
+        # (`AbstractHTTPHandler.do_open`) closes the socket right after
+        # `getresponse()`, and an amt-less CPython `http.client`
+        # `HTTPResponse.read()` calls `_close_conn()`,
+        # so `e.fp.fp is None` by this point. 300 iterations against a
+        # local 404 server moved the process handle count by ZERO.
+        # The only real residue is a ResourceWarning from
+        # `urllib.response.addbase`, so this close() is hygiene that
+        # keeps the warning out of the test log - NOT a leak fix. The
+        # `finally` is still right: it must run if the read raises.
+        try:
+            return e.code, e.read()
+        finally:
+            e.close()
+
+
 def _serve_lcu_cmd_result_get(h) -> None:
     # Pulls the stored result for a previously-queued LCU command so the
     # UI can surface errors (e.g. start_matchmaking returning 400 from a
     # non-leader). Vision server returns 404 while pending; client polls.
+    rid = (parse_qs(urlparse(h.path).query).get("id") or [""])[0]
+    if not rid:
+        h._send(400, b'{"error":"id required"}', "application/json")
+        return
     try:
-        from web_dashboard import _VISION_TOKEN
-        qs = parse_qs(urlparse(h.path).query)
-        rid = (qs.get("id") or [""])[0]
-        if not rid:
-            h._send(400, b'{"error":"id required"}', "application/json"); return
-        # parse_qs already DECODED rid - re-encode it so a value with
-        # spaces / & / = cannot smuggle params into (or break) the
-        # outbound vision-server URL (audit cycle 8 slice E).
-        req = urllib.request.Request(
-            f"http://127.0.0.1:8889/lcu-cmd-result?id={quote(rid, safe='')}",
-            headers={"X-RC-Token": _VISION_TOKEN},
-        )
-        try:
-            with _urlopen(req, timeout=2) as r:
-                h._send(200, _scrub_result_err(r.read()), "application/json")
-        except urllib.error.HTTPError as e:
-            # Lane 8 cycle 38: `e` was read and dropped, which this audit
-            # first filed as a socket leak on the hot polled path. THAT WAS
-            # REFUTED by the adversarial pass and the claim is corrected
-            # here rather than quietly dropped: CPython `urllib.request`
-            # (`AbstractHTTPHandler.do_open`) closes the socket right after
-            # `getresponse()`, and an amt-less CPython `http.client`
-            # `HTTPResponse.read()` calls `_close_conn()`,
-            # so `e.fp.fp is None` by this point. 300 iterations against a
-            # local 404 server moved the process handle count by ZERO.
-            # The only real residue is a ResourceWarning from
-            # `urllib.response.addbase`, so this close() is hygiene that
-            # keeps the warning out of the test log - NOT a leak fix. The
-            # `finally` is still right: it must run if _send raises.
-            # RM-838: the status is forwarded, the upstream body is not (a
-            # fixed line; the pollers read the body only on a 200).
-            try:
-                forward_upstream_error(h, e.code, e.read(), "api/lcu-cmd-result",
-                                       lines={404: "pending"})
-            finally:
-                e.close()
+        error_status, body = _fetch_lcu_result(rid)
     except Exception as exc:  # noqa: BLE001
         log.warning("api/lcu-cmd-result: %s", exc)
         h._send(500, json.dumps({"error": _GENERIC_ERR}).encode(), "application/json")
+        return
+    if error_status is None:
+        h._send(200, body, "application/json")
+    else:
+        # RM-838: the status is forwarded, the upstream body is not (a
+        # fixed line; the pollers read the body only on a 200).
+        forward_upstream_error(h, error_status, body, "api/lcu-cmd-result",
+                               lines={404: "pending"})
 
 
 # -- route table ------------------------------------------------------

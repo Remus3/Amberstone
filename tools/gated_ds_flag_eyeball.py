@@ -76,6 +76,8 @@ _REPO = Path(__file__).resolve().parent.parent
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from tools.hand_saved_text import read_hand_saved
+
 # Per-row contract. ``need`` is a list of champion groups; coverage needs at
 # least one live pair from EVERY group. ``null_control`` champions are graded
 # but required to be byte-identical when present (G2-46: Ezreal's only
@@ -297,7 +299,7 @@ def capture(row: str, *, champion: Optional[str] = None, level: Optional[int] = 
 
 def _load_jsonl(path: Path) -> list[dict]:
     out = []
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
+    for raw_line in read_hand_saved(path).split("\n"):
         line = raw_line.strip()
         if line:
             out.append(json.loads(line))
@@ -356,7 +358,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     path = Path(args.pairs)
     try:
         pairs = _load_jsonl(path)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         print(f"cannot read {path}: {e}", file=sys.stderr)
         return 2
     res = grade(pairs, args.row, top=args.top)

@@ -44,22 +44,45 @@ Response shape:
     "elapsed_ms":      N,
   }
 
-Cache: 5min in-process LRU keyed by (sorted ally + sorted enemy + queue
-tuple). The lookup is ~50 queries against the read-only rewind db; a
-champ-select session can re-hit the route on every state tick without
-that turning into a DB hot loop.
+Ids: every id is 1-6 ASCII digits (``int()`` alone took a sign, ``_``
+separators and non-ASCII digits, so "+64" and a full-width "64" read as
+champion 64). A champion id is 1 or more; a queue id 0 or more. A
+champion may repeat within or across teams (One for All does), and the
+DB layer answers those queries. Duplicate queue ids collapse, first
+occurrence kept.
+
+Cache: 5min in-process store (at most 256 entries, oldest dropped)
+keyed by (sorted ally + sorted enemy + sorted queue tuple), aged on the
+MONOTONIC clock so a wall-clock step cannot keep an entry fresh. The
+lookup is ~50 queries against the read-only rewind db; a champ-select
+session can re-hit the route on every state tick without that turning
+into a DB hot loop. Because the key is order-insensitive, a cache hit
+answers a permuted request with the FIRST request's order: the
+order-dependent arrays (``champs``, ``solo_counts``, ``champ_ratings``,
+``pair_ratings``, ``matchup_ratings``) always follow the payload's own
+``champs``, never the caller's query order.
 
 Failure modes:
   - missing / wrong-length ids -> 400 with a clear error
-  - non-integer ids -> 400
-  - a queue value with no id (``queue=,``) or more than 16 queue ids -> 400
-  - DB unavailable -> 503 with a structured error
+  - an id that is not 1-6 ASCII digits, or a champion id of 0 -> 400
+  - a queue value with no id (``queue=,``) or more than 16 distinct
+    queue ids -> 400
+  - DB unavailable (``sqlite3.Error`` / ``OSError``) -> 503 with a
+    structured error
   - any other exception -> 500 + structured error; never raises
+  A 400 never echoes the caller's token; a 500 / 503 never carries
+  exception text (it is logged).
+
+One reply per request, sent with no lock held (S144-T-3164): a slow client
+cannot block another one, and a client that left mid-reply is logged at
+DEBUG, never answered twice or logged as a route fault (S144-T-3235).
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
+import sqlite3
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
@@ -88,23 +111,64 @@ def _cache_put(key: tuple, now: float, payload: dict) -> None:
                 _CACHE.pop(k, None)
 
 
+def _cache_get(key: tuple, now: float) -> dict | None:
+    """Return a copy of the live entry for ``key``, or None."""
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit is None or not 0.0 <= (now - hit[0]) < _CACHE_TTL_S:
+            return None
+        return dict(hit[1])
+
+
+class _BadQueryError(Exception):
+    """A refused query: the parameter name, then the fixed 400 text."""
+
+
 # A rejected token is never echoed in a 400 (RM-1255 / RM-1233): the text
 # names the expected shape only, and the handler prefixes the parameter.
+# The text is pinned by tests/test_routes_draft_hygiene_no_echo_s144q51.py;
+# since S144-T-2712 "an integer" means 1-6 ASCII digits (_ID_RE below).
 _ERR_NOT_INT = "each id must be an integer"
+
+# An id is 1-6 ASCII digits (S144-T-2712, the routes_ban_suggest.py
+# shape): champion ids are 3 digits and queue ids 4 today, and the cap
+# keeps every accepted value far inside SQLite's int64.
+_ID_RE = re.compile(r"[0-9]{1,6}")
+
+# Only ASCII whitespace pads a token (S144-T-2716). ``str.strip()``
+# also removes U+3000 / U+00A0 / U+2028, so a non-ASCII padded flag
+# read as on.
+_ASCII_PAD = " \t\r\n\f\v"
+
+
+def _split_ids(raw: str) -> list[str]:
+    parts = (p.strip(_ASCII_PAD) for p in raw.split(","))
+    return [p for p in parts if p]
+
+
+def _parse_id(token: str, min_value: int) -> int | None:
+    """``token`` as an id >= ``min_value``, or None."""
+    if not _ID_RE.fullmatch(token):
+        return None
+    value = int(token)
+    return value if value >= min_value else None
 
 
 def _parse_int_list(raw: str, expected: int) -> tuple[list[int], str | None]:
+    """Exactly ``expected`` champion ids (each >= 1), in request order."""
     if not raw:
         return ([], f"missing required ids (expected {expected})")
-    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    parts = _split_ids(raw)
     if len(parts) != expected:
         return ([], f"expected {expected} ids, got {len(parts)}")
     ids: list[int] = []
     for p in parts:
-        try:
-            ids.append(int(p))
-        except ValueError:
+        if not _ID_RE.fullmatch(p):
             return ([], _ERR_NOT_INT)
+        value = int(p)
+        if value < 1:
+            return ([], "each champion id must be 1 or more")
+        ids.append(value)
     return (ids, None)
 
 
@@ -120,20 +184,26 @@ def _parse_queues(raw: str) -> tuple[tuple[int, ...] | None, str | None]:
     used to become an EMPTY filter, which dropped the queue clause from
     every query (all queues counted) and cached that answer under the
     default-queue key, so the next plain request was served it too.
+
+    Duplicate ids collapse, first occurrence kept (S144-T-2713): they
+    used to make ``420,420`` and ``420`` two cache entries and were
+    echoed in ``queue_ids``. The cap counts DISTINCT ids.
     """
     if not raw:
         return (None, None)
-    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    parts = _split_ids(raw)
     if not parts:
         return (None, "expected at least one queue id")
-    if len(parts) > _MAX_QUEUE_IDS:
-        return (None, f"expected at most {_MAX_QUEUE_IDS} queue ids")
     ids: list[int] = []
     for p in parts:
-        try:
-            ids.append(int(p))
-        except ValueError:
+        value = _parse_id(p, 0)
+        if value is None:
             return (None, _ERR_NOT_INT)
+        if value not in ids:
+            ids.append(value)
+            if len(ids) > _MAX_QUEUE_IDS:
+                return (None,
+                        f"expected at most {_MAX_QUEUE_IDS} queue ids")
     return (tuple(ids), None)
 
 
@@ -153,9 +223,10 @@ def _cache_key(ally: list[int], enemy: list[int],
 
 
 def _truthy(raw: str) -> bool:
+    """A query flag: on only for 1 / true / yes / on, ASCII-padded."""
     if not raw:
         return False
-    return raw.strip().lower() in ("1", "true", "yes", "on")
+    return raw.strip(_ASCII_PAD).lower() in ("1", "true", "yes", "on")
 
 
 def _compute(ally: list[int], enemy: list[int],
@@ -270,79 +341,85 @@ def _compute(ally: list[int], enemy: list[int],
     finally:
         try:
             conn.close()
-        except Exception:  # noqa: BLE001
-            pass
+        except sqlite3.Error as exc:
+            log.debug("api/draft-elo close: %s", exc)
+
+
+def _parse_request(path: str) -> tuple[tuple, bool]:
+    # ((ally, enemy, queues), breakdown), or _BadQueryError for a 400.
+    # Only ASCII whitespace pads a value (S144-T-3236), the rule each id in
+    # the list already had.
+    qs = parse_qs(urlparse(path).query or "")
+    parsers = {
+        "ally": lambda raw: _parse_int_list(raw, 5),
+        "enemy": lambda raw: _parse_int_list(raw, 5),
+        "queue": _parse_queues,
+    }
+    ids = []
+    for name, parse in parsers.items():
+        value, err = parse((qs.get(name) or [""])[0].strip(_ASCII_PAD))
+        if err:
+            raise _BadQueryError(name, err)
+        ids.append(value)
+    return tuple(ids), _truthy((qs.get("breakdown") or [""])[0])
+
+
+def _lookup(args: tuple) -> dict:
+    """Return the payload for checked ids, cached or computed."""
+    key = _cache_key(*args)
+    # Monotonic (S144-T-2714): a wall-clock step back used to keep an
+    # entry "fresh" for as long as the step.
+    now = time.monotonic()
+    payload = _cache_get(key, now)
+    if payload is not None:
+        payload["cached"] = True
+        return payload
+    payload = _compute(*args)
+    _cache_put(key, now, dict(payload))
+    payload["cached"] = False
+    return payload
+
+
+def _error_body(text: str) -> bytes:
+    return json.dumps({"ok": False, "error": text}).encode("utf-8")
+
+
+def _reply(h: object, status: int, body: bytes) -> None:
+    """Send the one reply of a request, with no lock held."""
+    # An OSError here is a client that left. A second reply cannot reach it
+    # either, so it is logged at DEBUG and dropped (S144-T-3235).
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("api/draft-elo: client gone: %s", type(exc).__name__)
 
 
 def _serve_draft_elo(h) -> None:
-    t0 = time.time()
+    t0 = time.monotonic()
+    status = 200
     try:
-        qs = parse_qs(urlparse(h.path).query or "")
-        ally_raw = (qs.get("ally") or [""])[0].strip()
-        enemy_raw = (qs.get("enemy") or [""])[0].strip()
-        queue_raw = (qs.get("queue") or [""])[0].strip()
-        breakdown = _truthy((qs.get("breakdown") or [""])[0])
-
-        ally_ids, err = _parse_int_list(ally_raw, 5)
-        if err:
-            h._send(400, json.dumps({"ok": False, "error": f"ally: {err}"})
-                    .encode("utf-8"), "application/json")
-            return
-        enemy_ids, err = _parse_int_list(enemy_raw, 5)
-        if err:
-            h._send(400, json.dumps({"ok": False, "error": f"enemy: {err}"})
-                    .encode("utf-8"), "application/json")
-            return
-        queue_ids, err = _parse_queues(queue_raw)
-        if err:
-            h._send(400, json.dumps({"ok": False, "error": f"queue: {err}"})
-                    .encode("utf-8"), "application/json")
-            return
-
-        key = _cache_key(ally_ids, enemy_ids, queue_ids)
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                if not breakdown:
-                    payload.pop("top_contributions", None)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
-
-        try:
-            payload = _compute(ally_ids, enemy_ids, queue_ids)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/draft-elo compute: %s", exc)
-            h._send(503, json.dumps(
-                {"ok": False, "error": "rewind history unavailable"}
-            ).encode("utf-8"), "application/json")
-            return
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-
-        cacheable = dict(payload)
-        cacheable.pop("cached", None)
-        cacheable.pop("elapsed_ms", None)
-        _cache_put(key, now, cacheable)
-
+        args, breakdown = _parse_request(h.path)
+        payload = _lookup(args)
+        payload["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
         if not breakdown:
             payload.pop("top_contributions", None)
-
-        h._send(200, json.dumps(payload).encode("utf-8"), "application/json")
+        body = json.dumps(payload).encode("utf-8")
+    except _BadQueryError as bad:
+        status = 400
+        body = _error_body(": ".join(bad.args))
+    except (sqlite3.Error, OSError) as exc:
+        # Only a database / OS failure is the "unavailable" 503
+        # (S144-T-2715); any other exception is a bug and is the 500 below
+        # instead of reading as a DB outage.
+        log.warning("api/draft-elo compute: %s", exc)
+        status = 503
+        body = _error_body("rewind history unavailable")
     except Exception as exc:  # noqa: BLE001
+        # Raw exception text stays in the log only.
         log.warning("api/draft-elo: %s", exc)
-        try:
-            # Raw exception text stays in the log only.
-            h._send(500, json.dumps(
-                {"ok": False, "error": "internal error - see logs"})
-                .encode("utf-8"), "application/json")
-        except Exception:  # noqa: BLE001
-            pass
+        status = 500
+        body = _error_body("internal error - see logs")
+    _reply(h, status, body)
 
 
 def _reset_caches() -> None:

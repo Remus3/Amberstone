@@ -1,4 +1,4 @@
-"""RM-726 (c1): a shrink-only size ratchet over every tracked web stylesheet.
+r"""RM-726 (c1): a shrink-only size ratchet over every tracked web stylesheet.
 
 Row (BACKLOG RM-726 (c), re-probed 2026-11-08): "no panel CSS over 60 KB".
 docs/WEB_CSS_SPLIT_PLAN.md plans the cut of header.css and
@@ -106,6 +106,38 @@ raised its row.
 S144-U-933 raised overlay.css 833 bytes (72943): under
 prefers-reduced-motion the overlay change-pulse holds the keyframe's peak
 cyan ring instead of running in 0.01 ms (the RC2 D2 replace-not-kill rule).
+S144-U-955 raised header.css 249 bytes (192959): the Lobby copy buttons'
+is-copy-failed rule (--bad), painted when the clipboard refuses a write
+instead of the --good "copied" mark they used to show regardless.
+S144-U-956 raised header.css 92 bytes (193051): the Lobby copy outcome
+line (#view-lobby .lv-copy-say) joins the visually hidden spoken-line
+rule, so a screen reader hears "Copied ..." or "Not copied ...".
+S144-U-957 raised last_match.css 464 bytes (71188): the Post Game Review
+hero champion name's clip box reaches 0.15em under its last line
+(padding-bottom, given back by an equal negative margin), so the bottoms
+of g / y / p are no longer cut off.
+S144-U-958 raised champ_select_view.css 896 bytes (119046): the build row
+keystone strip takes the badge's 200 px (it had stayed 130 px, so "Grasp
+of the Undying" lost its third line and "Stormraider's" was cut sideways)
+and the name's 2-line clip box reaches 0.15em under its second line.
+S144-U-966 raised champ_select_view.css 25 bytes (119071), header.css 50
+bytes (193101) and last_match.css 25 bytes (71213): each empty-state
+sigil rule adds `content: "\2756" / "";` (CSS alt text) after its plain
+content, so the sigil is drawn but a screen reader never reads it.
+S144-U-967 raised header.css 58 bytes (193159) and last_match.css 165
+bytes (71378): each win / loss triangle rule adds CSS alt text after its
+plain content (`/ ""` beside a VICTORY / DEFEAT word, `/ "Win "` or
+`/ "Loss "` where the triangle is the only non-hue result cue), so a
+screen reader reads a word or nothing, never the glyph name.
+S144-U-968 raised champ_select_view.css 148 bytes (119219): the enemy
+win-rate slot triangles add CSS alt text after their plain content
+(`/ "Favoured "` or `/ "Unfavoured "`, the slot's only words being a
+percent), so a screen reader reads the band, never the glyph name.
+S144-U-969 raised champ_select_view.css 526 bytes (119745): the enemy
+win-rate slot is followed by a visually hidden sibling
+(.csv-enemy-wr-sr, a 1px clipped absolute box plus its comment) that
+speaks whose record the percent is, the wins / losses and the window,
+which before lived only in the slot's title.
 """
 import re
 import subprocess
@@ -120,9 +152,9 @@ CAP_BYTES = 60 * 1024
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
     "web/css/overlay.css": 72943,
-    "web/css/panels/champ_select_view.css": 118150,
-    "web/css/panels/header.css": 192710,
-    "web/css/panels/last_match.css": 70724,
+    "web/css/panels/champ_select_view.css": 119745,
+    "web/css/panels/header.css": 193159,
+    "web/css/panels/last_match.css": 71378,
 }
 
 MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass

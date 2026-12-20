@@ -19,7 +19,7 @@
 // off because a poll was late. The rc-shell window gate sits above all of this
 // (rc-shell/src/overlay_state.js liveGameFromState) and is unchanged.
 
-import { FEED_MODE_KEYS } from "./live_directive_gate.js";
+import { FEED_MODE_KEYS, liveFeedHeld } from "./live_directive_gate.js";
 
 export const OVERLAY_PHASES = Object.freeze([
   "lobby", "champ-select", "loading", "in-game", "post-game",
@@ -100,12 +100,18 @@ export function overlayPhaseFromState(state) {
  * and so does the feed going away. The previous stamp is read off
  * body[data-ovx-phase], so a page reload mid-blink starts from "" and drops the
  * hold for that tick.
+ *
+ * S144-U-1005: in-game holds across a FEED stall too. The server empties the
+ * liveclient block once the relay frame is over 5 s old, and that tick alone reads
+ * as the loading screen; live_directive_gate.js liveFeedHeld knows this match's
+ * feed has already answered.
  */
 export function nextOverlayPhase(prev, state) {
   const next = overlayPhaseFromState(state);
   if (prev === "post-game" && next === "in-game" && !_rawPhase(_obj(state) || {})) {
     return "post-game";
   }
+  if (next === "loading" && liveFeedHeld(state)) return "in-game";
   return next;
 }
 

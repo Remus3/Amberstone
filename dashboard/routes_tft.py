@@ -30,9 +30,12 @@ post-game store `data/tft_matches/` (tft/tft_placement.py; placement + final
 boards of all 8). A match id is the store's match_id; a match only the RM-616
 store knows is addressed by its game id (digits).
 
-FAIL-SOFT. A missing or unreadable store reads as empty with a "store" status,
-never as an error; an unexpected failure is a 500 with a fixed message and the
-raw exception goes to the log only (CLAUDE.md error-handling rule).
+FAIL-SOFT. A missing or unreadable store reads as empty with a "store" status
+("absent" / "error"), never as an error. A read that fails part-way counts as
+unreadable: the live route then keeps its last payload and the engine its last
+model, because "could not look" is not "nothing there". An unexpected failure is
+a 500 with a fixed message and the raw exception goes to the log only (CLAUDE.md
+error-handling rule).
 
 NO BLOCKING CALLS ON THE REQUEST THREAD. No route here makes a network call
 (no LCU, Riot or CommunityDragon request), starts a subprocess or waits on
@@ -79,6 +82,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from dashboard._matchers import equals
 from tft import compbook_files
+from tft.rounds.store import StoreReadError
 
 log = logging.getLogger("rc.web_dashboard")
 
@@ -255,6 +259,15 @@ def _open_store():
     return store, "ok"
 
 
+# The open store, or None when there is no file; StoreReadError when there is one
+# that cannot be read.
+def _readable_store() -> object:
+    store, status = _open_store()
+    if status == "error":
+        raise StoreReadError(status)
+    return store
+
+
 def _db_marker() -> tuple:
     """Changes whenever the store file or its WAL is written (cheap stats)."""
     path = _rounds_db_path()
@@ -405,7 +418,10 @@ def _sort_key(row: dict):
 def build_matches(limit: int = MATCHES_DEFAULT_LIMIT) -> dict:
     """GET /api/tft/matches payload (bounded: `limit` rows per source)."""
     store, status = _open_store()
-    store_rows = store.list_matches() if store is not None else []
+    try:
+        store_rows = store.list_matches(strict=True) if store is not None else []
+    except StoreReadError:
+        store_rows, status = [], "error"
     gids = _rm616_game_ids()[:limit]
     recs = {}
     for gid in gids:
@@ -503,10 +519,12 @@ def build_live(now: Optional[float] = None) -> dict:
     store, status = _open_store()
     if store is None:
         return _empty_live("no_match", status)
-    open_rows = [m for m in store.list_matches() if m.get("ended_at") is None]
-    if not open_rows:
-        return _empty_live("no_match", status)
-    doc = store.get_match(open_rows[0]["match_id"])
+    try:
+        mid = next((m["match_id"] for m in store.list_matches(strict=True)
+                    if m.get("ended_at") is None), None)
+        doc = store.get_match(mid, strict=True) if mid is not None else None
+    except StoreReadError:
+        return _empty_live("no_match", "error")
     if not doc:
         return _empty_live("no_match", status)
     rounds = doc.get("rounds") or []
@@ -538,6 +556,13 @@ def _live_cached(now: Optional[float] = None) -> dict:
             return _refresh_age(_LIVE_CACHE["payload"], _LIVE_CACHE["at"], now)
     payload = build_live(now)
     with _LIVE_LOCK:
+        if payload["store"] == "error":
+            # A failed read says nothing about the game: keep the last payload
+            # (its age runs on) and look again after LIVE_MIN_INTERVAL_S.
+            key = None
+            if _LIVE_CACHE["payload"] is not None:
+                kept = _refresh_age(_LIVE_CACHE["payload"], _LIVE_CACHE["at"], now)
+                payload = dict(kept, store="error")
         _LIVE_CACHE.update(key=key, at=now, payload=payload)
     return payload
 
@@ -557,15 +582,16 @@ def _refresh_age(payload: dict, built_at: float, now: float) -> dict:
 # ------------------------------------------------------- /api/tft/match/<id>
 
 
+# A stored match by store id or game id, or None; StoreReadError when a read fails.
 def _find_store_doc(store, ident: str) -> Optional[dict]:
-    doc = store.get_match(ident)
+    doc = store.get_match(ident, strict=True)
     if doc:
         return doc
     gid = _int(ident)
     if gid:
-        for m in store.list_matches():
+        for m in store.list_matches(strict=True):
             if _int(m.get("game_id")) == gid:
-                return store.get_match(m["match_id"])
+                return store.get_match(m["match_id"], strict=True)
     return None
 
 
@@ -607,7 +633,10 @@ def build_match(ident: str, *, raw: bool = False, fixture: Optional[str] = None)
     if not _ID_RE.fullmatch(ident or ""):
         return 404, {"ok": False, "found": False, "id": None, "error": "bad_id"}
     store, status = _open_store()
-    doc = _find_store_doc(store, ident) if store is not None else None
+    try:
+        doc = _find_store_doc(store, ident) if store is not None else None
+    except StoreReadError:
+        doc, status = None, "error"
     gid = _int((doc or {}).get("match", {}).get("game_id")) if doc else _int(ident)
     rec = _rm616_load(gid) if gid else None
     if doc is None and rec is None:
@@ -631,9 +660,12 @@ def export_match(ident: str, body: Any) -> tuple[int, dict]:
     if name is not None and not (isinstance(name, str) and _FIXTURE_RE.fullmatch(name)):
         return 400, {"ok": False, "error": "bad_name"}
     store, status = _open_store()
+    try:
+        doc = _find_store_doc(store, ident) if store is not None else None
+    except StoreReadError:
+        store, status = None, "error"
     if store is None:
         return 503, {"ok": False, "error": "store_unavailable", "store": status}
-    doc = _find_store_doc(store, ident)
     if doc is None:
         return 404, {"ok": False, "error": "not_found"}
     mid = doc["match"]["match_id"]
@@ -649,8 +681,11 @@ def export_match(ident: str, body: Any) -> tuple[int, dict]:
         log.warning("api/tft: export %s refused by the scrub guard: %s: %s",
                     name, type(exc).__name__, exc)
         return 422, {"ok": False, "error": "scrub_failed"}
-    except ValueError:
-        return 404, {"ok": False, "error": "not_found"}
+    except (StoreReadError, ValueError) as exc:
+        unread = isinstance(exc, StoreReadError)
+        error = {"error": "store_unavailable", "store": "error"} if unread else {
+            "error": "not_found"}
+        return 503 if unread else 404, {"ok": False, **error}
     try:
         rel = Path(path).resolve().relative_to(REPO_ROOT).as_posix()
     except ValueError:
@@ -716,7 +751,7 @@ _ENGINE_LOCK = threading.Lock()
 _ENGINE_MODELS: dict = {}      # set id -> model
 _ENGINE_CHECKED: dict = {}     # set id -> last trigger time
 _ENGINE_THREADS: dict = {}     # set id -> in-flight refresh thread
-_ENGINE_WARNED: dict = {"failed": False, "compbook": False}
+_ENGINE_WARNED: dict = {"failed": False, "compbook": False, "store": False}
 _COMPBOOK_LOCK = threading.Lock()
 _COMPBOOK_FROZEN: dict = {}    # set id -> {"book": frozen snapshot, "at": time} while a game is live
 
@@ -795,17 +830,19 @@ def _rm616_record(rec: dict) -> dict:
             "rounds": [], "shop_refreshes": [], "units": []}
 
 
-def _engine_key(n: int) -> tuple:
+def _engine_key(n: int, *, use_store: bool = True) -> tuple:
     """The cached model's change detector: per finished match its id, end
     time, placement, gt_status and gt_sources, plus the RM-616 store marker.
     gt_sources is in it because attach_ground_truth on an already-finished
     match moves only that field when it passes no gt_status (RM-1213: the
     pair tables, catalogue and milestones otherwise kept the old lobby until
-    another key field moved)."""
-    store, _status = _open_store()
+    another key field moved). use_store=False leaves the store out: its part
+    of the key is then None, never the () of a store without finished matches.
+    StoreReadError when the store cannot be read."""
+    store = _readable_store() if use_store else None
     ended = []
     if store is not None:
-        for m in store.list_matches(set_id=n):
+        for m in store.list_matches(set_id=n, strict=True):
             if m.get("ended_at") is not None:
                 ended.append((m.get("match_id"), m.get("ended_at"), m.get("placement"),
                               m.get("gt_status"), tuple(sorted(m.get("gt_sources") or ()))))
@@ -813,7 +850,8 @@ def _engine_key(n: int) -> tuple:
         rm616 = _rm616().store_marker()
     except Exception:  # noqa: BLE001
         rm616 = None
-    return (n, rm616, tuple(sorted(ended, key=lambda t: str(t[0]))), _curated_mtime(n))
+    stored = tuple(sorted(ended, key=lambda t: str(t[0]))) if use_store else None
+    return (n, rm616, stored, _curated_mtime(n))
 
 
 def _curated_mtime(n: int) -> int | None:
@@ -824,19 +862,21 @@ def _curated_mtime(n: int) -> int | None:
         return None
 
 
-def build_engine_model(n: int, key: Any = None) -> dict:
+def build_engine_model(n: int, key: Any = None, *,
+                       use_store: bool = True) -> dict:
     """The engine model for set n: catalogue + milestones + planner from the
-    store's finished matches and the RM-616 records. Heavy: daemon thread only
-    (and tests)."""
+    store's finished matches and the RM-616 records (use_store=False: those
+    only). StoreReadError when any read of the store fails, so a model never
+    misses games it could not read. Heavy: daemon thread only (and tests)."""
     from tft.engine import comps, milestones, recommend
     setdata = comps.load_set_data(n)
-    store, _status = _open_store()
+    store = _readable_store() if use_store else None
     records, joined = [], set()
     if store is not None:
-        for m in store.list_matches(set_id=n):
+        for m in store.list_matches(set_id=n, strict=True):
             if m.get("ended_at") is None:
                 continue
-            doc = store.get_match(m["match_id"])
+            doc = store.get_match(m["match_id"], strict=True)
             if not doc:
                 continue
             gid = _int(m.get("game_id"))
@@ -862,17 +902,18 @@ def build_engine_model(n: int, key: Any = None) -> dict:
 
 class _FinishedMatches:
     """A read view of the round store that lists finished matches only, so
-    lobby_rows never counts a match still in progress (RM-892: post-game only)."""
+    lobby_rows never counts a match still in progress (RM-892: post-game only).
+    Every read is strict: a failed one ends the build, not the lobby's rows."""
 
     def __init__(self, store):
         self._store = store
 
     def list_matches(self, *args, **kwargs) -> list:
-        return [m for m in self._store.list_matches(*args, **kwargs)
+        return [m for m in self._store.list_matches(*args, **{**kwargs, "strict": True})
                 if m.get("ended_at") is not None]
 
     def get_match(self, *args, **kwargs):
-        return self._store.get_match(*args, **kwargs)
+        return self._store.get_match(*args, **{**kwargs, "strict": True})
 
 
 def _pair_tables(store, n: int) -> dict:
@@ -890,17 +931,42 @@ def _pair_tables(store, n: int) -> dict:
     return tables
 
 
-def _engine_refresh(n: int) -> None:
-    try:
-        key = _engine_key(n)
-        with _ENGINE_LOCK:
-            cur = _ENGINE_MODELS.get(n)
-            if cur is not None and cur.get("key") == key:
-                return
+def _engine_update(n: int) -> None:
+    """Rebuild set n's model when its key moved."""
+    key = _engine_key(n)
+    with _ENGINE_LOCK:
+        cur = _ENGINE_MODELS.get(n)
+    if cur is None or cur.get("key") != key:
         model = build_engine_model(n, key)
         with _ENGINE_LOCK:
             _ENGINE_MODELS[n] = model
             _ENGINE_WARNED["failed"] = False
+    _ENGINE_WARNED["store"] = False
+
+
+# The store cannot be read: a model that holds its games stays as it is; with none
+# yet, serve one from the RM-616 records until the store is back.
+def _engine_update_without_store(n: int) -> None:
+    key = _engine_key(n, use_store=False)
+    with _ENGINE_LOCK:
+        cur = _ENGINE_MODELS.get(n)
+    if cur is not None and (cur["key"][2] is not None or cur["key"] == key):
+        return
+    model = build_engine_model(n, key, use_store=False)
+    with _ENGINE_LOCK:
+        _ENGINE_MODELS[n] = model
+
+
+def _engine_refresh(n: int) -> None:
+    try:
+        try:
+            _engine_update(n)
+        except StoreReadError as exc:
+            if not _ENGINE_WARNED["store"]:
+                _ENGINE_WARNED["store"] = True
+                log.warning("api/tft/engine: going on without the rounds store: %s",
+                            exc)
+            _engine_update_without_store(n)
     except Exception as exc:  # a background build must never raise
         if not _ENGINE_WARNED["failed"]:
             _ENGINE_WARNED["failed"] = True
@@ -1201,6 +1267,7 @@ def _fit_suppressed(now: float, live: bool) -> bool:
     previous finished game's board fit can never reach an in-game surface:
 
     - the normal live gate fires (a fresh captured round or the health flags), OR
+    - the per-round store cannot be read, so an open match may be in it, OR
     - the per-round store still holds an OPEN match (a round is present). An open
       round that is merely STALE is the detection-gap case the audit flags: the
       game is still up while capture lagged, so `live` alone would read False and
@@ -1208,7 +1275,8 @@ def _fit_suppressed(now: float, live: bool) -> bool:
       (the live payload reports no round), so the real post-game fit is kept."""
     if live:
         return True
-    return _live_cached(now).get("round") is not None
+    payload = _live_cached(now)
+    return payload.get("store") == "error" or payload.get("round") is not None
 
 
 def _last_match_fit(model: dict | None, book: dict) -> dict | None:
@@ -1507,7 +1575,7 @@ def _reset_for_tests() -> None:
         _ENGINE_MODELS.clear()
         _ENGINE_CHECKED.clear()
         _ENGINE_THREADS.clear()
-        _ENGINE_WARNED.update(failed=False, compbook=False)
+        _ENGINE_WARNED.update(dict.fromkeys(_ENGINE_WARNED, False))
     with _COMPBOOK_LOCK:
         _COMPBOOK_FROZEN.clear()
 

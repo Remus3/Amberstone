@@ -29,10 +29,19 @@ build_insights.js sends Accept: application/json, so only its requests are
 counted (see _ours). The same read covers the 5-phase audit numbers: page
 and table sideways overflow, rune name text size, controls inside the rune
 cells.
+S144-Q-524: a visit waits for the answer it asked for, not a fixed time, and
+each test also runs with every answer kept back 1500 ms ("held").
 """
 import json
 from pathlib import Path
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_answers,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -41,6 +50,8 @@ _MOCK = ROOT / "web" / "data" / "ui_mock"
 _FAIL_TTL_MS = 30_000
 _TIMEOUT_MS = 15_000
 _MOUNT = "#bi-rune-table-mount"
+_RUNES = "/api/dictionary/runes"
+_HOLD_MS = 1500
 
 
 def _fixture_runes():
@@ -101,6 +112,7 @@ def _open(pw_browser, mock_server, handler, init=None):
         ignore_https_errors=True, viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     if init:
         page.add_init_script(init)
     errors: list[str] = []
@@ -116,16 +128,18 @@ def _open(pw_browser, mock_server, handler, init=None):
     return ctx, page, errors
 
 
-def _visit_runes(page, away=True):
-    """Leave the Runes tab (if asked) and come back; wait for its rows."""
+def _visit_runes(page, away=True, parked=()):
+    """Leave the Runes tab (if asked) and come back; wait for its rows and
+    for every dictionary request but the parked ones (the click asks)."""
     if away:
         page.click("#bi-tabs .bi-tab[data-bi-tab='items']")
-        page.wait_for_timeout(100)
+        page.wait_for_selector(
+            "#bi-tabs .bi-tab[data-bi-tab='items'][aria-selected='true']")
     page.click("#bi-tabs .bi-tab[data-bi-tab='runes']")
     page.wait_for_function(
         f"document.querySelectorAll('{_MOUNT} .bi-rune').length >= 4",
         timeout=10_000)
-    page.wait_for_timeout(400)
+    settle_answers(page, _RUNES, parked)
 
 
 def _name_only(cells):
@@ -137,7 +151,9 @@ def _described(cells, runes):
     return [c for c in cells if c["title"] != want.get(c["name"])]
 
 
-def test_rune_titles_retry_a_failed_dictionary(mock_server, pw_browser):
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
+def test_rune_titles_retry_a_failed_dictionary(hold_ms, mock_server,
+                                               pw_browser):
     runes = _fixture_runes()
     assert len(runes) >= 4, runes
     good = _good_body()
@@ -146,6 +162,8 @@ def test_rune_titles_retry_a_failed_dictionary(mock_server, pw_browser):
 
     def handler(route):
         hits["n"] += 1 if _ours(route) else 0
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if current["mode"] == "fail":
             route.fulfill(status=500, content_type="application/json",
                           body='{"error": "runes_read_failed"}')
@@ -191,8 +209,7 @@ def test_rune_titles_retry_a_failed_dictionary(mock_server, pw_browser):
         hits_kept = hits["n"]
         audit = page.evaluate(_AUDIT)
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, ())
 
     assert not errors, errors[:3]
     assert len(failed) == len(runes), failed
@@ -218,45 +235,57 @@ def test_rune_titles_retry_a_failed_dictionary(mock_server, pw_browser):
     assert audit["controls"] == 0, audit
 
 
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
 def test_rune_titles_time_out_a_request_that_never_answers(
-        mock_server, pw_browser):
+        hold_ms, mock_server, pw_browser):
     runes = _fixture_runes()
     good = _good_body()
     hits = {"n": 0}
+    sent = [0]
     held: list = []
+    # Ordinals other modules' hung requests hold. Ours is not parked: the
+    # module's own timeout must close it.
+    parked: set = set()
     current = {"mode": "hang"}
 
     def handler(route):
+        ordinal = sent[0]
+        sent[0] += 1
         hits["n"] += 1 if _ours(route) else 0
         if current["mode"] == "hang":
             held.append(route)
+            if not _ours(route):
+                parked.add(ordinal)
             return
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         route.fulfill(status=200, content_type="application/json", body=good)
 
-    # Shorten only the dictionary timeout so the test does not wait 15 s.
-    init = ("(() => { const real = window.setTimeout;"
+    # Shorten only the dictionary timeout so the test does not wait 15 s, and
+    # only while the route hangs: a held good answer is slower than 300 ms.
+    init = ("(() => { const real = window.setTimeout; window.__rcShort = true;"
             " window.setTimeout = (fn, ms, ...a) =>"
-            f" real(fn, ms === {_TIMEOUT_MS} ? 300 : ms, ...a); }})();")
+            f" real(fn, window.__rcShort && ms === {_TIMEOUT_MS} ? 300 : ms,"
+            " ...a); })();")
     ctx, page, errors = _open(pw_browser, mock_server, handler, init)
     try:
-        _visit_runes(page, away=False)
-        page.wait_for_timeout(600)
+        _visit_runes(page, away=False, parked=parked)
         hung = page.evaluate(_READ)
         hits_after_hang = hits["n"]
 
         # Timed out = failed: inside the back-off no new request.
         for _ in range(2):
-            _visit_runes(page)
+            _visit_runes(page, parked=parked)
         hits_in_backoff = hits["n"]
 
+        page.evaluate("window.__rcShort = false")
         current["mode"] = "good"
         page.evaluate(_SKEW, _FAIL_TTL_MS + 1000)
-        _visit_runes(page)
+        _visit_runes(page, parked=parked)
         landed = page.evaluate(_READ)
         hits_after_retry = hits["n"]
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, held)
 
     assert not errors, errors[:3]
     # Red on the prior module: the hung request never settles, no re-ask.

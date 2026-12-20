@@ -52,6 +52,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.jsonl_append import append_lines
+
 log = logging.getLogger("rc.aram_coach_shadow")
 
 # Default shadow path - project root is two levels above this file (core/).
@@ -256,21 +258,6 @@ def _warn_once(key: str, what: str, exc: BaseException) -> None:
         return
 
 
-def _append_line(target: Path, line: bytes) -> None:
-    """Append one LF-terminated row as bytes. A file whose last byte is not
-    LF (a crash mid-append) is terminated first, so the torn row stays one
-    unreadable line instead of swallowing the new one. Raises OSError."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a+b") as fh:
-        fh.seek(0, 2)
-        end = fh.tell()
-        if end:
-            fh.seek(end - 1)
-            if fh.read(1) != b"\n":
-                line = b"\n" + line
-        fh.write(line)
-
-
 def log_aram_coach(
     det_block: object,
     live_block: object,
@@ -371,7 +358,8 @@ def log_aram_coach(
                 return None
 
             try:
-                _append_line(target, (text + "\n").encode("utf-8"))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                append_lines(target, text + "\n")
             except OSError as exc:
                 # S144-T-1660: visible, and the dedup stays open so the next
                 # tick retries.

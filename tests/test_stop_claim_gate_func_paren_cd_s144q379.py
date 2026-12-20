@@ -58,6 +58,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 _G = "g(){ cd ../rc; }; "
@@ -156,11 +157,14 @@ CLOSED_BY_Q380 = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("rc", "other", "caller"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -187,32 +191,32 @@ def _old(func, *args, **kwargs):
 
 @pytest.mark.parametrize(("shape", "names"), NOW_AT_RC.items())
 def test_a_call_in_parens_moves_the_rest_of_the_subshell(shape, names,
-                                                         tmp_path):
-    caller, rc_common = _repos(tmp_path)
+                                                         repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_each_new_count_was_a_miss_before_this_row(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_each_new_count_was_a_miss_before_this_row(shape, repos):
+    caller, rc_common = repos
     assert _old(gate._has_bypass, shape) is True
     assert None not in _old(gate._bypass_targets, shape, caller)
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", STAYS_AT_CALLER)
-def test_the_move_ends_at_the_subshell_close(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_the_move_ends_at_the_subshell_close(shape, repos):
+    caller, rc_common = repos
     assert _names(gate._bypass_targets(shape, caller)) == ["caller"]
     assert _names(_old(gate._bypass_targets, shape, caller)) == ["caller"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", GROUP_HEAD_OVER)
-def test_a_group_head_body_reads_as_its_top_level_twin(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_group_head_body_reads_as_its_top_level_twin(shape, repos):
+    caller, rc_common = repos
     assert _names(gate._bypass_targets(shape, caller)) == ["caller", "rc"]
     twin = shape.replace("(h(){", "h(){").replace("-n)", "-n")
     assert _names(gate._bypass_targets(twin, caller)) == ["caller", "rc"]
@@ -221,16 +225,16 @@ def test_a_group_head_body_reads_as_its_top_level_twin(shape, tmp_path):
 
 
 @pytest.mark.parametrize("shape", RECORDED_OVER_COUNTS)
-def test_recorded_over_counts(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_recorded_over_counts(shape, repos):
+    caller, rc_common = repos
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
     assert _names(gate._bypass_targets(shape, caller)) == ["caller", None]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", FAIL_CLOSED)
-def test_an_unknown_move_fails_closed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_an_unknown_move_fails_closed(shape, repos):
+    caller, rc_common = repos
     old = _old(gate._bypass_targets, shape, caller)
     assert None not in old
     assert gate._bypass_targets(shape, caller) == [*old, None]
@@ -238,40 +242,40 @@ def test_an_unknown_move_fails_closed(shape, tmp_path):
 
 
 @pytest.mark.parametrize(("shape", "names"), PLACED_OTHER.items())
-def test_placed_only_in_the_other_repo(shape, names, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_placed_only_in_the_other_repo(shape, names, repos):
+    caller, rc_common = repos
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize(("shape", "names"), PREFIX_KEPT.items())
-def test_an_old_over_count_is_kept(shape, names, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_an_old_over_count_is_kept(shape, names, repos):
+    caller, rc_common = repos
     assert _names(_old(gate._bypass_targets, shape, caller)) == names[:1]
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize(("shape", "names"), UNCHANGED.items())
-def test_unchanged_answers(shape, names, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_unchanged_answers(shape, names, repos):
+    caller, _ = repos
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert _names(_old(gate._bypass_targets, shape, caller)) == names
 
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q470)
-def test_closed_by_q470(shape, tmp_path):
+def test_closed_by_q470(shape, repos):
     """S144-Q-470 closed these: counted now, a miss with its mode off."""
-    caller, rc_common = _repos(tmp_path)
+    caller, rc_common = repos
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
     assert _q470_off(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q380)
-def test_closed_by_q380(shape, tmp_path):
+def test_closed_by_q380(shape, repos):
     """S144-Q-380 closed these: counted now, a miss with its replay off."""
-    caller, rc_common = _repos(tmp_path)
+    caller, rc_common = repos
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
     token = gate._MEMO_REPLAY.set(False)
     try:
@@ -284,8 +288,8 @@ def test_closed_by_q380(shape, tmp_path):
     *NOW_AT_RC, *STAYS_AT_CALLER, *FAIL_CLOSED, *RECORDED_OVER_COUNTS,
     *UNCHANGED, *PLACED_OTHER, *PREFIX_KEPT,
     *CLOSED_BY_Q380, *CLOSED_BY_Q470, *GROUP_HEAD_OVER])
-def test_the_old_answer_is_a_prefix(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_the_old_answer_is_a_prefix(shape, repos):
+    caller, _ = repos
     old = _old(gate._bypass_targets, shape, caller)
     new = gate._bypass_targets(shape, caller)
     assert new[:len(old)] == old
@@ -294,9 +298,9 @@ def test_the_old_answer_is_a_prefix(shape, tmp_path):
 
 @pytest.mark.parametrize("mode", [
     "_FUNC_PAREN_CD", "_FUNC_CALL", "_FUNC_CALL_CD"])
-def test_the_filed_shape_needs_every_mode(mode, tmp_path):
+def test_the_filed_shape_needs_every_mode(mode, repos):
     """Each mode off reads the filed shape as the walk before this row."""
-    caller, rc_common = _repos(tmp_path)
+    caller, rc_common = repos
     shape = next(iter(NOW_AT_RC))
     var = getattr(gate, mode)
     token = var.set(False)
@@ -307,10 +311,10 @@ def test_the_filed_shape_needs_every_mode(mode, tmp_path):
 
 
 @pytest.mark.parametrize("shape", list(NOW_AT_RC)[:2])
-def test_the_paren_call_mode_is_not_needed(shape, tmp_path):
+def test_the_paren_call_mode_is_not_needed(shape, repos):
     """S144-Q-357 (c)'s own layer walks only a command holding a `$`, so
     this reading records the call with that mode off too."""
-    caller, rc_common = _repos(tmp_path)
+    caller, rc_common = repos
     token = gate._FUNC_PAREN_CALL.set(False)
     try:
         assert gate._bypass_hits_rc(shape, caller, rc_common) is True
@@ -318,9 +322,9 @@ def test_the_paren_call_mode_is_not_needed(shape, tmp_path):
         gate._FUNC_PAREN_CALL.reset(token)
 
 
-def test_the_mode_off_skips_the_layer(tmp_path, monkeypatch):
+def test_the_mode_off_skips_the_layer(repos, monkeypatch):
     """With the mode off the layer neither reads the hint nor walks twice."""
-    caller, _ = _repos(tmp_path)
+    caller, _ = repos
 
     def boom(_command):
         raise AssertionError("hint read with the mode off")
@@ -330,9 +334,9 @@ def test_the_mode_off_skips_the_layer(tmp_path, monkeypatch):
     assert _names(_old(gate._bypass_targets, shape, caller)) == ["caller"]
 
 
-def test_the_layer_base_runs_with_the_mode_off(tmp_path, monkeypatch):
+def test_the_layer_base_runs_with_the_mode_off(repos, monkeypatch):
     """The OUTERMOST layer's first walk is the walk before this row."""
-    caller, _ = _repos(tmp_path)
+    caller, _ = repos
     seen = []
     inner = gate._bypass_targets_func_body_cd
 
@@ -346,9 +350,9 @@ def test_the_layer_base_runs_with_the_mode_off(tmp_path, monkeypatch):
     assert seen == [False, True]
 
 
-def test_an_unhinted_command_walks_once(tmp_path, monkeypatch):
+def test_an_unhinted_command_walks_once(repos, monkeypatch):
     """A command with no paren call is not walked a second time."""
-    caller, _ = _repos(tmp_path)
+    caller, _ = repos
     seen = []
     inner = gate._bypass_targets_func_body_cd
 

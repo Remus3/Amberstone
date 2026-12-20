@@ -145,15 +145,69 @@ _HERE = Path(__file__).resolve().parent
 # Legion and red on the ubuntu nightly for this reason alone. ops/loop/config.json
 # is tracked and sits next to this module, so resolving it from __file__ finds
 # the same bytes in a worktree, a fresh clone and CI.
-_CFG_ARG = (Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].endswith(".json")
-            else _HERE / "config.json")
-try:
-    CFG = json.loads(Path(_CFG_ARG).read_text(encoding="utf-8"))
-except (FileNotFoundError, OSError):
-    # Still possible when the controller is vendored without its config; the
-    # pure helpers under unit test never read CFG, and a live launch always
-    # passes a real --config path.
-    CFG = {}
+# _CFG_EXPLICIT: argv[1] chose the config (S144-P-1276), so _load_cfg refuses
+# it when it cannot be read instead of running every default. The suffix match
+# ignores case (S144-P-1277): Windows paths do, so "CONFIG.DRY.JSON" used to read
+# as no argv and load the default config.json, whose dry_run is false.
+_CFG_EXPLICIT = len(sys.argv) > 1 and sys.argv[1].lower().endswith(".json")
+_CFG_ARG = Path(sys.argv[1]) if _CFG_EXPLICIT else _HERE / "config.json"
+
+
+def _append_line(path: Path, text: str) -> None:
+    """Append ``text`` to ``path`` as UTF-8 with LF line ends."""
+    with path.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+# S144-P-1275. _load_cfg returns (config dict, refusal reason). A missing or
+# unreadable DEFAULT file is ({}, ""): still possible when the controller is
+# vendored without its config, and the pure helpers under unit test never read
+# CFG. An EXPLICIT (argv[1]) path that cannot be read is refused by name and
+# OSError type (S144-P-1276): launch_loop.ps1 -Mode dry never opens -Cfg
+# itself, so a mistyped path used to run as {}, i.e. live. A UTF-8 BOM is accepted
+# (PowerShell 5.1 `Set-Content -Encoding UTF8` writes one). A file that is
+# present but undecodable, or whose top level is not a JSON object, gives a
+# non-empty reason naming the path and the error TYPE only, never file content,
+# and the module level refuses to start on it. It is NOT run as {}: that would
+# run with every default, and dry_run defaults to False, so a broken dry config
+# would launch live.
+def _load_cfg(path: Path, *, explicit: bool = False) -> tuple[dict, str]:
+    """Read the controller config; return it and "" or {} and a refusal reason."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as e:
+        return {}, f"refusing config {path}: not UTF-8 ({type(e).__name__})"
+    except OSError as e:
+        return {}, (f"refusing config {path}: cannot read ({type(e).__name__})"
+                    if explicit else "")
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        return {}, f"refusing config {path}: not JSON ({type(e).__name__})"
+    if not isinstance(data, dict):
+        return {}, (f"refusing config {path}: top-level JSON is "
+                    f"{type(data).__name__}, not an object")
+    return data, ""
+
+
+# launch_loop.ps1 starts the controller with -WindowStyle Hidden, so an
+# import-time traceback is seen by nobody, and log() cannot run before CFG
+# exists. _refuse_config leaves one line in <ctl_dir>/controller.log (best
+# effort) and returns the non-zero SystemExit the module level raises.
+def _refuse_config(reason: str, ctl_dir: Path) -> SystemExit:
+    """Log a config refusal to ``ctl_dir``/controller.log and return the exit."""
+    try:
+        Path(ctl_dir).mkdir(parents=True, exist_ok=True)
+        _append_line(Path(ctl_dir) / "controller.log",
+                     f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {reason}\n")
+    except OSError:
+        pass
+    return SystemExit(f"loop_controller: {reason}")
+
+
+CFG, _CFG_REFUSAL = _load_cfg(_CFG_ARG, explicit=_CFG_EXPLICIT)
+if _CFG_REFUSAL:
+    raise _refuse_config(_CFG_REFUSAL, _HERE / "control")
 
 
 def _cfg_path(key, default):
@@ -228,8 +282,7 @@ def log(m):
     print(line, flush=True)
     path = CTL / "controller.log"
     note = _rotate_controller_log(path)
-    with path.open("a", encoding="utf-8", newline="\n") as f:
-        f.write(note + line + "\n")
+    _append_line(path, note + line + "\n")
 
 def awrite(path, text):
     """Atomic write of a polled control file - STOP (from stop()), cycle.txt.
@@ -396,6 +449,63 @@ def max_concurrent_lanes(raw: object, log_fn: Callable[[str], object]) -> int:
     return DEFAULT_MAX_CONCURRENT_LANES
 
 
+# S144-P-1263: the handshake poll read from config. A raw CFG["poll_sec"] let an
+# absent key raise KeyError, null / "abc" TypeError and NaN or a negative
+# ValueError out of wait_for / wait_gone, and Infinity slept forever, so STOP and
+# DISARMED were never polled again. Junk reads as the default with one log line
+# per wait; an absent key is the default silently. The ceiling keeps STOP polled
+# well inside the 120 s typed-handshake wait.
+DEFAULT_POLL_SEC = 5.0
+POLL_SEC_CEILING = 60.0
+
+
+def poll_interval(cfg: dict, log_fn: Callable[[str], object]) -> float:
+    """Return the wait-loop poll in seconds: a finite number 0..ceiling, else the default."""
+    if "poll_sec" not in cfg:
+        return DEFAULT_POLL_SEC
+    raw = cfg["poll_sec"]
+    if (isinstance(raw, (int, float)) and not isinstance(raw, bool)
+            and math.isfinite(raw) and 0 <= raw <= POLL_SEC_CEILING):
+        return float(raw)
+    shown = repr(raw)
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    log_fn(f"poll_sec {shown} is not a number 0..{POLL_SEC_CEILING:g}; "
+           f"using the default {DEFAULT_POLL_SEC:g}")
+    return DEFAULT_POLL_SEC
+
+
+def require_max_cycles(cfg: dict, stop_fn: Callable[[str], object]) -> int:
+    """Return the run ceiling, an int of 1 or more; refuse anything else through stop_fn."""
+    # S144-P-1263: range(start, CFG["max_cycles"] + 1) raised KeyError / TypeError
+    # on an absent, null, string or float ceiling after the repo was claimed, and
+    # true ran one cycle. A run ceiling is never guessed for an unattended loop,
+    # so junk is a loud refusal (stop() writes STOP and exits), not a default.
+    raw = cfg.get("max_cycles")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
+        return raw
+    shown = repr(raw) if "max_cycles" in cfg else "absent"
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    stop_fn(f"max_cycles {shown} is not an integer of 1 or more; refusing to run")
+    return 0  # only reached if stop_fn returns: an empty range runs no cycle
+
+
+def cfg_text(cfg: dict, key: str, log_fn: Callable[[str], object]) -> str:
+    """Return a free-text CFG key as a str: a str verbatim, absent or null "" silently, else "" with one log line."""
+    # S144-P-1274: directive_suffix was concatenated raw onto the director
+    # context and session_jsonl was passed raw to Path(), so a number, list or
+    # object raised TypeError out of director() and out of meter() every cycle.
+    raw = cfg.get(key) if isinstance(cfg, dict) else None
+    if raw is None or isinstance(raw, str):
+        return raw or ""
+    shown = repr(raw)
+    if len(shown) > _LOG_REPR_MAX:
+        shown = shown[:_LOG_REPR_MAX - 3] + "..."
+    log_fn(f"{key} {shown} is not text; ignoring it")
+    return ""
+
+
 def halt_if_disarmed(where):
     if disarm_path() is not None:
         log(f"durable DISARMED sentinel present ({where}) - not running")
@@ -424,6 +534,52 @@ def git(*args):
 
 def head():
     return git("rev-parse", "HEAD")
+
+
+def cycle_sha(reported: object) -> str:
+    """Return HEAD as the cycle's commit, cross-checking the reported sha."""
+    # S144-P-1269. DONE_SCHEMA asks for "the live git HEAD after your commit",
+    # so HEAD is the authority. A reported id is model text even after
+    # executor.done_sha vets its shape: a fabricated id kept the no-progress
+    # guard from ever firing, an abbreviated one never equalled the 40-char
+    # prev_sha, and an older real commit was audited instead of what landed.
+    # A report that does not resolve to HEAD is logged and HEAD wins. Only when
+    # HEAD cannot be read does a vetted report stand in, as it did before.
+    here = head()
+    sha = executor.done_sha(reported)
+    if not sha:
+        return here
+    if not here:
+        log(f"HEAD unreadable; using the reported sha {sha[:12]}")
+        return sha
+    named = _rev_parse(f"{sha}^{{commit}}").lower()
+    if named != here:
+        what = f"names {named[:8]}" if named else "names no commit"
+        log(f"done sha {sha[:12]} {what}, not HEAD {here[:8]}; using HEAD")
+    return here
+
+
+def next_streak(streak: int, prev_sha: str, new_sha: str) -> int:
+    """Return the same-sha streak after a cycle that ended at new_sha."""
+    # S144-P-1270. An empty new_sha means HEAD was unreadable and nothing was
+    # reported (cycle_sha), so whether the cycle moved HEAD is unknown: hold
+    # the streak. "" != prev_sha used to reset it, so an outage read as progress.
+    if not new_sha:
+        return streak
+    return streak + 1 if new_sha == prev_sha else 0
+
+
+def settle_cycle(prev_sha: str, clean_sha: str, new_sha: str, *,
+                 regress: bool) -> tuple[str, str]:
+    """Return the (prev, last-clean) anchors the next cycle starts from."""
+    # S144-P-1270. With no commit id both anchors stay put. Advancing them to
+    # "" dropped an open R61 REGRESS window (the clean anchor) and made the
+    # next cycle re-audit already-scored commits as new (the prev anchor).
+    # R61: the clean anchor advances only on a CLEAN verdict.
+    if not new_sha:
+        return prev_sha, clean_sha
+    return new_sha, (clean_sha if regress else new_sha)
+
 
 def _rev_parse(ref):
     """Resolve a git ref to a sha, or '' when it does not exist (e.g. HEAD~2 in a
@@ -740,11 +896,22 @@ def record_directive_outcome(cycle, body, sha_before, sha_after, done, verdict, 
     directive chain persists across the frequent mid-run controller restarts."""
     base = Path(ctl) if ctl is not None else CTL
     d = done or {}
+    lines = [s.strip() for s in (verdict or "").splitlines() if s.strip()]
+    # S144-P-1271. The controller's own verdicts (no commit id, no new commit,
+    # auditor error, fixed-directive mode) are "VERDICT: CLEAN" plus ONE
+    # parenthesised line saying the cycle was not audited. Keeping only line
+    # one showed the director an unaudited cycle as a clean audit, so that
+    # line rides along as `note`. An adjudicator's free-text reason is not one.
+    head, *rest = lines or [""]
+    note = ""
+    if (len(rest) == 1 and rest[0].startswith("(") and rest[0].endswith(")")
+            and rest[0].strip("()")):
+        note = rest[0][:160]
     rec = {"cycle": cycle, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
            "title": directive_title(body),
            "sha_before": (sha_before or "")[:8], "sha_after": (sha_after or "")[:8],
            "tests": d.get("tests_pass"), "regress": bool(d.get("regressions")),
-           "verdict": ((verdict or "").strip().splitlines() or [""])[0]}
+           "verdict": head, "note": note}
     try:
         with (base / "directive_history.jsonl").open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(rec) + "\n")
@@ -763,9 +930,14 @@ def read_directive_history(n, ctl=None):
         if not line:
             continue
         try:
-            recs.append(json.loads(line))
+            rec = json.loads(line)
         except Exception:  # noqa: BLE001
             continue
+        # S144-P-1273: a line that parses to a list, number, string or null
+        # is not a record; _format_directive_chain calls .get on each one, and
+        # this never-cleared file would crash every director cycle on it.
+        if isinstance(rec, dict):
+            recs.append(rec)
     return recs[-n:]
 
 def _format_directive_chain(recs):
@@ -773,8 +945,15 @@ def _format_directive_chain(recs):
         return "(none issued yet this run)"
     out = []
     for r in reversed(recs):  # newest first
+        # S144-P-1271: an id-less cycle (S144-P-1270) says so instead of
+        # leaving a blank, and the controller's "not audited" note shows.
+        sha = r.get("sha_after", "") or "(no commit id)"
+        note = r.get("note")
+        verdict = r.get("verdict", "")
+        if isinstance(note, str) and note:
+            verdict = f"{verdict} {note}"
         out.append(f"- cycle {r.get('cycle')}: {r.get('title', '')} "
-                   f"-> {r.get('sha_after', '')} [{r.get('verdict', '')}]")
+                   f"-> {sha} [{verdict}]")
     return "\n".join(out)
 
 # ---- external brain (the adjudicator lives in ops/loop/adjudicator.py) ----
@@ -852,7 +1031,7 @@ def build_director_context(last_done, last_audit, *, root=None, ctl=None,
     if escalation:
         ctx += ("\n\n=== EXECUTOR ESCALATION (resolve FIRST; the directive MUST encode this "
                 "decision + instruct the scaffolding + any ROADMAP/BACKLOG reshape) ===\n" + escalation)
-    suffix = CFG.get("directive_suffix", "")
+    suffix = cfg_text(CFG, "directive_suffix", log)
     if suffix:
         ctx += "\n\n" + DIRECTIVE_SUFFIX_HEADER + "\n" + suffix
     return ctx
@@ -917,7 +1096,11 @@ def director(last_done, last_audit):
                   "Output ONLY the directive markdown for the next cycle. No preamble.")
 
 def auditor(prev_sha, new_sha, clean_sha=None):
-    if not new_sha or prev_sha == new_sha:
+    if not new_sha:
+        # S144-P-1270: HEAD unreadable and no id reported - nothing to diff.
+        # N3: an un-auditable cycle is not a regression, but say so plainly.
+        return "VERDICT: CLEAN\n(no commit id this cycle - HEAD unreadable, none reported; not audited)"
+    if prev_sha == new_sha:
         return "VERDICT: CLEAN\n(no new commit this cycle)"
     rng = audit_range(clean_sha, new_sha)
     # The manifest is complete and authoritative; the diff body is head-truncated
@@ -948,15 +1131,64 @@ def auditor(prev_sha, new_sha, clean_sha=None):
         return "VERDICT: CLEAN\n(auditor adjudicator error - could not audit this cycle; treated as non-regress)"
     return verdict
 
+
 # ---- budget meter: sum active-session JSONL usage since start_ts -------
+# S144-P-1264: _price read CFG["price_per_mtok"][tier][field] and the token
+# counts raw, so an absent table or tier, a row missing a cache price, a
+# non-number price or count, a list-shaped usage record or a non-string model
+# raised inside meter's PER-FILE handler and silently dropped every later
+# record of that transcript, and a NaN price wrote a bare NaN into
+# budget.json. No price is invented here: a record with no usable row or a
+# junk count adds nothing, and meter says how many it skipped.
+_METER_PRICED = (("input_tokens", "input"), ("output_tokens", "output"),
+                 ("cache_creation_input_tokens", "cache_write"),
+                 ("cache_read_input_tokens", "cache_read"))
+# A per-record estimate above this is junk, not a measurement; the ceiling
+# also keeps a SUM of accepted records finite.
+_METER_MAX_RECORD_USD = 1e12
+
+
+def _meter_number(value: object) -> "float | None":
+    """`value` as a finite float >= 0, or None. A bool is not a number here."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        num = float(value)
+    except OverflowError:
+        return None
+    return num if math.isfinite(num) and num >= 0.0 else None
+
+
+def meter_price_row(table: object, model: object) -> "dict | None":
+    """Return the model's per-Mtok prices as {field: float}, else the default row's, else None."""
+    # A row is usable only when it is a mapping whose four prices are finite
+    # numbers >= 0; the tier is keyed opus / sonnet / haiku off the model name.
+    tbl = table if isinstance(table, dict) else {}
+    name = model.lower() if isinstance(model, str) else ""
+    key = next((k for k in ("opus", "sonnet", "haiku") if k in name), "default")
+    for row in (tbl.get(key), tbl.get("default")):
+        if not isinstance(row, dict):
+            continue
+        prices = {f: _meter_number(row.get(f)) for _, f in _METER_PRICED}
+        if all(v is not None for v in prices.values()):
+            return prices
+    return None
+
+
 def _price(model, usage):
-    t = CFG["price_per_mtok"]
-    key = next((k for k in ("opus", "sonnet", "haiku") if k in (model or "").lower()), "default")
-    p = t[key]
-    return (usage.get("input_tokens", 0) * p["input"]
-            + usage.get("output_tokens", 0) * p["output"]
-            + usage.get("cache_creation_input_tokens", 0) * p["cache_write"]
-            + usage.get("cache_read_input_tokens", 0) * p["cache_read"]) / 1_000_000
+    """One usage record's estimated USD, or None when it cannot be priced."""
+    row = meter_price_row(CFG.get("price_per_mtok"), model)
+    if row is None or not isinstance(usage, dict):
+        return None
+    total = 0.0
+    for count_key, price_key in _METER_PRICED:
+        raw = usage.get(count_key)
+        count = 0.0 if raw is None else _meter_number(raw)
+        if count is None:
+            return None
+        total += count * row[price_key]
+    usd = total / 1_000_000
+    return usd if math.isfinite(usd) and usd <= _METER_MAX_RECORD_USD else None
 
 def _iso(ts):
     try:
@@ -966,7 +1198,7 @@ def _iso(ts):
 
 def session_files():
     d = _transcript_dir()
-    pin = CFG.get("session_jsonl")
+    pin = cfg_text(CFG, "session_jsonl", log)
     if pin:
         p = Path(pin)
         return [p, *list((d / p.stem / "subagents").glob("*.jsonl"))]
@@ -978,23 +1210,37 @@ def session_files():
 
 def meter(start_ts):
     spent = 0.0
+    unpriced = 0
+    unreadable = 0
     for f in session_files():
         try:
-            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    o = json.loads(line)
-                except Exception:  # noqa: BLE001
-                    continue
-                msg = o.get("message", {})
-                usage = msg.get("usage")
-                if not usage:
-                    continue
-                ts = _iso(o.get("timestamp", ""))
-                if ts and ts < start_ts:
-                    continue
-                spent += _price(msg.get("model", ""), usage)
-        except Exception:  # noqa: BLE001
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            unreadable += 1
             continue
+        for line in text.splitlines():
+            try:
+                o = json.loads(line)
+            except Exception:  # noqa: BLE001
+                continue
+            msg = o.get("message") if isinstance(o, dict) else None
+            if not isinstance(msg, dict):
+                continue
+            usage = msg.get("usage")
+            if not usage:
+                continue
+            ts = _iso(o.get("timestamp", ""))
+            if ts and ts < start_ts:
+                continue
+            usd = _price(msg.get("model", ""), usage)
+            if usd is None:
+                unpriced += 1
+            else:
+                spent += usd
+    if unpriced or unreadable:
+        log(f"meter: skipped {unpriced} usage record(s) with no usable price_per_mtok "
+            f"row or a junk token count, and {unreadable} transcript file(s) that "
+            f"could not be read; claude_usd_info excludes them")
     return round(spent, 4)
 
 # ---- AHK bridge liveness ------------------------------------------------
@@ -1031,6 +1277,7 @@ def wait_for(path, deadline_ts, watch_bridge=False):
     # deadline_ts is a time.monotonic() value (executor.py builds it): a wall-clock step
     # must not cut a 90-minute cycle wait short or stretch the 120 s typed-handshake one.
     warned = False
+    poll = poll_interval(CFG, log)
     while time.monotonic() < deadline_ts:
         if (CTL / "STOP").exists():
             log("external STOP seen"); sys.exit(0)
@@ -1042,18 +1289,19 @@ def wait_for(path, deadline_ts, watch_bridge=False):
             if msg:
                 log(msg)
                 warned = True
-        time.sleep(CFG["poll_sec"])
+        time.sleep(poll)
     return False
 
 def wait_gone(path, deadline_ts):
     # same monotonic deadline seam as wait_for
+    poll = poll_interval(CFG, log)
     while time.monotonic() < deadline_ts:
         if (CTL / "STOP").exists():
             log("external STOP seen"); sys.exit(0)
         halt_if_disarmed("wait_gone")
         if not Path(path).exists():
             return True
-        time.sleep(CFG["poll_sec"])
+        time.sleep(poll)
     return False
 
 def stall_action(breach_n):
@@ -1111,7 +1359,7 @@ def stall_recovery_directive(cycle):
 # template from disk every cycle, so a template edit is already live and
 # re-execing for it would be a restart that buys nothing.
 CODE_FILES = ("loop_controller.py", "executor.py", "adjudicator.py",
-              "slots.py", "winmutex.py")
+              "slots.py", "winmutex.py", "subagent_cli.py")
 
 
 def code_file_digests(src_dir=None) -> dict:
@@ -1180,20 +1428,46 @@ def seed_spend_from_budget(ctl=None, state=None):
     controller can relaunch itself on any code edit, because ceiling_usd would
     then never be reached. Restored spend is a FLOOR - a stale file must not
     hand back money the run already spent.
+
+    S144-P-1266: every value goes through _spend_ok, the same gate as the
+    adjudicator's _usd_ok (finite, 0..1e12; a bool or a string is junk).
+    main() calls this with no try, and a restored inf was written straight
+    back to budget.json, so a junk record restores nothing rather than
+    raising or poisoning the sum.
     """
     st = _ADJ_STATE if state is None else state
-    rec = rjson((Path(ctl) if ctl is not None else CTL) / "budget.json", {}) or {}
-    name = str(rec.get("adjudicator") or "").strip()
-    try:
-        usd = float(rec.get("adjudicator_usd") or 0.0)
-    except (TypeError, ValueError):
-        usd = 0.0
-    if not name or usd <= 0:
+    rec = rjson((Path(ctl) if ctl is not None else CTL) / "budget.json", {})
+    if not isinstance(rec, dict):
         return st
-    usd_map = st.setdefault("usd", {})
-    if usd > float(usd_map.get(name, 0.0) or 0.0):
+    name = rec.get("adjudicator")
+    name = name.strip() if isinstance(name, str) else ""
+    usd = _spend_ok(rec.get("adjudicator_usd"))
+    if not name or not usd:
+        return st
+    usd_map = st.get("usd")
+    if not isinstance(usd_map, dict):
+        usd_map = st["usd"] = {}
+    if usd > (_spend_ok(usd_map.get(name)) or 0.0):
         usd_map[name] = usd
     return st
+
+
+def _spend_ok(value: object) -> "float | None":
+    """`value` as a recordable spend (finite, 0..1e12), else None."""
+    num = _meter_number(value)
+    return num if num is not None and num <= _METER_MAX_RECORD_USD else None
+
+
+def adjudicator_spend(state: "dict | None" = None) -> float:
+    """Sum the usable spend entries in `state` (default _ADJ_STATE)."""
+    # A non-str key or a junk value is skipped, as adjudicator._clean_usd_map
+    # skips it, so budget.json never carries a bare Infinity / NaN token.
+    st = _ADJ_STATE if state is None else state
+    raw = st.get("usd") if isinstance(st, dict) else None
+    if not isinstance(raw, dict):
+        return 0.0
+    vals = (_spend_ok(v) for k, v in raw.items() if isinstance(k, str))
+    return sum((v for v in vals if v is not None), 0.0)
 
 
 def restart_for_new_code(cycle, reason, *, execv=None, ctl=None, argv=None) -> bool:
@@ -1389,7 +1663,7 @@ def main():
     start_ts = time.time()
     # persistent-session model: pin the session active at launch (the executor being
     # driven via /clear) so the meter bills it for the whole run, not whatever is newest.
-    if not CFG.get("session_jsonl"):
+    if not cfg_text(CFG, "session_jsonl", log):  # S144-P-1274: junk pin = unpinned
         d = _transcript_dir()
         tops = sorted(d.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
         if tops:
@@ -1416,7 +1690,7 @@ def main():
 
     FIXED = CFG.get("fixed_directive")  # fixed-message mode: skip director+auditor entirely
     CYCLE_CMD = CFG.get("cycle_command")  # self-directing slash command typed verbatim; director SKIPPED, auditor KEPT
-    for cycle in range(start_cycle, CFG["max_cycles"] + 1):
+    for cycle in range(start_cycle, require_max_cycles(CFG, stop) + 1):
         # STOP is otherwise only polled inside wait_for/wait_gone, which never
         # run while the director is erroring - a 2026-07-03 outage spun 20+
         # directive-less cycles where an operator STOP would have been ignored.
@@ -1476,12 +1750,15 @@ def main():
         prog.complete("C2")
         done = rec.raw
         last_done = done
-        new_sha = rec.sha or head()
+        new_sha = cycle_sha(rec.sha)
         log(f"cycle {cycle}: claude.done sha={new_sha[:8]} tests={done.get('tests_pass')} regress={done.get('regressions')}")
+        if not new_sha:
+            log(f"cycle {cycle}: no commit id (HEAD unreadable, none reported); "
+                "streak and audit anchors held")
 
         claude_info = meter(start_ts)  # informational only - NO cap on Claude (operator directive)
         brain = _ADJ_STATE.get("active") or adjudicator.ClaudeAdjudicator.name
-        brain_usd = sum(float(v or 0.0) for v in (_ADJ_STATE.get("usd") or {}).values())
+        brain_usd = adjudicator_spend()
         budget_rec = {"adjudicator": brain, "adjudicator_usd": round(brain_usd, 4),
                       "claude_usd_info": claude_info, "cycle": cycle}
         # The sdk channel returns an authoritative per-cycle receipt (the CLI's own
@@ -1507,7 +1784,7 @@ def main():
             f"executor_info=${claude_info} (both estimates, uncapped)")
 
         if not CFG.get("ignore_no_progress"):
-            same_sha_streak = same_sha_streak + 1 if new_sha == prev_sha else 0
+            same_sha_streak = next_streak(same_sha_streak, prev_sha, new_sha)
             if same_sha_streak >= 2:
                 stop("no progress: same sha 2 cycles")
 
@@ -1517,18 +1794,17 @@ def main():
                        "cycle (regressions flag). Fix this before any new work.\n\n" + verdict)
         last_audit = verdict
         regress = verdict.strip().upper().startswith("VERDICT: REGRESS")
-        # R61: advance the clean anchor only on a CLEAN verdict; a REGRESS keeps
-        # the window open back to the last known-good sha so the eventual fix is
-        # audited WITH the commits it repairs (never a lone docs-sync commit).
-        if not regress:
-            last_clean_sha = new_sha
+        # R61: the clean anchor advances only on a CLEAN verdict (settle_cycle,
+        # below); a REGRESS keeps the window open back to the last known-good
+        # sha so the eventual fix is audited WITH the commits it repairs (never
+        # a lone docs-sync commit).
         log(f"cycle {cycle}: audit -> {'REGRESS' if regress else 'CLEAN'}")
         prog.complete("C3")
         # Persist the resolved directive to the chain so the NEXT director cycle
         # sees what was already issued + shipped and builds on it (continuity fix).
         record_directive_outcome(cycle, body, prev_sha, new_sha, done, verdict)
         prog.complete("C4")
-        prev_sha = new_sha
+        prev_sha, last_clean_sha = settle_cycle(prev_sha, last_clean_sha, new_sha, regress=regress)
 
     stop(f"max_cycles {CFG['max_cycles']} reached")
 

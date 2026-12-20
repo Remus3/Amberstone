@@ -83,8 +83,9 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core.enemy_aware_stats import active_player_rows  # noqa: E402
 from core.live_event_deriver import OBJECTIVE_EVENT_NAMES  # noqa: E402
-from tools import liveclient_shape_audit  # noqa: E402
+from tools import hand_saved_text, liveclient_shape_audit  # noqa: E402
 
 FIXTURE = _ROOT / "tests" / "fixtures" / "liveclient" / "allgamedata_synthetic_rm601.json"
 NAME_FIELDS = ("KillerName", "VictimName", "Recipient", "Acer")
@@ -117,15 +118,16 @@ def load(path: Path) -> list[tuple[dict, Optional[float], str]]:
     """(payload, wrapper ts or None, sha256 of the file bytes) per capture.
 
     Same unwrap rule as liveclient_shape_audit.load_payloads: a ``{"data":
-    {...}}`` relay wrapper is opened; unreadable files are skipped.
+    {...}}`` relay wrapper is opened; unreadable files are skipped. A capture
+    saved with a byte order mark (a PowerShell 5.1 redirect) is read.
     """
     files = sorted(path.glob("*.json")) if path.is_dir() else [path]
     out: list[tuple[dict, Optional[float], str]] = []
     for f in files:
         try:
             raw = f.read_bytes()
-            obj = json.loads(raw.decode("utf-8"))
-        except (OSError, ValueError):
+            obj = json.loads(hand_saved_text.read_hand_saved(f))
+        except (OSError, ValueError, RecursionError):
             continue
         ts = None
         if (isinstance(obj, dict) and "gameData" not in obj
@@ -217,24 +219,29 @@ def _jtype(v: Any) -> str:
 def reader_sets(payload: dict) -> tuple[bool, set, set]:
     """(self_identified, enemy_set, ally_set) by the dashboard/_liveclient.py rule.
 
-    That reader finds "me" as the FIRST ``allPlayers`` row whose raw
-    ``summonerName`` equals ``activePlayer.summonerName`` (no fold); with no
-    match both sets stay empty. The sets hold raw ``championName`` of rows
-    with a truthy ``team``, split on my row's ``team``. Kept in step with that
-    reader by hand: importing it pulls core.vision_token, which refuses to
-    load without a configured token.
+    That reader finds "me" with the shared matcher
+    ``core.enemy_aware_stats.active_player_rows`` and takes the row only when
+    exactly one row matches (S144-T-3325: a twin or blank name claims nobody);
+    with no such row both sets stay empty. The sets hold the str
+    ``championName`` of rows with a truthy ``team``, split on my row's str
+    ``team``, and only when that team is non-empty (S144-T-3326). Kept in step
+    with that reader by hand: importing it pulls core.vision_token, which
+    refuses to load without a configured token.
     """
     ap = payload.get("activePlayer") if isinstance(payload.get("activePlayer"), dict) else {}
-    me_name = ap.get("summonerName", "")
     rows = [p for p in payload.get("allPlayers") or [] if isinstance(p, dict)]
-    me = next((p for p in rows if p.get("summonerName") == me_name), None)
-    if me is None:
+    mine = active_player_rows({"activePlayer": ap, "allPlayers": rows})
+    if len(mine) != 1:
         return False, set(), set()
-    my_team = me.get("team")
-    enemy = {p.get("championName", "") for p in rows
-             if p.get("team") and p.get("team") != my_team}
-    ally = {p.get("championName", "") for p in rows
-            if p.get("team") and p.get("team") == my_team}
+    team = mine[0].get("team")
+    my_team = team if isinstance(team, str) else ""
+
+    def champ(p: dict) -> str:
+        name = p.get("championName")
+        return name if isinstance(name, str) else ""
+
+    enemy = {champ(p) for p in rows if my_team and p.get("team") and p["team"] != my_team}
+    ally = {champ(p) for p in rows if my_team and p.get("team") == my_team}
     return True, {c for c in enemy if c}, {c for c in ally if c}
 
 

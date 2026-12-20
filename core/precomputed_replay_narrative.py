@@ -262,7 +262,9 @@ def _special_kill(event: dict[str, Any]) -> tuple[str, int]:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
+            # RecursionError: a too-deep record is as unreadable as bad JSON
+            # (S144-P-1299); it must not blank the whole narrative.
             return ("", 0)
     if not isinstance(raw, dict):
         return ("", 0)
@@ -398,7 +400,8 @@ def _moment_impact(event: dict[str, Any], operator_pid: Any) -> float:
                     parsed = json.loads(assists) if isinstance(assists, str) else assists
                     if isinstance(parsed, list) and operator_pid in parsed:
                         impact += 10.0
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
+                    # A too-deep assists list reads as no assists (S144-P-1299).
                     pass
     return impact
 

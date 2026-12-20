@@ -23,7 +23,19 @@ assign these names directly), so the sites are counted, not rewritten.
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 545 findings in 147 files (counts quoted above are
-earlier measurements; the pinned constants below are authoritative).
+earlier measurements; the pinned constants below are authoritative). S144-Q-236 (queue cycle 535) added two on
+purpose: dashboard/routes_ds_knobs.py declares ``_SNAPSHOT_BUILT`` beside ``_SNAPSHOT`` in its two existing
+``global`` statements, the routes_ds_relscore patch-flip shape (547 findings, 492 positions, 320 statements).
+S144-Q-236 (queue cycle 536) added two more the same way in dashboard/routes_cc_blended_ehp_threat.py
+(549 findings, 494 positions, 320 statements).
+S144-Q-236 (queue cycle 537) added four in core/arena_augment_playline.py: ``_ROWS_BUILT`` and
+``_INDEX_BUILT`` join the existing ``global`` statements of reset_cache, _rows and _load_index
+(553 findings, 498 positions, 320 statements).
+S144-Q-236 (queue cycle 538) added two in core/archetype_picks.py: ``_AXIS_BUILT`` joins the existing
+``global`` statements of _load_damage_axes and _invalidate_axis_cache (555 findings, 500 positions,
+320 statements).
+S144-Q-236 (queue cycle 540) added two in core/aram_comp_verdict.py: ``_INDEX_BUILT`` joins the existing
+``global`` statements of _reset_cache and _load_index (557 findings, 502 positions, 320 statements).
 """
 from __future__ import annotations
 
@@ -52,7 +64,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _CENSUS = {
     "agents/_supervisor_common.py": 7,
     "agents/agent0_gatekeeper/evaluator.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/daemon_slayer/_registries.py": 6,
     "agents/daemon_slayer/abilities.py": 2,
     "agents/daemon_slayer/burst.py": 2,
@@ -73,12 +84,12 @@ _CENSUS = {
     "coaches/voice_coach.py": 2,
     "core/anthropic_key.py": 1,
     "core/aram_balance_context.py": 2,
-    "core/aram_comp_verdict.py": 4,
+    "core/aram_comp_verdict.py": 6,
     "core/aram_item_interaction.py": 2,
     "core/aram_item_interaction_context.py": 1,
     "core/aram_tenacity_context.py": 2,
-    "core/archetype_picks.py": 12,
-    "core/arena_augment_playline.py": 6,
+    "core/archetype_picks.py": 14,
+    "core/arena_augment_playline.py": 10,
     "core/augment_external_source.py": 7,
     "core/auto_accept_pref.py": 7,
     "core/build_planner/champ_kit_data.py": 10,
@@ -86,6 +97,7 @@ _CENSUS = {
     "core/build_planner/kit_synergy.py": 8,
     "core/build_planner/replan.py": 1,
     "core/build_planner/situational.py": 1,
+    "core/champion_fallback.py": 1,
     "core/champion_movespeed.py": 4,
     "core/coaching_data_lock.py": 17,
     "core/coaching_payload.py": 2,
@@ -126,7 +138,7 @@ _CENSUS = {
     "core/riot_api_cache.py": 2,
     "core/self_cast_log.py": 8,
     "core/smoothed_rates_101qq.py": 29,
-    "core/vision_tesseract.py": 12,
+    "core/vision_tesseract.py": 8,
     "core/vision_tracker.py": 1,
     "core/ward_producer.py": 5,
     "dashboard/_adaptation_latch.py": 13,
@@ -141,13 +153,13 @@ _CENSUS = {
     "dashboard/routes_adaptive_summoners.py": 2,
     "dashboard/routes_aram_balance.py": 3,
     "dashboard/routes_ban_suggestions.py": 1,
-    "dashboard/routes_cc_blended_ehp_threat.py": 2,
+    "dashboard/routes_cc_blended_ehp_threat.py": 4,
     "dashboard/routes_champions.py": 1,
     "dashboard/routes_coach.py": 2,
     "dashboard/routes_coach_choice.py": 1,
     "dashboard/routes_damage_mix.py": 4,
     "dashboard/routes_dictionary.py": 1,
-    "dashboard/routes_ds_knobs.py": 2,
+    "dashboard/routes_ds_knobs.py": 4,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 4,
     "dashboard/routes_ds_relscore.py": 4,
@@ -264,7 +276,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 545
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 553
     assert len(_CENSUS) == 147
 
 
@@ -284,9 +297,9 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 542, "method": 3}
-    assert len(positions) == 490
-    assert len(statements) == 320
+    assert scope == {"function": 550, "method": 3}
+    assert len(positions) == 505
+    assert len(statements) == 321
 
 
 def test_probe_is_live():

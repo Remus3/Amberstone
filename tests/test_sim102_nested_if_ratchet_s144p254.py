@@ -28,7 +28,7 @@ of a chain; 0.17.3 did not report that shape. Its 4 held sites (``agents/agent2_
 ``elif`` test; none of those chains has a later branch, so the same inputs reach the same body.
 
 The other 4 were the baseline below: one frozen file (``ops/rc_supervisor.py``, 2), one file another lane's branch
-changed (``agents/agent5_ui/champion_fallback.py``) and one PKG-excluded tool (``tools/package_portable.py``). The count per file can only
+changed (``champion_fallback.py``, now in ``core/``) and one PKG-excluded tool (``tools/package_portable.py``). The count per file can only
 fall: a file that reaches zero must leave ``_BASELINE``, and a new finding anywhere fails. The true-audit lane's
 champion-fallback hardening (s151 landing) left that file with no SIM102 site, so its row went.
 

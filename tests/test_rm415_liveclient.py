@@ -64,7 +64,7 @@ def test_active_player_retyped_keeps_the_rest_of_the_summary(bad):
     out = _summary(_frame(activePlayer=bad))
     assert out.get("game_time_s") == 600
     assert out.get("game_mode") == "CLASSIC"
-    assert out.get("gold") == 0
+    assert out["gold"] is None  # S144-T-894: unread, not an empty purse
     assert [p["championName"] for p in out.get("allPlayers", [])] == ["Me", "Zed"]
 
 
@@ -80,7 +80,7 @@ def test_game_data_retyped_keeps_the_rest_of_the_summary(bad):
 def test_champion_stats_retyped_keeps_the_rest_of_the_summary(bad):
     ap = {"summonerName": "Me", "level": 9, "currentGold": 1200, "championStats": bad}
     out = _summary(_frame(activePlayer=ap))
-    assert out.get("hp") == 0
+    assert out["hp"] is None  # S144-T-3374: unread, not dead
     assert out.get("gold") == 1200
     assert out.get("game_time_s") == 600
 

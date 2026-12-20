@@ -73,6 +73,9 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `tests/test_rm237_poll_tick_budget_and_reader_generation.py` | regression - RM-237 poll tick subresource budget + fresh GameReader per worker generation |
 | `tests/test_rm344_tft_coercion.py` | regression - the TFT early-exit branch must coerce wire numerics too |
 | `tests/test_silent_except_liveclient_subresource.py` | regression - live-client subresource reads must be falsifiable |
+| `tests/test_snapshot_normalizer_map_objectives_true_audit_s144t2949.py` | regression - snapshot_normalizer gives no drake / Baron on maps without them |
+| `tests/test_snapshot_normalizer_objective_clock_true_audit_s144t2948.py` | regression - snapshot_normalizer objective clock (soul, Elder, bad event times) |
+| `tests/test_snapshot_normalizer_self_identification_true_audit_s144t3320.py` | regression - snapshot_normalizer finds the operator by full Riot ID and never guesses a side |
 | `tests/test_snapshot_normalizer_wire_coercion.py` | regression - Live Client wire numerics must not crash or poison the snapshot |
 | `vision_server/__init__.py` | vision_server package facade + entrypoint |
 | `vision_server/_config.py` | vision server config + Anthropic client |
@@ -184,6 +187,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `core/cc_threat.py` | deterministic hard-CC threat / tenacity nudge |
 | `core/champ_select_advisor_deterministic.py` | deterministic champ-select pick-advisor |
 | `core/champ_select_shadow.py` | champ-select pick-advisor shadow writer |
+| `core/champion_fallback.py` | champion-pill fallback (LCU pick, last game, user note) |
 | `core/champion_info_overrides.py` | curated DDragon info.attack/magic overrides for damage-type classification |
 | `core/coaching_payload.py` | pydantic v2 schemas for per-mode coaching JSON payloads |
 | `core/comp_coverage.py` | closed-axis comp coverage + shared-vulnerability facts |
@@ -197,6 +201,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `core/event_callouts.py` | deterministic event-milestone callout table |
 | `core/failed_load_gate.py` | RM-439 failed-load gate (not-cached retry backoff + warn-once-per-streak) |
 | `core/heal_threat.py` | deterministic heal-threat / anti-heal nudge |
+| `core/jsonl_append.py` | append to a JSONL log, ending a half-written last line first |
 | `core/laning_cv_overrides.py` | RC2-P5.1 CV-driven laning verdict overrides (vision_state) |
 | `core/laning_scenario_precompute.py` | Lane A laning-scenario precompute (matchup-engine table) |
 | `core/lcu_events.py` | LCU WAMP event subscription - push replacement for endpoint polling |
@@ -232,6 +237,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `core/prom_metrics.py` | zero-dep Counter/Gauge/Histogram |
 | `core/provider_cascade.py` | multi-source provider cascade with provenance stamping |
 | `core/queue_modes.py` | queue_id -> dashboard mode_key |
+| `core/ranked_seasons.py` | dated League ranked seasons (the History season tabs) |
 | `core/recycle_bin.py` | checked send-to-Recycle-Bin (refuses a silent permanent delete) |
 | `core/riot_api.py` | Riot Web API client + rate limiter + endpoint wrappers |
 | `core/riot_api_cache.py` | SQLite cache for core/riot_api.py |
@@ -287,6 +293,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `tools/sanitize_agent6_reports.py` | 7-bit ASCII normalizer for cloud-routine audit reports |
 | `tools/session_checklist.py` | session counter + FLEET-COMMON item 13 checklist block |
 | `tools/shadow_archive_split.py` | archive-split test-leaked rows out of a live shadow jsonl (data-fix doctrine) |
+| `tools/shadow_jsonl.py` | shared fail-soft JSONL reader for the shadow reports |
 | `tools/spec_watch.py` | game-data spec / patch watch - key and field diff of the DDragon index, idempotent post, exit 2 on fetch/parse failure |
 | `tools/tft_cv_accuracy.py` | TFT CV accuracy harness - grades a vision extractor field by field vs labelled frames (TFT-06) |
 | `tools/unresolved_token_scan.py` | RM-108 unresolved-template-token detector over vendored feeds |
@@ -374,10 +381,10 @@ _Inline `# arch: phase <id> [(YYYY-MM-DD)] - <note>` markers across the tree, su
 | 0.7 | - | `core/metrics_cache.py:498` | supervisor_state added to status.json; tolerate absence in older files |
 | 0.9 | - | `ops/rc_self_monitor.py:351` | _check_health() returns a (state, detail) tuple |
 | 0.9 | - | `ops/rc_self_monitor.py:534` | _check_health() returns 3-value state string instead of plain bool |
-| 1 step 3 | - | `game_reader/snapshot_normalizer.py:1521` | snapshot factory helpers (to_rift_snapshot, to_aram_snapshot) |
-| 1 step 3 | - | `tft/tft_state_reader.py:288` | snapshot factory helper (only path that may produce TftSnapshot) |
+| 1 step 3 | - | `game_reader/snapshot_normalizer.py:1617` | snapshot factory helpers (to_rift_snapshot, to_aram_snapshot) |
+| 1 step 3 | - | `tft/tft_state_reader.py:290` | snapshot factory helper (only path that may produce TftSnapshot) |
 | 3 | - | `agents/agent2_backend/migration_rewind.py:60` | rewind timeline_events -> match_events migration (coach-decision moments per S9) |
-| 3 step 1.1 | - | `tft/tft_coach_engine.py:1057` | write TFT coaching timestamp only after payload write succeeds |
+| 3 step 1.1 | - | `tft/tft_coach_engine.py:1083` | write TFT coaching timestamp only after payload write succeeds |
 | 7 P2 | - | `tft/tft_live_analysis.py:437` | C - clear stale choices on augment-select force scan |
 
 <!-- phasejournal:end -->
@@ -413,4 +420,4 @@ a cascade-preserving split plan (contiguous cuts imported in order) with a
 5. **Vision server content-type:** hardcodes `image/png`; screen agent sends JPEG. Magic-byte auto-detect `"image/jpeg" if data.startswith("/9j/") else "image/png"`.
 6. **`os.replace` can raise WinError 5** when a reader has the target open. `atomic_write_json` uses 25/50/200ms retry-with-backoff. Don't hand-roll atomic writes.
 7. **`pythonw.exe` PID != child's reported PID under venv.** Supervisors latch `observed_pid` on first valid heartbeat; never match Popen pid.
-8. **`web/legacy_index.html` is KEPT on purpose, not a retired page still served (RM-726 (a)).** `dashboard/routes_static.py` `_serve_index` serves it at `?ui=legacy` on request, and as the fallback whenever `web/index.html` fails to serve (logged as a warning), so the dashboard still renders if the new UI misbehaves during a live match. `tests/test_legacy_index_retired_gamepc_rm462.py` retires the page's Game-PC wording, not the page. Removing the page or the route is an operator call; `tests/test_legacy_index_kept_route_rm726.py` pins this record against the route's behaviour, so retiring the page changes this line in the same commit.
+8. **`web/legacy_index.html` is KEPT on purpose, not a retired page still served (RM-726 (a)).** `dashboard/routes_static.py` `_serve_index` serves it at `?ui=legacy` on request, and as the fallback whenever `web/index.html` fails to serve (logged as a warning), so the dashboard still renders if the new UI misbehaves during a live match. A distributed build never serves it, by request or as the fallback: the page has a "Power spikes" button and no RM-2164 gate, so there the failure is a plain 500. `tests/test_legacy_index_retired_gamepc_rm462.py` retires the page's Game-PC wording, not the page. Removing the page or the route is an operator call; `tests/test_legacy_index_kept_route_rm726.py` pins this record against the route's behaviour, so retiring the page changes this line in the same commit.

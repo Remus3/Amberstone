@@ -48,7 +48,7 @@ class Augment:
     # carries `mFormulaParts` + optional `mMultiplier`. Captured here so
     # downstream formula evaluators can compute real scaling instead of
     # relying on the hand-maintained `_AUGMENT_STAT_OVERLAYS` registry.
-    # 83/220 augments ship non-empty calculations as of cdragon 16.10.1.
+    # 83/225 augments ship non-empty calculations as of cdragon 16.24.1.
     calculations: dict = None  # populated in __post_init__ when None
     tooltip: str = ""
 
@@ -355,8 +355,8 @@ def compute_augment_stats(
          uptime-conditional build-up grant, deliberately excluded, not a
          static overlay.
       2. Otherwise fall back to ``_AUGMENT_STAT_OVERLAYS`` (the
-         hand-maintained registry, today the source of truth for 11/220
-         augments + the 137/220 augments that ship empty calculations).
+         hand-maintained registry, today the source of truth for 11/225
+         augments; 142/225 ship empty calculations).
       3. If neither path produces an overlay, the augment is silently
          skipped.
     """

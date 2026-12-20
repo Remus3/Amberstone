@@ -1,26 +1,15 @@
 # arch: cc_conditional pressure panel backend | section=dashboard | frozen=no
 """GET /api/cc-conditional-pressure - ally vs enemy CONDITIONAL CC balance.
 
-FIRST DASHBOARD UI CONSUMER of ``cc_conditional`` and the 5th overall
-consumer of the ``cc_conditional`` ecosystem. Prior consumers (engine
-math chain) shipped at ENGINE 1.38.0 + 1.39.0:
+Backend of the conditional CC balance chip. It reads
+``CcPressureResult.conditional_cc_seconds`` (post-tenacity, probability-
+weighted) from ``compute_cc_pressure(champion, mode,
+include_conditional=True)``. The module docstring of
+``agents/daemon_slayer/cc_conditional.py`` lists every reader of the
+registry and every caller that turns the conditional axis on.
 
-  1. cc_pressure (DIRECT, ENGINE 1.38.0, item 142 Slice A):
-     ``compute_cc_pressure(champion, mode, include_conditional=False)``
-     gains the opt-in kwarg. The CcPressureResult dataclass exposes
-     ``conditional_cc_seconds`` (post-tenacity probability-weighted
-     contribution) + ``conditional_entries`` (canonical Q-W-E-R tuple).
-  2. compute_ehp (INDIRECT, ENGINE 1.39.0, item 143 Slice A):
-     threads ``include_conditional`` through to per-enemy
-     ``compute_cc_pressure`` calls so the EHP scorer's
-     ``cc_blended_ehp`` field can reflect conditional CC.
-  3. compute_hybrid (INDIRECT, ENGINE 1.39.0, item 143 Slice B):
-     threads ``include_conditional`` to ALL 3 internal ``compute_ehp``
-     call sites via the ``**_ehp_kwargs`` gating pattern.
-
-This route is the FIRST DASHBOARD UI surface for the conditional CC
-axis. It surfaces a champ-select chip comparing ally vs enemy
-conditional CC seconds. The math is intentionally SYMMETRIC mirror of
+It surfaces a champ-select chip comparing ally vs enemy conditional CC
+seconds. The math is intentionally SYMMETRIC mirror of
 ``routes_cc_blended_ehp_threat.py`` (item 140 Slice A) but reads the
 conditional contribution directly from ``CcPressureResult`` rather
 than going through the EHP scorer - the conditional CC axis is a

@@ -56,6 +56,13 @@ Per row, first match wins:
              clips RC made are kept as the distilled product - and the file
              is younger than keep_days.
   CANDIDATE  otherwise: not kept, or kept but aged out.
+One FILE can be named by several rows (two sidecars, or a clip entry that is
+the recording itself). Rows are matched on the normalized path and all take the
+strictest verdict among them (PROTECTED > HELD > UNDATED > KEEP > CANDIDATE),
+so a pin or an operator owner in one sidecar protects the file everywhere, and
+its bytes are counted once. apply() repeats the check on real paths, for a file
+reached through a junction or an 8.3 name. A policy or clock value that is not a usable number
+is a ValueError: a NaN keep_days or now would age out every kept file.
 Then the cap: if the RC-recorded bytes left after removing candidates exceed
 cap_bytes, KEEP rows are evicted oldest first until under. `pinned_fill_cap`
 is raised when pinned bytes alone reach the cap (ADR-016: recording then
@@ -70,7 +77,10 @@ Constants (our own, per the directive's rule on numbers):
 
 IO (thin)
 ---------
-`plan()` reads sidecars and stats the recorded paths (read-only). `apply()`
+`plan()` reads sidecars and stats the recorded paths (read-only); only a
+regular file has a size, so a recorded path that is a folder is ABSENT. A
+sidecar that cannot be read is named in `unreadable_sidecars` and in the
+report, because its recording is missing from the plan and the cap. `apply()`
 is DRY-RUN BY DEFAULT and stays dry until the operator turns it off: it
 returns `would_recycle` and touches nothing. The real path needs
 dry_run=False AND CONFIRM_TOKEN, re-checks every fence on each row, removes
@@ -90,10 +100,12 @@ import argparse
 import json
 import math
 import os
+import stat
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
+from urllib.parse import quote
 
 from core.replay_roster import RANKED_QUEUES
 
@@ -108,6 +120,10 @@ ACTION_UNDATED = "undated"
 ACTION_HELD = "held"
 ACTION_KEEP = "keep"
 ACTION_CANDIDATE = "candidate"
+
+# Loosest first: rows naming one file all take the strictest verdict.
+_STRICTNESS = (ACTION_CANDIDATE, ACTION_KEEP, ACTION_UNDATED, ACTION_HELD,
+               ACTION_PROTECTED)
 
 DEFAULT_KEEP_DAYS = 14.0
 DEFAULT_CAP_BYTES = 60 * 10**9
@@ -180,6 +196,7 @@ class RetentionDecisions:
     pinned_bytes: int = 0
     over_cap_after: bool = False
     pinned_fill_cap: bool = False
+    unreadable_sidecars: list = field(default_factory=list)
 
     @property
     def candidates(self) -> list:
@@ -193,8 +210,10 @@ class RetentionDecisions:
             "pinned_bytes": self.pinned_bytes,
             "over_cap_after": self.over_cap_after,
             "pinned_fill_cap": self.pinned_fill_cap,
+            "unreadable_sidecars": list(self.unreadable_sidecars),
             "decisions": [
-                {**asdict(d.row), "action": d.action, "reasons": list(d.reasons)}
+                {**asdict(d.row), "pgr_score": _finite(d.row.pgr_score),
+                 "action": d.action, "reasons": list(d.reasons)}
                 for d in self.decisions
             ],
         }
@@ -203,13 +222,72 @@ class RetentionDecisions:
 # -- pure decision -------------------------------------------------------------
 
 
-def _validate(policy: Policy) -> None:
+def _as_float(v: object) -> float:
+    """`v` as a float; NaN when it is not a number or is too large for one."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return math.nan
+    try:
+        return float(v)
+    except OverflowError:
+        return math.nan
+
+
+def _finite(v: object) -> float | None:
+    f = _as_float(v)
+    return f if math.isfinite(f) else None
+
+
+def _validate(policy: Policy, now: float) -> None:
     # RM-363 shape: a cap or age at 0 or below inverts the predicate and
-    # makes everything a candidate, so reject before deciding anything.
-    if not policy.cap_bytes or policy.cap_bytes < 1:
-        raise ValueError(f"cap_bytes must be >= 1, got {policy.cap_bytes}")
-    if not policy.keep_days or policy.keep_days <= 0:
-        raise ValueError(f"keep_days must be > 0, got {policy.keep_days}")
+    # makes everything a candidate, so reject before deciding anything. A NaN
+    # does the same: `age < nan` is False, so every kept file reads aged out.
+    for ok, rule, got in (
+            (1 <= _as_float(policy.cap_bytes) < math.inf,
+             "cap_bytes must be a finite number >= 1", policy.cap_bytes),
+            (_as_float(policy.keep_days) > 0,
+             "keep_days must be > 0", policy.keep_days),
+            (not math.isnan(_as_float(policy.pgr_keep_below)),
+             "pgr_keep_below must be a number", policy.pgr_keep_below)):
+        if not ok:
+            raise ValueError(f"{rule}, got {got!r}")
+    if _finite(now) is None:
+        raise ValueError(f"now must be a finite epoch, got {now!r}")
+
+
+def _file_key(path: str) -> str:
+    """Normalize `path` so two spellings compare equal. Text only.
+
+    On Windows the long-path prefix and the trailing dots and spaces the OS
+    drops are removed too. Junctions and 8.3 names need the disk: see apply().
+    """
+    if os.name == "nt":
+        path = path.replace("/", "\\").rstrip(". ")
+        if path.upper().startswith("\\\\?\\UNC\\"):
+            path = "\\\\" + path[8:]
+        path = path.removeprefix("\\\\?\\")
+    return os.path.normcase(os.path.normpath(path))
+
+
+def _group_by_file(staged: list) -> list:
+    """Group staged rows by file; each group takes its strictest verdict.
+
+    ABSENT rows have no file and are left out.
+    """
+    groups: dict = {}
+    for s in staged:
+        if s[1] != ACTION_ABSENT:
+            groups.setdefault(_file_key(s[0].path), []).append(s)
+    for group in groups.values():
+        top = max(group, key=lambda s: _STRICTNESS.index(s[1]))
+        for s in group:
+            if s[1] != top[1]:
+                s[1] = top[1]
+                s[2] = [*s[2], f"same file as {top[0].match_id}: {top[1]}"]
+    return list(groups.values())
+
+
+def _group_bytes(group: list) -> int:
+    return max(s[0].size_bytes or 0 for s in group)
 
 
 def _keep_reasons(r: VodRow, policy: Policy) -> list:
@@ -217,7 +295,7 @@ def _keep_reasons(r: VodRow, policy: Policy) -> list:
     if r.kind == KIND_CLIP:
         reasons.append("rc clip")
         return reasons
-    if r.marks is None:
+    if r.marks is None or r.marks < 0:
         reasons.append("mark count unknown (fail safe)")
     elif r.marks > 0:
         reasons.append(f"mark pressed x{r.marks}")
@@ -226,7 +304,8 @@ def _keep_reasons(r: VodRow, policy: Policy) -> list:
         reasons.append(f"ranked loss (queue {r.queue_id})")
     elif ranked_or_unknown and r.win is None:
         reasons.append(f"result unknown on queue {r.queue_id} (fail safe)")
-    if r.pgr_score is not None and r.pgr_score < policy.pgr_keep_below:
+    # Spelled as "not >=" so a NaN (an unusable score) keeps the file.
+    if r.pgr_score is not None and not r.pgr_score >= policy.pgr_keep_below:
         reasons.append(f"PGR {r.pgr_score:g} < {policy.pgr_keep_below:g}")
     return reasons
 
@@ -234,7 +313,7 @@ def _keep_reasons(r: VodRow, policy: Policy) -> list:
 def select_for_deletion(rows: Iterable[VodRow], policy: Policy,
                         now: float) -> RetentionDecisions:
     """Pure. Never touches the filesystem."""
-    _validate(policy)
+    _validate(policy, now)
     out = RetentionDecisions(cap_bytes=policy.cap_bytes)
     staged: list = []  # [row, action, reasons]
     for r in rows:
@@ -248,7 +327,7 @@ def select_for_deletion(rows: Iterable[VodRow], policy: Policy,
         if r.pinned:
             staged.append([r, ACTION_PROTECTED, ["pinned"]])
             continue
-        if r.created_at is None:
+        if _finite(r.created_at) is None:
             staged.append([r, ACTION_UNDATED,
                            ["no wall.record_stop / game_end / record_start"]])
             continue
@@ -272,23 +351,25 @@ def select_for_deletion(rows: Iterable[VodRow], policy: Policy,
         else:
             staged.append([r, ACTION_CANDIDATE, ["no keep condition"]])
 
-    counted = [s for s in staged
-               if s[1] != ACTION_ABSENT
-               and (s[0].owner or "").strip().lower() == OWNER_RC]
-    out.total_bytes = sum(s[0].size_bytes or 0 for s in counted)
-    out.pinned_bytes = sum(s[0].size_bytes or 0 for s in counted
-                           if s[0].pinned)
-    remaining = sum(s[0].size_bytes or 0 for s in counted
-                    if s[1] != ACTION_CANDIDATE)
+    counted = [g for g in _group_by_file(staged)
+               if all((s[0].owner or "").strip().lower() == OWNER_RC for s in g)]
+    out.total_bytes = sum(map(_group_bytes, counted))
+    out.pinned_bytes = sum(_group_bytes(g) for g in counted
+                           if any(s[0].pinned for s in g))
+    remaining = sum(_group_bytes(g) for g in counted
+                    if g[0][1] != ACTION_CANDIDATE)
     if remaining > policy.cap_bytes:
-        evictable = sorted((s for s in counted if s[1] == ACTION_KEEP),
-                           key=lambda s: (s[0].created_at, s[0].path))
-        for s in evictable:
+        # A shared file is as young as its newest row.
+        evictable = sorted((g for g in counted if g[0][1] == ACTION_KEEP),
+                           key=lambda g: (max(s[0].created_at for s in g),
+                                          g[0][0].path))
+        for g in evictable:
             if remaining <= policy.cap_bytes:
                 break
-            s[1] = ACTION_CANDIDATE
-            s[2] = [*s[2], "over cap: oldest unpinned evicted first"]
-            remaining -= s[0].size_bytes or 0
+            for s in g:
+                s[1] = ACTION_CANDIDATE
+                s[2] = [*s[2], "over cap: oldest unpinned evicted first"]
+            remaining -= _group_bytes(g)
     out.bytes_after = remaining
     out.over_cap_after = remaining > policy.cap_bytes
     out.pinned_fill_cap = out.pinned_bytes >= policy.cap_bytes
@@ -300,20 +381,20 @@ def select_for_deletion(rows: Iterable[VodRow], policy: Policy,
 
 
 def _int_or_none(v) -> Optional[int]:
+    """Return a whole number, or None: 0.4 deaths is unknown, not zero."""
     if isinstance(v, bool) or v is None:
         return None
     try:
-        return int(v)
-    except (TypeError, ValueError):
+        n = int(v)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return None if isinstance(v, float) and n != v else n
 
 
 def _epoch(v) -> Optional[float]:
     """A positive finite epoch, or None. 0 / negative / junk are NOT times."""
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    f = float(v)
-    return f if f > 0 and math.isfinite(f) else None
+    f = _finite(v)
+    return f if f is not None and f > 0 else None
 
 
 def created_at_from_wall(doc: dict) -> Optional[float]:
@@ -340,7 +421,7 @@ def game_id_from_match_id(match_id) -> Optional[str]:
         prefix, _, s = s.partition("_")
         if not prefix.isalnum():
             return None
-    if not s.isdigit() or len(s) > 20 or int(s) == 0:
+    if not (s.isascii() and s.isdigit()) or len(s) > 20 or int(s) == 0:
         return None
     return s
 
@@ -367,15 +448,18 @@ def rows_from_sidecar(doc: dict, sidecar_path,
     pinned = bool(doc.get("pinned"))
     deaths = _int_or_none(doc.get("death_count"))
     pgr = doc.get("pgr_score")
-    pgr = float(pgr) if isinstance(pgr, (int, float)) and not isinstance(pgr, bool) else None
+    if pgr is not None:  # present but unusable -> NaN, which keeps the file
+        pgr = math.nan if _finite(pgr) is None else float(pgr)
 
     reel = doc.get("death_reel")
     reel_path = reel.get("path") if isinstance(reel, dict) else None
     reel_size = stat_size(str(reel_path)) if reel_path else None
-    reel_ok = bool(reel_size) and reel_size > 0
+    video = doc.get("obs_output_path")
+    # A reel that IS the recording cannot survive the recording's removal.
+    reel_ok = (bool(reel_size) and reel_size > 0
+               and _file_key(str(reel_path)) != _file_key(str(video)))
 
     rows = []
-    video = doc.get("obs_output_path")
     if video:
         rows.append(VodRow(
             match_id=mid, path=str(video), kind=KIND_RECORDING, owner=owner,
@@ -394,7 +478,8 @@ def rows_from_sidecar(doc: dict, sidecar_path,
     clip_paths = []
     if reel_path:
         clip_paths.append((str(reel_path), created, pinned))
-    for c in doc.get("clips") or []:
+    clips = doc.get("clips")
+    for c in clips if isinstance(clips, list) else []:
         if isinstance(c, dict) and c.get("path"):
             ts = _epoch(c.get("created_at"))
             clip_paths.append((str(c["path"]),
@@ -494,7 +579,7 @@ class RewindResultLookup:
         if self.db_path.exists():
             import sqlite3
             try:
-                conn = sqlite3.connect(f"file:{self.db_path.as_posix()}?mode=ro",
+                conn = sqlite3.connect(f"file:{quote(self.db_path.as_posix())}?mode=ro",
                                        uri=True)
                 try:
                     rows = conn.execute(
@@ -516,10 +601,12 @@ class RewindResultLookup:
 
 
 def _stat_size(path: str) -> Optional[int]:
+    """Size of a regular file; None for anything else (a folder included)."""
     try:
-        return os.stat(path).st_size
-    except OSError:
+        st = os.stat(path)
+    except (OSError, ValueError):  # ValueError: embedded NUL
         return None
+    return st.st_size if stat.S_ISREG(st.st_mode) else None
 
 
 def default_sidecar_dir() -> Path:
@@ -530,8 +617,11 @@ _DEFAULT = object()
 
 
 def load_rows(sidecar_dir, stat_size=_stat_size, marks_for=_DEFAULT,
-              result_for=_DEFAULT) -> list:
-    """Read-only. Lists RC's OWN sidecar index; never a video folder."""
+              result_for=_DEFAULT, unreadable: list | None = None) -> list:
+    """Read-only. Lists RC's OWN sidecar index; never a video folder.
+
+    The name of each sidecar that cannot be read is appended to `unreadable`.
+    """
     d = Path(sidecar_dir)
     if not d.is_dir():
         return []
@@ -543,7 +633,11 @@ def load_rows(sidecar_dir, stat_size=_stat_size, marks_for=_DEFAULT,
     for sc in sorted(d.glob("*.json")):
         try:
             doc = json.loads(sc.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
+            doc = None
+        if not isinstance(doc, dict):
+            if unreadable is not None:
+                unreadable.append(sc.name)
             continue
         rows.extend(rows_from_sidecar(doc, sc, stat_size, marks_for, result_for))
     return rows
@@ -553,12 +647,16 @@ def plan(sidecar_dir=None, policy: Optional[Policy] = None,
          now: Optional[float] = None, *, marks_for=_DEFAULT,
          result_for=_DEFAULT) -> RetentionDecisions:
     import time
-    return select_for_deletion(
+    unreadable: list = []
+    res = select_for_deletion(
         load_rows(sidecar_dir or default_sidecar_dir(),
-                  marks_for=marks_for, result_for=result_for),
+                  marks_for=marks_for, result_for=result_for,
+                  unreadable=unreadable),
         policy or Policy(),
         time.time() if now is None else now,
     )
+    res.unreadable_sidecars = unreadable
+    return res
 
 
 def _fence_violation(d: Decision) -> Optional[str]:
@@ -569,7 +667,7 @@ def _fence_violation(d: Decision) -> Optional[str]:
         return f"owner={r.owner or 'unknown'}"
     if r.pinned:
         return "pinned"
-    if r.created_at is None:
+    if _finite(r.created_at) is None:
         return "undated"
     if not r.final:
         return "not finalized"
@@ -578,7 +676,8 @@ def _fence_violation(d: Decision) -> Optional[str]:
     if r.sidecar_path and os.path.normcase(os.path.abspath(r.path)) == \
             os.path.normcase(os.path.abspath(r.sidecar_path)):
         return "path is the sidecar itself"
-    return None
+    # A relative path would resolve against whatever the CWD happens to be.
+    return None if Path(r.path).is_absolute() else "path is not absolute"
 
 
 def apply(res: RetentionDecisions, *, dry_run: bool = True,
@@ -591,19 +690,26 @@ def apply(res: RetentionDecisions, *, dry_run: bool = True,
     """
     out = {"dry_run": dry_run, "would_recycle": [], "recycled": [],
            "failed": [], "refused": [], "halted": False}
-    todo = []
+    # Real paths, so a junction or 8.3 name cannot hide that a file is kept.
+    kept = {_file_key(os.path.realpath(d.row.path))
+            for d in getattr(res, "decisions", ())
+            if d.action != ACTION_CANDIDATE and d.row.size_bytes is not None}
+    todo: dict = {}  # one entry per FILE: rows can share a path
     for d in res.candidates:
         bad = _fence_violation(d)
+        real = _file_key(os.path.realpath(d.row.path))
+        if not bad and real in kept:
+            bad = "same file as a row that is kept"
         if bad:
             out["refused"].append({"path": d.row.path, "why": bad})
         else:
-            todo.append(d)
-    out["would_recycle"] = [d.row.path for d in todo]
+            todo.setdefault(real, d)
+    out["would_recycle"] = [d.row.path for d in todo.values()]
     if dry_run or confirm != CONFIRM_TOKEN:
         return out
     if recycler is None:
         from core.recycle_bin import recycle_checked as recycler
-    for d in todo:
+    for d in todo.values():
         r = recycler(d.row.path)
         entry = {"path": d.row.path, "detail": r.detail,
                  "bytes": d.row.size_bytes or 0}
@@ -644,6 +750,10 @@ def render_report(res: RetentionDecisions) -> str:
     if res.pinned_fill_cap:
         lines.append("  WARNING: pinned files alone fill the cap;"
                      " recording should refuse to start")
+    if res.unreadable_sidecars:
+        lines.append(f"  WARNING: {len(res.unreadable_sidecars)} sidecar(s) could"
+                     " not be read; their recordings are not in this plan: "
+                     + ", ".join(res.unreadable_sidecars))
     lines.append("")
     order = (ACTION_CANDIDATE, ACTION_HELD, ACTION_UNDATED, ACTION_KEEP,
              ACTION_PROTECTED, ACTION_ABSENT)

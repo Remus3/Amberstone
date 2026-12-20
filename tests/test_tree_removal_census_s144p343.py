@@ -120,8 +120,13 @@ _UNLINK_CEILING = {
     "ops/rc_supervisor.py": 8,
     "ops/rc_transactional_deploy.py": 6,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
+    # s201 landing merge: re-measured on the merged tree (prune_synthetic_matches drops its own failed backup file on 2 paths)
+    "scripts/prune_synthetic_matches.py": 2,
     "scripts/repair_tft_match_rows.py": 1,
+    "scripts/tft_patch_delta.py": 1,  # RM-2068: _write_cache drops its own cached content-metadata.json before a new payload
     # true-audit S144-T-692: _backup_db drops its own <final>.tmp-<pid> scratch backup when the copy or rename fails
+    # s201 landing merge: re-measured on the merged tree (calibrate_vision drops stale crop PNGs of regions that no longer exist)
+    "tools/calibrate_vision.py": 1,
     "tools/backfill_match_ingest_misattribution.py": 1,
     "tools/bootstrap_env_check.py": 1,
     "tools/build_python_embed.py": 1,

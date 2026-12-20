@@ -89,7 +89,7 @@ class H2IdVocabularyTests(unittest.TestCase):
         self.assertIsNone(ht.heal_threat_callout(["Soraka"], [], [3165], "sr"))
         self.assertIsNone(
             ht.heal_threat_callout(["Soraka"], [], [" 3165 "], "sr"))
-        self.assertEqual(ht.count_heal_sources([], [447111, "2501"]), 2)
+        self.assertEqual(ht.count_heal_sources([], [663146, "3072"]), 2)
 
 
 class H3CanonicalNameTests(unittest.TestCase):

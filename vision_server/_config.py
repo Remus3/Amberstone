@@ -191,7 +191,11 @@ def _get_client():
                 if not _API_KEY:
                     raise NoApiKeyError("no usable Anthropic API key")
                 import anthropic
-                _client = anthropic.Anthropic(api_key=_API_KEY, base_url="https://api.anthropic.com")
+                # max_retries=0: the SDK default of 2 retries a timeout, so one
+                # request held a worker for three timeouts plus backoff, long
+                # after core/moon_proxy.py (TIMEOUT_S = 8) had given up on it.
+                _client = anthropic.Anthropic(api_key=_API_KEY, base_url="https://api.anthropic.com",
+                                              max_retries=0)
     return _client
 
 

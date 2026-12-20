@@ -116,8 +116,8 @@ function installFetch() {
 installDom();
 installFetch();
 
-// Import AFTER the shim is live (the module reads escHtml + dedupFetch at load,
-// neither of which touches document at import time; the fetch mock is only used
+// Import AFTER the shim is live (the module reads its helpers at load,
+// none of which touches document at import time; the fetch mock is only used
 // by the debounced _refresh, which the tests do not await).
 const {
   renderShaperStrip,
@@ -367,4 +367,212 @@ test("the no-champion note is carried too (S144-U-374)", async () => {
   renderShaperStrip(row2, "", "sr");
   assert.strictEqual(row2.querySelectorAll(".bm-shaper-out")[0].innerHTML, out.innerHTML);
   await _settle();
+});
+
+// ----- s144 true-audit cycle 784 (S144-T-3124..3127) -----------------------
+// Fake timers plus a fetch whose every answer the test hands over by hand.
+
+const _flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+
+function payloadOf(shapedDamage) {
+  return {
+    ok: true,
+    baseline_pct: { damage: 65, survivability: 35, utility: 0 },
+    shaped_pct: { damage: shapedDamage, survivability: 100 - shapedDamage, utility: 0 },
+  };
+}
+
+// Run `fn` with fake setTimeout and a hand-driven fetch; restore both after.
+async function withWire(t, fn) {
+  const saved = globalThis.fetch;
+  const calls = [];
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+    const signal = init && init.signal;
+    const call = {
+      url: String(url),
+      signal,
+      answer(body, status = 200) {
+        resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          json: () => Promise.resolve(body),
+          clone() { return this; },
+        });
+        return _flush();
+      },
+      fail() { reject(new TypeError("Failed to fetch")); return _flush(); },
+    };
+    calls.push(call);
+  });
+  const tick = async (ms) => { t.mock.timers.tick(ms); await _flush(); };
+  try {
+    resetShaper();
+    await fn({ calls, tick });
+  } finally {
+    // Supersede whatever is still pending so no timer leaks into a later case.
+    renderShaperStrip(newRow(), "", "sr");
+    await tick(200);
+    t.mock.timers.reset();
+    globalThis.fetch = saved;
+  }
+}
+
+const outOf = (row) => row.querySelectorAll(".bm-shaper-out")[0];
+const btnOf = (row, axis, i) => row.querySelectorAll(".bm-shaper-axis")[axis]
+  .querySelectorAll(".bm-shaper-btn")[i];
+
+test("a late answer for older knobs never replaces the newer preview (S144-T-3124)", async (t) => {
+  await withWire(t, async ({ calls, tick }) => {
+    const row = newRow();
+    renderShaperStrip(row, "Late1", "sr");
+    await tick(180);
+    btnOf(row, 0, 1).click();
+    await tick(180);
+    assert.strictEqual(calls.length, 2);
+    await calls[1].answer(payloadOf(72));
+    assert.match(outOf(row).innerHTML, /DMG 65 -&gt; 72/);
+    await calls[0].answer(payloadOf(65));
+    assert.match(outOf(row).innerHTML, /DMG 65 -&gt; 72/, "the older answer was painted");
+    assert.strictEqual(calls[0].signal.aborted, true, "the superseded request is aborted");
+    // And the carry holds the newer lines too.
+    const row2 = newRow();
+    renderShaperStrip(row2, "Late1", "sr");
+    assert.match(outOf(row2).innerHTML, /DMG 65 -&gt; 72/);
+  });
+});
+
+test("an answer landing inside the debounce of a newer press is dropped (S144-T-3124)", async (t) => {
+  await withWire(t, async ({ calls, tick }) => {
+    const row = newRow();
+    renderShaperStrip(row, "Late2", "sr");
+    await tick(180);
+    btnOf(row, 0, 1).click();
+    await calls[0].answer(payloadOf(65));
+    assert.strictEqual(outOf(row).innerHTML, "", "lines for knob 0 beside a knob that reads 1");
+  });
+});
+
+test("a failed refresh keeps the good lines of the same query (S144-T-3125)", async (t) => {
+  await withWire(t, async ({ calls, tick }) => {
+    const row = newRow();
+    renderShaperStrip(row, "Keep", "sr");
+    await tick(180);
+    await calls[0].answer(payloadOf(70));
+    const row2 = newRow();
+    renderShaperStrip(row2, "Keep", "sr");
+    await tick(180);
+    await calls[1].fail();
+    assert.match(outOf(row2).innerHTML, /DMG 65 -&gt; 70/);
+    // Another query has no good lines to keep: it says so.
+    btnOf(row2, 0, 1).click();
+    await tick(180);
+    await calls[2].answer({ ok: false, error: "x" }, 500);
+    assert.match(outOf(row2).innerHTML, /shaper preview unavailable/);
+    assert.doesNotMatch(outOf(row2).innerHTML, /DMG/);
+  });
+});
+
+test("a failed preview is asked again at 5 s, 15 s, then every 60 s (S144-T-3125)", async (t) => {
+  await withWire(t, async ({ calls, tick }) => {
+    const row = newRow();
+    renderShaperStrip(row, "Again", "sr");
+    await tick(180);
+    let n = 1;
+    for (const wait of [5000, 15000, 60000, 60000]) {
+      // A dropped connection first, then a server error each time.
+      if (n === 1) await calls[0].fail();
+      else await calls[n - 1].answer({ ok: false, error: "x" }, 503);
+      assert.match(outOf(row).innerHTML, /shaper preview unavailable/);
+      await tick(wait - 1);
+      assert.strictEqual(calls.length, n, "asked before " + wait);
+      await tick(1);
+      n += 1;
+      assert.strictEqual(calls.length, n, "not asked at " + wait);
+    }
+    await calls[n - 1].answer(payloadOf(66));
+    assert.match(outOf(row).innerHTML, /DMG 65 -&gt; 66/);
+    await tick(120000);
+    assert.strictEqual(calls.length, n, "a good answer ends the asking");
+  });
+});
+
+test("no retry for a refused query, a removed strip or a superseded query (S144-T-3125)", async (t) => {
+  await withWire(t, async ({ calls, tick }) => {
+    const row = newRow();
+    renderShaperStrip(row, "Refused", "sr");
+    await tick(180);
+    await calls[0].answer({ ok: false, error: "champion param invalid" }, 400);
+    assert.match(outOf(row).innerHTML, /shaper preview unavailable/);
+    await tick(120000);
+    assert.strictEqual(calls.length, 1, "a 400 is the route's final word");
+
+    const row2 = newRow();
+    renderShaperStrip(row2, "Gone", "sr");
+    await tick(180);
+    await calls[1].fail();
+    outOf(row2).isConnected = false;
+    await tick(120000);
+    assert.strictEqual(calls.length, 2, "a removed strip still asks");
+
+    const row3 = newRow();
+    renderShaperStrip(row3, "Moved", "sr");
+    await tick(180);
+    await calls[2].fail();
+    btnOf(row3, 0, 1).click();
+    await tick(180);
+    await calls[3].answer(payloadOf(71));
+    await tick(120000);
+    assert.strictEqual(calls.length, 4, "the old query's retry outlived a press");
+  });
+});
+
+test("a request that never answers is aborted after 8 s and asked again (S144-T-3126)", async (t) => {
+  await withWire(t, async ({ calls, tick }) => {
+    const row = newRow();
+    renderShaperStrip(row, "Hung", "sr");
+    await tick(180);
+    await tick(7999);
+    assert.strictEqual(outOf(row).innerHTML, "");
+    await tick(1);
+    assert.strictEqual(calls[0].signal.aborted, true);
+    assert.match(outOf(row).innerHTML, /shaper preview unavailable/);
+    await tick(5000);
+    assert.strictEqual(calls.length, 2);
+    await calls[1].answer(payloadOf(67));
+    assert.match(outOf(row).innerHTML, /DMG 65 -&gt; 67/);
+    // The hung one answering at last changes nothing.
+    await calls[0].answer(payloadOf(10));
+    assert.match(outOf(row).innerHTML, /DMG 65 -&gt; 67/);
+  });
+});
+
+test("an answer without six whole percents is a failed answer (S144-T-3127)", async (t) => {
+  const bad = [
+    null, [], "x", {},
+    { ...payloadOf(70), ok: "false" },
+    { ok: true },
+    { ...payloadOf(70), shaped_pct: undefined },
+    { ...payloadOf(70), shaped_pct: { damage: 70, survivability: 30 } },
+    ...[Infinity, NaN, -1, 101, 70.5, "70", true, null].map((v) => (
+      { ...payloadOf(70), shaped_pct: { damage: v, survivability: 30, utility: 0 } })),
+    { ...payloadOf(70), baseline_pct: { damage: 1e21, survivability: 30, utility: 0 } },
+  ];
+  await withWire(t, async ({ calls, tick }) => {
+    for (const [i, body] of bad.entries()) {
+      const row = newRow();
+      renderShaperStrip(row, "Junk" + i, "sr");
+      await tick(180);
+      await calls[calls.length - 1].answer(body);
+      assert.match(outOf(row).innerHTML, /shaper preview unavailable/, "case " + i);
+      assert.doesNotMatch(outOf(row).innerHTML, /bm-shaper-line/, "case " + i);
+    }
+    // The bounds themselves are good answers.
+    const row = newRow();
+    renderShaperStrip(row, "Bounds", "sr");
+    await tick(180);
+    await calls[calls.length - 1].answer(payloadOf(100));
+    assert.match(outOf(row).innerHTML, /DMG 65 -&gt; 100/);
+    assert.match(outOf(row).innerHTML, /SURV 35 -&gt; 0/);
+  });
 });

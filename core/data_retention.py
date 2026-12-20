@@ -681,7 +681,10 @@ def plan(
 
 
 def apply(rplan: RetentionPlan, confirm: Optional[str] = None) -> dict:
-    """Enforcement arm. Inert unless explicitly authorized; NOTHING calls it.
+    """Enforcement arm. Inert unless explicitly authorized.
+
+    No production code calls this function (scripts/db_size_monitor.py
+    imports only DEFAULT_MAX_CACHE_BYTES).
 
     Three independent gates, all of which must open:
       1. `confirm` must equal CONFIRM_TOKEN.

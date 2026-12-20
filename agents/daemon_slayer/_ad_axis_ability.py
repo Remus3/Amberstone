@@ -52,8 +52,8 @@ def _dual_scaling_ad_share(row) -> float:
     50/50 across armor and MR by construction (its MIXED branch). A
     dual-SCALING row has no such structural constant: it carries its own
     ratio in its damage blocks, so the honest analogue of that 50 pct is the
-    row's OWN ratio. Measured 2026-08-04, that share is 0.7647 for Ezreal Q
-    Mystic Shot (650.0 AD / 200.0 AP) and 0.6552 for Vayne Q Tumble.
+    row's OWN ratio. Measured at 16.24.1, that share is 0.7647 for Ezreal Q
+    Mystic Shot (650.0 AD / 200.0 AP) and 0.6774 for Vayne Q Tumble.
 
     WHY PHYSICAL ONLY - this is the load-bearing gate, not the ratio.
     Roster-wide there is exactly ONE dual-scaling TRUE row, and it is the row
@@ -159,10 +159,10 @@ def physical_ability_damage(
     post-mitigation damage the AD branch was simply dropping.
 
     THE AP-SCALING EXCLUSION IS WHAT MAKES THAT SAFE, NOT THE DAMAGE TYPE.
-    Roster-wide there are 7 TRUE rows and 2 of them DO scale with AP: Belveth R
-    Endless Banquet (dAP +1.2153, ``ap_pct_sum`` 300.0) and Chogath R Feast
-    (dAP +0.6076, ``ap_pct_sum`` 150.0). Nothing in the damage-type filter
-    stops them. Until the kit-axis fix they were out of reach only ACCIDENTALLY,
+    Roster-wide there are 8 TRUE rows (Yone E scores 0.0) and 2 of them DO scale
+    with AP: Belveth R Endless Banquet (dAP +1.2153, ``ap_pct_sum`` 300.0) and
+    Chogath R Feast (dAP +0.6076, ``ap_pct_sum`` 150.0). The damage-type filter
+    stops neither. Until the kit-axis fix they were out of reach only ACCIDENTALLY,
     because ``_damage_axis`` read the DDragon ratings and routed both to "ap"
     (Belveth attack 4 / magic 7, Chogath attack 3 / magic 7) - which was wrong
     about Belveth for every OTHER purpose, since her kit is 0.698 physical.
@@ -172,7 +172,7 @@ def physical_ability_damage(
     it is not, and the axis split no longer covers for that.
 
     MEASURED COLLATERAL of the exclusion, recorded so it reads as a decision:
-    Vayne Q Tumble is PHYSICAL and carries BOTH ``total_ad_pct`` (75..115) and
+    Vayne Q Tumble is PHYSICAL and carries BOTH ``total_ad_pct`` (85..125) and
     a nonzero ``ap_pct`` (50.0 per rank), so the gate drops a genuinely
     dual-scaling row. That is the stated contract - an AD-axis term must not
     become an AP-pricing channel - and her TRUE W Silver Bolts row, the one the
@@ -188,7 +188,7 @@ def physical_ability_damage(
     level 16 on the tanky target, Ezreal's ONLY PHYSICAL row is Q Mystic Shot
     (dps 18.4472, ``ap_pct_sum`` 200.0) so his credited sum was exactly 0.0.
     Armed, he credits 14.1067 and his carry ranking reorders. Roster-wide the
-    seam admits 24 PHYSICAL dual-scaling rows across 22 champions; a champion
+    seam admits 24 PHYSICAL dual-scaling rows across 21 champions; a champion
     with no such row (Aatrox, Corki) is byte-identical either way.
 
     ZERO-TERM CONTROL: Ezreal WAS this seam's zero control and this flag

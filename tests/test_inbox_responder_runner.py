@@ -3162,7 +3162,7 @@ def test_a_public_measure_pre_checks_once_and_then_executes(world):
     ancestors = [c for c in world.recorder.calls if c["argv"][1] == "merge-base"]
     assert len(ancestors) == 1
     assert ancestors[0]["argv"] == ["git", "merge-base", "--is-ancestor", "origin/main",
-                                    "origin/main"]
+                                    "refs/remotes/origin/main"]
     assert all("1" not in c["argv"][2:] for c in ancestors), "a flag value became a revision"
     assert world.recorder.verbs("log") == 1
 

@@ -25,21 +25,22 @@ bottom-anchors it).
 Every field at or above design and every operator drop are untouched.
 
 Why three zones and not the TFT two-half rule: the bottom row is three cues
-side by side (w-choices x 760, w-nextbuy 1010, w-callouts 1486). The two-half
+side by side (w-choices x 760, w-nextbuy 1010, w-callouts 1486; S144-U-1018
+since moved w-nextbuy to 990, 350 px wide). The two-half
 rule moved w-nextbuy (centre 1175) the whole 212.5 px and left w-choices
 (centre 865) in place, laying next buy over the A/B choices on a 1366x768
 screen (modelled from the registry and the overlay.css widths).
 
 Contract, headless Chromium, the real overlay page on the ui_mock fixtures:
   1. at each small shell field, in sr / aram / arena, every displayed League
-     widget lies wholly inside the window, and no two overlap (on a 1600 px
-     field the ARAM grid over w-ovds is the one geometric exception, see
-     NARROW_OVERLAP_OK);
+     widget lies wholly inside the window, and no two overlap (the ARAM grid
+     over w-ovds on a 1600 px field was excepted until S144-U-1024);
   2. at each small field every League registry widget - displayed or
      data-gated (w-lead, w-choices, w-callouts paint only on live data) - is
-     placed so its CSS width lies inside the field, the A/B choices and next
-     buy keep their 40 px gap, and next buy clears the callouts on fields
-     1707.5 px and wider;
+     placed so its CSS width lies inside the field, and next buy clears the
+     callouts on fields 1707.5 px and wider. The A/B choices kept their design
+     gap to next buy here until S144-U-1023: that slid them into w-ovds, and
+     the two never paint together. They now clear w-ovds instead;
   3. at 1920x1080 and 2560x1440 (ovscale 1.333) every League widget is placed
      at its registry default (nothing moves at or above design);
   4. a place the operator dropped (rc-overlay-layout in localStorage) is kept
@@ -69,14 +70,6 @@ SMALL = [
     (1280, 1024, "&ovscale=0.8"),
 ]
 MODES = ["sr", "aram", "arena"]
-
-# A 1600 px wide field (1280x720, 1280x1024 at 0.8) cannot hold the ARAM row
-# without an overlap under ANY placement rule: w-ovds starts at x 490 (right
-# of w-build, 70..482) and w-ovds 260 + w-arambalance 620 + w-stats 240 is
-# 1120 px, past the 1110 px left of the field. That one pair is the measured,
-# expected overlap there (a FUTURE row: it needs a vertical move, not a fit);
-# any OTHER overlap fails. Fields 1707.5 px and wider allow none.
-NARROW_OVERLAP_OK = {("w-arambalance", "w-ovds")}
 
 # The minimap rect (w-mmrect) is placed from game.cfg, not from the registry,
 # so it is not a default this contract covers.
@@ -159,8 +152,6 @@ def test_every_displayed_league_widget_is_whole_on_a_small_field(
         ids = sorted(shown)
         hits = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]
                 if _overlap(shown[a], shown[b])]
-        if res["fw"] < 1700:
-            hits = [p for p in hits if p not in NARROW_OVERLAP_OK]
         assert hits == [], f"overlapping at {w}x{h} ({mode}): {hits} {shown}"
     finally:
         ctx.close()
@@ -181,16 +172,17 @@ def test_every_league_default_place_fits_its_width_on_a_small_field(
         wide = {k: (v["x"], reg[k]["w"]) for k, v in placed.items()
                 if not v["x"] + reg[k]["w"] <= fw + 0.5}
         assert wide == {}, f"default runs past the {fw} px field at {w}x{h}: {wide}"
-        # The bottom row: the two middle cues keep their 40 px design gap at
-        # every field. Next buy to callouts (middle to far) closes by half the
-        # shift, so it is clear on fields 1707.5 px and wider; on a 1600 px
-        # field it pinches by 14 px (FUTURE row, same as the ARAM row above).
-        row = ["w-choices", "w-nextbuy", "w-callouts"]
-        spans = [(placed[k]["x"], placed[k]["x"] + reg[k]["w"]) for k in row]
-        where = f"at {w}x{h}: {dict(zip(row, spans))}"
-        assert spans[1][0] - spans[0][1] == pytest.approx(40, abs=1), where
+        # The bottom row. The A/B choices stop right of w-ovds (S144-U-1023).
+        # Next buy to callouts (middle to far) closes by half the shift, so it
+        # is clear on fields 1707.5 px and wider; on a 1600 px field it pinches
+        # by 14 px, which never shows: the two never paint together
+        # (test_overlay_coach_cues_clear_ds_controls_s144u1023.py).
+        row = ["w-ovds", "w-choices", "w-nextbuy", "w-callouts"]
+        spans = {k: (placed[k]["x"], placed[k]["x"] + reg[k]["w"]) for k in row}
+        where = f"at {w}x{h}: {spans}"
+        assert spans["w-choices"][0] >= spans["w-ovds"][1] + 9.5, where
         if fw >= 1700:
-            assert spans[1][1] <= spans[2][0] + 0.5, where
+            assert spans["w-nextbuy"][1] <= spans["w-callouts"][0] + 0.5, where
     finally:
         ctx.close()
 

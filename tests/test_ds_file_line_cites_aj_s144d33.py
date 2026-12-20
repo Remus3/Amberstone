@@ -179,8 +179,8 @@ def test_plan_build_order_boots_and_repin():
     boots = _calls_named(func, "_select_boots")
     assert len(boots) == 1
     kw = {k.arg: ast.unparse(k.value) for k in boots[0].keywords}
-    assert kw["enemy_ad_share"] == "float(extra.get('enemy_ad_share', 0.5))"
-    assert kw["enemy_ap_share"] == "float(extra.get('enemy_ap_share', 0.5))"
+    assert kw["enemy_ad_share"] == "_damage_share(extra, 'enemy_ad_share')"
+    assert kw["enemy_ap_share"] == "_damage_share(extra, 'enemy_ap_share')"
     repins = [
         n for n in ast.walk(func) if isinstance(n, ast.Assign)
         and ast.unparse(n.targets[0]) == "call_kwargs['filter_shared_uniques']"

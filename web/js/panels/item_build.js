@@ -730,7 +730,7 @@ function _ibFetchAndRender(champion, mode) {
       const valid = rows.some((v) => v.key === saved);
       _ibBuilds.chosen = (saved && valid) ? saved : rows[0].key;
       _ibRenderRows(rows, _ibBuilds.chosen);
-      _ibSetStatus("ready - " + rows.length + " builds", "");
+      _ibSetStatus("ready - " + rows.length + (rows.length === 1 ? " build" : " builds"), "");
     })
     .catch(fail);
 }

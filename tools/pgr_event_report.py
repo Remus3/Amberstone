@@ -40,6 +40,19 @@ def _pick(directory: Path, match_id: str | None, latest: bool):
     return files[-1] if latest else files[0]
 
 
+def _read_blob(fp: Path) -> tuple[dict, str]:
+    """Return one timeline file's JSON object, and why it cannot be rendered or ""."""
+    try:
+        blob = json.loads(fp.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        return {}, f"is unreadable - {type(exc).__name__}"
+    if not isinstance(blob, dict):
+        return {}, "is unreadable - not a JSON object"
+    if not blob.get("match") or not blob.get("timeline"):
+        return {}, "is partial - no match or no timeline"
+    return blob, ""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Render one match's PGR.")
     ap.add_argument("--root", help="corpus root")
@@ -60,18 +73,18 @@ def main(argv=None) -> int:
         print(f"no such match under {directory}")
         return 2
 
-    blob = json.loads(fp.read_text(encoding="utf-8"))
-    match, timeline = blob.get("match"), blob.get("timeline")
-    if not match or not timeline:
-        print(f"{fp.name} is partial - no match or no timeline")
+    blob, problem = _read_blob(fp)
+    if problem:
+        print(f"{fp.name} {problem}")
         return 2
+    match, timeline = blob["match"], blob["timeline"]
 
     baselines = {}
     bp = Path(args.baselines)
     if bp.exists():
         try:
             baselines = cb.load(bp, cohort=args.cohort)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             print(f"NOTE: {exc}")
             return 2
     else:

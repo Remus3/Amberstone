@@ -1,10 +1,11 @@
+# arch: champion-pill fallback (LCU pick, last game, user note) | section=core | frozen=no
 """Round 45 - champion fallback for when live-client (:2999) is dead.
 
 When the local live-client API is unreachable, the legacy RC pipeline
 can't populate ``champion`` / ``game_time`` / ``kda`` / ``items_*``
 in ``coaching_data.json``. The dashboard header becomes an empty stub.
 
-This module gives the Phase 3 supervisor a best-effort way to *guess*
+This module gives the dashboard a best-effort way to *guess*
 the user's current champion through three progressively-weaker signals:
 
   1. LCU champ-select session (only live during lobby / champ select)
@@ -14,8 +15,11 @@ the user's current champion through three progressively-weaker signals:
 Returns whichever fires first. Never raises. If all three fail, returns
 ``None`` and the dashboard stays with its dash placeholder.
 
-Called by the ``/api/locked-champion`` supervisor endpoint every few
-seconds; cached briefly to avoid hammering LCU + SQLite.
+Called for ``/api/locked-champion`` by the Phase 3 supervisor
+(``agents/_supervisor_http.py``), or by the dashboard itself in a profile that
+runs none (``dashboard/_phase3_local.py``); cached briefly to avoid hammering
+LCU + SQLite. It lives in ``core/`` because the packaged bundle drops the
+Phase 3 tree (RM-2176).
 
 Trust boundaries (s144 true-audit, RM-1966..RM-1973): the LCU session, the
 match_history.db rows and the queue log (fed by /api/input free text) are all
@@ -38,7 +42,7 @@ from urllib.parse import quote
 
 logger = logging.getLogger("agent5.champion_fallback")
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _MATCH_DB_PATH = _PROJECT_ROOT / "data" / "match_history.db"
 # Must match agents.agent1_lead.scheduler.QUEUE_LOG (path literal, not an
 # import, to keep this module free of the scheduler import chain).

@@ -56,7 +56,7 @@ Failure modes (mirror routes_ds_profile):
          a verdict outside the four above, or a present-but-non-numeric
          number field (None, a string, a bool); a missing number field
          reads 0.0 (defensive - never leaks a partial shape as ok=true,
-         S144-T-2132).
+         S144-T-2132). It is never cached (S144-T-3199).
   - 500  any unexpected top-level exception: {ok:false, error:<fixed line
          ending "see logs">}; the cause is logged, never sent (RM-835).
          This includes a reply holding a non-finite number (every reply is
@@ -64,7 +64,8 @@ Failure modes (mirror routes_ds_profile):
          reply is serialised before it is cached, so it is never cached.
 
 5-min TTL in-process cache keyed (champ_a, champ_b, level_a, level_b, mode),
-bounded at ``_CACHE_MAX`` entries (expired entries dropped on write); a hit
+aged on the monotonic clock (S144-T-3202) and bounded at ``_CACHE_MAX``
+entries (expired entries dropped on write); a hit
 replies outside ``_CACHE_LOCK`` (S144-T-2129). cached flag + elapsed_ms on
 every 200. _reset_caches() clears the response cache; the DDragon id map is
 re-read when its mirror file changes (S144-T-2128), never by a reset.
@@ -131,9 +132,14 @@ _NUMBER_FIELDS: tuple[str, ...] = (
 _DDRAGON_CHAMPIONS = (Path(__file__).resolve().parent.parent / "data" / "meta"
                       / "ddragon_champions.json")
 _ID_TO_SLUG: dict[int, str] | None = None
-# The signature of the read ``_ID_TO_SLUG`` came from (None = file missing).
+# The signature of the read ``_ID_TO_SLUG`` came from (None = file missing, or
+# the read failed and is due again).
 _ID_MAP_SIG: dict[str, tuple[int, int] | None] = {"sig": None}
 _ID_MAP_LOCK = threading.Lock()
+# S144-T-3188: the shape a mirror entry must have to enter the id map, the same
+# as routes_ds_profile's (S144-T-2500). DDragon writes "key" as 1-3 digits.
+_KEY_RE = re.compile(r"[1-9][0-9]{0,8}")
+_SLUG_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
 
 
 def _id_map_signature() -> tuple[int, int] | None:
@@ -150,7 +156,10 @@ def _load_id_to_slug() -> dict[int, str]:
     Re-read when the mirror's (mtime_ns, size) differs from the read the map
     came from, so a missing file is retried once it appears and a refresh
     adds a new champion without a restart; a read that fails or yields no
-    entries keeps an already-loaded non-empty map (S144-T-2128)."""
+    entries keeps an already-loaded non-empty map (S144-T-2128). An
+    ``OSError`` (a writer holding the file) says nothing about the content, so
+    it is retried on the next call even when the file does not change
+    (S144-T-3188)."""
     global _ID_TO_SLUG
     with _ID_MAP_LOCK:
         sig = _id_map_signature()
@@ -166,14 +175,17 @@ def _load_id_to_slug() -> dict[int, str]:
                         continue
                     key = entry.get("key")
                     slug = entry.get("id")
-                    if not (key and slug):
-                        continue
-                    try:
-                        mapping[int(key)] = str(slug)
-                    except (TypeError, ValueError):
-                        continue
+                    # S144-T-3188: a bool or float key, or an id that is
+                    # not a slug, is junk and never a champion.
+                    if (isinstance(key, (str, int))
+                            and _KEY_RE.fullmatch(str(key))
+                            and isinstance(slug, str)
+                            and _SLUG_RE.fullmatch(slug)):
+                        mapping[int(key)] = slug
             except Exception as exc:  # noqa: BLE001
                 log.warning("ds-matchup: id_to_slug load failed: %s", exc)
+                if isinstance(exc, OSError):
+                    sig = None
         _ID_MAP_SIG["sig"] = sig
         if mapping or not _ID_TO_SLUG:
             _ID_TO_SLUG = mapping
@@ -310,9 +322,21 @@ def _cache_put(key: tuple, now: float, payload: dict) -> None:
             _CACHE.pop(oldest, None)
 
 
+def _reply(h: object, status: int, body: bytes) -> None:
+    """Send ``body``; a client that has gone is not an error.
+
+    An ``OSError`` from the socket ends the request: a second reply cannot
+    reach the client either (S144-T-3200).
+    """
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("api/ds-matchup: client gone: %s", type(exc).__name__)
+
+
 def _serve_ds_matchup(h) -> None:
     """GET /api/ds-matchup handler."""
-    t0 = time.time()
+    t0 = time.monotonic()
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
 
@@ -324,26 +348,30 @@ def _serve_ds_matchup(h) -> None:
             # S144-T-2131: a fixed line, never the caller's token.
             error = "invalid champ_a or champ_b"
         if error:
-            h._send(400, _dumps({"ok": False, "error": error}),
-                    "application/json")
+            _reply(h, 400, _dumps({"ok": False, "error": error}))
             return
         champ_a = _resolve_champion(tokens[0])
         champ_b = _resolve_champion(tokens[1])
 
         level_a = _clamp_level((qs.get("level_a") or ["1"])[0])
         level_b = _clamp_level((qs.get("level_b") or ["1"])[0])
-        mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
+        # S144-T-3201: ASCII before folding - str.upper() maps the long s
+        # U+017F to "S", so a non-ASCII "<long s>r" used to pass as SR.
+        mode_raw = (qs.get("mode") or ["SR"])[0].strip()
+        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
         if mode not in _SUPPORTED_MODES:
-            h._send(400, _dumps({
+            _reply(h, 400, _dumps({
                 "ok": False,
                 # RM-1330: a fixed line, never the caller's value.
                 "error": "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }), "application/json")
+            }))
             return
 
         key = (champ_a, champ_b, level_a, level_b, mode)
-        now = time.time()
+        # S144-T-3202: monotonic - a wall clock set back kept an entry past
+        # the TTL.
+        now = time.monotonic()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
         # S144-T-2129: reply OUTSIDE the lock - a slow client socket held it
@@ -352,8 +380,8 @@ def _serve_ds_matchup(h) -> None:
         if cached and (now - cached[0]) < _CACHE_TTL_S:
             payload = dict(cached[1])
             payload["cached"] = True
-            payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-            h._send(200, _dumps(payload), "application/json")
+            payload["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
+            _reply(h, 200, _dumps(payload))
             return
 
         try:
@@ -362,19 +390,19 @@ def _serve_ds_matchup(h) -> None:
             # Raw exception text stays in the log; the UI gets the same
             # generic degraded-mode message as the sibling routes.
             log.warning("api/ds-matchup compute: %s", exc)
-            h._send(503, _dumps({
+            _reply(h, 503, _dumps({
                 "ok": False,
                 "error": "DS engine compute failed",
-            }), "application/json")
+            }))
             return
 
         if payload is None:
             log.warning("api/ds-matchup: DS engine unavailable (%s vs %s)",
                         champ_a, champ_b)
-            h._send(503, _dumps({
+            _reply(h, 503, _dumps({
                 "ok": False,
                 "error": "DS engine unavailable",
-            }), "application/json")
+            }))
             return
 
         # S144-T-2127 (S144-R-37): serialise BEFORE caching. A non-finite
@@ -382,9 +410,12 @@ def _serve_ds_matchup(h) -> None:
         # cached - a strict dump at the send alone would have replayed that
         # 500 on every hit for the TTL.
         raw = _dumps({**payload, "cached": False,
-                      "elapsed_ms": int((time.time() - t0) * 1000)})
-        _cache_put(key, now, payload)
-        h._send(200, raw, "application/json")
+                      "elapsed_ms": int((time.monotonic() - t0) * 1000)})
+        # S144-T-3199: a no_matchup is a malformed engine reply, not an answer
+        # about the pairing, so the next request asks the engine again.
+        if payload["ok"]:
+            _cache_put(key, now, payload)
+        _reply(h, 200, raw)
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause

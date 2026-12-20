@@ -27,30 +27,35 @@
 // outside renderCcBlendedEhpThreat(). The response is a trust boundary:
 // tier, seconds and EHP are normalized before they reach the DOM, and a
 // failed or junk response is never cached (S144-T-1341..1348).
+//
+// S144-T-2982..2984 (true-audit): the fetch runs through the shared guarded
+// GET (web/js/lib/guarded_fetch.js), as cc_conditional_pressure.js does.
+//   - a failure backed off but asked nobody to render again, and champ
+//     select renders only when its draft signature changes, so one failed
+//     answer after the last pick hid the chip for the rest of the draft. A
+//     failed roster pair now asks for one more render after its back-off,
+//     at most 3 times in a row;
+//   - any 200 object was cached as an answer for the TTL, so a junk one hid
+//     a good chip or painted "Neither team has meaningful hard CC". Only
+//     four readable painted numbers or the route's no_champions verdict
+//     count;
+//   - an answer or a failure stamped after now (the clock stepped back)
+//     held until the clock caught up. Neither does now.
 
 import { CHAMPS } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch, GUARDED_TIMEOUT_MS, GUARDED_FAIL_TTL_MS }
+  from '../lib/guarded_fetch.js';
 
 const _CC_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _CC_INFLIGHT = Object.create(null);
+// S144-T-1347 / 1348: in-flight marks, the request timeout, the failure
+// back-off and (S144-T-2982) the retry nudge.
+const _CC_GUARD = createGuardedFetch();
 const _CC_TS = Object.create(null);
-// S144-T-1348: cacheKey -> Date.now() of the last failed request (non-ok
-// status, junk body, network error, timeout). A failed roster is not
-// refetched until _CC_FAIL_BACKOFF_MS has passed: champ_select.js calls
-// fetchCcBlendedEhpThreat on every render tick, so without this a 503 from
-// the route (DS down) was re-requested at render cadence for as long as
-// the outage lasted.
-const _CC_FAIL_TS = Object.create(null);
 // S144-T-1342: element -> last painted signature. Keyed on the element
 // itself (not its id), so a re-mounted node with a reused id is painted
 // and two id-less blocks never share one slot.
 let _CC_SIG = new WeakMap();
 const _CC_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
-// S144-T-1347: a request that has not settled after this long is aborted,
-// so a wedged route (accepts, never answers) cannot pin a roster "in
-// flight" for the rest of the session.
-const _CC_FETCH_TIMEOUT_MS = 10 * 1000;
-const _CC_FAIL_BACKOFF_MS = 30 * 1000;
 
 const _TIER_LABEL = Object.freeze({ good: "FAVORABLE", warn: "EVEN", bad: "AT RISK" });
 
@@ -101,20 +106,8 @@ export function resolveChampNames(numericIds) {
   return out;
 }
 
-// Settle one request: a plain-object body is cached (true, so the caller
-// fires onLand); anything else records a failure for the backoff.
-function _settle(key, data) {
-  _CC_INFLIGHT[key] = false;
-  if (data && typeof data === "object" && !Array.isArray(data)) {
-    _CC_CACHE[key] = data;
-    _CC_TS[key] = Date.now();
-    delete _CC_FAIL_TS[key];
-    return true;
-  }
-  _CC_FAIL_TS[key] = Date.now();
-  return false;
-}
-
+// Fetch + memoize. onLand (optional) fires when an answer lands, and once
+// after a failure's back-off so the caller's render asks again.
 export function fetchCcBlendedEhpThreat(allyNames, enemyNames, mode, onLand) {
   // Need at least one champ on EACH side - otherwise the comparison
   // is meaningless (the backend returns ok=false reason=no_champions
@@ -123,43 +116,22 @@ export function fetchCcBlendedEhpThreat(allyNames, enemyNames, mode, onLand) {
   if (!Array.isArray(enemyNames) || enemyNames.length < 1) return;
   const safeMode = _normMode(mode);
   const key = _cacheKey(allyNames, enemyNames, safeMode);
-  const now = Date.now();
-  // A stamp is checked with _hasOwn, never truthiness: Date.now() of 0 (a
-  // mocked clock) is a real stamp.
-  const fresh = _hasOwn(_CC_CACHE, key) && _hasOwn(_CC_TS, key)
-                && (now - _CC_TS[key]) < _CC_TTL_MS;
-  if (fresh || _CC_INFLIGHT[key]) return;
-  if (_hasOwn(_CC_FAIL_TS, key) && (now - _CC_FAIL_TS[key]) < _CC_FAIL_BACKOFF_MS) return;
-  _CC_INFLIGHT[key] = true;
+  const age = Date.now() - _CC_TS[key];      // NaN when never answered
+  if (age >= 0 && age < _CC_TTL_MS) return;
   const qs = new URLSearchParams({
     ally:  _names(allyNames).join(","),
     enemy: _names(enemyNames).join(","),
     mode:  safeMode,
   });
-  const ctrl = (typeof AbortController === "function") ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), _CC_FETCH_TIMEOUT_MS) : null;
-  const done = (data) => {
-    if (timer) clearTimeout(timer);
-    return _settle(key, data);
-  };
-  let req;
-  try {
-    req = fetch("/api/cc-blended-ehp-threat?" + qs.toString(),
-                { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
-  } catch (_err) {
-    // A synchronous throw (no fetch, bad init) used to leave the roster
-    // pinned in flight forever.
-    done(null);
-    return;
-  }
-  Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .then(
-      (data) => {
-        if (done(data) && typeof onLand === "function") onLand();
-      },
-      () => { done(null); },
-    );
+  const land = () => { if (typeof onLand === "function") onLand(); };
+  _CC_GUARD.get(key, "/api/cc-blended-ehp-threat?" + qs.toString(),
+    _isAnswer,
+    (data) => {
+      _CC_CACHE[key] = data;
+      _CC_TS[key] = Date.now();
+      land();
+    },
+    land);
 }
 
 export function getCachedCcBlendedEhpThreat(allyNames, enemyNames, mode) {
@@ -173,6 +145,18 @@ export function getCcBlendedEhpThreatCacheCount() {
 
 function _isOk(payload) {
   return !!payload && typeof payload === "object" && payload.ok === true;
+}
+
+// A body the route means: the four painted numbers are finite and >= 0, or
+// its verdict that no champion was named. Anything else is a failure. An
+// unknown tier is not one: it reads as "warn" (S144-T-1343).
+function _isAnswer(data) {
+  if (_isOk(data)) {
+    return [data.ally_total_cc_seconds, data.enemy_total_cc_seconds,
+            data.ally_avg_cc_blended_ehp, data.enemy_avg_cc_blended_ehp]
+      .every((v) => Number.isFinite(v) && v >= 0);
+  }
+  return data.ok === false && data.reason === "no_champions";
 }
 
 // S144-T-1343: an unknown or non-string tier reads as "warn", so the
@@ -313,13 +297,12 @@ export function renderCcBlendedEhpThreat(blockEl, payload) {
   );
 }
 
-// Reset helper for tests (clears the in-memory cache, failure stamps and
-// sig stamps).
+// Reset helper for tests (clears the cache, the back-off, the open requests
+// and the sig stamps).
 export function _resetCcBlendedEhpThreat() {
-  for (const k of Object.keys(_CC_CACHE))    delete _CC_CACHE[k];
-  for (const k of Object.keys(_CC_INFLIGHT)) delete _CC_INFLIGHT[k];
-  for (const k of Object.keys(_CC_TS))       delete _CC_TS[k];
-  for (const k of Object.keys(_CC_FAIL_TS))  delete _CC_FAIL_TS[k];
+  _CC_GUARD.reset();
+  for (const k of Object.keys(_CC_CACHE)) delete _CC_CACHE[k];
+  for (const k of Object.keys(_CC_TS))    delete _CC_TS[k];
   _CC_SIG = new WeakMap();
 }
 
@@ -329,6 +312,6 @@ export const __test = {
   _tierLabel,
   _ccVerdict,
   _CC_TTL_MS,
-  _CC_FETCH_TIMEOUT_MS,
-  _CC_FAIL_BACKOFF_MS,
+  _CC_FETCH_TIMEOUT_MS: GUARDED_TIMEOUT_MS,
+  _CC_FAIL_BACKOFF_MS: GUARDED_FAIL_TTL_MS,
 };

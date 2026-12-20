@@ -119,31 +119,37 @@ def _norm_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
+def _read_map(path: Path, key: str, *, bare: bool = False) -> dict | None:
+    """Return the ``key`` mapping of a JSON file, or None when it has none."""
+    # None means the file is missing, unreadable, damaged (a bad byte, cut
+    # short, too deep) or the wrong shape. A caller must NOT cache that result,
+    # so the next call reads the file again (A5,
+    # docs/specs/2026-07-19-silent-except-triage.md). ``bare`` accepts a file
+    # that is the mapping itself, with no ``key``.
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    # ValueError covers JSONDecodeError and UnicodeDecodeError (RM-291A).
+    except (OSError, ValueError, RecursionError) as exc:
+        log.debug("pickban: %s map load failed: %s", key, exc)
+        return None
+    found = raw.get(key, raw if bare else None) if isinstance(raw, dict) else None
+    if not isinstance(found, dict):
+        log.debug("pickban: %s map load failed: wrong shape", key)
+        return None
+    return found
+
+
 def _load_counters_index() -> dict:
     """Returns `{normalized_name: [counter_name, ...]}`. Normalisation
     via `_norm_name` so Kai'Sa / KaiSa / Kaisa all collide cleanly."""
     global _COUNTERS_INDEX
     if _COUNTERS_INDEX is not None:
         return _COUNTERS_INDEX
-    out: dict = {}
-    try:
-        raw = json.loads(_COUNTERS_PATH.read_text(encoding="utf-8"))
-        # isinstance guards keep the handler below provably narrow: a
-        # structurally wrong (but valid) JSON body can no longer raise
-        # AttributeError out of .get()/.items().
-        counters = raw.get("counters") if isinstance(raw, dict) else None
-        for k, v in (counters if isinstance(counters, dict) else {}).items():
-            if not isinstance(v, list):
-                continue
-            out[_norm_name(k)] = list(v)
-    # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        # A5 (docs/specs/2026-07-19-silent-except-triage.md): NEVER cache a
-        # failed load. Returning uncached leaves the module-level global at
-        # None so the next call retries instead of pinning an empty map for
-        # the whole process lifetime.
-        log.debug("pickban: counters load failed: %s", exc)
-        return out
+    counters = _read_map(_COUNTERS_PATH, "counters")
+    if counters is None:
+        return {}
+    out = {_norm_name(k): list(v) for k, v in counters.items()
+           if isinstance(v, list)}
     _COUNTERS_INDEX = out
     return out
 
@@ -163,19 +169,11 @@ def _counters_freshness() -> dict:
     return meta_freshness(doc)
 
 
-def _ddragon_champ_entries() -> dict:
-    """Read the DDragon champion file and return its ``data`` mapping.
+def _ddragon_champ_entries() -> dict | None:
+    """Return the ``data`` mapping of the DDragon champion file.
 
-    Raises only ``OSError`` (read) or ``json.JSONDecodeError`` (parse): the
-    isinstance guards mean a structurally wrong body degrades to ``{}``
-    instead of raising AttributeError out of ``.get()`` / ``.values()``.
-    That is what lets the three callers below hold a provably narrow
-    ``(OSError, json.JSONDecodeError)`` handler."""
-    raw = json.loads(_DDRAGON_CHAMPS_PATH.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        return {}
-    data = raw.get("data", raw)
-    return data if isinstance(data, dict) else {}
+    None for a file that cannot be used - see ``_read_map``."""
+    return _read_map(_DDRAGON_CHAMPS_PATH, "data", bare=True)
 
 
 def _load_champ_name_to_id() -> dict[str, int]:
@@ -184,28 +182,25 @@ def _load_champ_name_to_id() -> dict[str, int]:
     global _CHAMP_NAME_TO_ID
     if _CHAMP_NAME_TO_ID is not None:
         return _CHAMP_NAME_TO_ID
+    data = _ddragon_champ_entries()
+    if data is None:
+        return {}
     out: dict[str, int] = {}
-    try:
-        data = _ddragon_champ_entries()
-        for entry in data.values():
-            if not isinstance(entry, dict):
-                continue
-            name = entry.get("name")
-            slug = entry.get("id")
-            key = entry.get("key")
-            if not (key and name):
-                continue
-            try:
-                cid = int(key)
-            except (TypeError, ValueError):
-                continue
-            for variant in (name, slug):
-                if variant:
-                    out[_norm_name(variant)] = cid
-    except (OSError, json.JSONDecodeError) as exc:
-        # A5: do not cache a failed load - see _load_counters_index.
-        log.debug("pickban: champ name->id load failed: %s", exc)
-        return out
+    for entry in data.values():
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        slug = entry.get("id")
+        key = entry.get("key")
+        if not (key and name):
+            continue
+        try:
+            cid = int(key)
+        except (TypeError, ValueError):
+            continue
+        for variant in (name, slug):
+            if variant:
+                out[_norm_name(variant)] = cid
     _CHAMP_NAME_TO_ID = out
     return out
 
@@ -214,19 +209,16 @@ def _load_champ_id_to_name() -> dict[int, str]:
     global _CHAMP_ID_TO_NAME
     if _CHAMP_ID_TO_NAME is not None:
         return _CHAMP_ID_TO_NAME
+    data = _ddragon_champ_entries()
+    if data is None:
+        return {}
     out: dict[int, str] = {}
-    try:
-        data = _ddragon_champ_entries()
-        for entry in data.values():
-            if isinstance(entry, dict) and entry.get("key") and entry.get("name"):
-                try:
-                    out[int(entry["key"])] = str(entry["name"])
-                except (TypeError, ValueError):
-                    continue
-    except (OSError, json.JSONDecodeError) as exc:
-        # A5: do not cache a failed load - see _load_counters_index.
-        log.debug("pickban: champ id->name load failed: %s", exc)
-        return out
+    for entry in data.values():
+        if isinstance(entry, dict) and entry.get("key") and entry.get("name"):
+            try:
+                out[int(entry["key"])] = str(entry["name"])
+            except (TypeError, ValueError):
+                continue
     _CHAMP_ID_TO_NAME = out
     return out
 
@@ -239,30 +231,27 @@ def _load_champ_id_to_info() -> dict[int, tuple[int, int]]:
     global _CHAMP_ID_TO_INFO
     if _CHAMP_ID_TO_INFO is not None:
         return _CHAMP_ID_TO_INFO
+    data = _ddragon_champ_entries()
+    if data is None:
+        return {}
     out: dict[int, tuple[int, int]] = {}
-    try:
-        data = _ddragon_champ_entries()
-        for entry in data.values():
-            if not (isinstance(entry, dict) and entry.get("key")):
-                continue
-            info = entry.get("info")
-            if not isinstance(info, dict):
-                continue
-            # Curated override for DDragon-zeroed champs (Seraphine 0/0 would be
-            # invisible in the mix, Qiyana 0/4 would mis-lean AP) - see
-            # core.champion_info_overrides.
-            info = _cio.merged_info(entry.get("name"), info)
-            try:
-                cid = int(entry["key"])
-                attack = int(info["attack"])
-                magic = int(info["magic"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            out[cid] = (attack, magic)
-    except (OSError, json.JSONDecodeError) as exc:
-        # A5: do not cache a failed load - see _load_counters_index.
-        log.debug("pickban: champ id->info load failed: %s", exc)
-        return out
+    for entry in data.values():
+        if not (isinstance(entry, dict) and entry.get("key")):
+            continue
+        info = entry.get("info")
+        if not isinstance(info, dict):
+            continue
+        # Curated override for DDragon-zeroed champs (Seraphine 0/0 would be
+        # invisible in the mix, Qiyana 0/4 would mis-lean AP) - see
+        # core.champion_info_overrides.
+        info = _cio.merged_info(entry.get("name"), info)
+        try:
+            cid = int(entry["key"])
+            attack = int(info["attack"])
+            magic = int(info["magic"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        out[cid] = (attack, magic)
     _CHAMP_ID_TO_INFO = out
     return out
 

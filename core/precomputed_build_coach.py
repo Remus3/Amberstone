@@ -43,6 +43,7 @@ from typing import Optional, Tuple
 
 from core.archetype_picks import canonical_champion_id
 from core.aram_comp_verdict import compute_factors
+from core.build_order import _BOOTS_IDS, _canonical_id
 from core.build_order_variants import (
     DS_MODE_KEYS,
     load_build_order_variants,
@@ -66,6 +67,16 @@ _VARIANT_LABELS: dict[str, str] = {
 # The only modes the HZ-B2 table is generated for. A caller mode reaches the
 # loader's FILE NAME, so anything else is refused before the load.
 _KNOWN_MODES: frozenset[str] = frozenset(DS_MODE_KEYS)
+
+# Stacking items turn into another item in the bag, so the table's id is gone once
+# the stacks are full. Upgraded id -> the id the shop sells (DDragon specialRecipe;
+# a test holds this to the catalog).
+_UPGRADED_FROM: dict[str, str] = {
+    "2530": "2526",  # Diadem of Songs
+    "3040": "3003",  # Seraph's Embrace
+    "3042": "3004",  # Muramana
+    "3121": "3119",  # Fimbulwinter
+}
 
 # Exception type names already logged by build_choices' catch-all, so a failure
 # that repeats on every coach tick logs once per process, not once per tick.
@@ -108,6 +119,18 @@ def _id_key(value: object) -> Optional[str]:
     if isinstance(value, str):
         return value.strip() or None
     return None
+
+
+def purchase_key(key: str) -> str:
+    """Return the key two item ids share when owning one rules out buying the other."""
+    # Mode copies fold onto the base id, an upgraded stacking item onto the item it
+    # grew from, and every finished pair of boots onto one key (a player wears one
+    # pair). Basic boots (1001, 2422) keep their own id: the finished pair is still
+    # the next buy.
+    base = _canonical_id(key)
+    if key in _BOOTS_IDS or base in _BOOTS_IDS:
+        return "boots"
+    return _UPGRADED_FROM.get(base, base)
 
 
 def comp_lean(enemy_comp: Sequence[str]) -> Optional[Tuple[str, str]]:
@@ -178,7 +201,8 @@ def _next_item_str(
     a bool, a blank string) are skipped.
 
     When ``owned_ids`` (the live owned completed-item id set) is supplied, the
-    next item is the first order entry whose id is NOT owned - deviation-robust,
+    next item is the first order entry NOT owned in any form (see
+    ``purchase_key``) - deviation-robust,
     so the chip never recommends an item the player already holds even when they
     built off the canonical sequence (the live 'recommends an item you already
     own / conflicts with your build' bug). With ``owned_ids`` None, empty (an
@@ -189,10 +213,11 @@ def _next_item_str(
     if not keys:
         return None
     owned_list = _as_list(owned_ids)
-    owned_set = {k for k in (_id_key(x) for x in owned_list or []) if k is not None}
+    owned_set = {purchase_key(k) for k in (_id_key(x) for x in owned_list or [])
+                 if k is not None}
     if owned_set:
         for key in keys:
-            if key not in owned_set:
+            if purchase_key(key) not in owned_set:
                 return _fmt_item(key, item_costs)
         return None  # every core item in the order is already owned
     oc = _owned_count(owned_count)
@@ -302,4 +327,4 @@ def build_choices(
         return []
 
 
-__all__ = ["SOURCE_TAG", "build_choices", "comp_lean"]
+__all__ = ["SOURCE_TAG", "build_choices", "comp_lean", "purchase_key"]

@@ -21,7 +21,8 @@
 // also said through one polite status line in the group (S144-U-766).
 //
 // When state.coach.choices is empty or absent, the mount is hidden + no
-// DOM is generated. The hotkey handler is a NO-OP when no chips exist.
+// DOM is generated. The hotkey handler is a NO-OP when the chip is not on
+// screen (S144-U-1040).
 //
 // Input shape (s144 true-audit): this render runs inside main.js's
 // envelope handler ahead of renderLead / renderCallouts / renderItemBuild,
@@ -360,7 +361,10 @@ function _onAltDigitKeydown(ev) {
   else if (ev.code === "Digit3" || ev.key === "3") key = "C";
   if (!key) return;
   const chip = _chipByKey[key];
-  if (!chip) return;
+  // S144-U-1040: a chip with no box is not on screen (the dashboard shows this
+  // grid on no view; the overlay can hide the widget), so it is never picked
+  // and the key is left to the browser.
+  if (!chip || chip.getClientRects().length === 0) return;
   ev.preventDefault();
   ev.stopPropagation();
   const mount = document.getElementById(MOUNT_ID);
@@ -369,8 +373,7 @@ function _onAltDigitKeydown(ev) {
 }
 
 // Bind ALT+1/2/3 once at module load. The handler is a NO-OP when no
-// choices are currently rendered (chip lookup returns undefined), so
-// the bind is safe even before the first coach tick.
+// choice is on screen, so the bind is safe even before the first coach tick.
 if (typeof window !== "undefined" && !window.__rcCoachChoicesAltBound) {
   window.addEventListener("keydown", _onAltDigitKeydown, { capture: true });
   window.__rcCoachChoicesAltBound = true;
@@ -417,12 +420,31 @@ export function renderCoachChoices(state) {
   // S144-U-766: the status line paints with the chips (empty), so it is in
   // the accessibility tree before the first pick writes to it.
   _saySeq += 1;
+  // S144-U-954: the innerHTML swap destroys a focused chip and drops focus
+  // to <body> mid-game. Focus that was on a chip moves to the new chip with
+  // the same key, else to the first chip; focus anywhere else is not moved.
+  const focusKey = _focusedChipKey(mount);
   mount.innerHTML = choices.map(_chipHtml).join("") + SAY_HTML;
   _chipByKey = {};
   mount.querySelectorAll(".rc-chip").forEach((chip) => {
     _chipByKey[chip.dataset.key] = chip;
     chip.addEventListener("click", () => _activateChip(mount, chip, _latestState));
   });
+  if (focusKey !== null) {
+    const next = _chipByKey[focusKey] || mount.querySelector(".rc-chip");
+    if (next && typeof next.focus === "function") next.focus({ preventScroll: true });
+  }
+}
+
+// The key of the chip in `mount` that holds focus, or null when focus is
+// not on one of its chips.
+function _focusedChipKey(mount) {
+  if (typeof document === "undefined") return null;
+  const ae = document.activeElement;
+  if (!ae || typeof ae.closest !== "function") return null;
+  const chip = ae.closest(".rc-chip");
+  if (!chip || !mount.contains(chip)) return null;
+  return (chip.dataset && chip.dataset.key) || "";
 }
 
 // Test seam.

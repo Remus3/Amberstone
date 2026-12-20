@@ -58,9 +58,13 @@ class BucketForTests(unittest.TestCase):
 
 
 class _TmpJsonBase(unittest.TestCase):
-    """Point the reader at a throwaway JSON; fresh cache per test."""
+    """Point the reader at a throwaway JSON; fresh cache per call.
+
+    A second _use() in one test ends the first: its patches and its directory.
+    """
 
     def _use(self, doc: dict) -> None:
+        self._end_use()
         self._tmp = TemporaryDirectory()
         p = Path(self._tmp.name) / "carry_benchmarks.json"
         p.write_text(json.dumps(doc), encoding="utf-8")
@@ -71,11 +75,15 @@ class _TmpJsonBase(unittest.TestCase):
         for pt in self._patches:
             pt.start()
 
-    def tearDown(self):
+    def _end_use(self) -> None:
         for pt in getattr(self, "_patches", []):
             pt.stop()
+        self._patches = []
         if hasattr(self, "_tmp"):
             self._tmp.cleanup()
+
+    def tearDown(self):
+        self._end_use()
 
 
 class ResolveFallbackTests(_TmpJsonBase):
@@ -97,8 +105,6 @@ class ResolveFallbackTests(_TmpJsonBase):
         self._use(_doc({"CLASSIC|mid": _grp(500), "CLASSIC|all": _grp(900)}))
         key, _ = cb.resolve("BOTTOM", "CLASSIC", 1500)
         self.assertEqual(key, "CLASSIC|mid")
-        self._patches[0].stop()
-        self._patches[1].stop()
         self._use(_doc({"CLASSIC|mid": _grp(10), "CLASSIC|all": _grp(900)}))
         key, _ = cb.resolve("BOTTOM", "CLASSIC", 1500)
         self.assertEqual(key, "CLASSIC|all")

@@ -51,6 +51,8 @@ const _DSR_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 // personal-vs one (champ_select.js) because this is the heaviest DS rank
 // compute; the route caches its answer before it writes it, so a retry
 // after an aborted compute lands from the server cache.
+// S144-T-2987: a JSON object that is not an answer (_isAnswer) is a failure
+// too, and a stamp after now is not trusted (_within).
 const _DSR_FAIL_TTL_MS = 30 * 1000;
 const _DSR_TIMEOUT_MS = 15 * 1000;
 
@@ -101,15 +103,28 @@ function _buildUrl(champ, mode, items, level) {
   return "/api/ds-relscore?" + p.toString();
 }
 
+// S144-T-2987: is a stamp less than ttl old? No stamp is not, and neither is
+// one after now: the wall clock stepped back, and trusting it would hold the
+// key until the clock caught up.
+function _within(stamp, ttl) {
+  const age = Date.now() - stamp;      // NaN when never stamped
+  return age >= 0 && age < ttl;
+}
+
+// S144-T-2987: a body the route means (routes_ds_relscore.py _compute): at
+// least one row the card can paint, a list with no rows in it, or a known
+// terminal reason. Any other 200 is a failure: cached, it would replace good
+// rows for _DSR_TTL_MS.
+function _isAnswer(data) {
+  const view = dsRelscoreView(data);
+  if (view === null || view.state === "absent") return false;
+  return view.state !== "rows" || view.rows.length > 0
+    || (Array.isArray(data.rows) && data.rows.length === 0);
+}
+
 export function fetchDsRelscore(champ, mode, items, level, onLand) {
   if (!champ) return;
   const key = _cacheKey(champ, mode, items, level);
-  const now = Date.now();
-  const fresh = _DSR_CACHE[key] && _DSR_TS[key]
-                && (now - _DSR_TS[key]) < _DSR_TTL_MS;
-  const failedAt = _DSR_FAIL[key];
-  const backingOff = typeof failedAt === "number"
-                     && (now - failedAt) < _DSR_FAIL_TTL_MS;
   const open = _DSR_INFLIGHT[key];
   if (open) {
     if (typeof onLand === "function" && !open.onLands.includes(onLand)) {
@@ -117,7 +132,8 @@ export function fetchDsRelscore(champ, mode, items, level, onLand) {
     }
     return;
   }
-  if (fresh || backingOff) return;
+  if (_within(_DSR_TS[key], _DSR_TTL_MS)
+      || _within(_DSR_FAIL[key], _DSR_FAIL_TTL_MS)) return;
   const ctl = (typeof AbortController === "function")
     ? new AbortController() : null;
   const req = { timer: null, onLands: [] };
@@ -131,7 +147,7 @@ export function fetchDsRelscore(champ, mode, items, level, onLand) {
       clearTimeout(req.timer);
       req.timer = null;
     }
-    if (_isRow(data)) {
+    if (_isAnswer(data)) {
       _DSR_CACHE[key] = data;
       _DSR_TS[key] = Date.now();
       delete _DSR_FAIL[key];

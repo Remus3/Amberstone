@@ -50,6 +50,8 @@ const _DSW_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 // _DSW_FAIL_TTL_MS and keeps any last good answer of the same sweep, and
 // only the request the in-flight slot still names may settle it. Same
 // timings as the S144-U-436 / 437 / 439 / 440 DS cards.
+// S144-T-2986: a JSON object that is not an answer (_isAnswer) is a failure
+// too, and a stamp after now is not trusted (_within).
 const _DSW_FAIL_TTL_MS = 30 * 1000;
 const _DSW_TIMEOUT_MS = 15 * 1000;
 
@@ -64,6 +66,22 @@ function _cacheKey(champion, axis, mode) {
   return `${champion || ""}|${axis || "armor"}|${(mode || "SR").toUpperCase()}`;
 }
 
+// S144-T-2986: is a stamp less than ttl old? No stamp is not, and neither is
+// one after now: the wall clock stepped back, and trusting it would hold the
+// sweep until the clock caught up.
+function _within(stamp, ttl) {
+  const age = Date.now() - stamp;      // NaN when never stamped
+  return age >= 0 && age < ttl;
+}
+
+// S144-T-2986: a body the route means (routes_ds_sweep.py _compute): a curve
+// the card can paint, or the engine's no_points verdict. Any other 200 is a
+// failure: cached, it would hide a good curve for _DSW_TTL_MS.
+function _isAnswer(data) {
+  return dsSweepView(data) !== null
+    || (_isRow(data) && data.ok === false && data.reason === "no_points");
+}
+
 // Fetch + memoize. Returns nothing - caller re-renders on next tick when
 // the cache lands. ``onLand`` is an optional re-render callback, fired only
 // when an answer lands: a failed sweep paints exactly what a pending one
@@ -72,13 +90,9 @@ function _cacheKey(champion, axis, mode) {
 export function fetchDsSweep(champion, axis, mode, onLand) {
   if (!champion) return;
   const key = _cacheKey(champion, axis, mode);
-  const now = Date.now();
-  const fresh = _DSW_CACHE[key] && _DSW_TS[key]
-                && (now - _DSW_TS[key]) < _DSW_TTL_MS;
-  const failedAt = _DSW_FAIL[key];
-  const backingOff = typeof failedAt === "number"
-                     && (now - failedAt) < _DSW_FAIL_TTL_MS;
-  if (fresh || backingOff || _DSW_INFLIGHT[key]) return;
+  if (_within(_DSW_TS[key], _DSW_TTL_MS)
+      || _within(_DSW_FAIL[key], _DSW_FAIL_TTL_MS)
+      || _DSW_INFLIGHT[key]) return;
   const ctl = (typeof AbortController === "function")
     ? new AbortController() : null;
   const req = { timer: null };
@@ -91,7 +105,7 @@ export function fetchDsSweep(champion, axis, mode, onLand) {
       clearTimeout(req.timer);
       req.timer = null;
     }
-    if (data && typeof data === "object" && !Array.isArray(data)) {
+    if (_isAnswer(data)) {
       _DSW_CACHE[key] = data;
       _DSW_TS[key] = Date.now();
       delete _DSW_FAIL[key];

@@ -93,9 +93,12 @@ def write_json(path: Path, doc) -> None:
 
 
 def read_json(path: Path) -> dict:
+    # utf-8-sig: a hand-saved state file (PS 5.1, Notepad) starts with a BOM, which
+    # json.loads refuses; a file nested past the recursion limit reads as {} too,
+    # never a raise on every check (S144-P-1284).
     try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        doc = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return {}
     return doc if isinstance(doc, dict) else {}
 

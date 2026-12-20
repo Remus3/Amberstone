@@ -86,6 +86,20 @@ DEGRADE (never raises; every no-board result carries a note)
     ``no_board``, logged once per roster (the result is cached). Notes never
     carry exception text (RM-835), only the class name. Kill switch:
     ``RC_FOCUS_BOARD_SHADOW=0`` -> ``disabled``.
+
+DS PATCH FLIP (S144-Q-481)
+    ``tools/daemon_slayer_extract.py`` rewrites ``data/daemon_slayer/
+    current.txt`` from another process. The engine records the patch it was
+    loaded from (``_ENGINE_BUILT``) and is rebuilt, with no reset call, when
+    the pointer names another patch (``core.ds_snapshot_cache.still_current``).
+    The rebuild keeps the worker contract: a non-waiting read starts the warm
+    thread and serves the loaded engine until the rebuild lands (never
+    ``warming``); a waiting read rebuilds before it answers. A failed rebuild
+    keeps the loaded engine, warned once per streak and backed off by
+    ``_ENGINE_GATE``; an unreadable or blank pointer, or an engine installed
+    from outside (``_set_engine_for_tests``), is served as set. Boards are
+    cached per (roster, snapshot patch), so a board scored on the old patch
+    is never a hit after the flip.
 """
 
 from __future__ import annotations
@@ -99,8 +113,10 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 
 log = logging.getLogger("rc.focus_board_live")
@@ -357,8 +373,24 @@ def roster_from_lc(
 
 _ENGINE_LOCK = threading.Lock()
 _ENGINE: Optional[tuple] = None  # (DataSnapshot, compute_focus_board)
+# (patch, engine) the warm thread built; set with _ENGINE under _ENGINE_LOCK
+# (S144-Q-481: rebuilt when current.txt names another patch).
+_ENGINE_BUILT: Built = None
 _ENGINE_GATE = FailedLoadGate(retry_after_s=ENGINE_RETRY_S)
 _WARM_THREAD: Optional[threading.Thread] = None
+# The DS data root DataSnapshot.load() defaults to (and is passed here).
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
+
+
+def _read_ds_patch() -> str:
+    """Return the patch current.txt names, read as DataSnapshot.load does."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
+def _patch_of(snapshot: object) -> str | None:
+    """Return the snapshot's patch string, or None when it carries none."""
+    patch = getattr(snapshot, "patch", None)
+    return patch if isinstance(patch, str) and patch else None
 
 
 def _load_engine() -> tuple:
@@ -366,40 +398,68 @@ def _load_engine() -> tuple:
     from agents.daemon_slayer.data_loader import DataSnapshot  # lazy
     from agents.daemon_slayer.focus_board import compute_focus_board  # lazy
 
-    return DataSnapshot.load(), compute_focus_board
+    return DataSnapshot.load(data_root=_DS_DIR), compute_focus_board
 
 
 def _warm() -> None:
-    global _ENGINE
+    global _ENGINE, _ENGINE_BUILT
     try:
         eng = _load_engine()
     except Exception as exc:  # noqa: BLE001 - fail-soft: no board, never raise
         if _ENGINE_GATE.record_failure():
-            log.warning(
-                "focus_board_live: DS engine could not load (%s) - no focus "
-                "board; retry in %.0fs", type(exc).__name__, ENGINE_RETRY_S,
-            )
+            with _ENGINE_LOCK:
+                loaded = _ENGINE
+            if loaded is None:
+                log.warning(
+                    "focus_board_live: DS engine could not load (%s) - no "
+                    "focus board; retry in %.0fs", type(exc).__name__,
+                    ENGINE_RETRY_S,
+                )
+            else:
+                log.warning(
+                    "focus_board_live: DS engine rebuild failed (%s) - "
+                    "serving patch %s; retry in %.0fs", type(exc).__name__,
+                    _patch_of(loaded[0]) or "?", ENGINE_RETRY_S,
+                )
         return
+    patch = _patch_of(eng[0]) if isinstance(eng, tuple) and eng else None
     with _ENGINE_LOCK:
         _ENGINE = eng
+        _ENGINE_BUILT = (patch, eng) if patch else None
     _ENGINE_GATE.record_success()
+
+
+def _current_engine() -> tuple[tuple | None, bool]:
+    """Return ``(loaded engine, servable without a rebuild)``."""
+    # The pointer is read OUTSIDE _ENGINE_LOCK (every board tick takes it).
+    with _ENGINE_LOCK:
+        loaded, built = _ENGINE, _ENGINE_BUILT
+    return loaded, still_current(loaded, built, _read_ds_patch)
 
 
 def _engine(wait: bool) -> tuple[Optional[tuple], str]:
     """``(engine, status)``. Without ``wait`` it never blocks: a cold engine
-    starts the daemon warm thread and reports ``warming``."""
+    starts the daemon warm thread and reports ``warming``; a stale one (built
+    from another patch than current.txt names, S144-Q-481) starts the same
+    thread and is served until the rebuild lands."""
     global _WARM_THREAD
+    seen, fresh = _current_engine()
     claimed = None
     with _ENGINE_LOCK:
-        if _ENGINE is not None:
-            return _ENGINE, STATUS_OK
+        loaded = _ENGINE
+        # Current, or another build landed since the pointer was read.
+        if loaded is not None and (fresh or loaded is not seen):
+            return loaded, STATUS_OK
+        # What a read answers while no new engine is ready: the loaded (stale)
+        # engine when there is one, else the cold status.
+        held = (loaded, STATUS_OK) if loaded is not None else None
         thread = _WARM_THREAD
         # A claimed thread is warming from the moment it is stored (ident
         # None = start() still pending outside the lock, RM-2128).
         warming = thread is not None and (thread.ident is None or thread.is_alive())
         if not warming:
             if not _ENGINE_GATE.should_attempt():
-                return None, STATUS_UNAVAILABLE
+                return held or (None, STATUS_UNAVAILABLE)
             if not wait:
                 claimed = _WARM_THREAD = threading.Thread(
                     target=_warm, name="rc-focus-board-warm", daemon=True,
@@ -414,9 +474,9 @@ def _engine(wait: bool) -> tuple[Optional[tuple], str]:
                 if _WARM_THREAD is claimed:
                     _WARM_THREAD = None
             raise
-        return None, STATUS_WARMING
+        return held or (None, STATUS_WARMING)
     if not wait:
-        return None, STATUS_WARMING
+        return held or (None, STATUS_WARMING)
     if warming and thread is not None and thread.ident is not None:
         thread.join()
     else:
@@ -515,8 +575,10 @@ def _compute(compute: Callable[..., Any], snapshot: Any, roster: LiveRoster,
     )
 
 
-def _roster_sig(mode: str, roster: LiveRoster) -> tuple:
-    return (mode, roster.me, roster.allies, roster.enemies)
+def _roster_sig(mode: str, roster: LiveRoster, snapshot: object) -> tuple:
+    # The board-cache key carries the snapshot's patch, so a board scored on
+    # another patch is never a hit after a flip (S144-Q-481).
+    return (_patch_of(snapshot), mode, roster.me, roster.allies, roster.enemies)
 
 
 def _store(sig: tuple, result: dict) -> None:
@@ -577,7 +639,7 @@ def _board_for_roster(compute: Callable[..., Any], snapshot: Any,
     """A cached board, a ``throttled`` answer, or a fresh compute (cached).
     Returns a copy. Computes on the CALLER's thread."""
     global _LAST_COMPUTE_AT
-    sig = _roster_sig(mode, roster)
+    sig = _roster_sig(mode, roster, snapshot)
     t = _clock(now)
     with _STATE_LOCK:
         hit = _CACHE.get(sig)
@@ -642,7 +704,8 @@ def _run_job(job: tuple, stop: threading.Event) -> None:
             # this roster every tick; class name only (RM-835).
             log.warning("focus_board_live: board worker failed (%s) - no board "
                         "for this roster", type(exc).__name__)
-            _store(_roster_sig(mode, roster), _result(STATUS_ERROR, mode, notes=(
+            sig = _roster_sig(mode, roster, snapshot)
+            _store(sig, _result(STATUS_ERROR, mode, notes=(
                 [*notes, f"board worker failed ({type(exc).__name__}) - no "
                          "board, see logs"])))
             return
@@ -693,7 +756,7 @@ def _background_board(lc: Any, mode_key: Any, want_result: bool
     mode, roster, notes, snapshot, compute = job
     if _WORKER_INLINE:
         return _board_for_roster(compute, snapshot, roster, mode, notes, None)
-    sig = _roster_sig(mode, roster)
+    sig = _roster_sig(mode, roster, snapshot)
     with _STATE_LOCK:
         hit = _CACHE.get(sig)
         if hit is not None:
@@ -749,9 +812,10 @@ def _set_engine_for_tests(engine: Optional[tuple], *,
     RM-844 one-tick tests rely on) runs a background read's compute on the
     caller, synchronously, until ``reset_for_tests``; False exercises the real
     daemon worker (the RM-854 tests)."""
-    global _ENGINE, _WORKER_INLINE
+    global _ENGINE, _ENGINE_BUILT, _WORKER_INLINE
     with _ENGINE_LOCK:
         _ENGINE = engine
+        _ENGINE_BUILT = None
     _WORKER_INLINE = bool(inline_worker) and engine is not None
 
 
@@ -792,13 +856,13 @@ def _stop_worker_for_tests(timeout: float) -> None:
 def reset_for_tests() -> None:
     """Stop the worker; drop the engine, the cache, the throttle clock, the
     failure gate and the inline seam."""
-    global _ENGINE, _WARM_THREAD, _LAST_COMPUTE_AT, _INDEX, _WORKER_INLINE
+    global _WARM_THREAD, _LAST_COMPUTE_AT, _INDEX
     _stop_worker_for_tests(5.0)
     _join_warm_for_tests(5.0)
+    # Drops the engine, its build record and the inline seam (S144-Q-481).
+    _set_engine_for_tests(None)
     with _ENGINE_LOCK:
-        _ENGINE = None
         _WARM_THREAD = None
-    _WORKER_INLINE = False
     _ENGINE_GATE.reset()
     with _STATE_LOCK:
         _CACHE.clear()

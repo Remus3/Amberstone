@@ -48,6 +48,7 @@ _EXAMPLE = "data/ladder_role_mains.example.json"
 _LIVE = "data/ladder_role_mains.json"
 _WRITER = "tools/ladder_role_scout.py"
 _READER = "tools/timeline_ingest.py"
+_READER_FN = "_ladder_accounts"
 _META = frozenset({"_comment"})
 
 # Measured 2026-12-16 from the writer: the shape each key ships in the template.
@@ -73,11 +74,11 @@ def _template() -> dict:
     return json.loads(_src(_EXAMPLE))
 
 
-def _main(src: str) -> ast.FunctionDef:
+def _main(src: str, name: str = "main") -> ast.FunctionDef:
     tree = ast.parse(src)
-    mains = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
-    assert len(mains) == 1, "expected exactly one top-level main()"
-    return mains[0]
+    found = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name]
+    assert len(found) == 1, f"expected exactly one top-level {name}()"
+    return found[0]
 
 
 def _const_str(node):
@@ -138,7 +139,7 @@ def scan_writer(src: str):
 
 
 def _roles_loop(fn: ast.FunctionDef):
-    """Every ``for ... in blob["roles"].values()`` loop in the reader's ``main``."""
+    """Every ``for ... in blob["roles"].values()`` loop in the reader's ``_ladder_accounts``."""
     found = []
     for node in ast.walk(fn):
         if not isinstance(node, ast.For):
@@ -154,8 +155,8 @@ def _roles_loop(fn: ast.FunctionDef):
 
 
 def scan_reader(src: str):
-    """Return (top_reads, row_reads, unresolved) for the reader's ``main``."""
-    fn = _main(src)
+    """Return (top_reads, row_reads, unresolved) for the reader's ``_ladder_accounts``."""
+    fn = _main(src, _READER_FN)
     top, rows, unresolved = set(), set(), []
     for node in ast.walk(fn):
         if isinstance(node, ast.Subscript) and _is_name(node.value, "blob"):
@@ -292,7 +293,7 @@ def test_reader_reads_are_a_subset_of_the_template():
 
 
 def test_reader_loop_run_on_the_template_yields_one_id_per_role():
-    loops = _roles_loop(_main(_src(_READER)))
+    loops = _roles_loop(_main(_src(_READER), _READER_FN))
     assert len(loops) == 1
     code = compile(ast.Module(body=[loops[0]], type_ignores=[]), _READER, "exec")
     scope = {"blob": _template(), "seen": set(), "ids": []}

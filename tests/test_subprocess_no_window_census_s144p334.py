@@ -45,9 +45,8 @@ _CLI_TREES = ("tools/", "scripts/", "ops/audit/", "ops/migrate/")
 
 # file -> number of spawns with no creationflags. Only shrinks.
 _BASELINE = {
-    # desktop E2E deliberately launches a VISIBLE GUI app it then drives (UIA), so
-    # CREATE_NO_WINDOW would defeat the harness; tools venv, operator-gated (ADR-019).
-    "tools/desktop_e2e/backend.py": 1,
+    # s201 landing merge: re-measured on the merged tree (tools/desktop_e2e/backend.py now
+    # passes creationflags= on its spawn, so its baseline row of 1 is dropped).
     "ops/audit/p0_inventory.py": 1,
     "ops/audit/p3c23_token_equiv.py": 2,
     "ops/audit/p3c24_token_equiv.py": 1,
@@ -68,7 +67,6 @@ _BASELINE = {
     "tools/package_portable.py": 1,
     "tools/repair_mojibake.py": 1,
     "tools/repo_insights.py": 1,
-    "tools/rewrite_sha_citations.py": 1,
     "tools/run_packaged_smoke.py": 3,
     "tools/scheduled_boot_verify.py": 1,
     "tools/sibling_sweep_ci.py": 1,

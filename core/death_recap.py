@@ -79,6 +79,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
+from core.jsonl_append import append_lines
+
 _log = logging.getLogger("rc.death_recap")
 
 FLAG_ENV = "RC_DEATH_RECAP"
@@ -450,9 +452,7 @@ def append_row(row: Mapping, path: Optional[Path] = None) -> bool:
         line = json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n"
         with _write_lock:
             p.parent.mkdir(parents=True, exist_ok=True)
-            with p.open("a", encoding="utf-8", newline="\n") as f:
-                f.write(line)
-                f.flush()
+            append_lines(p, line)
         return True
     except Exception as exc:  # noqa: BLE001
         _log.debug("death_recap append failed: %s", exc)
@@ -463,14 +463,14 @@ def read_rows(path: Optional[Path] = None) -> list[dict]:
     p = Path(path) if path is not None else DEFAULT_RECAPS_PATH
     out: list[dict] = []
     try:
-        with p.open(encoding="utf-8") as f:
+        with p.open(encoding="utf-8", errors="replace") as f:
             for raw_line in f:
                 line = raw_line.strip()
                 if not line:
                     continue
                 try:
                     obj = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(obj, dict):
                     out.append(obj)

@@ -90,7 +90,7 @@ class LcuReplayClient:
                 return resp.status, (json.loads(body) if body else None)
         except urllib.error.HTTPError as exc:
             return exc.code, None
-        except (OSError, ValueError, http.client.HTTPException) as exc:
+        except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
             # HTTPException (IncompleteRead, BadStatusLine) is not an OSError: a
             # client shutting down mid-response is still a skip (S144-T-2362).
             logging.getLogger("rc.rofl_archive").warning("LCU call %s failed: %s", path, exc)
@@ -189,7 +189,7 @@ def _lcu_replays_path():
     try:
         with urllib.request.urlopen(req, context=ctx, timeout=8) as resp:
             answer = json.loads(resp.read())
-    except (OSError, ValueError, http.client.HTTPException) as exc:
+    except (OSError, ValueError, RecursionError, http.client.HTTPException) as exc:
         logging.getLogger("rc.rofl_archive").info(
             "LCU replays-path query failed (%s) - using the default", exc
         )
@@ -330,7 +330,7 @@ def main(argv=None) -> int:
         if index.exists():
             try:
                 known = set(json.loads(index.read_text(encoding="utf-8"))["replays"])
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
                 # Dry-run only: an unreadable index just means "assume nothing
                 # is archived", which over-reports rather than under-reports.
                 known = set()

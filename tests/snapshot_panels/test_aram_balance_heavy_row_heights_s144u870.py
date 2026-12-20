@@ -20,7 +20,10 @@ modifiers): a one-line row 39.6 px, the chip-less Wukong row ("no ARAM
 changes") 29.6 px, a row whose chips drop to one line under the name 65.2 px,
 and the overlay's Nunu & Willump row (two chip lines under the name)
 100.8 px. Panel content (scrollHeight) 568 px overlay, 497 px dashboard. No
-defect: this cycle pins what S144-U-868 recorded.
+defect: this cycle pins what S144-U-868 recorded. Since S144-U-1025 the
+overlay paints these full rows only where they fit, so the overlay case hides
+the two cues under the grid (FULL_ROWS); the compact rows are pinned in
+tests/snapshot_panels/test_overlay_aram_grid_tight_rows_s144u1025.py.
 
 Contract, headless Chromium, the real page, the heavy roster on both
 surfaces:
@@ -40,6 +43,7 @@ import pytest
 
 from tests.snapshot_panels.test_aram_balance_display_names_s144u746 import (
     _ROSTER,
+    FULL_ROWS,
     _open,
 )
 
@@ -90,7 +94,8 @@ IDS = ["dashboard", "overlay"]
 
 
 def _measure(pw_browser, mock_server, overlay):
-    ctx, page, errors, _ = _open(pw_browser, mock_server, overlay=overlay)
+    ctx, page, errors, _ = _open(pw_browser, mock_server, overlay=overlay,
+                                 layout=FULL_ROWS if overlay else None)
     try:
         page.wait_for_function(
             "document.querySelectorAll('#aram-balance-panel .ab-row').length"

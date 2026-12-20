@@ -51,9 +51,10 @@ MAX_DIM = 16384
 # Group slot count bound (odds 5, shop 5, scoreboard 7, traits 9 at authoring).
 MAX_GROUP_SLOTS = 16
 
-# The client's own settings file (P0 probe: FullscreenMode=1, 2560x1440). It
-# carries ResolutionSizeX / ResolutionSizeY; no UI-scale key was found in it
-# (measured 2026-10-25), so the UI scale defaults to 1.0.
+# The client's own settings file. It carries ResolutionSizeX / ResolutionSizeY
+# as key lines and the UI scale as a field inside one struct value:
+# ``GraphicsSettings=(...,UIScale=1.000000)`` under ``_UI_SCALE_SECTION``
+# (measured 2026-12-14; a key-per-line search misses it).
 CLIENT_INI_RELPATH = Path("TFT") / "Saved" / "Config" / "WindowsClient" / "GameUserSettings.ini"
 
 _SIMPLE_FIELDS = ("stage", "timer", "level", "xp", "gold", "streak", "streak_icon", "own_hp")
@@ -468,6 +469,33 @@ def resolution_from_ini(text: str) -> tuple[int, int] | None:
     return None
 
 
+_UI_SCALE_SECTION = "[/Script/TFTSettings.TFTUserSettings]"
+_UI_SCALE_FIELD = re.compile(
+    r"^\s*GraphicsSettings\s*=\s*\((?:.*,)?\s*UIScale\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*[,)]",
+    re.ASCII)
+# Largest UI scale accepted; a larger value is junk input.
+MAX_UI_SCALE = 4.0
+
+
+# Read only from the ``GraphicsSettings=(...)`` struct of the TFT user settings
+# section (a repeated struct: last wins). ASCII digits, above 0 and at most
+# ``MAX_UI_SCALE``; any other input reads None.
+def ui_scale_from_ini(text: str) -> float | None:
+    """Return the client's UI scale from its GameUserSettings.ini text, or None."""
+    if not isinstance(text, str):
+        return None
+    found = None
+    section = None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            section = s
+        elif section == _UI_SCALE_SECTION:
+            found = _UI_SCALE_FIELD.match(line) or found
+    scale = float(found.group(1)) if found else 0.0
+    return scale if 0 < scale <= MAX_UI_SCALE else None
+
+
 def _decode_ini(raw: bytes) -> str:
     """Ini bytes -> text, honouring a UTF-16 / UTF-8 byte-order mark."""
     if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -482,18 +510,31 @@ def client_ini_path() -> Path | None:
     return Path(base) / CLIENT_INI_RELPATH if base else None
 
 
+def client_ini_signature() -> tuple[int, int] | None:
+    """Return (mtime_ns, size) of the client's settings file, or None if unseen."""
+    path = client_ini_path()
+    try:
+        st = path.stat() if path is not None else None
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size) if st is not None else None
+
+
 def load_client_profile(ini_path: Path | None = None, *,
                         config_dir: Path | None = None) -> Profile | None:
-    """Profile for the resolution the local client is configured to (passive read).
+    """Profile for the resolution and UI scale the local client is set to (passive read).
 
     An absent or unreadable ini, or one without a sane resolution, falls back
-    to the 2560x1440 default (``load_profile(None)``).
+    to the 2560x1440 default; one without a sane UI scale falls back to 1.0. A
+    UI scale no profile file is authored at has no profile (None).
     """
     path = ini_path if ini_path is not None else client_ini_path()
-    res = None
+    text = ""
     if path is not None:
         try:
-            res = resolution_from_ini(_decode_ini(Path(path).read_bytes()))
+            text = _decode_ini(Path(path).read_bytes())
         except OSError:
-            res = None
-    return load_profile(res, config_dir=config_dir)
+            text = ""
+    scale = ui_scale_from_ini(text)
+    return load_profile(resolution_from_ini(text), 1.0 if scale is None else scale,
+                        config_dir=config_dir)

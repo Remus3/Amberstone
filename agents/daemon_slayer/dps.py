@@ -630,8 +630,8 @@ def _rotation_attack_dps(
     component (not item proc DPS) - it is the AA-empowerment amp seam for the
     5 ``base="aa"`` AmpEntry champs (Caitlyn W / Fiora E / Jayce W f1 / Sivir W
     / Nidalee Q). Default 1.0 = byte-identical; the seam is gated on
-    ``compute_dps(apply_ability_amps=True)`` and currently inert (placeholder
-    entries, Phase D authors the real per-champ value).
+    ``compute_dps(apply_ability_amps=True)``. Only Fiora E carries a real
+    value; the other 4 entries are ``(0.0,)`` placeholders (factor 1.0).
 
     A-12 / RM-46 (2026-07-25): ``crit_bonus`` may carry a per-champion CRIT
     CONVERSION factor (Ashe Frost Shot 1.15) instead of the universal
@@ -988,9 +988,9 @@ def compute_dps(
     # Nidalee Q) scale ONLY the base-AA component (not item procs) by their
     # amortized empowerment factor. The rank lookup uses the canonical
     # 1-point-per-level distribution; rank_at_level is imported function-level
-    # to avoid the dps <-> ability_dps module cycle. FORWARD-MARKER: the
-    # entries are placeholder (0.0,) today, so the factor is 1.0 - the seam is
-    # route-reachable + inert until Phase D authors the real per-champ value.
+    # to avoid the dps <-> ability_dps module cycle. Only
+    # Fiora E carries a real value, so with the flag on her base AA DPS rises
+    # once E is leveled; the other 4 entries are (0.0,) placeholders (1.0).
     aa_empower_amp = 1.0
     if apply_ability_amps:
         from ._ability_amp_overrides import _aa_amp_multiplier

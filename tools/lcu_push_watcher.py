@@ -63,7 +63,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core import operator_notify  # noqa: E402 - needs the repo root on sys.path
+from core import jsonl_append, operator_notify  # noqa: E402 - needs the repo root on sys.path
 from core.polled_json import atomic_write_text  # noqa: E402 - same
 
 _LOG_DIR = _ROOT / "logs"
@@ -305,14 +305,17 @@ def _fetch_state() -> dict | None:
     None when the dashboard is down or mid-restart, or the body is not a JSON
     object. S144-T-705: a list body used to crash _emit (list.get), and the
     old bare `except Exception` also hid programming errors - only network,
-    HTTP and decode failures are expected here."""
+    HTTP and decode failures are expected here. S144-P-1293: a too-deeply
+    nested body raises RecursionError, not ValueError; it escaped through _emit
+    before the verdict files were written, so it now reads as None too. Never
+    widen this to RuntimeError (its base class): a real bug must surface."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     try:
         with urllib.request.urlopen(_STATE_URL, timeout=5, context=ctx) as r:
             doc = json.loads(r.read().decode("utf-8"))
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
         return None
     return doc if isinstance(doc, dict) else None
 
@@ -355,8 +358,7 @@ def _emit(record: dict) -> None:
     # atomically (S144-T-705: it was an in-place write_text, so a reader could
     # see it torn); the jsonl is an append-only history.
     try:
-        with _VERDICT_JSONL.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(record) + "\n")
+        jsonl_append.append_lines(_VERDICT_JSONL, json.dumps(record) + "\n")
     except OSError as exc:
         _say(f"[lcu-push-watcher] verdict jsonl write failed: {exc}")
     try:

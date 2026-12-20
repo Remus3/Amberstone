@@ -4,6 +4,7 @@
 // events: "rc:items-ready", "rc:champs-ready", "rc:spells-ready".
 
 import { stripTags, releaseBody } from "./helpers.js";
+import { normalizeLolMarkup } from "./lol_descriptions.js";
 
 // Pre-hydration DDragon patch fallback - unreachable in practice (the
 // loaders below overwrite .version before consumers render, and a stale
@@ -37,6 +38,7 @@ function _ownVal(map, key, ok) {
   return ok(v) ? v : null;
 }
 const _isText = (v) => typeof v === "string" && v !== "";
+const _textOr = (v) => (typeof v === "string" ? v : "");
 const _isItemId = (v) => _isText(v) || (typeof v === "number" && Number.isFinite(v));
 const _isSpellRow = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -98,9 +100,11 @@ export function _splitItemList(str, splitArrow) {
 // and champ_select.js don't cross-import each other.
 export function diffVariantItemIds(variants) {
   const out = new Set();
-  if (!variants || variants.length < 2) return out;
-  const sets = variants.map((v) =>
-    new Set((v.item_ids || []).slice(0, 6).map(String)));
+  if (!Array.isArray(variants)) return out;
+  const rows = variants.filter(_isPlainObject);
+  if (rows.length < 2) return out;
+  const sets = rows.map((v) =>
+    new Set((Array.isArray(v.item_ids) ? v.item_ids : []).slice(0, 6).map(String)));
   const union = new Set();
   sets.forEach((s) => s.forEach((id) => union.add(id)));
   union.forEach((id) => {
@@ -163,45 +167,101 @@ export function _resolveSpell(name) {
 
 // -- Async loaders ------------------------------------------------------------
 // Populate in-place; dispatch custom events so consumers can re-render.
+//
+// S144-T-2998: a failed index load (non-2xx, a network error or a synchronous
+// fetch throw, a body that is not JSON or not the index's shape, or no answer
+// after _INDEX_TIMEOUT_MS, aborted) is asked again every _INDEX_RETRY_MS until
+// it lands. Each of the five used to be asked once, so a page that loaded
+// while the dashboard was restarting kept no item, champion or spell icons
+// until a reload, and a body of the wrong shape was kept as an empty index.
+const _INDEX_RETRY_MS = 30 * 1000;
+const _INDEX_TIMEOUT_MS = 20 * 1000;
 
-(async () => {
+function _isPlainObject(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+const _objOr = (v) => (_isPlainObject(v) ? v : {});
+// A map that holds at least one entry.
+const _isFilled = (v) => _isPlainObject(v) && Object.keys(v).length > 0;
+// Served text, not a checked token: a caller that splices it into markup cuts
+// it itself (test_champ_select_champ_icon_served_strings.py).
+const _versionOr = (v, old) => (_isText(v) ? v : old);
+
+// A pending timer must not hold a node test process open.
+function _later(cb, ms) {
+  const t = setTimeout(cb, ms);
+  if (t && typeof t.unref === "function") t.unref();
+  return t;
+}
+
+// `apply(body)` fills the index and returns true, or returns false (index
+// untouched) when the body is not its shape. The event `event()` builds is
+// dispatched once, on landing.
+function _loadIndex(url, apply, event) {
+  const ctl = (typeof AbortController === "function") ? new AbortController() : null;
+  let open = true;
+  let timer = null;
+  const settle = (body) => {
+    if (!open) return;
+    open = false;
+    clearTimeout(timer);
+    let landed = false;
+    try { landed = _isPlainObject(body) && apply(body); } catch (_) { landed = false; }
+    if (!landed) {
+      _later(() => _loadIndex(url, apply, event), _INDEX_RETRY_MS);
+      return;
+    }
+    try { document.dispatchEvent(event()); } catch (_) { /* no DOM */ }
+  };
+  timer = _later(() => {
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _INDEX_TIMEOUT_MS);
+  let sent;
   try {
-    const r = await fetch("/data/items_index.json");
-    if (!r.ok) { releaseBody(r); return; }  // RM-2174
-    const j = await r.json();
-    ITEMS.version = j.version || ITEMS.version;
-    ITEMS.byName = j.byName || {};
-    ITEMS.byId = j.byId || {};
-    ITEMS.ready = true;
-    _itemResolveCache.clear();
-    // Clear tile-sig caches so idempotency guards don't skip re-renders.
+    sent = ctl ? fetch(url, { signal: ctl.signal }) : fetch(url);
+  } catch (err) {
+    sent = Promise.reject(err);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
+    .then(settle, () => settle(null));
+}
+
+_loadIndex("/data/items_index.json", (j) => {
+  if (!_isFilled(j.byName)) return false;
+  ITEMS.version = _versionOr(j.version, ITEMS.version);
+  ITEMS.byName = j.byName;
+  ITEMS.byId = _objOr(j.byId);
+  ITEMS.ready = true;
+  _itemResolveCache.clear();
+  // Clear tile-sig caches so idempotency guards don't skip re-renders.
+  if (typeof document !== "undefined" && document
+      && typeof document.getElementById === "function") {
     ["ib-owned", "ib-recommended", "cs-ds-tiles"].forEach((id) => {
       const e = document.getElementById(id);
-      if (e) delete e.dataset.tilesSig;
+      if (e && e.dataset) delete e.dataset.tilesSig;
     });
-    document.dispatchEvent(new CustomEvent("rc:items-ready"));
-  } catch (_) {}
-})();
+  }
+  return true;
+}, () => new CustomEvent("rc:items-ready"));
 
-(async () => {
-  try {
-    const r = await fetch("/data/items_costs.json");
-    if (!r.ok) { releaseBody(r); return; }  // RM-2174
-    const j = await r.json();
-    ITEM_COSTS.byId = j.byId || {};
-    ITEM_COSTS.ready = true;
-    // Mirror of the rc:items-ready dispatch above: a consumer that renders a
-    // GOLD figure (panels/next_buy.js) must be able to re-render once the
-    // costs land, or its first tick is stuck on the "-" sentinel until the
-    // next state envelope happens to change something else.
-    document.dispatchEvent(new CustomEvent("rc:item-costs-ready"));
-  } catch (_) {}
-})();
+// Its event mirrors rc:items-ready: a consumer that renders a GOLD figure
+// (panels/next_buy.js) must be able to re-render once the costs land, or its
+// first tick is stuck on the "-" sentinel until the next state envelope
+// happens to change something else.
+_loadIndex("/data/items_costs.json", (j) => {
+  if (!_isFilled(j.byId)) return false;
+  ITEM_COSTS.byId = j.byId;
+  ITEM_COSTS.ready = true;
+  return true;
+}, () => new CustomEvent("rc:item-costs-ready"));
 
 // WP-B3: recipe from-graph loader. The raw DDragon items dictionary
 // (/api/dictionary/items) carries `from` (the recipe components), which
-// lol_descriptions.js strips. force-cache makes a 2nd hit a cache read, not a
-// network round-trip. Fail-soft - no recipes -> componentProgress returns 0/0.
+// lol_descriptions.js strips. Both modules ask for the same URL, so inside
+// the route's max-age the 2nd hit is a cache read. Fail-soft - no recipes ->
+// componentProgress returns 0/0.
 //
 // S144-U-446: a GOOD dictionary is kept for the page's life. A failed one
 // (non-2xx - the route answers 404 / 500 on a missing or unreadable file -,
@@ -222,33 +282,32 @@ const _ITEM_DICT_FAIL_TTL_MS = 30 * 1000;
 const _ITEM_DICT_TIMEOUT_MS = 15 * 1000;
 const _itemDict = { req: null, failedAt: null };
 
-function _isPlainObject(v) {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 // DDragon item.json: {..., data: {id: item}}. A body with no "data" key is
 // read as the table itself (the old reader did the same). Null when the body
 // is not that shape or indexes no item; a row that is not an object is
-// skipped.
+// skipped. The maps have no prototype: "constructor" is not an item id.
 function _parseItemDict(j) {
   if (!_isPlainObject(j)) return null;
   const data = Object.prototype.hasOwnProperty.call(j, "data") ? j.data : j;
   if (!_isPlainObject(data)) return null;
-  const recipes = {};
-  const details = {};
+  const recipes = Object.create(null);
+  const details = Object.create(null);
   let n = 0;
   for (const [id, it] of Object.entries(data)) {
     if (!_isPlainObject(it)) continue;
-    recipes[String(id)] = {
-      from: Array.isArray(it.from) ? it.from.map(String) : [],
-      gold: (it.gold && it.gold.total) || 0,
+    const total = _isPlainObject(it.gold) ? it.gold.total : 0;
+    recipes[id] = {
+      from: Array.isArray(it.from) ? it.from.filter(_isItemId).map(String) : [],
+      gold: Number.isFinite(total) && total > 0 ? total : 0,
     };
     // WP-D1: stash the name + raw description for the hover tooltip (parsed
     // lazily on hover by parseItemTooltip, so the upfront pass stays cheap).
-    details[String(id)] = {
-      name: it.name || "",
-      description: it.description || "",
+    details[id] = {
+      name: _textOr(it.name),
+      description: _textOr(it.description),
     };
+    // The one-line summary, for an item with no description (Mobility Boots).
+    if (_isText(it.plaintext)) details[id].plaintext = it.plaintext;
     n += 1;
   }
   return n ? { recipes, details } : null;
@@ -300,9 +359,11 @@ export function ensureItemDict() {
   }, _ITEM_DICT_TIMEOUT_MS);
   // A pending timeout must not hold a node test process open.
   if (req.timer && typeof req.timer.unref === "function") req.timer.unref();
-  // Errors are served no-store (dashboard/_handler.py _send), so a
-  // force-cache retry still reaches the route.
-  const opts = { cache: "force-cache" };
+  // "default" honours the route's max-age (one day); "force-cache" served a
+  // stored copy however old, so a new patch's items could stay unseen. Errors
+  // are served no-store (dashboard/_handler.py _send), so a retry always
+  // reaches the route.
+  const opts = { cache: "default" };
   if (ctl) opts.signal = ctl.signal;
   let sent;
   try {
@@ -327,6 +388,8 @@ ensureItemDict();
 export const __itemDictTest = {
   FAIL_TTL_MS: _ITEM_DICT_FAIL_TTL_MS,
   TIMEOUT_MS: _ITEM_DICT_TIMEOUT_MS,
+  INDEX_RETRY_MS: _INDEX_RETRY_MS,
+  INDEX_TIMEOUT_MS: _INDEX_TIMEOUT_MS,
 };
 
 // Pure: how many of targetId's DIRECT recipe components are in ownedSet, and the
@@ -346,72 +409,76 @@ export function componentProgress(targetId, ownedSet) {
   return { owned, total: from.length };
 }
 
-// WP-D1: parse a DDragon item detail ({name, description}) into the three
-// tooltip channels {name, stats:[lines], passive}. The `description` is an HTML
-// blob like `<mainText><stats>55 Attack Damage<br>...</stats><br><br>` +
-// `<passive>Spellblade</passive><br>After using an Ability ...</mainText>`.
-// Pure + fail-soft: a blank/odd description yields empty stats + passive, so a
-// base item (or an id with no dict entry) still shows its name. The passive
-// channel carries any active prose too - it is the item's effect text.
-export function parseItemTooltip(detail) {
-  const d = detail || {};
-  const name = d.name || "";
-  const desc = String(d.description || "");
-  // Tags go via the shared fixpoint stripTags (CodeQL
-  // js/incomplete-multi-character-sanitization); &amp; is decoded last. The
-  // result is text - the overlay tip assigns it via textContent.
-  const strip = (s) => stripTags(s.replace(/<br\s*\/?>/gi, "\n"))
+// LoL HTML -> trimmed, non-empty plain-text lines. Tags go via the shared
+// fixpoint stripTags (CodeQL js/incomplete-multi-character-sanitization);
+// &amp; is decoded last. A line with no letter or digit (a dropped
+// placeholder's leftover dash or dot) is not a line.
+function _loreLines(raw) {
+  return stripTags(normalizeLolMarkup(raw).replace(/<br\s*\/?>/gi, "\n"))
     .replace(/&nbsp;/gi, " ")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/gi, '"')
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&");
-  const lines = (s) => strip(s).split("\n").map((x) => x.trim()).filter(Boolean);
-  let stats = [];
+    .replace(/&amp;/gi, "&")
+    .split("\n")
+    .map((x) => x.replace(/\s+/g, " ").trim())
+    .filter((x) => /[\p{L}\p{N}]/u.test(x));
+}
+
+// WP-D1: parse a DDragon item detail ({name, description, plaintext?}) into
+// the three tooltip channels {name, stats:[lines], passive}. The
+// `description` is an HTML blob like
+// `<mainText><stats>55 Attack Damage<br>...</stats><br><br>` +
+// `<passive>Spellblade</passive><br>After using an Ability ...</mainText>`.
+// Pure + fail-soft: a blank/odd description yields empty stats + the item's
+// plaintext, so a base item (or an id with no dict entry) still shows its
+// name. The passive channel carries any active prose too - it is the item's
+// effect text. All three are TEXT - the overlay tip assigns them via
+// textContent. S144-T-2996: list entries and glued effect names start their
+// own line and unfilled Riot placeholders are dropped, by the same rules as
+// the dashboard tooltip (lol_descriptions.js normalizeLolMarkup); a name is
+// LoL HTML too (the Gangplank upgrades 3901-3903).
+export function parseItemTooltip(detail) {
+  const d = _isPlainObject(detail) ? detail : {};
+  const name = _loreLines(d.name).join(" - ");
+  const desc = _textOr(d.description);
   const sm = desc.match(/<stats>([\s\S]*?)<\/stats>/i);
-  if (sm) stats = lines(sm[1]);
+  const stats = sm ? _loreLines(sm[1]) : [];
   // Effect prose = the body with the stats span removed (or the whole body when
   // there is no stats span).
-  const rest = sm ? desc.replace(sm[0], "") : desc;
-  const passive = lines(rest).join("\n");
+  const rest = sm
+    ? `${desc.slice(0, sm.index)}<br>${desc.slice(sm.index + sm[0].length)}`
+    : desc;
+  let passive = _loreLines(rest).join("\n");
+  if (!passive && !stats.length) passive = _loreLines(d.plaintext).join("\n");
   return { name, stats, passive };
 }
 
 // Cache-bust query defeats aggressive PWA/SW caching (2026-04-26 rebuild;
 // bumped 2026-11-11 when the index gained nameById, S144-U-318).
-(async () => {
-  try {
-    const r = await fetch("/data/champions_index.json?v=2026-11-11");
-    if (!r.ok) { releaseBody(r); return; }  // RM-2174
-    const j = await r.json();
-    CHAMPS.version = j.version || CHAMPS.version;
-    CHAMPS.byName = j.byName || {};
-    CHAMPS.byId = j.byId || {};
-    CHAMPS.nameById = j.nameById || {};
-    CHAMPS.ready = true;
-    document.dispatchEvent(new CustomEvent("rc:champs-ready"));
-  } catch (_) {}
-})();
+_loadIndex("/data/champions_index.json?v=2026-11-11", (j) => {
+  if (!_isFilled(j.byName)) return false;
+  CHAMPS.version = _versionOr(j.version, CHAMPS.version);
+  CHAMPS.byName = j.byName;
+  CHAMPS.byId = _objOr(j.byId);
+  CHAMPS.nameById = _objOr(j.nameById);
+  CHAMPS.ready = true;
+  return true;
+}, () => new CustomEvent("rc:champs-ready"));
 
-(async () => {
-  try {
-    const r = await fetch("/data/spells_index.json");
-    if (!r.ok) { releaseBody(r); return; }  // RM-2174
-    const j = await r.json();
-    SPELLS.byName = j.byName || {};
-    SPELLS.ready = true;
-    document.dispatchEvent(new CustomEvent("rc:spells-ready"));
-  } catch (_) {}
-})();
+_loadIndex("/data/spells_index.json", (j) => {
+  if (!_isFilled(j.byName)) return false;
+  SPELLS.byName = j.byName;
+  SPELLS.ready = true;
+  return true;
+}, () => new CustomEvent("rc:spells-ready"));
 
-(async () => {
-  try {
-    const r = await fetch("/data/champion_aliases.json");
-    if (!r.ok) { releaseBody(r); return; }  // RM-2174
-    const j = await r.json();
-    for (const [k, v] of Object.entries(j)) _CHAMP_RENAME_OVERRIDES[k] = v;
-    // S144-U-621: a view that resolved a renamed champion ("Wukong") before
-    // this map landed re-draws on this event; it can land before or after
-    // rc:champs-ready.
-    document.dispatchEvent(new CustomEvent("rc:champ-aliases-ready"));
-  } catch (_) {}
-})();
+// S144-U-621: a view that resolved a renamed champion ("Wukong") before this
+// map landed re-draws on its event; it can land before or after
+// rc:champs-ready.
+_loadIndex("/data/champion_aliases.json", (j) => {
+  const rows = Object.entries(j).filter(([, v]) => _isText(v));
+  for (const [k, v] of rows) _CHAMP_RENAME_OVERRIDES[k] = v;
+  return rows.length > 0;
+}, () => new CustomEvent("rc:champ-aliases-ready"));

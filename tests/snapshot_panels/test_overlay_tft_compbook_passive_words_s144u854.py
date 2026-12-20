@@ -78,7 +78,7 @@ _READ = """(sel) => {
   for (const s of w.querySelectorAll('.ovc-sr')) {
     const cs = getComputedStyle(s), r = s.getBoundingClientRect();
     if (s.closest('[hidden]')) continue;
-    out.sr.push({text: s.textContent, pos: cs.position, w: r.width, h: r.height});
+    out.sr.push({rest: s.classList.contains('ovc-rest'), text: s.textContent, pos: cs.position, w: r.width, h: r.height});
   }
   return out;
 }"""
@@ -159,7 +159,10 @@ def test_eye_still_reads_the_code_and_words_move_no_box(pick, painted):
     for slot in ([got["card"]] if got["card"] else []) + got["brief"]:
         for b in slot["badges"]:
             assert b["text"] == ("INFERRED" if b["inf"] else b["src"]), b
-    assert len(got["sr"]) == len(comps), got["sr"]
-    for (_, src, inf), s in zip(comps, got["sr"]):
+    # S144-U-1017: a name line that drops names speaks them from its own span
+    words = [s for s in got["sr"] if not s["rest"]]
+    assert len(words) == len(comps), got["sr"]
+    for (_, src, inf), s in zip(comps, words):
         assert s["text"] == _WORDS[src] + (", inferred" if inf else ""), s
+    for s in got["sr"]:
         assert s["pos"] == "absolute" and s["w"] <= 1 and s["h"] <= 1, s

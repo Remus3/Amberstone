@@ -37,14 +37,43 @@ export const SOURCE_FILTERS = Object.freeze([
   { id: "solver", label: "Untested" },
 ]);
 
-const SOURCE_LABELS = {
+const SOURCE_LABELS = Object.freeze({
   operator: "Pinned",
   own: "Your games",
   solver: "Untested",
-};
+});
+
+// S144-T-2791..2794 (first true-audit pass): the preview data is our own, but
+// it is read from a generated file and later from a live feed, so every
+// helper below takes any value without throwing, never resolves a data key
+// through Object.prototype, and never reads an absent value as 0.
+
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+function isObj(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function list(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+// A finite number, or a plain decimal string; everything else (null, "",
+// booleans, arrays, objects, "12abc") is NaN, never Number()'s 0 or 1.
+function toNum(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+  if (typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) return Number(v);
+  return NaN;
+}
+
+// Sort key: a number, else 0.
+function sortKey(v) {
+  const n = toNum(v);
+  return Number.isNaN(n) ? 0 : n;
+}
 
 export function sourceLabel(origin) {
-  return SOURCE_LABELS[origin] || "Untested";
+  return typeof origin === "string" && hasOwn(SOURCE_LABELS, origin) ? SOURCE_LABELS[origin] : "Untested";
 }
 
 // Route grammar: "#/<page>" or "#/compbook/<comp_id>". Anything else is home.
@@ -68,47 +97,69 @@ export function routeHref(page, compId) {
   return "#/" + p;
 }
 
+const STAGE_IDS = ["early", "mid", "late"];
+
+// The unit api names on one board stage: non-empty strings only, so a string
+// board is never iterated character by character and a null slot is skipped.
+function stageApis(comp, stage) {
+  const boards = isObj(comp) && isObj(comp.boards) ? comp.boards : {};
+  const apis = hasOwn(boards, stage) ? boards[stage] : null;
+  return list(apis).filter((api) => typeof api === "string" && api !== "");
+}
+
 export function unitsOf(comp) {
   const all = new Set();
-  for (const stage of ["early", "mid", "late"]) {
-    for (const api of (comp.boards && comp.boards[stage]) || []) all.add(api);
+  for (const stage of STAGE_IDS) {
+    for (const api of stageApis(comp, stage)) all.add(api);
   }
   return [...all].map((api) => unitInfo(comp, api));
 }
 
 export function unitInfo(comp, api) {
-  const u = (comp.units && comp.units[api]) || {};
-  return { api, name: u.name || api, cost: Number.isInteger(u.cost) ? u.cost : null };
+  const units = isObj(comp) && isObj(comp.units) ? comp.units : {};
+  const key = String(api);
+  const u = hasOwn(units, key) && isObj(units[key]) ? units[key] : {};
+  const name = typeof u.name === "string" && u.name ? u.name : api;
+  return { api, name, cost: Number.isInteger(u.cost) ? u.cost : null };
 }
 
-// filters: { source: "all"|origin, cost: null|1..5, query: string }
+// filters: { source: "all"|origin, cost: null|1..5, query: string }. A cost
+// outside 1..5 (a blank DOM value, "abc", 0, 2.5) is no cost filter at all,
+// never a filter that hides every comp.
 export function filterComps(comps, filters = {}) {
-  const source = filters.source || "all";
-  const cost = filters.cost == null ? null : Number(filters.cost);
-  const q = String(filters.query || "").trim().toLowerCase();
-  return (comps || []).filter((c) => {
+  const f = isObj(filters) ? filters : {};
+  const source = f.source || "all";
+  const c0 = toNum(f.cost);
+  const cost = Number.isInteger(c0) && c0 >= 1 && c0 <= 5 ? c0 : null;
+  const q = String(f.query || "").trim().toLowerCase();
+  return list(comps).filter((c) => {
+    if (!isObj(c)) return false;
     if (source !== "all" && c.origin !== source) return false;
-    if (cost != null && (!c.carry || c.carry.cost !== cost)) return false;
+    const carry = isObj(c.carry) ? c.carry : null;
+    if (cost != null && (!carry || carry.cost !== cost)) return false;
     if (!q) return true;
     const hay = [
       c.label,
-      c.carry && c.carry.name,
-      ...(c.trait_targets || []).map((t) => t.trait),
+      carry && carry.name,
+      ...list(c.trait_targets).map((t) => (isObj(t) ? t.trait : null)),
       ...unitsOf(c).map((u) => u.name),
-      ...((c.carry && c.carry.items) || []).map((i) => i.name),
+      ...list(carry && carry.items).map((i) => (isObj(i) ? i.name : null)),
     ]
-      .filter(Boolean)
+      .filter((s) => typeof s === "string" && s !== "")
       .join(" ")
       .toLowerCase();
     return hay.includes(q);
   });
 }
 
+// "all" counts every comp row; only the three real origins have their own
+// bucket (an origin of "all" or "toString" is not one).
 export function countBySource(comps) {
   const out = { all: 0, operator: 0, own: 0, solver: 0 };
-  for (const c of comps || []) {
+  for (const c of list(comps)) {
+    if (!isObj(c)) continue;
     out.all += 1;
-    if (c.origin in out) out[c.origin] += 1;
+    if (typeof c.origin === "string" && hasOwn(SOURCE_LABELS, c.origin)) out[c.origin] += 1;
   }
   return out;
 }
@@ -116,12 +167,13 @@ export function countBySource(comps) {
 // The comp to show in the detail pane: the routed one if it survives the
 // filter, else the first visible comp, else null.
 export function pickSelected(visible, compId) {
-  if (!visible || visible.length === 0) return null;
-  return visible.find((c) => c.comp_id === compId) || visible[0];
+  const rows = list(visible);
+  if (rows.length === 0) return null;
+  return rows.find((c) => isObj(c) && c.comp_id === compId) || rows[0];
 }
 
 export function boardStages(comp) {
-  const threeStar = new Set(comp.three_star || []);
+  const threeStar = new Set(list(isObj(comp) ? comp.three_star : null));
   return [
     { id: "early", label: "Early" },
     { id: "mid", label: "Mid" },
@@ -129,24 +181,27 @@ export function boardStages(comp) {
   ].map((s) => ({
     id: s.id,
     label: s.label,
-    units: ((comp.boards && comp.boards[s.id]) || []).map((api) => ({
+    units: stageApis(comp, s.id).map((api) => ({
       ...unitInfo(comp, api),
       threeStar: threeStar.has(api),
     })),
   }));
 }
 
-// Plain games count from the user's own history; never a rate.
+// Plain games count from the user's own history; never a rate. A games value
+// that is not a non-negative integer is unknown, never printed verbatim.
 export function evidenceLine(comp) {
-  if (comp.origin === "solver" || comp.games == null) {
+  const c = isObj(comp) ? comp : {};
+  const games = toNum(c.games);
+  if (c.origin === "solver" || !Number.isInteger(games) || games < 0) {
     return "Not played yet - built from set data";
   }
-  return "Seen in " + comp.games + " of your games";
+  return "Seen in " + games + " of your games";
 }
 
-// "1 unit", "3 units". Non-integer counts read "-".
+// "1 unit", "3 units". Non-integer counts (null and "" included) read "-".
 export function countLabel(n, singular, pluralWord) {
-  const v = Number(n);
+  const v = toNum(n);
   if (!Number.isInteger(v)) return "- " + (pluralWord || singular + "s");
   return v + " " + (v === 1 ? singular : pluralWord || singular + "s");
 }
@@ -163,7 +218,7 @@ export function initials(name) {
 }
 
 export function ordinal(n) {
-  const v = Number(n);
+  const v = toNum(n);
   if (!Number.isInteger(v) || v < 1) return "-";
   const mod100 = v % 100;
   if (mod100 >= 11 && mod100 <= 13) return v + "th";
@@ -171,8 +226,9 @@ export function ordinal(n) {
   return v + suffix;
 }
 
+// Seconds -> "m:ss". An absent duration (null, "") reads "-", never "0:00".
 export function formatDuration(seconds) {
-  const s = Number(seconds);
+  const s = toNum(seconds);
   if (!Number.isFinite(s) || s < 0) return "-";
   const m = Math.floor(s / 60);
   const r = Math.floor(s % 60);
@@ -181,65 +237,84 @@ export function formatDuration(seconds) {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// "2026-10-25 17:06:18" -> "Oct 25, 2026 17:06". Unparseable -> "-".
+// "2026-10-25 17:06:18" -> "Oct 25, 2026 17:06". Unparseable or out of range
+// (day 0, Feb 30, hour 24, minute 60) -> "-".
 export function formatTimestamp(ts) {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(ts || ""));
   if (!m) return "-";
-  const month = MONTHS[Number(m[2]) - 1];
+  const year = Number(m[1]);
+  const mon = Number(m[2]);
+  const day = Number(m[3]);
+  const month = MONTHS[mon - 1];
   if (!month) return "-";
-  return month + " " + Number(m[3]) + ", " + m[1] + " " + m[4] + ":" + m[5];
+  const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  if (day < 1 || day > daysInMonth) return "-";
+  if (Number(m[4]) > 23 || Number(m[5]) > 59) return "-";
+  return month + " " + day + ", " + m[1] + " " + m[4] + ":" + m[5];
 }
 
+// first / top (upper half) / bottom, or "unknown" for a placement that is not
+// an integer in 1..lobby size. A lobby size that is not a positive integer
+// falls back to 8.
 export function placementBand(placement, lobbySize) {
-  const p = Number(placement);
-  const size = Number(lobbySize) || 8;
-  if (!Number.isInteger(p) || p < 1) return "unknown";
+  const p = toNum(placement);
+  const s0 = toNum(lobbySize);
+  const size = Number.isInteger(s0) && s0 >= 1 ? s0 : 8;
+  if (!Number.isInteger(p) || p < 1 || p > size) return "unknown";
   if (p === 1) return "first";
   if (p <= size / 2) return "top";
   return "bottom";
 }
 
 // Active traits first (highest tier, then most units), then inactive ones.
+// Non-object entries are dropped; a non-numeric tier or count sorts as 0.
 export function splitTraits(traits) {
-  const list = (traits || []).slice();
+  const rows = list(traits).filter(isObj);
   const byStrength = (a, b) =>
-    (b.tier || 0) - (a.tier || 0) || (b.units || 0) - (a.units || 0) ||
+    sortKey(b.tier) - sortKey(a.tier) || sortKey(b.units) - sortKey(a.units) ||
     String(a.name).localeCompare(String(b.name));
   return {
-    active: list.filter((t) => t.active).sort(byStrength),
-    inactive: list.filter((t) => !t.active).sort(byStrength),
+    active: rows.filter((t) => t.active).sort(byStrength),
+    inactive: rows.filter((t) => !t.active).sort(byStrength),
   };
 }
 
-// Board sorted by cost desc, then star desc, then name.
+// Board sorted by cost desc, then star desc, then name. Non-object entries are
+// dropped; a non-numeric cost or star sorts as 0.
 export function sortBoard(board) {
-  return (board || []).slice().sort(
+  return list(board).filter(isObj).sort(
     (a, b) =>
-      (b.cost || 0) - (a.cost || 0) || (b.star || 0) - (a.star || 0) ||
+      sortKey(b.cost) - sortKey(a.cost) || sortKey(b.star) - sortKey(a.star) ||
       String(a.name).localeCompare(String(b.name))
   );
 }
 
 // Factual post-game lines from the user's own match. Observations only: no
-// win-rate, no augment, no other player's data.
+// win-rate, no augment, no other player's data. A malformed match yields
+// fewer facts, never a throw or an "undefined" in a line.
 export function postGameFacts(match) {
   const facts = [];
-  const board = match.board || [];
+  const m = isObj(match) ? match : {};
+  const board = list(m.board).filter(isObj);
   if (board.length) {
-    const withItems = board.filter((u) => (u.items || []).length > 0).length;
-    const itemCount = board.reduce((n, u) => n + (u.items || []).length, 0);
+    const withItems = board.filter((u) => list(u.items).length > 0).length;
+    const itemCount = board.reduce((n, u) => n + list(u.items).length, 0);
     facts.push(
       itemCount + " items across " + withItems + " of " + board.length + " units on your final board"
     );
-    const twoPlus = board.filter((u) => (u.star || 0) >= 2).length;
+    const twoPlus = board.filter((u) => sortKey(u.star) >= 2).length;
     facts.push(twoPlus + " of " + board.length + " units were 2-star or better");
   }
-  const { active } = splitTraits(match.traits);
+  const { active } = splitTraits(m.traits);
   if (active.length) {
-    facts.push(active.length + " traits active at the end; strongest: " + active[0].name);
+    const top = active[0].name;
+    facts.push(
+      active.length + " traits active at the end" +
+        (typeof top === "string" && top !== "" ? "; strongest: " + top : "")
+    );
   }
-  if (Number.isInteger(match.level) && Number.isInteger(match.gold_left)) {
-    facts.push("Ended at level " + match.level + " with " + match.gold_left + " gold unspent");
+  if (Number.isInteger(m.level) && Number.isInteger(m.gold_left)) {
+    facts.push("Ended at level " + m.level + " with " + m.gold_left + " gold unspent");
   }
   return facts;
 }

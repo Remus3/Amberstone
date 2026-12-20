@@ -183,6 +183,142 @@ class CondenseLogicTest(unittest.TestCase):
         )
         self.assertEqual(json.loads(out), {"visible": 0, "hidden": 0})
 
+    # ----- true-audit s144t813: the hide belongs to whoever wrote it -----
+    def test_another_owners_inline_hide_survives_a_value(self):
+        out = _run_js(
+            "const r = mkRow('Watch', 'WARD river');\n"
+            "r.style.display = 'none';\n"
+            "const res = condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify([r.style.display, res]));"
+        )
+        self.assertEqual(json.loads(out), ["none", {"visible": 0, "hidden": 1}])
+
+    def test_another_owners_hide_is_not_claimed_while_the_value_is_empty(self):
+        out = _run_js(
+            "const r = mkRow('Watch', '-');\n"
+            "r.style.display = 'none';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "r.querySelectorAll('span')[1].textContent = 'WARD river';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify(r.style.display));"
+        )
+        self.assertEqual(json.loads(out), "none")
+
+    def test_reveal_restores_the_display_the_row_had(self):
+        out = _run_js(
+            "const r = mkRow('Watch', '-');\n"
+            "r.style.display = 'flex';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "const d1 = r.style.display;\n"
+            "r.querySelectorAll('span')[1].textContent = 'WARD river';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify([d1, r.style.display]));"
+        )
+        self.assertEqual(json.loads(out), ["none", "flex"])
+
+    def test_a_claim_ends_when_someone_else_shows_the_row(self):
+        # We hide, another writer shows it, then hides it for its own reason:
+        # that last hide is not ours to undo.
+        out = _run_js(
+            "const r = mkRow('Watch', '-');\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "r.style.display = '';\n"
+            "r.querySelectorAll('span')[1].textContent = 'WARD river';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "r.style.display = 'none';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify(r.style.display));"
+        )
+        self.assertEqual(json.loads(out), "none")
+
+    def test_a_display_set_by_the_writer_that_took_over_is_kept(self):
+        out = _run_js(
+            "const r = mkRow('Watch', '-');\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "r.style.display = 'flex';\n"
+            "r.querySelectorAll('span')[1].textContent = 'WARD river';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify(r.style.display));"
+        )
+        self.assertEqual(json.loads(out), "flex")
+
+    def test_a_claim_ends_with_our_own_reveal(self):
+        # Hidden by us, revealed by us, then hidden by another writer before
+        # the next pass: no leftover claim may undo that.
+        out = _run_js(
+            "const r = mkRow('Watch', '-');\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "r.querySelectorAll('span')[1].textContent = 'WARD river';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "const d1 = r.style.display;\n"
+            "r.style.display = 'none';\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify([d1, r.style.display]));"
+        )
+        self.assertEqual(json.loads(out), ["", "none"])
+
+    def test_no_style_write_when_nothing_changed(self):
+        out = _run_js(
+            "let writes = 0;\n"
+            "function counted(r) { let d = ''; r.style = {"
+            " get display() { return d; },"
+            " set display(v) { writes += 1; d = v; } }; return r; }\n"
+            "const rows = [counted(mkRow('Watch', '-')), "
+            "counted(mkRow('Fight', 'group only'))];\n"
+            "for (let i = 0; i < 3; i += 1) condenseKvRows(mkRoot(rows));\n"
+            "console.log(JSON.stringify([writes, "
+            "rows.map(r => r.style.display)]));"
+        )
+        self.assertEqual(json.loads(out), [1, ["none", ""]])
+
+    def test_value_cell_is_the_rows_own_span_not_a_nested_one(self):
+        # <span>Base</span><span>Dark Seal <span></span></span>
+        out = _run_js(
+            "const key = { textContent: 'Base' };\n"
+            "const val = { textContent: 'Dark Seal' };\n"
+            "const badge = { textContent: '' };\n"
+            "const r = { style: { display: '' }, querySelectorAll: "
+            "function (sel) { return sel === ':scope > span' "
+            "? [key, val] : [key, val, badge]; } };\n"
+            "condenseKvRows(mkRoot([r]));\n"
+            "console.log(JSON.stringify(r.style.display));"
+        )
+        self.assertEqual(json.loads(out), "")
+
+    # ----- true-audit s144t813: the sentinel set -----
+    def test_default_sentinels_cannot_be_changed_by_an_importer(self):
+        out = _run_js(
+            "try { EMPTY_SENTINELS.push('0'); } catch (e) { /* frozen */ }\n"
+            "console.log(JSON.stringify([isEmptyValue('0'), "
+            "isEmptyValue('-')]));"
+        )
+        self.assertEqual(json.loads(out), [False, True])
+
+    def test_set_override_works(self):
+        out = _run_js(
+            "const s = new Set(['n/a']);\n"
+            "console.log(JSON.stringify([isEmptyValue('n/a', s), "
+            "isEmptyValue('-', s)]));"
+        )
+        self.assertEqual(json.loads(out), [True, False])
+
+    def test_an_override_that_is_no_list_falls_back_to_the_default(self):
+        # A string used to match by substring, so "n/a" hid a row reading "a".
+        out = _run_js(
+            "console.log(JSON.stringify(['n/a', 7, {}, null].map(s => "
+            "[isEmptyValue('a', s), isEmptyValue('-', s)])));"
+        )
+        self.assertEqual(json.loads(out), [[False, True]] * 4)
+
+    def test_condense_passes_the_override_through(self):
+        out = _run_js(
+            "const rows = [mkRow('Watch', 'n/a'), mkRow('Fight', '-')];\n"
+            "condenseKvRows(mkRoot(rows), ['n/a']);\n"
+            "console.log(JSON.stringify(rows.map(r => r.style.display)));"
+        )
+        self.assertEqual(json.loads(out), ["none", ""])
+
 
 @unittest.skipUnless(NODE, "node not on PATH")
 class CondenseWiringTest(unittest.TestCase):

@@ -339,9 +339,9 @@ planner calls of section 6.
 2. **Profile.** Regions are authored once at 2560x1440 native in tracked
    `config/tft_regions/2560x1440.json` (rectangles only, no art) and scaled to the frame
    size (`core/vision_tesseract._scale_bbox` semantics). The profile key is resolution +
-   UI scale read from the client's `GameUserSettings.ini` (P0 probe: FullscreenMode=1,
-   2560x1440). Another resolution needs its own profile file; until then fields read
-   `absent`.
+   UI scale read from the client's `GameUserSettings.ini` (`UIScale` is a field inside
+   the `GraphicsSettings=(...)` struct). Another aspect ratio or UI scale needs its own
+   profile file; until then fields read `absent`.
 3. **Layout classifier.** Cheap colour / template checks decide which panels are visible
    (shop open, inspect panel, scoreboard, phase banner, carousel, augment choice, end
    screen). A hidden panel yields `absent`, never a guess.
@@ -785,22 +785,22 @@ gitignored `hud_labels_s136_t16.csv`.
     frames at 1280x720, about every 20 s).
   - Own HP was hand-read from every third frame (65 frames).
 - RC values:
-  - The OCR stream is the `tft/tft_ocr_reader.py:386` log lines: 851 + 844 reads in the
-    two match windows, median cadence 2.48 s.
+  - The OCR stream is the "OCR read" log lines of `tft/tft_ocr_reader.py`
+    `TftOcrReader.read`: 851 + 844 reads in the two match windows, median cadence 2.48 s.
   - `/api/state` is the recorder's 5 s change poll, so every lag measured against
     `/api/state` is up to 5 s high.
 
 | Field | Read today by | OCR read exact (A / B) | `/api/state` exact at frame time (A / B) | Lag (median) |
 |---|---|---|---|---|
-| Stage / round | Tesseract, two recipes (`tft/cv/ocr_fields.py`), stage gate `tft/tft_state_reader.py:415-443` | 92/92, 88/89 labelled frames; 705/706, 680/684 steady-state reads (more than 6 s after a boundary); about 90% of reads carry a stage | 75/92 (82%), 76/91 (84%); correct for 77% / 73% of match time | truth to OCR 3.9 / 4.2 s; truth to `/api/state` 12.5 / 12.2 s |
-| Gold | Tesseract (`tft/tft_state_reader.py:449`) | 86/87 (98.9%), 80/83 (96.4%) | 35/87 (40%), 37/85 (44%) | OCR to `/api/state` 9.9 / 10.7 s; only 72/128 and 68/124 OCR gold changes ever reach `/api/state` |
-| Level | Tesseract (`:446`) | 87/87, 83/83 | 80/87 (92%), 77/85 (91%) | OCR to `/api/state` 17.0 / 16.7 s |
-| XP | not read (`xp_current` stays 0, `tft/tft_state_reader.py:473`) | 0% | 0% | n/a |
-| Streak | not read (`"streak": kills - deaths`, `tft/tft_state_reader.py:464`, always 0 here) | 0% | 0% | n/a |
+| Stage / round | Tesseract, two recipes (`tft/cv/ocr_fields.py`), stage gate `tft/tft_state_reader.py:418-446` | 92/92, 88/89 labelled frames; 705/706, 680/684 steady-state reads (more than 6 s after a boundary); about 90% of reads carry a stage | 75/92 (82%), 76/91 (84%); correct for 77% / 73% of match time | truth to OCR 3.9 / 4.2 s; truth to `/api/state` 12.5 / 12.2 s |
+| Gold | Tesseract (`tft/tft_state_reader.py:452`) | 86/87 (98.9%), 80/83 (96.4%) | 35/87 (40%), 37/85 (44%) | OCR to `/api/state` 9.9 / 10.7 s; only 72/128 and 68/124 OCR gold changes ever reach `/api/state` |
+| Level | Tesseract (`:449`) | 87/87, 83/83 | 80/87 (92%), 77/85 (91%) | OCR to `/api/state` 17.0 / 16.7 s |
+| XP | not read (`xp_current` stays 0, `tft/tft_state_reader.py:476`) | 0% | 0% | n/a |
+| Streak | not read at the time (always 0). Since S144-R-90 it is derived from the local HP at each EoG round start (`tft/tft_state_reader.py` `RoundStreak`), one round behind the HUD | 0% | 0% | n/a |
 | Own HP | EoG file first; OCR box `config/tft_regions/2560x1440.json:16` covers only the TOP scoreboard row, so it reads only while the player is first | OCR value on 0/32 and 2/33 HP-labelled frames | `hp` (EoG) 24/32 (75%), 23/33 (70%); `coach.health` 17/32 (53%), 21/33 (64%) | round boundary to `/api/state` 34.2 / 34.1 s |
 | All-8 HP | EoG file only | 0 (scoreboard rows not read live) | per round, after the same lag | 34.0 / 35.7 s |
 | Board units / star / items | EoG file | n/a | after the same lag; no positions | 34.1 / 35.7 s |
-| Shop, bench, traits, item bench, augments | not in `/api/state` (`"unavailable"` in 204/204 state samples, `tft/tft_state_reader.py:472`); only a Haiku vision side file | 0% | 0% | n/a |
+| Shop, bench, traits, item bench, augments | not in `/api/state` (`"unavailable"` in 204/204 state samples, `tft/tft_state_reader.py:475`); only a Haiku vision side file | 0% | 0% | n/a |
 
 **What the numbers say.**
 - The deterministic OCR is already accurate where it looks: 96-100% exact.
@@ -810,8 +810,8 @@ gitignored `hud_labels_s136_t16.csv`.
 
 **Other measurements.**
 - **LLM calls per match.** Haiku coach: 131 / 133 calls, median response 3.4 / 3.9 s.
-  Haiku vision crops: 42 / 43 (`tft/tft_live_analysis.py:599` planning scan; `:595` every
-  20 s on augment rounds; flag `config/feature_flags.json:17`).
+  Haiku vision crops: 42 / 43 (`tft/tft_live_analysis.py` `TftLiveAnalysis._loop`: planning
+  scan, and every 20 s on augment rounds; flag `config/feature_flags.json:17`).
 - **Tesseract cost.** Back-to-back subprocess calls are 137 ms apart (median of 2126
   calls in the log's 13:30-14:01 debug window), and one read makes several calls.
 - **Stage 1.** The stage-1 label sits outside the `stage` box, so stage 1 was served from
@@ -827,23 +827,23 @@ The chain from a HUD change to `/api/state` today:
    downscaled to 1280 wide (`_SELF_GRAB_MAX_WIDTH`), JPEG-encoded at quality 85
    (`_SELF_GRAB_JPEG_QUALITY`), sent as base64 over `:8889`, and decoded.
 2. **OCR thread.** The thread sleeps 2.0 s between reads (`TftStateReader._ocr_loop`,
-   `tft/tft_state_reader.py:277`).
+   `tft/tft_state_reader.py:279`).
    Each Tesseract call costs about 137 ms.
 3. **Worker poll.** `core/tft_worker.py:44` polls every 1.5 s.
 4. **The bottleneck.** The HUD scalars reach `/api/state` ONLY through the coach file
-   (`dashboard/_state_builder.py:701-702`). That file is written only after a Haiku coach
+   (`dashboard/_state_builder.py:709-710`). That file is written only after a Haiku coach
    call:
    - a new round fires one call;
-   - otherwise there is a 45 s debounce (`tft/tft_coach_engine.py:772`, `:892-897`);
-   - the write is SKIPPED when the advice text did not change (`:995-1001`).
+   - otherwise there is a 45 s debounce (`tft/tft_coach_engine.py` `TftCoachEngine.submit`);
+   - the write is SKIPPED when the advice text did not change (`tft/tft_coach_engine.py` `TftCoachEngine._write_fields`).
    So gold, level and stage wait for an LLM round trip, and most gold changes never land.
    `coach.health` is a snapshot from the last write. `coach.hp` is refilled from the EoG
    file, and the fill only replaces blanks (`dashboard/_state_builder.py:300`, `:338`), so
    a stale `health` survives next to a fresh `hp`.
 5. **State cadence.** `/api/state` is rebuilt every 0.5 s (`RC_STATE_CADENCE_SEC`,
-   `dashboard/routes_state.py:207`).
-6. **EoG lag.** The EoG file is rewritten at combat start only
-   (`tft/tft_standalone.py:499-503`). Every EoG field is therefore a full planning phase
+   `dashboard/routes_state.py` `_state_cadence_s`).
+6. **EoG lag.** The EoG file is rewritten at combat start and on an elimination only
+   (`tft/tft_standalone.py` `_round_state`). Every EoG field is therefore a full planning phase
    behind the screen: the 34 s median above.
 
 ### 10.4 Parity target (what the reference apps expose, and RC's deterministic source)
@@ -923,7 +923,7 @@ The chain from a HUD change to `/api/state` today:
 
 **Shop (HUD-07).**
 - Each of the 5 cards has a name strip and a cost digit. Cards are classified against the
-  closed roster vocabulary from `tft/cv/ocr_fields.py:651` `load_vocab`, which reads the
+  closed roster vocabulary from `tft/cv/ocr_fields.py` `load_vocab`, which reads the
   tracked `data/meta/tft_set18_cdragon.json` (74 champions with `unit_costs`).
 - **First sight** of a name strip: Tesseract plus edit distance to the roster, then the
   strip is stored as a per-champion template in the gitignored cache. **Every later
@@ -1014,9 +1014,9 @@ difference plus edge energy. Expected at least 99%.
   (3,145,635 B, sha256
   `0617d7c68d473cd4b5bdc8fc93b2288a99fb0ae8b63223c31ece4adc08b0e629`), which the 14-day
   log reaper deletes about 2026-11-08. Line 1 is a header (source, sha256, window); then
-  one `{ts, log_time, read}` line per `tft/tft_ocr_reader.py:386` "OCR read" line from
-  `MATCH_START.json` `start_ts` to the `MATCH_END.json` mtime, inclusive: 851 (A) and
-  844 (B), the 10.2 counts. Never commit them either.
+  one `{ts, log_time, read}` line per "OCR read" line of `tft/tft_ocr_reader.py`
+  `TftOcrReader.read` from `MATCH_START.json` `start_ts` to the `MATCH_END.json` mtime,
+  inclusive: 851 (A) and 844 (B), the 10.2 counts. Never commit them either.
 - The existing frames are 1280x720. HUD-00 adds a native-resolution ROI corpus, recorded
   at 8 Hz during live matches into gitignored `data/tft/hud_corpus/`.
 

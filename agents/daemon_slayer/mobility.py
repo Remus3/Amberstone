@@ -13,11 +13,10 @@ schema: a hand-authored per-(champion, spell) mobility registry plus a kind ->
 weight table, normalised to a common unit where ``1.0`` mobility-unit is one
 Flash (``_FLASH_UNITS`` = 400 units of instant repositioning).
 
-Purely ADDITIVE: a new standalone scorer and a new ``/mobility`` route. It reads
-no existing scorer and is read by none, so every existing route is byte-identical
-(the opt-in is the new endpoint itself - inert until a caller invokes it, the
-section-5 "default inert" contract for a brand-new surface). Wiring it into a
-live draft / disengage / kite-threat coach surface is the separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/mobility`` route
+that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``core/comp_coverage.py`` and
+``dashboard/routes_ds_profile.py``.
 
 Normalisation (everything reduces to Flash-units of repositioning):
   * displacement kinds (BLINK / DASH / LEAP / UNTARGET_REPOSITION) -

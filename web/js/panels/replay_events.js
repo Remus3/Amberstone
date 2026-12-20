@@ -106,13 +106,21 @@ const HINT_NOFRAMES = "No timeline frames are stored for this match, so these ro
 // from dev.js (small redundant fetch on activation) so this module
 // remains decoupled. Filter checkboxes (items/skills/wards) are not
 // applied to mock - the fixture events stand as authored.
+// S144-U-962: a failed load is not cached (the dev.js _replayMockLoad rule,
+// S144-U-210), so the next pick asks again instead of reading the same
+// failure for the page's life.
 let _replayEventsMockPromise = null;
 function _replayEventsMockLoad() {
   if (_replayEventsMockPromise) return _replayEventsMockPromise;
-  _replayEventsMockPromise = fetch("/data/ui_mock/replay.json", { cache: "no-store" })
+  const p = fetch("/data/ui_mock/replay.json", { cache: "no-store" })
     .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .catch(() => null);
-  return _replayEventsMockPromise;
+    .catch(() => null)
+    .then((j) => {
+      if (!j && _replayEventsMockPromise === p) _replayEventsMockPromise = null;
+      return j;
+    });
+  _replayEventsMockPromise = p;
+  return p;
 }
 function _replayEventsIsMock() {
   return document.body && document.body.dataset.uiMock === "1";
@@ -461,14 +469,22 @@ export function loadReplayEvents(matchId) {
     _replayEventsMockLoad()
       .then((m) => {
         if (!fresh()) return;
-        _RE.note = null;
-        if (!m || !Array.isArray(m.matches)) { _RE.events = []; _RE.flags = []; _renderEvents(); return; }
-        const hit = m.matches.find((x) => x.match_id === matchId);
+        // S144-U-962: a fixture that did not load (or holds no matches
+        // list) is the S144-U-947 failure, NOTE_UNAVAILABLE with a count
+        // of "-", never "no events"; a match it does not hold, or holds
+        // with no events, keeps the plain note (the live 404 rule).
+        const usable = !!m && typeof m === "object" && Array.isArray(m.matches);
+        _RE.note = usable ? null : NOTE_UNAVAILABLE;
+        const hit = usable
+          ? m.matches.find((x) => x && x.match_id === matchId) : null;
         _RE.events = (hit && Array.isArray(hit.events)) ? hit.events : [];
         _RE.flags = (hit && Array.isArray(hit.you_flagged)) ? hit.you_flagged : [];
         _renderEvents();
       })
-      .catch(() => { if (!fresh()) return; _RE.note = null; _RE.events = []; _RE.flags = []; _renderEvents(); });
+      .catch(() => {
+        if (!fresh()) return;
+        _RE.note = NOTE_UNAVAILABLE; _RE.events = []; _RE.flags = []; _renderEvents();
+      });
     return;
   }
   const includeParam = [..._RE.include].sort().join(",");

@@ -171,7 +171,7 @@ def test_a_consumed_flag_value_never_reaches_the_positional_set():
         ["git", "log", "origin/main", "-n", "1", "--format=%h %s"], rec
     ) is None
     assert len(rec.calls) == 1
-    assert rec.calls[0][1:] == ["merge-base", "--is-ancestor", "origin/main", "origin/main"]
+    assert rec.calls[0][1:] == ["merge-base", "--is-ancestor", "origin/main", rexec.PUBLIC_REF]
     assert all("1" not in call for call in rec.calls)
 
 

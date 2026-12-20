@@ -152,7 +152,7 @@ test("lol_descriptions._cleanLolHtml drops attributes from allowed tags", () => 
   const clean = lol.__test._cleanLolHtml;
   assert.strictEqual(clean('<b onmouseover="alert(1)">x</b>'), "<b>x</b>");
   assert.strictEqual(clean("<i<x> onmouseover=alert(1)>y</i>"), "<i>y</i>");
-  assert.strictEqual(clean("<br onload=alert(1)>z"), "<br>z");
+  assert.strictEqual(clean("a<br onload=alert(1)>z"), "a<br>z");
 });
 
 test("lol_descriptions._cleanLolHtml leaves no executable tag and escapes stray '<'", () => {
@@ -176,7 +176,7 @@ test("lol_descriptions tooltips clean the DDragon name / plaintext / tree fields
   globalThis.fetch = async (url) => {
     if (String(url).includes("/api/dictionary/items")) {
       return { ok: true, json: async () => ({ data: {
-        "9001": { name: "<img src=x onerror=alert(1)>", plaintext: "<svg onload=alert(2)>",
+        "9001": { name: "Bad<img src=x onerror=alert(1)>", plaintext: "<svg onload=alert(2)>",
                   description: "", gold: { total: 0 } },
         // Real DDragon shape (item 3901): the NAME carries LoL markup.
         "9002": { name: "<rarityLegendary>Fire at Will</rarityLegendary><br><subtitleLeft><silver>500 Silver Serpents</silver></subtitleLeft>",
@@ -194,7 +194,7 @@ test("lol_descriptions tooltips clean the DDragon name / plaintext / tree fields
     await new Promise((r) => setTimeout(r, 20));
     const item = lol.itemTooltipHtml("9001");
     const ks = lol.keystoneTooltipHtml("Evil<script>");
-    assert.ok(item.startsWith('<div class="lol-tt-title">'), item);
+    assert.ok(item.startsWith('<div class="lol-tt-title">Bad</div>'), item);
     assert.doesNotMatch(item, /<img|<svg|onerror|onload/);
     assert.ok(ks.includes('<div class="lol-tt-title">Evil<div class="lol-tt-tree">'), ks);
     assert.doesNotMatch(ks, /<img|<script|onerror/);
@@ -217,8 +217,10 @@ test("items_index.parseItemTooltip strips via the shared fixpoint stripTags", as
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../lib/items_index.js", import.meta.url), "utf8");
   assert.match(src, /import \{[^}]*\bstripTags\b[^}]*\} from "\.\/helpers\.js";/);
-  const m = src.match(/export function parseItemTooltip\(detail\) \{([\s\S]*?)\n\}/);
-  assert.ok(m, "parseItemTooltip not found");
+  // Every text parseItemTooltip returns goes through _loreLines.
+  assert.match(src, /export function parseItemTooltip\(detail\) \{[\s\S]*?_loreLines\(d\.name\)/);
+  const m = src.match(/function _loreLines\(raw\) \{([\s\S]*?)\n\}/);
+  assert.ok(m, "_loreLines not found");
   assert.match(m[1], /stripTags\(/);
   assert.doesNotMatch(m[1], /replace\(\/<\[\^>\]\*>\/g, ""\)/, "no single-pass tag strip left");
 });

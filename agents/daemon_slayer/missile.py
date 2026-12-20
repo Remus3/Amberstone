@@ -1,6 +1,6 @@
 """missile.py - skillshot travel-time from the missile_speed sidecar bucket.
 
-Pairs CDragon missile_speed (416 spells at 16.11.1) with geometry for
+Pairs CDragon missile_speed (427 spells at 16.24.1) with geometry for
 distance to compute approximate in-flight duration of a projectile spell.
 
 Speed bands gate the MIX of values honestly:
@@ -34,8 +34,8 @@ Represents a typical mid-range skillshot cast."""
 
 _CONE_DISTANCE_SENTINELS: frozenset[float] = frozenset({0.0, 100.0})
 """CDragon cone_distance boilerplate values that are NOT real cone lengths.
-At 16.11.1 cone_distance=100.0 appears 487 times + 0.0 45 times (the
-placeholder) vs ~23 spells with a real value - mirrors the cast_radius
+At 16.24.1 cone_distance=100.0 appears 487 times + 0.0 45 times (the
+placeholder) vs 23 spells with a real value - mirrors the cast_radius
 210/100 conflation. A sentinel cone_distance is rejected so the travel-time
 falls to a real cast_radius or _DEFAULT_DISTANCE, never the 100 garbage."""
 
@@ -76,7 +76,7 @@ def _distance_from_geometry(geometry: "dict | None") -> "float | None":
 
     The sentinel / floor filters are essential: cone_distance=100.0 is a
     near-universal CDragon placeholder, so taking it verbatim would yield a
-    nonsense 100/speed travel time on ~487 spells. ``line_width`` is a
+    nonsense 100/speed travel time on 487 spells. ``line_width`` is a
     perpendicular width, not a travel length, so it is never used here.
     A datum that is not a finite number is skipped like an unparsable one,
     and a geometry that is not a mapping is no geometry, so the returned

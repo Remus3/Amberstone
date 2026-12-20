@@ -82,7 +82,6 @@ _CENSUS = {
     "agents/agent4_coach_mentor/cold_streak_detector.py": 1,
     "agents/agent4_coach_mentor/insight_detector.py": 1,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/agent7_context/input_parser.py": 1,
     "agents/daemon_slayer/_champion_ally_reach.py": 1,
     "agents/daemon_slayer/_passive_damage_overrides.py": 1,
@@ -122,7 +121,7 @@ _CENSUS = {
     "agents/supervisor.py": 3,
     "app/_game_lifecycle.py": 5,
     "coach_integration/_coach.py": 3,
-    "coach_integration/_sr_prompt.py": 3,
+    "coach_integration/_sr_prompt.py": 2,
     "coach_integration/archetype_dispatch.py": 1,
     "coaches/_base_coach.py": 1,
     "coaches/adaptation_hint_champion.py": 3,
@@ -135,7 +134,6 @@ _CENSUS = {
     "coaches/brawl_coach.py": 1,
     "coaches/experimental_builder.py": 1,
     "coaches/feedback.py": 1,
-    "coaches/loadout_resolver.py": 1,
     "coaches/replay_coach.py": 1,
     "coaches/rune_pages.py": 1,
     "coaches/tft_coach.py": 1,
@@ -160,13 +158,14 @@ _CENSUS = {
     "core/build_planner/situational.py": 2,
     "core/cc_blended_ehp_context.py": 1,
     "core/cc_conditional_impact_context.py": 1,
+    "core/champion_fallback.py": 1,
     "core/champion_movespeed.py": 1,
     "core/comp_coverage.py": 1,
     "core/config_validator.py": 2,
     "core/daemon_slayer_client.py": 8,
     "core/daemon_slayer_resolver.py": 1,
     "core/damage_mix.py": 1,
-    "core/decision_detector.py": 5,
+    "core/decision_detector.py": 3,
     "core/defensive_picks.py": 3,
     "core/district_fusion.py": 1,
     "core/draft_score.py": 1,
@@ -200,7 +199,7 @@ _CENSUS = {
     "core/minimap_identity.py": 2,
     "core/obj_participation.py": 1,
     "core/obs_publisher.py": 2,
-    "core/obs_recorder.py": 3,
+    "core/obs_recorder.py": 2,
     "core/op_score_curve.py": 1,
     "core/opening_tendency.py": 1,
     "core/ops_panels.py": 2,
@@ -222,7 +221,7 @@ _CENSUS = {
     "core/session_hygiene.py": 1,
     "core/sgp_client.py": 1,
     "core/skill_wpa.py": 1,
-    "core/smoothed_rates_101qq.py": 1,
+    "core/snowball_elasticity.py": 1,
     "core/sr_aram_worker.py": 1,
     "core/summoner_spell_wpa.py": 1,
     "core/synergy_external_source.py": 1,
@@ -231,7 +230,7 @@ _CENSUS = {
     "core/vision_routing.py": 1,
     "core/vision_server_argv.py": 1,
     "core/vision_template_match.py": 2,
-    "core/vision_tesseract.py": 4,
+    "core/vision_tesseract.py": 3,
     "core/vision_tracker.py": 2,
     "core/vod_retention.py": 1,
     "core/ward_producer.py": 2,
@@ -254,6 +253,8 @@ _CENSUS = {
     "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_knobs.py": 1,
+    "dashboard/routes_ds_matchup.py": 1,
+    "dashboard/routes_ds_skill_order.py": 1,
     "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_events.py": 1,
     "dashboard/routes_last_match.py": 2,
@@ -318,11 +319,10 @@ _CENSUS = {
     "performance_tracker.py": 2,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/build_carry_benchmarks.py": 1,
-    "scripts/build_champion_benchmarks.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
     "scripts/cache_ddragon_assets.py": 1,
     "scripts/champion_drift_alerts.py": 2,
-    "scripts/data_pipeline.py": 3,
+    "scripts/data_pipeline.py": 2,
     "scripts/discover_champion_codes.py": 2,
     "scripts/patch_champion.py": 1,
     "scripts/probe_missing_codes.py": 1,
@@ -331,7 +331,6 @@ _CENSUS = {
     "scripts/rewind_catchup.py": 2,
     "scripts/rewind_scraper.py": 1,
     "scripts/team_planner_sync.py": 1,
-    "scripts/validate_build_data.py": 1,
     "tft/assets/icon_cache.py": 2,
     "tft/cv/ocr_fields.py": 1,
     "tft/cv/profile.py": 2,
@@ -373,7 +372,7 @@ _CENSUS = {
     "tools/console_flash_attribute.py": 3,
     "tools/console_flash_detector.py": 1,
     "tools/credential_history_scan.py": 1,
-    "tools/credential_patterns.py": 2,
+    "tools/credential_patterns.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 4,
     "tools/daemon_slayer_extract.py": 7,
@@ -444,7 +443,6 @@ _CENSUS = {
     "tools/gated_tft_live_keys.py": 1,
     "tools/gated_tft_qa_summary.py": 1,
     "tools/gated_y01_chain_report.py": 3,
-    "tools/gen_state_schema.py": 1,
     "tools/hotfix_sibling_pollution_item269.py": 1,
     "tools/hz_shadow_report.py": 3,
     "tools/ignored_prune_manifest.py": 1,
@@ -486,7 +484,6 @@ _CENSUS = {
     "tools/replay_session.py": 1,
     "tools/rewrite_sha_citations.py": 1,
     "tools/rofl_archiver.py": 1,
-    "tools/rofl_dedupe.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/run_phase2_perf.py": 1,
     "tools/shadow_archive_split.py": 1,
@@ -514,14 +511,27 @@ _CENSUS = {
 # coach_bar reads went, each an if plus an except handler).
 # S144-P-1257: core/obs_publisher.py OBSPublisher._async_loop 14 -> 13 (two try / except config reads went to
 # core.obs_frame_source.loop_settings; one if settings is None came in).
+# S144-T-3211: the same loop 13 -> 14 (it leaves a connection that is gone).
 # s144 S144-Q-430: lane/queue gate growth moved two tools/stop_claim_gate.py
 # scores (buckets 17 and 32 down one each, 19 and 37 up one each), on purpose.
 # s144 S144-Q-473: the group reading moved two tools/stop_claim_gate.py
 # scores (_has_bypass_walk 19 -> 20, _placed_reading 37 -> 40), on purpose.
+# S144-R-99: tft/tft_coach_engine.py (the level clamp moved out of _parse_response, the round sanitiser removed): 37 -> 24.
+# S144-R-94: tft/tft_coach_engine.py _build_prompt 49 -> 48 (the roll-odds block moved to _roll_odds_lines).
+# S144-R-97: tft/engine/comps.py _summarise 14 -> 12 (the carry copy comes from board_carry, not a nested loop).
+# S144-R-101: core/tft_worker.py _run 18 -> 17 (the empty-result branch went).
+# s144 S144-Q-544: aram / arena / brawl coach _run_coach 25 -> 26, 20 -> 21, 18 -> 19 (the stamp waits for the write).
+# S144-R-240: tools/ladder_role_scout.py main 21 -> 22 (an empty ladder leaves the stored list alone).
+# S144-Q-547: tools/mine_event_patterns.py main 16 -> 17 (a corpus with no usable game leaves the stored rates alone).
+# S144-Q-548: tools/build_rank_baselines.py main 19 -> 16 (two helpers took the match-list loop and the skip rule).
+# S144-Q-551: tools/ladder_role_scout.py main 22 -> 23 (a thin run leaves a larger stored list alone).
+# S144-P-1363: agents/supervisor.py Supervisor._file_post_game_summary 20 -> 19 (two try / except reads went).
+# S144-P-1390: scripts/data_pipeline.py cmd_runes left the census at 13 (one loop for tree and rune icons).
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    21: 16, 18: 24, 12: 104, 13: 99, 11: 142, 14: 65, 17: 43, 22: 15, 23: 11, 41: 1, 20: 24, 78: 1, 29: 5,
-    16: 45, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 55, 24: 13, 19: 18, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 2,
-    44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 3, 42: 1, 35: 2, 152: 1, 27: 1,
+    11: 143, 12: 105, 13: 93, 14: 64, 15: 52, 16: 41, 17: 49, 18: 21, 19: 18, 20: 22, 21: 16, 22: 14, 23: 13, 24:
+    12, 25: 10, 26: 9, 27: 2, 28: 6, 29: 5, 30: 1, 31: 2, 32: 3, 33: 2, 35: 2, 36: 3, 37: 2, 38: 2, 39: 2, 40: 3,
+    41: 1, 42: 1, 48: 1, 50: 1, 51: 1, 64: 1, 78: 1, 98: 1, 152: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -622,9 +632,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 736
-    assert len(_CENSUS) == 436
-    assert sum(_SIZES.values()) == 736
+    assert sum(_CENSUS.values()) == 726
+    assert len(_CENSUS) == 433
+    assert sum(_SIZES.values()) == 726
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -646,17 +656,17 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 635, "method": 94, "async method": 5, "async function": 2}
+    assert kinds == {"function": 626, "method": 94, "async method": 4, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
-    assert sizes[11] == 142
-    assert sum(n for s, n in sizes.items() if s <= 12) == 246
-    assert sum(n for s, n in sizes.items() if s >= 30) == 32
+    assert sizes[11] == 143
+    assert sum(n for s, n in sizes.items() if s <= 12) == 248
+    assert sum(n for s, n in sizes.items() if s >= 30) == 31
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
-    assert mains == 72
+    assert mains == 69
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 30
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 284
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 281
 
 
 def test_probe_is_live():

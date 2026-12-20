@@ -160,7 +160,7 @@ class SkillOrderModeTests(_ModeContract, unittest.TestCase):
         self.calls: list[str] = []
         self._orig = skill_order._compute
 
-        def _fake(champion, mode):
+        def _fake(champion, mode, _champions):
             self.calls.append(mode)
             return {"ok": True, "champion": champion, "mode": mode,
                     "skill_order": []}

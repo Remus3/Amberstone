@@ -14,6 +14,64 @@
 
 "use strict";
 
+// A game id as a number, or NaN when the value is not one. Only a number or a
+// decimal-digit string (surrounding whitespace tolerated, matching gep_args.js
+// idArg) is read; callers then test membership in a frozen id list. Nothing
+// else is Number()-coerced: Number([28164]), Number("0x6E04") and
+// Number("2.8164e4") are all 28164, and Number(Symbol()) or a null-prototype
+// object THROWS (S144-T-2787).
+function toGameId(v) {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && /^\s*[0-9]{1,15}\s*$/.test(v)) return Number(v);
+  return NaN;
+}
+
+// A game id (or any value) for an error or log message, never throwing (a
+// Symbol or a null-prototype object cannot be "+"-concatenated). Exported for
+// main.js, whose handlers log the id they were given.
+export function describeId(v) {
+  if (typeof v === "number" || typeof v === "string") return JSON.stringify(v);
+  return "<" + (v === null ? "null" : typeof v) + ">";
+}
+
+// The canonical spelling a feature name is compared under, so a respelled
+// forbidden name ("Roster", " augments ") is still caught (S144-T-2788).
+function canon(f) {
+  return f.trim().toLowerCase();
+}
+
+// A feature list: a real array of non-blank strings, else throw. Nothing that
+// merely has an includes() method is trusted (S144-T-2788).
+function featureList(features, who) {
+  if (!Array.isArray(features)) {
+    throw new Error("rc-gep: " + who + " must be an array of feature names, got " + describeId(features));
+  }
+  for (const f of features) {
+    if (typeof f !== "string" || !f.trim()) {
+      throw new Error("rc-gep: " + who + " holds a non-name entry " + describeId(f));
+    }
+  }
+  return features;
+}
+
+// Throw when a list names a forbidden feature (any spelling) or a feature
+// outside the allowed set (an allowlist, not only a blocklist: a feature no
+// consumer reads is pure intake, S144-T-2788).
+function checkFeatures(features, who, forbidden, allowed) {
+  const list = featureList(features, who);
+  for (const f of list) {
+    if (forbidden.includes(canon(f))) {
+      throw new Error("rc-gep: " + who + " must never include " + canon(f));
+    }
+  }
+  for (const f of list) {
+    if (!allowed.includes(f)) {
+      throw new Error("rc-gep: " + who + " may name only " + allowed.join(", ") + ", never " + JSON.stringify(f));
+    }
+  }
+  return list;
+}
+
 // TFT game ids recognised by Overwolf GEP. RC-GEP enables ONLY these; any other
 // detected game is ignored (fail closed).
 // RM-2166, verified 2026-12-08 against Overwolf's own pages: the ow-electron
@@ -28,9 +86,9 @@
 export const TFT_GAME_IDS = Object.freeze([28164, 28162]);
 
 export function isTftGameId(gameId) {
-  // Coerce to Number so a string game id from an event still matches.
-  const n = Number(gameId);
-  return TFT_GAME_IDS.includes(n);
+  // A numeric string game id from an event still matches; nothing else is
+  // coerced (toGameId).
+  return TFT_GAME_IDS.includes(toGameId(gameId));
 }
 
 // The GEP required-features RC-GEP subscribes to. EXCLUDES "augments" and
@@ -56,15 +114,13 @@ export const FEATURES = Object.freeze([
 // TFT policy bars (2a RULING A, RM-2161).
 const FORBIDDEN_FEATURES = Object.freeze(["augments", "roster"]);
 
-// Fail loud if a features list names a forbidden feature. Runs at module load
-// below, so a careless edit fails in every test that imports FEATURES; exported
-// so a test can prove the guard throws.
+// Fail loud if a features list is not an array of names, names a forbidden
+// feature in any spelling, or names a feature outside FEATURES. Runs at module
+// load below (so a careless edit fails in every test that imports FEATURES) and
+// in main.js wireGep on its features override; exported so a test can prove
+// the guard throws.
 export function assertFeaturesSafe(features) {
-  for (const bad of FORBIDDEN_FEATURES) {
-    if (features.includes(bad)) {
-      throw new Error("rc-gep: FEATURES must never include " + bad);
-    }
-  }
+  checkFeatures(features, "FEATURES", FORBIDDEN_FEATURES, FEATURES);
 }
 assertFeaturesSafe(FEATURES);
 
@@ -139,8 +195,7 @@ export const STAR_LEVEL_KEYS = Object.freeze(["board_pieces", "bench_pieces"]);
 export const LOL_GAME_IDS = Object.freeze([5426]);
 
 export function isLolGameId(gameId) {
-  const n = Number(gameId);
-  return LOL_GAME_IDS.includes(n);
+  return LOL_GAME_IDS.includes(toGameId(gameId));
 }
 
 // The minimum feature set for the fields renderLolReview already reads
@@ -182,12 +237,10 @@ export const LOL_FORBIDDEN_FEATURES = Object.freeze([
   "jungle_camps",
 ]);
 
+// Same shape as assertFeaturesSafe: an array of names, no forbidden feature in
+// any spelling, nothing outside LOL_FEATURES.
 export function assertLolFeaturesSafe(features) {
-  for (const bad of LOL_FORBIDDEN_FEATURES) {
-    if (features.includes(bad)) {
-      throw new Error("rc-gep: LOL_FEATURES must never include " + bad);
-    }
-  }
+  checkFeatures(features, "LOL_FEATURES", LOL_FORBIDDEN_FEATURES, LOL_FEATURES);
 }
 assertLolFeaturesSafe(LOL_FEATURES);
 
@@ -211,7 +264,7 @@ export const LOL_LAUNCHER_INFO_KEYS = Object.freeze({
 });
 
 export function isLolLauncherGameId(gameId) {
-  return Number(gameId) === LOL_LAUNCHER_GAME_ID;
+  return toGameId(gameId) === LOL_LAUNCHER_GAME_ID;
 }
 
 // The feature list wireLolGep registers for a detected game id, or null when
@@ -225,10 +278,13 @@ export function lolFeaturesFor(gameId) {
 // The League registration guard. The launcher may register ONLY ["end_game"]
 // (any other launcher feature throws, and so does an empty list); end_game on
 // any other id throws; the in-game id keeps the LOL_FORBIDDEN_FEATURES list;
-// any other id is not the League side's to register. Runs at module load below
-// and again inside wireLolGep before every setRequiredFeatures call.
+// any other id is not the League side's to register. A missing list is an
+// empty one; anything else that is not an array of names throws, and so does an
+// empty in-game list (S144-T-2789: a non-array used to pass as [] on the
+// in-game id and reach setRequiredFeatures unchanged). Runs at module load
+// below and again inside wireLolGep before every setRequiredFeatures call.
 export function assertLolRegistrationSafe(gameId, features) {
-  const list = Array.isArray(features) ? features : [];
+  const list = featureList(features == null ? [] : features, "a League registration");
   if (isLolLauncherGameId(gameId)) {
     if (!list.length) throw new Error("rc-gep: the League launcher registers end_game only, got none");
     for (const f of list) {
@@ -238,14 +294,15 @@ export function assertLolRegistrationSafe(gameId, features) {
     }
     return;
   }
-  if (list.includes("end_game")) {
-    throw new Error("rc-gep: end_game may be registered on the League launcher only, never on game " + gameId);
+  if (list.some((f) => canon(f) === "end_game")) {
+    throw new Error("rc-gep: end_game may be registered on the League launcher only, never on game " + describeId(gameId));
   }
   if (isLolGameId(gameId)) {
+    if (!list.length) throw new Error("rc-gep: the in-game League id registers LOL_FEATURES, got none");
     assertLolFeaturesSafe(list);
     return;
   }
-  throw new Error("rc-gep: game " + gameId + " is not a League id the League side registers");
+  throw new Error("rc-gep: game " + describeId(gameId) + " is not a League id the League side registers");
 }
 assertLolRegistrationSafe(LOL_GAME_IDS[0], LOL_FEATURES);
 assertLolRegistrationSafe(LOL_LAUNCHER_GAME_ID, LOL_LAUNCHER_FEATURES);

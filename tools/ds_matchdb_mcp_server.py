@@ -6,8 +6,8 @@ default (127.0.0.1): it proxies the local Daemon Slayer engine on :8860 and
 reads the local data/match_history.db - no cross-machine surface, unlike
 the legacy cross-machine MCP server (retired with the 1-PC consolidation,
 ADR-011) which bound 0.0.0.0 for a cross-host LAN.
-Bearer auth is kept anyway (defense in depth + the same token chain so one
-RC_MCP_TOKEN covers both RC MCP servers).
+Bearer auth is kept anyway (defense in depth); ``_resolve_token`` holds the
+token chain, RC_MCP_TOKEN first.
 
 Why this server exists
 ----------------------

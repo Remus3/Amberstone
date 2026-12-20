@@ -147,3 +147,46 @@ def test_a_reader_error_that_is_not_a_parse_failure_still_raises(tmp_path, monke
     monkeypatch.setattr(_atomic.json, "loads", _boom)
     with pytest.raises(KeyError):
         read_json_dict(target, {"d": 1})
+
+
+# S144-T-2742: a UTF-8 byte-order mark is not a degraded input. Windows
+# PowerShell 5.1 (`Set-Content -Encoding UTF8`, `Out-File -Encoding utf8`) and
+# older Notepad write one, and the stdlib's own json.loads(bytes) accepts it,
+# but decoding with plain "utf-8" kept U+FEFF in the text and the parse failed,
+# so a good file read as the default.
+_BOM = b"\xef\xbb\xbf"
+
+
+def test_a_utf8_bom_prefixed_dict_is_read(tmp_path):
+    target = tmp_path / "bom.json"
+    target.write_bytes(_BOM + b'{"a": 1, "s": "caf\xc3\xa9"}')
+    assert read_json_dict(target, {"d": 1}) == {"a": 1, "s": "caf\u00e9"}
+
+
+def test_a_bom_only_file_returns_default(tmp_path):
+    target = tmp_path / "bom_only.json"
+    target.write_bytes(_BOM)
+    assert read_json_dict(target, {"d": 1}) == {"d": 1}
+
+
+def test_a_bom_before_a_non_dict_returns_default(tmp_path):
+    target = tmp_path / "bom_list.json"
+    target.write_bytes(_BOM + b"[1, 2]")
+    assert read_json_dict(target, {"d": 1}) == {"d": 1}
+
+
+def test_only_one_leading_bom_is_dropped(tmp_path, caplog):
+    """A second mark is not a mark any writer emits: it stays malformed."""
+    target = tmp_path / "bom_twice.json"
+    target.write_bytes(_BOM + _BOM + b'{"a": 1}')
+    with caplog.at_level("WARNING", logger="win32_atomic_io"):
+        assert read_json_dict(target, {"d": 1}) == {"d": 1}
+    assert "decode failed" in caplog.text
+
+
+def test_a_bom_followed_by_invalid_utf8_returns_default(tmp_path, caplog):
+    target = tmp_path / "bom_latin.json"
+    target.write_bytes(_BOM + b'{"k": "\xff"}')
+    with caplog.at_level("WARNING", logger="win32_atomic_io"):
+        assert read_json_dict(target, {"d": 1}) == {"d": 1}
+    assert "not utf-8" in caplog.text

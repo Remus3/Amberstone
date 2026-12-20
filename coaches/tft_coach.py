@@ -138,7 +138,7 @@ def _coach_board_to_placement(board_text):
 
 class Coach:
     """
-    TFT coach facade - manages overlay Tk lifecycle only.
+    TFT coach facade - seeds and blanks the two TFT data files.
 
     The runtime poll loop, TftCoachEngine, TftLiveAnalysis, and
     TftStateReader are owned by TftWorker (core/tft_worker.py).

@@ -167,7 +167,8 @@ def test_a_saved_click_pick_is_said(pw_browser, mock_server, surface):
 
 
 def test_a_saved_alt_hotkey_pick_is_said(pw_browser, mock_server):
-    ctx, page, errors = _open(pw_browser, mock_server, "dashboard")
+    # S144-U-1040: only the overlay shows the chips, so only there the key acts.
+    ctx, page, errors = _open(pw_browser, mock_server, "overlay")
     try:
         page.keyboard.press("Alt+2")
         _wait_said(page, _saved("B"))

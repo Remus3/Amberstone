@@ -270,13 +270,16 @@ def test_apply_grade_default_cache_lands_in_the_redirect(tmp_path):
 
 
 def test_save_rating_feedback_cache_lands_in_the_redirect(monkeypatch, tmp_path):
-    """The measured route: save_rating -> apply_grade(grade, game_state)."""
+    """The measured route: save_rating -> apply_served_grade -> apply_grade.
+    It opens the cache only for advice this game was served (S144-T-832)."""
     import coaches.experimental_builder as eb
     import performance_tracker as pt
     from modules import cache_engine
 
-    opened: list = []
     real = cache_engine.CacheEngine
+    assert real(cache_engine.decisions_db_path()).set(
+        {"champion": "Ahri", "game_time_s": 900, "patch_version": "x"}, "r")
+    opened: list = []
 
     def _spy(db_path, *a, **kw):
         opened.append(Path(db_path))

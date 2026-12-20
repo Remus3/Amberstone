@@ -43,7 +43,12 @@ stalled client must not block every other request on this route).
 
 Failure modes (a raw exception string is NEVER leaked to the client):
   - bad queue / min_games token -> 400 with a short clear error
-  - any other exception -> 500 structured error; the raw text is logged.
+  - the core answers without ok True (the history db exists but cannot be
+    read) -> 503 with the core's fixed-text payload, NEVER cached, so the
+    card's next retry asks the core again (S144-T-3055: it used to be a 200
+    kept for 5 minutes)
+  - any other exception -> 500 structured error; the failure is logged with
+    its traceback.
 """
 from __future__ import annotations
 
@@ -200,13 +205,15 @@ def _serve_playstyle_labels(h) -> None:
             min_games=min_games, queue_ids=queue_ids))
         payload.pop("cached", None)
         payload.pop("elapsed_ms", None)
-        _cache_put(key, now, dict(payload))
+        answered = payload.get("ok") is True
+        if answered:
+            _cache_put(key, now, dict(payload))
         payload["cached"] = False
         payload["elapsed_ms"] = _elapsed_ms(t0)
 
-        h._send(200, _body(payload), "application/json")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("api/playstyle-labels: %s", exc)
+        h._send(200 if answered else 503, _body(payload), "application/json")
+    except Exception as exc:
+        log.warning("api/playstyle-labels: %s", exc, exc_info=True)
         try:
             h._send(500, _body(
                 {"ok": False, "error": "internal error - see logs"}),

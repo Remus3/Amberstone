@@ -23,7 +23,7 @@ import { installItemTooltip, itemTipKey, syncItemTipAnchor } from '../lib/overla
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
 import { tftHpBand, stageOf as tftStageOf, intIn as tftIntIn } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
-import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
+import { applyItemOverrides, filterSilenced, clearItemOverrides, noteCompletedItems } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
 import { classifyAction, escHtml, safe, releaseBody } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
@@ -293,7 +293,7 @@ function _dsTargetStatsCaption() {
   // the live itemization path; match either with a prefix test so the
   // base-layer variant doesn't fall through and render the raw literal.
   const tag = (typeof t.source === "string" && t.source.indexOf("live-items") === 0)
-                ? `live - ${n} enemies`
+                ? `live - ${n} ${n === 1 ? "enemy" : "enemies"}`
             : t.source === "explicit-override" ? "synthetic"
             : t.source === "mode-level-curve" ? "mode curve" : t.source;
   return `vs ${a} armor - ${m} mr - ${hp} hp - ${tag}`;
@@ -1028,20 +1028,28 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // action right after it re-render from nothing, the guard kept the pane,
   // and the chosen override did not show until the next good tick.
   _AM_BUILD_LATEST.set(build, [p, ctx, lc, ownedIds]);
+  // RM-1515: one more finished item ends a DEFER. Unread while the cost table
+  // or the inventory is missing, or items owned all along would look new.
+  if (ITEM_COSTS.ready && ownedIds.length) noteCompletedItems(_amCompletedItemCount(ownedIds));
 
   // s171.6 defensive state + the enemy roster feed both the render AND the sig.
   const threat = _DS_RERANK.lastThreat;
   const defensive = _DS_RERANK.lastDefensive;
-  const enemyKey = (lc && Array.isArray(lc.allPlayers))
-    ? lc.allPlayers.map((pl) => (pl && (pl.championName || pl.summonerName)) || "").join(",")
-    : "";
+  // S144-U-1071: the THREATS strip as drawn - who is on it (nobody until my
+  // team is known) and the items each damage donut is asked for.
+  const threatKey = _amThreatEnemies(lc).map((pl) => [
+    _amLiveChampSlug(pl), _amStrOr(pl.championName), _amThreatItemIds(pl).sort()]);
   // Idempotency signature - the full set of inputs the pane paints from. The
   // target-stats caption (_dsTargetStatsCaption) reflects enemy itemization, so a
   // meaningful item buy changes the sig and refreshes the donuts; idle ticks do
   // not, so the resolved icon/donut <img> nodes persist (no flicker).
   const sig = JSON.stringify({
     // BATCH A: the DISPLAYED (family-deduped) LIVE picks - a dedupe drop repaints.
-    p: dedupedPicks.slice(0, 7).map((r) => (r && (r.id != null ? r.id : (r.item_id != null ? r.item_id : r.name))) || r),
+    // S144-U-1071: with the "+N" and unit each pick shows, so a rerank that
+    // keeps the order still repaints the figures (a change under +1 does not).
+    p: dedupedPicks.slice(0, 7).map((r) => [
+      (r && (r.id != null ? r.id : (r.item_id != null ? r.item_id : r.name))) || r,
+      r ? _dsDeltaText(r) : "", r ? scorerUnit(r.scorer) : ""]),
     c: _dsTargetStatsCaption(),
     o: ownedNames,
     // S144-U-216: the liveclient-sourced count drives the empty LIVE row's
@@ -1057,19 +1065,22 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     // BATCH A: Row3 ULTIMATE order ids, so the from-scratch build change repaints.
     u: ultimateOrder.slice(0, 7).map((r) => (r && (r.item_id != null ? r.item_id : r.id)) || ""),
     t: threat ? [threat.summary, threat.burst_threat, threat.ad_threat, threat.ap_threat] : 0,
-    d: Array.isArray(defensive) ? defensive.slice(0, 3).map((r) => (r && (r.id != null ? r.id : r.name)) || r) : 0,
-    e: enemyKey,
+    d: Array.isArray(defensive)
+      ? defensive.slice(0, 3).map((r) => (r ? [r.item_id, r.name, r.category, r.reason] : r)) : 0,
+    e: threatKey,
     // WP-C5: per-pick build-plan state, so a state transition (e.g. an item
     // becoming NEXT or flipping to SWAP) refreshes the strip's badges.
     bp: dedupedPicks.slice(0, 7).map((r) => {
       const id = (r && (r.id != null ? r.id : r.item_id)) || "";
       return planStates[String(id)] || "";
     }),
-    // R102: counter_hints fingerprint (criterion + satisfied), so an async
-    // counter-hints land - or a criterion flipping satisfied - repaints the
-    // pane instead of waiting for an unrelated input to churn the sig.
+    // R102: counter_hints fingerprint, so an async counter-hints land - or a
+    // criterion flipping satisfied - repaints the pane instead of waiting for
+    // an unrelated input to churn the sig. S144-U-1071: every field the chip
+    // draws; "fed Zed 5/1" stayed up after Zed went 9/1.
     ch: Array.isArray(_BUILD_PLAN.counterHints)
-      ? _BUILD_PLAN.counterHints.map((h) => `${(h && h.criterion) || ""}:${(h && h.satisfied) ? 1 : 0}`)
+      ? _BUILD_PLAN.counterHints.map((h) => (h
+        ? [h.criterion, !!h.satisfied, h.severity, h.label, h.detail] : 0))
       : 0,
     // S144-U-679: the empty line's kind (off vs waiting), so a policy flip
     // repaints a pane that otherwise draws from the same empty inputs.
@@ -1584,6 +1595,19 @@ export function amStickyPhase(memo, mode, phase) {
   return ph;
 }
 
+/**
+ * S144-U-1009: the LCU phase a TFT game renders by. "Reconnect" is still the
+ * match, and TFT has no :2999 feed to say whether the operator is in it, so the
+ * server's tft_live block answers: the TFT client is up and the match is live.
+ * The League modes get this from live_directive_gate.js liveMatchPhase.
+ */
+export function amTftReconnectPhase(mode, phase, payload) {
+  if (phase !== "Reconnect" || String(mode || "").toLowerCase() !== "tft") return phase;
+  const t = payload && payload.tft_live;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return phase;
+  return t.live_api === true || t.source === "tft_standalone" ? "InProgress" : phase;
+}
+
 const _AM_PHASE_MEMO = {};
 
 // S144-U-830: the #am-sub line between games (any LCU phase but InProgress).
@@ -1734,6 +1758,7 @@ function _amRenderLiveFallback(fb, p, ctx) {
   if (call) {
     const sig = JSON.stringify([fb.status, fb.rows, fb.hpBand]);
     if (call.dataset.amFallbackSig !== sig) {
+      _AM_CALL_PAINTED.delete(call);  // S144-U-975
       call.innerHTML = "";
       const head = _line(fb.status[0], fb.status[1]);
       head.dataset.amFallback = fb.kind;
@@ -1971,7 +1996,16 @@ function _amTftBoardNode(board, emptyText, asOf) {
     const items = document.createElement("div");
     items.className = "am-tft-unit-items";
     if (!u.items.length) items.classList.add("is-empty");
-    items.textContent = u.items.length ? u.items.join(" / ") : "no items";
+    // S144-U-1022: each item is one part with its own comma, so the line
+    // breaks between items, never inside a name that fits the tile.
+    if (!u.items.length) items.textContent = "no items";
+    u.items.forEach((it, i) => {
+      if (i) items.appendChild(document.createTextNode(" "));
+      const part = document.createElement("span");
+      part.className = "am-tft-unit-item";
+      part.textContent = i < u.items.length - 1 ? it + "," : it;
+      items.appendChild(part);
+    });
     items.setAttribute("aria-hidden", "true");
     li.appendChild(top);
     li.appendChild(items);
@@ -2014,15 +2048,66 @@ function _amTftUpdateMore(wrap) {
   if (more.hidden !== (n === 0)) more.hidden = n === 0;
 }
 
+// S144-U-1056: no unit name is split while its row has room. The stylesheet
+// gives equal columns; here each column becomes at least as wide as its
+// longest word, with the same column count, so no row is added. "names" is
+// the second try: item words may break, unit names still may not. When the
+// names alone do not fit, the equal columns stay.
+function _amTftSizeColumns(list) {
+  list.style.gridTemplateColumns = "";
+  delete list.dataset.fit;
+  const n = getComputedStyle(list).gridTemplateColumns.trim().split(/\s+/).length;
+  list.style.gridTemplateColumns = `repeat(${n}, minmax(min-content, 1fr))`;
+  for (const words of ["all", "names"]) {
+    list.dataset.fit = words;
+    if (list.scrollWidth <= list.clientWidth) return;
+  }
+  list.style.gridTemplateColumns = "";
+  delete list.dataset.fit;
+}
+
+// The box's scrollbar takes width from the columns, and an automatic one
+// depends on the layout before it. So: size without it first, and only when
+// the chips do not fit the box, size again with it on. The result depends
+// only on the box width and the words; a second run changes nothing.
+function _amTftFitColumns(wrap, list) {
+  if (!wrap.isConnected || !list.clientWidth) return;
+  wrap.style.overflowY = "hidden";
+  _amTftSizeColumns(list);
+  if (wrap.scrollHeight > wrap.clientHeight) {
+    wrap.style.overflowY = "scroll";
+    _amTftSizeColumns(list);
+  } else {
+    wrap.style.overflowY = "";
+  }
+}
+
 function _amTftWatchMore(wrap, list) {
-  const update = () => _amTftUpdateMore(wrap);
-  wrap.addEventListener("scroll", update, { passive: true });
+  const cue = () => _amTftUpdateMore(wrap);
+  const update = () => {
+    _amTftFitColumns(wrap, list);
+    cue();
+  };
+  wrap.addEventListener("scroll", cue, { passive: true });
+  // A font that lands late can widen a word and leave the list's size alone.
+  if (document.fonts && document.fonts.status === "loading") {
+    document.fonts.ready.then(update);
+  }
   _amTftStopMore();
   if (typeof ResizeObserver === "function") {
-    // Fires once on attach and on every size change of the box or the
-    // list (a dropped column is a taller list in the same box).
-    _AM_TFT_MORE.ro = new ResizeObserver(update);
-    _AM_TFT_MORE.ro.observe(wrap);
+    // Fires once on attach and on every size change of the box or the list.
+    // The box is watched by its border box, which the fit never changes. A
+    // list that changed by itself is fitted in the next frame: resizing it
+    // inside its own notification is an error event.
+    _AM_TFT_MORE.ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === wrap)) {
+        update();
+      } else {
+        cue();
+        requestAnimationFrame(update);
+      }
+    });
+    _AM_TFT_MORE.ro.observe(wrap, { box: "border-box" });
     _AM_TFT_MORE.ro.observe(list);
   } else {
     requestAnimationFrame(update);
@@ -2110,7 +2195,8 @@ export function renderActiveMatch(payload, ctx) {
 
   // S134 T1: a live game with no :2999 feed (TFT, or a mode RC has not
   // resolved) gets the honest no-feed panes instead of the League scaffold.
-  const fb = amLiveFallbackModel(mode, amStickyPhase(_AM_PHASE_MEMO, mode, phase), p);
+  const fb = amLiveFallbackModel(mode,
+    amStickyPhase(_AM_PHASE_MEMO, mode, amTftReconnectPhase(mode, phase, p)), p);
   if (fb) {
     _amRenderLiveFallback(fb, p, ctx);
     return;
@@ -2123,6 +2209,7 @@ export function renderActiveMatch(payload, ctx) {
     if (_pane && _pane.dataset.amFallbackSig !== undefined) {
       _pane.innerHTML = "";
       delete _pane.dataset.amFallbackSig;
+      _AM_CALL_PAINTED.delete(_pane);  // S144-U-975
     }
   }
   _amTftStopMore();
@@ -2153,23 +2240,36 @@ export function renderActiveMatch(payload, ctx) {
   // one. Treat anything other than phase=InProgress as "between games"
   // and clear the coach panes so the operator isn't misled.
   const isLive = (phase === "InProgress");
-  if (!isLive) clearItemOverrides();  // D3: drop per-match item overrides between games
+  // D3: drop per-match item overrides between games. S144-U-1009: Reconnect is
+  // the same match, so they stay.
+  if (!isLive && phase !== "Reconnect") clearItemOverrides();
 
   const sub = _AM.sub();
   if (sub) {
+    let _subWords;
     if (isLive) {
       // S144-U-832: mode, champion and clock, never the LCU enum.
       // S144-U-892: the feed's gameMode names a Mayhem game.
       const _lc = ctx && ctx.liveclient;
       const _gm = (_lc && typeof _lc === "object") ? _lc.game_mode : null;
-      sub.textContent = amLiveSubLine(mode, p.champion, _amSubClock(p, _lc), _gm);
+      // S144-U-1006: a held block names the mode but is no clock reading, so
+      // this line and the header pill share the S144-U-1004 clock rule.
+      const _clockLc = (ctx && ctx.feedHeld) ? null : _lc;
+      _subWords = amLiveSubLine(mode, p.champion, _amSubClock(p, _clockLc, mode), _gm);
     } else {
       // Champ-select / loading / between games: no live coach yet.
       // S144-U-830: the phase in words, never "CLIENT - phase - - ...".
       // S144-U-899: a folded queue names the game ("ARAM MAYHEM").
       // S144-U-902: after a game, the game that ended names it ("URF").
-      sub.textContent = amIdleSubLine(mode, phase, ctx && ctx.queueId, _endedGameMode);
+      _subWords = amIdleSubLine(mode, phase, ctx && ctx.queueId, _endedGameMode);
     }
+    // S144-U-976: write only when the words change, as the no-feed
+    // fallback already does. A textContent write with the same words still
+    // swaps the text node (a childList mutation), so on every 2 s tick a
+    // text selection in the line was dropped and an accessibility read of
+    // the old node resolved nothing; the view renders even while another
+    // view shows, so this ran on every route.
+    if (sub.textContent !== _subWords) sub.textContent = _subWords;
     _amStampSubState(sub, isLive ? "live" : "idle");
   }
 
@@ -2182,12 +2282,11 @@ export function renderActiveMatch(payload, ctx) {
     if (!isLive) {
       // Stale-data guard: don't show previous-game prompts during
       // champ-select / loading / aftergame.
-      call.innerHTML = "";
-      call.appendChild(_line("RIGHT NOW",
+      _amPaintCall(call, [["RIGHT NOW",
         phase === "ChampSelect" ? "champ select - no in-game prompts yet"
         : phase === "GameStart" ? "loading screen - game starts soon"
-        : "no in-game session - waiting for next game"));
-      _amCallSpeak(call);
+        : phase === "Reconnect" ? "reconnecting - no in-game prompts yet"
+        : "no in-game session - waiting for next game", null]]);
       return;
     }
     // safe() strips the coach inline bracket-markup tags ([t]1:50s[/t],
@@ -2214,18 +2313,19 @@ export function renderActiveMatch(payload, ctx) {
     // ACTION/OBJECTIVE/NEXT so the operator sees the imminent call
     // first when they glance at the dashboard.
     if (action || immediate || next || objective) {
-      call.innerHTML = "";
-      if (immediate) call.appendChild(_line("RIGHT NOW", immediate));
+      const lines = [];
+      if (immediate) lines.push(["RIGHT NOW", immediate, null]);
       if (action) {
         // Overlay only (RC Overlay Doctrine section 5/6): stamp the classifyAction
         // band so overlay.css can paint the band glyph + color bar on the PRIMARY
         // action. The dashboard render is left byte-identical (band omitted ->
         // _line's unchanged text branch).
         const inOverlay = !!(document.body && document.body.dataset.shell === "overlay");
-        call.appendChild(_line("ACTION", action, inOverlay ? classifyAction(action) : null));
+        lines.push(["ACTION", action, inOverlay ? classifyAction(action) : null]);
       }
-      if (objective) call.appendChild(_line("OBJECTIVE", objective));
-      if (next)      call.appendChild(_line("NEXT",      next));
+      if (objective) lines.push(["OBJECTIVE", objective, null]);
+      if (next)      lines.push(["NEXT",      next, null]);
+      _amPaintCall(call, lines);
     } else {
       // Empty coach payload -> surface that we're waiting rather than
       // leave the panel blank. Operator's complaint "no coach prompts
@@ -2236,11 +2336,9 @@ export function renderActiveMatch(payload, ctx) {
       // S144-U-670: the ui_mock dispatch passes ctx.gate (the fixture's own
       // mode / liveclient / phase), so the idle wording describes the game
       // the page depicts; gp above keeps reading state.latest.
-      call.innerHTML = "";
       const idle = _amCallIdleLine(p, directivesAllowed(_amIdleGateState(ctx, state.latest)));
-      call.appendChild(_line(idle[0], idle[1]));
+      _amPaintCall(call, [[idle[0], idle[1], null]]);
     }
-    _amCallSpeak(call);
   }
 
   // Operator fix 2026-06-10: owned items resolved ONCE per render and
@@ -2577,6 +2675,9 @@ const _AM_CAPGAP_TIMEOUT_MS = 15 * 1000;
 const _AM_CAPGAP_FAIL_TTL_MS = 15 * 1000;
 const _AM_CAPGAP_RETRY_MAX = 3;
 let _amCapgapWant = "";
+// S144-U-975: the markup last painted into each chip block, so a tick with
+// the same answer leaves the chip's nodes alone (renderCapabilityGapChip).
+const _AM_CAPGAP_PAINTED = new WeakMap();
 
 // Axis -> operator-facing label. The backend axis keys are itemization-direct;
 // the labels name the COUNTER the operator should buy/play toward. Mirrors
@@ -2724,12 +2825,19 @@ export function renderCapabilityGapChip(block, payload) {
   block.setAttribute("role", "group");
   block.setAttribute("aria-label", capabilityGapName(axis ? axisLabel : ""));
   block.hidden = false;
-  block.innerHTML = `
+  const html = `
     <div class="capability-gap-head" aria-hidden="true">
       <span class="capability-gap-badge">GAP</span>
       <span class="capability-gap-axis">${escHtml(axisLabel)}</span>
     </div>
     <div class="capability-gap-verdict">${escHtml(verdict)}</div>`;
+  // S144-U-975: the host calls this on every 2 s state tick with the same
+  // cached answer; rebuilding the same markup dropped the chip's nodes each
+  // tick (a selection, a screen reader's place, an accessibility read of
+  // the old node). Same markup as the last paint into this block: keep it.
+  if (_AM_CAPGAP_PAINTED.get(block) === html) return;
+  block.innerHTML = html;
+  _AM_CAPGAP_PAINTED.set(block, html);
 }
 
 // S144-U-219: the capability gap's enemy NAME roster - the THREATS strip's
@@ -3124,8 +3232,41 @@ export function amGameClockSeconds(p, lc) {
   return p && ok(p.game_time_s) ? p.game_time_s : null;
 }
 
-function _amSubClock(p, lc) {
+// S144-U-1004: the game clock never runs backwards inside one game. The
+// server serves an EMPTY liveclient summary whenever the relay's last frame
+// is over 5 s old (dashboard/_liveclient.py liveclient_summary, `age_s > 5`),
+// so a relay stall mid-game dropped the header pill and the subtitle back to
+// the coach's game_time_s, the clock of its last write: a row that read
+// 18:30 from the feed read 18:27 on the next tick, then jumped forward again
+// when the feed came back. The last live clock is held per mode; a tick with
+// no live clock shows the coach clock only once it has caught up with it.
+// The hold is forgotten between games (renderHeader on a "client" row) and
+// never crosses modes. No mode (the idle-line probe, the pure helper's own
+// tests) means no hold. Guard: tests/snapshot_panels/
+// test_game_clock_never_runs_back_s144u1004.py.
+let _amHeldClock = null;
+
+export function amHeldGameClockSeconds(p, lc, mode) {
   const s = amGameClockSeconds(p, lc);
+  if (typeof mode !== "string" || !mode) return s;
+  const live = !!lc && typeof lc === "object" && !Array.isArray(lc)
+    && typeof lc.game_time_s === "number" && Number.isFinite(lc.game_time_s);
+  if (live) {
+    _amHeldClock = { mode, s };
+    return s;
+  }
+  if (s !== null && _amHeldClock && _amHeldClock.mode === mode && s < _amHeldClock.s) {
+    return _amHeldClock.s;
+  }
+  return s;
+}
+
+export function amForgetHeldGameClock() {
+  _amHeldClock = null;
+}
+
+function _amSubClock(p, lc, mode) {
+  const s = amHeldGameClockSeconds(p, lc, mode);
   if (s !== null) {
     const t = Math.max(0, Math.floor(s));
     return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
@@ -3289,36 +3430,56 @@ function _amUpdateMapText(vs) {
   const staleS = _amMapStaleS(_AM_MAP.feed, Date.now());
   const stale = _amMapIsStale(staleS);
 
+  // S144-U-979: this runs on every 500 ms vision tick, fresh answer or
+  // cached, so each layer is written only when its words change. The status
+  // line used to swap its text node twice a second with the same words, and
+  // the roster was thrown away and re-made twice a second with the same
+  // rows - a mutation record and a map-pane invalidation each, for nothing.
   if (status) {
-    status.textContent = _amMapStatusText(vs, staleS);
+    const words = _amMapStatusText(vs, staleS);
+    if (status.textContent !== words) status.textContent = words;
   }
 
   if (roster) {
-    const frag = document.createDocumentFragment();
+    const rows = [];
     for (const [name, e] of Object.entries(enemies)) {
       if (!e || typeof e !== "object") continue;
-      const row = document.createElement("div");
-      row.className = "am-mr-row";
       const rowState = _amMapRosterState(e, stale);
-      row.dataset.state = rowState.state;
-      const stateTxt = rowState.text;
-      const nm = document.createElement("span");
-      nm.className = "am-mr-name";
-      nm.textContent = String(name).slice(0, 10);
-      row.appendChild(nm);
-      if (e.level) {
-        const lvl = document.createElement("span");
-        lvl.className = "am-mr-lvl";
-        lvl.textContent = "lv" + e.level;
-        row.appendChild(lvl);
-      }
-      const st = document.createElement("span");
-      st.className = "am-mr-state";
-      st.textContent = stateTxt;
-      row.appendChild(st);
-      frag.appendChild(row);
+      rows.push({
+        state: rowState.state,
+        name: String(name).slice(0, 10),
+        lvl: e.level ? "lv" + e.level : "",
+        text: rowState.text,
+      });
     }
-    roster.replaceChildren(frag);
+    // The rows' words and states, kept on the roster node itself, so a
+    // shell rebuilt by _renderAmMap (a fresh, empty roster) always paints.
+    const key = JSON.stringify(rows);
+    if (roster._amRowsKey !== key) {
+      roster._amRowsKey = key;
+      const frag = document.createDocumentFragment();
+      for (const r of rows) {
+        const row = document.createElement("div");
+        row.className = "am-mr-row";
+        row.dataset.state = r.state;
+        const nm = document.createElement("span");
+        nm.className = "am-mr-name";
+        nm.textContent = r.name;
+        row.appendChild(nm);
+        if (r.lvl) {
+          const lvl = document.createElement("span");
+          lvl.className = "am-mr-lvl";
+          lvl.textContent = r.lvl;
+          row.appendChild(lvl);
+        }
+        const st = document.createElement("span");
+        st.className = "am-mr-state";
+        st.textContent = r.text;
+        row.appendChild(st);
+        frag.appendChild(row);
+      }
+      roster.replaceChildren(frag);
+    }
   }
 }
 
@@ -3883,6 +4044,22 @@ function _amThreatMode(mode) {
   return _SPK_MODE_MAP[String(mode || "").toLowerCase()] || "SR";
 }
 
+// Build the item-id list for /api/damage-mix. Same slot < 6 filter as
+// core.enemy_aware_stats.enemy_items_from_liveclient. Skip non-objects
+// and zero/missing item ids. The BUILD pane's signature reads it too.
+function _amThreatItemIds(pl) {
+  const itemIds = [];
+  const liveItems = Array.isArray(pl.items) ? pl.items : [];
+  for (const it of liveItems) {
+    if (!it || typeof it !== "object") continue;
+    const slot = it.slot;
+    if (slot != null && slot >= 6) continue;
+    const iid = it.itemID || it.itemId || 0;
+    if (iid) itemIds.push(String(iid));
+  }
+  return itemIds;
+}
+
 // UX-2 (2026-05-20): one enemy row = portrait + donut + champ name. The
 // donut is appended via renderThreatDonut so the cache + fetch lifecycle
 // is owned by the donut module. Item ids exclude slot >= 6 (trinket)
@@ -3916,20 +4093,7 @@ function _threatRow(pl, mode, level) {
   };
   row.appendChild(portrait);
 
-  // Build the item-id list for /api/damage-mix. Same slot < 6 filter as
-  // core.enemy_aware_stats.enemy_items_from_liveclient. Skip non-objects
-  // and zero/missing item ids.
-  const itemIds = [];
-  const liveItems = Array.isArray(pl.items) ? pl.items : [];
-  for (const it of liveItems) {
-    if (!it || typeof it !== "object") continue;
-    const slot = it.slot;
-    if (slot != null && slot >= 6) continue;
-    const iid = it.itemID || it.itemId || 0;
-    if (iid) itemIds.push(String(iid));
-  }
-
-  renderThreatDonut(row, champId, itemIds, { level: level | 0 || 11, mode: _amThreatMode(mode) });
+  renderThreatDonut(row, champId, _amThreatItemIds(pl), { level: level | 0 || 11, mode: _amThreatMode(mode) });
   return row;
 }
 
@@ -3951,6 +4115,28 @@ const _AM_CALL_BAND_SPOKEN = { urgent: "urgent", fight: "caution", good: "opport
 // `> span:first-child` / `> span:last-child` tier rules keep their spans. A
 // row the overlay hides (NEXT) hides it too. The call body's group name,
 // "Coach call", is static in web/index.html on both surfaces (S144-U-769).
+// S144-U-975: the call lines last painted into the call body, keyed by the
+// node. The live League path and the between-games path ran on every 2 s
+// state tick and cleared and re-appended the same lines each time (measured
+// in s144 uiux cycle 910: the only late node churn on any ui_mock route),
+// which dropped a text selection, a screen reader's reading position and
+// any accessibility read of the old nodes. The no-feed fallback keeps its
+// own dataset signature (_amRenderLiveFallback) and forgets this one when
+// it paints, so a return to the same live words repaints them.
+const _AM_CALL_PAINTED = new WeakMap();
+
+// S144-U-975: paint [label, value, band] lines into the call body only when
+// they (or the shell, which decides the overlay's spoken prefixes) changed.
+function _amPaintCall(call, lines) {
+  const shell = (document.body && document.body.dataset.shell) || "";
+  const sig = JSON.stringify([shell, lines]);
+  if (_AM_CALL_PAINTED.get(call) === sig) return;
+  call.innerHTML = "";
+  for (const [label, value, band] of lines) call.appendChild(_line(label, value, band));
+  _amCallSpeak(call);
+  _AM_CALL_PAINTED.set(call, sig);
+}
+
 function _amCallSpeak(call) {
   if (!call || !(document.body && document.body.dataset.shell === "overlay")) return;
   call.querySelectorAll(":scope > div[data-call-line]").forEach((row) => {
@@ -4105,6 +4291,15 @@ function _line(label, value, band) {
   return row;
 }
 
+function _dsDelta(r) {
+  return (r.delta_dps != null ? r.delta_dps : (r.deltaDps || 0)) || 0;
+}
+
+// The "+N" a pick shows (S144-U-1071: the pane's signature reads it too).
+function _dsDeltaText(r) {
+  return `+${_dsDelta(r).toFixed(0)}`;
+}
+
 // s170 step 2 + s171 fix: render a single DS pick as an icon-with-overlay.
 // Item icons live at /data/ddragon/<ver>/img/item/<id>.png on the dashboard
 // (local DDragon cache) with the DDragon CDN as fallback when the local
@@ -4124,7 +4319,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
   wrap.style.cssText = "position:relative;width:48px;text-align:center;";
   const name = r.name || r.item_name || "?";
   const id   = r.id   || r.item_id   || 0;
-  const delta = (r.delta_dps != null ? r.delta_dps : (r.deltaDps || 0));
+  const delta = _dsDelta(r);
   const unit  = scorerUnit(r.scorer);
   // ownedSet carries id strings AND lowercased names (2026-06-10).
   const owned = ownedSet && (ownedSet.has(String(id))
@@ -4248,7 +4443,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // static META standard-build row) so it does not paint a "+0" on every item.
   if (!opts.noDelta) {
     const dlt = document.createElement("div");
-    dlt.textContent = `+${(delta || 0).toFixed(0)}`;
+    dlt.textContent = _dsDeltaText(r);
     // C2 UI-audit: the +Ndps gain is the key build signal under each icon;
     // bumped off the sub-floor 11px to the --fs-xs token (a 2-4 char number
     // still fits the 48px icon cell). S144-U-281: styled by the .bm-delta

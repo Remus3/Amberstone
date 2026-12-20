@@ -19,7 +19,9 @@ Rate-limit awareness (Riot Personal-tier 20/s + 100/2min, ADR-006):
   - The fan-out is CAPPED at 10 distinct puuids per request (a full
     lobby) so a malformed / oversized body can never blow the bucket.
   - Each puuid is resolved independently; one failure fails THAT player
-    soft to "unranked + error", never the whole batch.
+    soft to ``error: true`` with display "Rank unavailable", never the
+    whole batch, and is not cached. "Unranked" is said only when Riot
+    answered: a 404, or a list with no ranked entry (S144-T-3386).
 
 Response:
   {
@@ -61,6 +63,8 @@ peer reaches it):
     that row; the response body is always strict JSON.
   - cache ages and elapsed_ms use monotonic clocks; failure logs name the
     exception type only.
+  - each request gets one send; a failed send is left to the handler's
+    ``_guarded_dispatch``.
 """
 from __future__ import annotations
 
@@ -166,6 +170,8 @@ def _unranked(puuid: str, *, error: bool = False) -> dict:
     }
     if error:
         out["error"] = True
+        # The rank is unknown, which is not the same as unranked.
+        out["display"] = "Rank unavailable"
     return out
 
 
@@ -291,6 +297,12 @@ def _scout_one(puuid: str, now: float) -> dict:
             log.info("api/scouting: Riot API rate limited (outcomes=%s)",
                      ",".join(scope.outcomes))
             return _rate_limited(puuid)
+        if entries is None and any(o != "not_found" for o in scope.outcomes):
+            # Same rule for an outage, a refused key or an unusable body:
+            # of the None results, only a 404 is an answer about the player.
+            log.info("api/scouting: rank lookup got no answer (outcomes=%s)",
+                     ",".join(scope.outcomes))
+            return _unranked(puuid, error=True)
         shaped = _shape_rank(puuid, entries)
     except Exception as exc:  # noqa: BLE001 - one bad player must not break batch
         log.warning("api/scouting: rank resolve failed for a player: %s",
@@ -375,46 +387,48 @@ def _json_body(payload: dict) -> bytes:
     return json.dumps(payload, allow_nan=False).encode("utf-8")
 
 
+# The 200 payload for one request.
+def _answer(body: object, t0: float) -> dict:
+    if not riot_api.is_configured():
+        return {
+            "ok": False,
+            "reason": "riot_key_unconfigured",
+            "players": [],
+            "elapsed_ms": _elapsed_ms(t0),
+        }
+
+    puuids = _extract_puuids(body)
+    capped = len(puuids) > _MAX_FANOUT
+    puuids = puuids[:_MAX_FANOUT]
+
+    # Monotonic: a wall clock stepped back must not keep a cached row
+    # past its TTL (the cache also refuses an entry stamped later).
+    now = time.monotonic()
+    players = [_scout_one(p, now) for p in puuids]
+    _attach_opening(players, puuids)
+
+    return {
+        "ok": True,
+        "players": players,
+        "capped": capped,
+        "elapsed_ms": _elapsed_ms(t0),
+    }
+
+
 def _serve_scouting(h, body) -> None:
     """POST /api/scouting - route entry point."""
     t0 = time.perf_counter()
     try:
-        if not riot_api.is_configured():
-            payload = {
-                "ok": False,
-                "reason": "riot_key_unconfigured",
-                "players": [],
-                "elapsed_ms": _elapsed_ms(t0),
-            }
-            h._send(200, _json_body(payload), "application/json")
-            return
-
-        puuids = _extract_puuids(body)
-        capped = len(puuids) > _MAX_FANOUT
-        puuids = puuids[:_MAX_FANOUT]
-
-        # Monotonic: a wall clock stepped back must not keep a cached row
-        # past its TTL (the cache also refuses an entry stamped later).
-        now = time.monotonic()
-        players = [_scout_one(p, now) for p in puuids]
-        _attach_opening(players, puuids)
-
-        payload = {
-            "ok": True,
-            "players": players,
-            "capped": capped,
-            "elapsed_ms": _elapsed_ms(t0),
-        }
-        h._send(200, _json_body(payload), "application/json")
+        status, raw = 200, _json_body(_answer(body, t0))
     except Exception as exc:  # noqa: BLE001
         log.warning("api/scouting: request failed: %s", type(exc).__name__)
-        try:
-            # Raw exception text stays out of the body and the log.
-            h._send(500, _json_body(
-                {"ok": False, "error": "internal error - see logs",
-                 "players": []}), "application/json")
-        except Exception:  # noqa: BLE001
-            pass
+        # Raw exception text stays out of the body and the log.
+        status, raw = 500, _json_body(
+            {"ok": False, "error": "internal error - see logs",
+             "players": []})
+    # The one send, outside the try: a client that hung up is not a route
+    # failure, and _guarded_dispatch never writes over a begun reply.
+    h._send(status, raw, "application/json")
 
 
 GET_ROUTES: list = []

@@ -70,7 +70,7 @@ class FakeGit:
     def __call__(self, *args, cwd=None, timeout=300):
         self.calls.append(args)
         if args[:1] == ("rev-parse",) and "--verify" in args:
-            return _cp(0 if args[-1] in self.branches else 1)
+            return _cp(0 if args[-1].removeprefix("refs/heads/") in self.branches else 1)
         if args[:1] == ("rev-parse",):
             return _cp(0, "a" * 40 + "\n")
         if args[:1] == ("fetch",):
@@ -114,6 +114,28 @@ def test_worktree_add_retries_on_config_lock_then_succeeds(dw, monkeypatch):
     assert len(adds) == 3
     # the first failed add left the branch behind: the retry must attach to it, not -b again
     assert "-b" in adds[0] and "-b" not in adds[-1]
+
+
+def test_a_tag_named_like_the_slice_branch_is_not_the_branch(dw, monkeypatch, tmp_path):
+    """RM-2099, real git: a tag alone read as an existing branch, and the slice
+    worktree got a detached HEAD at the tag instead of a new branch."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+    def git(*args, cwd=repo, timeout=60):
+        return subprocess.run(["git", *args], cwd=cwd, env=env, timeout=timeout,
+                              capture_output=True, text=True, check=False)
+
+    assert git("init", "-q").returncode == 0
+    assert git("commit", "-q", "--allow-empty", "-m", "init").returncode == 0
+    assert git("update-ref", "refs/remotes/origin/main", "HEAD").returncode == 0
+    assert git("tag", "drain/wave2-atomic").returncode == 0
+    monkeypatch.setattr(dw, "_git", git)
+    wt = dw._ensure_worktree("Wave2", "atomic")
+    head = git("rev-parse", "--symbolic-full-name", "HEAD", cwd=wt).stdout.strip()
+    assert head == "refs/heads/drain/wave2-atomic"
 
 
 def test_worktree_add_retry_is_bounded(dw, monkeypatch):

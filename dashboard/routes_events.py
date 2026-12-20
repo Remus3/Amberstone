@@ -36,7 +36,9 @@ gate on GETs; dashboard/_handler.py gates control POSTs only). Connection
 lifetime and subscriber caps mirror the state stream. Every stream write is
 bounded by _WRITE_STALL_S on the socket, so a client that stops reading
 frees its thread and its subscriber slot instead of holding them forever
-(the lifetime cap is only checked between writes).
+(the lifetime cap is only checked between writes). A peer lost at any write,
+the headers included, ends the stream quietly (S144-T-14), and no reply is
+sent while holding the subscriber lock (S144-T-3164).
 """
 from __future__ import annotations
 
@@ -111,7 +113,7 @@ def _wants_sse(h) -> bool:
         accept = (headers.get("Accept") if headers is not None else "") or ""
     except Exception:  # noqa: BLE001
         accept = ""
-    return "text/event-stream" in accept
+    return "text/event-stream" in accept.lower()  # media types ignore case
 
 
 def _frame(mid: Optional[int], obj: dict) -> bytes:
@@ -173,10 +175,14 @@ def _serve_events(h) -> None:
         _serve_json(h, hub, after)
         return
     with _sse_count_lock:
-        if _sse_count >= _SSE_MAX_SUBSCRIBERS:
-            h._send(503, b'{"error":"too_many_subscribers"}', "application/json")
-            return
-        _sse_count += 1
+        full = _sse_count >= _SSE_MAX_SUBSCRIBERS
+        if not full:
+            _sse_count += 1
+    if full:
+        # Outside the lock: a refused client that does not read must not
+        # block other requests or an ending stream's slot release.
+        h._send(503, b'{"error":"too_many_subscribers"}', "application/json")
+        return
     armed = None
     try:
         armed = _arm_write_stall(h)
@@ -185,13 +191,14 @@ def _serve_events(h) -> None:
         h.send_header("Cache-Control", "no-store")
         h.send_header("Connection", "close")
         h.send_header("X-Accel-Buffering", "no")
-        h.end_headers()
+        first = b"retry: 2000\n\n"
+        if after is None:
+            after = hub.head
+            first += _frame(after, {"kind": "hello", "head": after,
+                                    "state": "/api/state"})
         try:
-            h.wfile.write(b"retry: 2000\n\n")
-            if after is None:
-                after = hub.head
-                h.wfile.write(_frame(after, {"kind": "hello", "head": after,
-                                             "state": "/api/state"}))
+            h.end_headers()              # the first socket write
+            h.wfile.write(first)
             h.wfile.flush()
         except (OSError, ConnectionError):
             return

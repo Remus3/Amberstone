@@ -13,6 +13,7 @@ confirms the vertical compare rows paint (each .sp-row reserves real height) wit
 NO leftover .sp-role control. A screenshot is written for operator review (the
 panel is data-gated, so it never appears in the static overlay-field snapshot).
 """
+from tests.snapshot_panels.test_overlay_stats_brawl_no_benchmark import _fulfil_bench
 from tests.snapshot_panels.test_overlay_view import _open_overlay, SCREENSHOTS
 
 # Import the REAL panel module and render its scaffold with a synthetic live
@@ -60,8 +61,8 @@ def test_stats_panel_renders_vertical_rows(mock_server, pw_browser):
 # suffix ("estimate" / "live avg") - if it ellipsizes, coaching can read the
 # rank-tier ESTIMATE as ground truth (the whole point of the badge). The
 # longest bounded case is the widest tier ("Grandmaster") + " estimate"
-# uppercased + letter-spaced. Setting the shared rc-pgr-rank-tier key makes
-# _paintBadge render that string with no bench data fetched (Phase-5 audit
+# uppercased + letter-spaced. The test answers the bench route, since the badge
+# names an estimate only once one has landed (S144-T-3004) (Phase-5 audit
 # SHOULD-FIX: overlay item 8). scrollWidth > clientWidth means the box
 # ellipsized the caveat - the guard fails.
 _RENDER_WORST_BADGE = """
@@ -74,6 +75,9 @@ async () => {
     { mode: 'sr' }
   );
   const src = document.querySelector('#am-statspanel .sp-src');
+  for (let i = 0; i < 100 && src && !src.textContent.endsWith('estimate'); i += 1) {
+    await new Promise(r => setTimeout(r, 50));
+  }
   return src
     ? { text: src.textContent, scrollW: src.scrollWidth, clientW: src.clientWidth }
     : { text: null, scrollW: -1, clientW: -1 };
@@ -84,8 +88,11 @@ async () => {
 def test_stats_provenance_badge_not_clipped(mock_server, pw_browser):
     """The widest bounded provenance badge ("Grandmaster estimate") must fit
     the panel without ellipsizing its load-bearing caveat suffix."""
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    ctx, page, errors = _open_overlay(pw_browser, mock_server, quiet_state=True)
     try:
+        # S144-Q-524 gave _fulfil_bench a page and a hold; this answers at once.
+        page.route("**/api/rank-tier-bench*",
+                   lambda route: _fulfil_bench(route, page, 0))
         res = page.evaluate(_RENDER_WORST_BADGE)
         assert res["text"] == "Grandmaster estimate", (
             f"provenance badge text unexpected: {res['text']!r}"

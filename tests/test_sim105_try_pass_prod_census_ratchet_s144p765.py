@@ -53,8 +53,6 @@ _CENSUS = {
     "app/_loop.py": 1,
     "coaches/aram_coach.py": 1,
     "coaches/champ_pool_recommender.py": 1,
-    "coaches/loadout_resolver.py": 1,
-    "core/aram_item_interaction_context.py": 1,
     "core/augment_recommender.py": 2,
     "core/build_planner/replan.py": 1,
     "core/damage_mix.py": 1,
@@ -85,7 +83,6 @@ _CENSUS = {
     "core/playstyle_labels.py": 1,
     "core/polled_json.py": 1,
     "core/port_handoff.py": 1,
-    "core/precomputed_laning_coach.py": 1,
     "core/replay_history.py": 3,
     "core/riot_api_cache.py": 3,
     "core/snowball_elasticity.py": 1,
@@ -102,14 +99,13 @@ _CENSUS = {
     "dashboard/routes_build_plan.py": 1,
     "dashboard/routes_champ_benchmarks.py": 1,
     "dashboard/routes_damage_mix.py": 1,
-    "dashboard/routes_draft_elo.py": 2,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_knobs.py": 1,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_ds_skill_order.py": 1,
-    "dashboard/routes_ds_statcheck.py": 2,
+    "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_duo_synergy.py": 1,
     "dashboard/routes_events.py": 1,
@@ -122,7 +118,6 @@ _CENSUS = {
     "dashboard/routes_player_profile.py": 2,
     "dashboard/routes_playstyle_labels.py": 1,
     "dashboard/routes_recordings.py": 2,
-    "dashboard/routes_scouting.py": 1,
     "dashboard/routes_spike_curve.py": 1,
     "dashboard/routes_state.py": 5,
     "dashboard/routes_tft.py": 1,
@@ -155,7 +150,6 @@ _CENSUS = {
     "ops/rc_transactional_deploy.py": 4,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "scripts/data_pipeline.py": 1,
-    "scripts/db_size_monitor.py": 1,
     "tools/bytecode_hygiene.py": 1,
     "tools/caveman_default.py": 1,
     "tools/ci_watchdog.py": 1,
@@ -178,7 +172,6 @@ _CENSUS = {
     "tools/precommit_gate.py": 2,
     "tools/progress_watch.py": 1,
     "tools/rc_facts.py": 1,
-    "tools/rofl_dedupe.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/screen_agent.py": 1,
     "tools/session_checklist.py": 1,
@@ -248,8 +241,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 240  # S144-P-1106: -4 coaches/aram_coach.py
-    assert len(_CENSUS) == 143
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 231  # S144-P-1106: -4 coaches/aram_coach.py; S144-T-3154: -1; s144t811: -1
+    assert len(_CENSUS) == 136
 
 
 def test_every_site_is_a_single_pass_handler():
@@ -267,8 +261,8 @@ def test_every_site_is_a_single_pass_handler():
         if isinstance(h.type, ast.Name) and h.type.id == "Exception":
             broad += 1
         checked += 1
-    assert checked == 240
-    assert broad == 96, f"the broad `except Exception: pass` share moved: {broad}"
+    assert checked == 231
+    assert broad == 92, f"the broad `except Exception: pass` share moved: {broad}"
 
 
 def test_probe_is_live():

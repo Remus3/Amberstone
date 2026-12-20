@@ -51,13 +51,14 @@ _CENSUS = {
     "ops/loop/lane_launcher.py": 1,
     "performance_tracker.py": 164,
     "tft/tft_coach_engine.py": 1,
-    "tft/tft_live_analysis.py": 118,
+    "tft/tft_live_analysis.py": 116,
     "tft/tft_state_reader.py": 40,
 }
 
-_OPERATORS = {"=": 219, ">=": 38, "+=": 34, "<=": 14, "==": 9, "<": 7, ">": 4, "!=": 2}
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_OPERATORS = {"=": 217, ">=": 38, "+=": 34, "<=": 14, "==": 9, "<": 7, ">": 4, "!=": 2}
 # (space before the operator, space after it) -> sites.
-_SPACING = {(False, False): 322, (True, False): 4, (False, True): 1}
+_SPACING = {(False, False): 320, (True, False): 4, (False, True): 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> list[dict]:
@@ -125,14 +126,14 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 327
+    assert sum(_CENSUS.values()) == 325
     assert len(_CENSUS) == 8
-    assert sum(_OPERATORS.values()) == 327
-    assert sum(_SPACING.values()) == 327
+    assert sum(_OPERATORS.values()) == 325
+    assert sum(_SPACING.values()) == 325
     assert max(_CENSUS.values()) == _CENSUS["performance_tracker.py"] == 164
     # Three compact modules carry 325 of the 330; the other five carry one site each.
     big = {"performance_tracker.py", "tft/tft_live_analysis.py", "tft/tft_state_reader.py"}
-    assert sum(n for rel, n in _CENSUS.items() if rel in big) == 322
+    assert sum(n for rel, n in _CENSUS.items() if rel in big) == 320
     assert sorted(n for rel, n in _CENSUS.items() if rel not in big) == [1, 1, 1, 1, 1]
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -161,7 +162,7 @@ def test_every_site_is_an_unspaced_operator():
         lines.add((rel, row))
     assert dict(ops) == _OPERATORS
     assert dict(spacing) == _SPACING
-    assert len(lines) == 201, "the sites no longer sit on 201 source lines"
+    assert len(lines) == 199, "the sites no longer sit on 199 source lines"
 
 
 def test_rule_is_preview_only():

@@ -16,6 +16,7 @@ from core.cc_conditional_impact_context import (
 )
 from core.death_patterns_loader import personal_context_block
 from core.enemy_cc_threat_context import enemy_cc_threat_line
+from core.laning_cv_overrides import load_vision_state
 from core.mode_capabilities import has_capability
 
 logger = logging.getLogger("coach")
@@ -26,6 +27,9 @@ _CI_APP_DIR = Path(__file__).parent.parent
 # Written by core/vision_tracker; consumed by _vision_tracker_locs.
 # Module-level so tests can monkeypatch it (audit cycle 10).
 _VISION_STATE_PATH = _CI_APP_DIR / "data" / "vision_state.json"
+
+# Older fog than this is left out of the prompt (game_reader's line is used).
+_VISION_FRESH_S = 10.0
 
 # WaveTracker override clock; module-level so tests can drive it.
 _clock = time.monotonic
@@ -298,7 +302,8 @@ def _load_lane_matchup_note(enemy_adc: str) -> str:
 def _vision_tracker_locs() -> str:
     """Read data/vision_state.json (written by core/vision_tracker) and
     return a coach-prompt-ready enemy-locations string. Returns "" if
-    the tracker file is missing, stale (>10s), or empty.
+    the tracker file is missing, stale (t_now older than _VISION_FRESH_S),
+    or empty.
 
     Format mirrors game_reader._derive_enemy_locations so coaches see a
     familiar shape: visible champs first, MIA after, dead at the end.
@@ -307,19 +312,11 @@ def _vision_tracker_locs() -> str:
     enters fog of war (where the legacy reader has a 0-position blind
     spot for ~1s).
     """
-    try:
-        p = _VISION_STATE_PATH
-        if not p.exists():
-            return ""
-        if (time.time() - p.stat().st_mtime) > 10:
-            return ""
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return ""
+    d = load_vision_state(_VISION_STATE_PATH, max_age_s=_VISION_FRESH_S)
     # S144-T-591: the shape checks used to sit OUTSIDE the try, so a list
     # root, a list "enemies" or one non-dict entry raised AttributeError
     # and killed the whole SR prompt build for the tick.
-    enemies = d.get("enemies") if isinstance(d, dict) else None
+    enemies = d.get("enemies")
     if not isinstance(enemies, dict) or not enemies:
         return ""
     visible, mia, dead = [], [], []
@@ -467,8 +464,8 @@ def _build_user_prompt(gs: dict, wave_state: str) -> str:
     # Aggregate enemy CONDITIONAL CC -> blended-EHP impact (item 143
     # follow-up; first coach-prompt consumer of the cc_conditional
     # registry shipped item 141 Slice B `7233568`). Empty string when
-    # no enemy carries a registered conditional CC entry (the common
-    # case at 23/172 champs at ENGINE 1.39.0).
+    # no enemy carries a registered conditional CC entry, so the line
+    # costs nothing then.
     _cc_conditional_line = cc_conditional_impact_line(
         enemy_list, game_mode
     )

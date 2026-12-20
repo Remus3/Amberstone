@@ -32,6 +32,14 @@ A cache hit echoes THIS request's champion string. The compute scans the rewind
 db; a panel re-polling on a timer would otherwise hot-loop the DB. The cache
 lock is never held across the response write.
 
+Cache entries are snapshots (s144 true-audit cycle 699): an entry holds the
+strict-JSON BYTES of the compute result, decoded afresh on every hit, so a
+producer that later mutates the objects it returned cannot change, or break
+the serialization of, what a hit serves, and no two hits share a nested object.
+Cacheability reads ``confidence`` only when it is a str, so an unhashable
+confidence (a list or dict) is served uncached instead of raising TypeError
+into a 500 after the body was already built.
+
 A raw exception string is NEVER leaked to the client, and a failed response
 write (client gone) is not answered with a second response.
 """
@@ -69,7 +77,7 @@ _INTERNAL = {"ok": False, "error": "internal error - see logs"}
 _CACHEABLE_CONFIDENCE = frozenset({"ok", "thin", "insufficient"})
 
 _CACHE_TTL_S = 300.0
-_CACHE: dict[tuple, tuple[float, dict]] = {}
+_CACHE: dict[tuple, tuple[float, bytes]] = {}
 _CACHE_LOCK = threading.Lock()
 _CACHE_MAX = 256
 _CACHE_EVICT = 64
@@ -97,12 +105,15 @@ def _cache_get(key: tuple, now: float) -> dict | None:
         if not 0.0 <= age < _CACHE_TTL_S:
             _CACHE.pop(key, None)
             return None
-        return dict(hit[1])
+        snapshot = hit[1]
+    # Decoded outside the lock: a fresh, unshared dict per hit.
+    return json.loads(snapshot)
 
 
-def _cache_put(key: tuple, now: float, payload: dict) -> None:
+def _cache_put(key: tuple, now: float, snapshot: bytes) -> None:
+    """Store `snapshot`, the strict-JSON bytes of one compute result."""
     with _CACHE_LOCK:
-        _CACHE[key] = (now, payload)
+        _CACHE[key] = (now, snapshot)
         if len(_CACHE) > _CACHE_MAX:
             victims = sorted(_CACHE.items(), key=lambda kv: kv[1][0])[:_CACHE_EVICT]
             for k, _ in victims:
@@ -157,8 +168,11 @@ def _respond(h, t0: float) -> tuple[int, bytes]:
         log.warning("api/personal-build payload is not strict JSON: %s", exc)
         return 503, _dumps(_UNAVAILABLE)
 
-    if payload.get("confidence") in _CACHEABLE_CONFIDENCE:
-        _cache_put(key, now, dict(payload))
+    conf = payload.get("confidence")
+    if isinstance(conf, str) and str.__str__(conf) in _CACHEABLE_CONFIDENCE:
+        # Serialized now: body already proved the payload strict JSON, and the
+        # bytes are immune to any later mutation of compute's own objects.
+        _cache_put(key, now, _dumps(payload))
     return 200, raw
 
 

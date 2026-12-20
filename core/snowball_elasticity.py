@@ -60,19 +60,22 @@ DEFAULT_BUCKETS = (
 
 
 def _open_ro() -> Optional[sqlite3.Connection]:
-    """A read-only handle to the local rewind db, or None when it is absent
-    or unopenable. The URI comes from Path.as_uri, which percent-escapes the
-    path: an f-string URI let a '#' (fragment) or '%' (escape) in the
-    checkout path truncate or mangle it, so the real db was never opened
-    (same fix as core.duration_winrate._open_ro)."""
+    """A read-only handle to the local rewind db, or None when there is no
+    db yet. One that exists but cannot be opened raises sqlite3.Error /
+    OSError, so the caller can tell the two apart. The URI comes from
+    Path.as_uri, which percent-escapes the path: an f-string URI let a '#'
+    (fragment) or '%' (escape) in the checkout path truncate or mangle it,
+    so the real db was never opened (same fix as
+    core.duration_winrate._open_ro)."""
     if not _REWIND_DB.exists():
         return None
-    try:
-        return sqlite3.connect(_REWIND_DB.resolve().as_uri() + "?mode=ro",
-                               uri=True)
-    except sqlite3.Error as exc:
-        log.warning("snowball_elasticity open: %s", exc)
-        return None
+    return sqlite3.connect(_REWIND_DB.resolve().as_uri() + "?mode=ro",
+                           uri=True)
+
+
+def _unavailable(error: str) -> dict:
+    # A fixed reason, never exception text (same shape as duration_winrate).
+    return {"ok": False, "source": "unavailable", "error": error}
 
 
 def _as_result(value) -> Optional[bool]:
@@ -154,16 +157,13 @@ def _checkpoint_diffs(conn: sqlite3.Connection, target_ms: int,
     the next-nearest one in the window; a match with no such frame (or no
     resolved tracked meta) is absent from the result. ``tracked`` is
     _tracked_meta's map, read once per call by compute_snowball_elasticity;
-    None reads it here."""
+    None reads it here. A failed query raises sqlite3.Error: it is not a
+    checkpoint with no games."""
     lo = target_ms - CHECKPOINT_TOLERANCE_MS
     hi = target_ms + CHECKPOINT_TOLERANCE_MS
-    try:
-        rows = conn.execute(
-            _TEAM_GOLD_IN_WINDOW_SQL, (SR_MAP_ID, lo, hi),
-        ).fetchall()
-    except sqlite3.Error as exc:
-        log.warning("snowball_elasticity checkpoint %d: %s", target_ms, exc)
-        return {}
+    rows = conn.execute(
+        _TEAM_GOLD_IN_WINDOW_SQL, (SR_MAP_ID, lo, hi),
+    ).fetchall()
 
     if tracked is None:
         tracked = _tracked_meta(conn)
@@ -202,17 +202,13 @@ def _tracked_meta(conn: sqlite3.Connection) -> dict:
     Read once per compute call and passed down; never cached on the
     connection (an attribute cache was inert on a plain sqlite3.Connection,
     which takes no attributes, and stale across calls on a subclass that
-    does)."""
+    does). A failed query raises sqlite3.Error: it is not an empty corpus."""
     meta: dict = {}
-    try:
-        rows = conn.execute(
-            "SELECT match_id, tracked_team_id, tracked_win FROM matches "
-            "WHERE map_id = ? AND has_timeline = 1",
-            (SR_MAP_ID,),
-        ).fetchall()
-    except sqlite3.Error as exc:
-        log.warning("snowball_elasticity tracked meta: %s", exc)
-        return meta
+    rows = conn.execute(
+        "SELECT match_id, tracked_team_id, tracked_win FROM matches "
+        "WHERE map_id = ? AND has_timeline = 1",
+        (SR_MAP_ID,),
+    ).fetchall()
     for mid, team, win in rows:
         team_id = _as_team(team)
         result = _as_result(win)
@@ -234,9 +230,12 @@ def compute_snowball_elasticity(
     connection for tests; when None a read-only handle to the local rewind db is
     opened + closed. Only a resolved result (tracked_win 0 or 1) on a 100 /
     200 tracked team is counted; an unknown one is skipped, never read as a
-    loss. Never raises on stored data - an unavailable db, a junk row or an
-    empty corpus returns an ok payload with every checkpoint + bucket present
-    (winrate None where a bucket is empty).
+    loss. Never raises on stored data - an absent db, a junk row or an empty
+    corpus returns an ok payload with every checkpoint + bucket present
+    (winrate None where a bucket is empty). A db that exists but cannot be
+    opened or queried is not an empty corpus: it returns ok False, source
+    "unavailable" and error "open" or "query", also when only one checkpoint's
+    query failed (S144-T-3061).
 
     Each bucket carries both ``winrate`` (raw %, gated to None below
     MIN_BUCKET_N) and ``winrate_smoothed`` (Laplace-shrunk %, present whenever
@@ -246,7 +245,11 @@ def compute_snowball_elasticity(
 
     own = conn is None
     if own:
-        conn = _open_ro()
+        try:
+            conn = _open_ro()
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("snowball_elasticity open: %s", exc)
+            return _unavailable("open")
 
     checkpoints_out = []
     try:
@@ -286,6 +289,9 @@ def compute_snowball_elasticity(
                 "n": total,
                 "buckets": out_buckets,
             })
+    except sqlite3.Error as exc:
+        log.warning("snowball_elasticity query: %s", exc)
+        return _unavailable("query")
     finally:
         if own and conn is not None:
             try:

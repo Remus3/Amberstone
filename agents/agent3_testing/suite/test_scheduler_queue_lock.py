@@ -54,7 +54,8 @@ def test_compact_blocks_lockless_readers_during_the_rewrite(tmp_path, monkeypatc
     can read the empty file between truncate and rewrite and clear its task
     list (s134 verifier, measured). A second handle stands in for it."""
     log = tmp_path / "task_queue.jsonl"
-    rec = json.dumps({"event": "filed", "task": {"id": "t1", "priority": 50}})
+    rec = json.dumps({"event": "filed", "task": {
+        "id": "t1", "op": "op", "owner_agent": "6", "priority": 50, "status": "ready"}})
     log.write_text((rec + "\n") * 3, encoding="utf-8")
     s = _make(log)
     s._lock = threading.RLock()

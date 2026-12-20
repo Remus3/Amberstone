@@ -35,6 +35,11 @@
 // hands the ring the new icon of its own item (never the icon now at its old
 // position: another item) and marks it "true". Pin:
 // tests/snapshot_panels/test_item_radial_expanded_across_repaint.py.
+//
+// S144-T-3000..3002: the ring is placed in screen px at every overlay scale,
+// a held opening key never presses a wedge, and a repaint hook that throws
+// still closes the ring. Pin:
+// tests/snapshot_panels/test_item_radial_true_audit_s144t3000.py.
 
 import {
   buildEarlier, buildLater, deferItem, keepItem, silenceItem,
@@ -167,13 +172,25 @@ function _ensureRadial() {
     e.stopPropagation();
     const action = btn.getAttribute("data-action");
     const fn = _ACTION_FN[action];
-    if (fn && _curId != null) fn(_curId);
-    if (typeof _onAction === "function") _onAction(action, _curId);
-    _close(true);
+    // S144-T-3002: a repaint hook that throws still closes the ring; the
+    // error goes on to the page's error handler.
+    try {
+      if (fn && _curId != null) fn(_curId);
+      if (typeof _onAction === "function") _onAction(action, _curId);
+    } finally {
+      _close(true);
+    }
   });
   // S144-U-361: arrows go to the wedge on that side, Tab walks the five and
   // wraps (focus never leaves an open ring for the page behind it).
   _radial.addEventListener("keydown", (e) => {
+    // S144-T-3001: the auto-repeat of a held Enter / Space is never a press
+    // (the key that opened the ring is still down when EARLY takes focus).
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const wedges = Array.from(_radial.querySelectorAll(".rc-radial-wedge"));
     let target = null;
@@ -268,7 +285,8 @@ function _open(clientX, clientY, itemId, onAction, anchorEl, kb) {
   const nm = anchorEl ? anchorEl.getAttribute("data-radial-name") : "";
   r.setAttribute("aria-label", nm ? `${nm} build order` : "Item build order");
   if (anchorEl) anchorEl.setAttribute("aria-expanded", "true");
-  r.style.zoom = String(_bodyZoom());
+  const z = _bodyZoom();
+  r.style.zoom = String(z);
   r.style.visibility = "hidden";
   // Render-then-measure: center the ring on the cursor, clamp to the viewport.
   const box = r.getBoundingClientRect();
@@ -278,8 +296,10 @@ function _open(clientX, clientY, itemId, onAction, anchorEl, kb) {
   let top = clientY - box.height / 2;
   left = Math.max(6, Math.min(left, vw - box.width - 6));
   top = Math.max(6, Math.min(top, vh - box.height - 6));
-  r.style.left = Math.round(left) + "px";
-  r.style.top = Math.round(top) + "px";
+  // S144-T-3000: box / clientX / vw are screen px, but the ring's own zoom
+  // multiplies its left / top, so divide by it (as overlay_tooltip.js _place).
+  r.style.left = Math.round(left / z) + "px";
+  r.style.top = Math.round(top / z) + "px";
   r.style.visibility = "visible";
   // S144-U-366: the item card stands down while the ring is open.
   layerOpened("item-radial");
@@ -378,6 +398,9 @@ export function installItemRadial(anchorEl, itemId, onAction, label, itemName) {
     if (!opens || (e.shiftKey && k !== "F10")) return;
     e.preventDefault();
     e.stopPropagation();
+    // S144-T-3001: an Enter still held from a wedge press lands here when the
+    // ring hands focus back; only a fresh press opens it again.
+    if (e.repeat) return;
     const b = anchorEl.getBoundingClientRect();
     _open(b.left + b.width / 2, b.top + b.height / 2, itemId, onAction, anchorEl, true);
   });

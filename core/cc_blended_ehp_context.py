@@ -2,7 +2,7 @@
 
 Closes item 137 carry (a) coach-prompt half: first coach-prompt consumer
 of the ``cc_blended_ehp`` math model shipped item 137 Slice A ``99164e8``
-(ENGINE 1.33.0 - 2nd engine math consumer of ``compute_cc_pressure``).
+(ENGINE 1.33.0 - ``compute_ehp`` reading ``compute_cc_pressure``).
 
 Sibling of ``core.enemy_cc_threat_context.enemy_cc_threat_line`` (item 136
 Slice B per-enemy CC breakdown) and ``core.aram_tenacity_context``. This
@@ -32,7 +32,7 @@ Returns "" when:
 
 Mode-agnostic: SR / ARAM / KIWI / Arena / Brawl all flow through
 ``compute_cc_pressure`` which handles per-mode tenacity (ARAM lengthens
-CC on the 17 modified-tenacity champs; SR is identity).
+CC on the modified-tenacity champs; SR is identity).
 
 NAMES (s144 true-audit, S144-T-62)
     Every coach passes the Live Client roster, whose ``championName`` is a

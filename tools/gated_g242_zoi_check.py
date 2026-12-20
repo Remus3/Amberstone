@@ -85,6 +85,7 @@ from tools.gated_g239_wave_clock import (  # noqa: E402
     _record_time,
     parse_since,
 )
+from tools.hand_saved_text import read_hand_saved
 
 # Live Client gameMode values RC treats as SR (restates core/sr_aram_worker.py
 # is_sr_mode; pinned by the tests). A vision_state copy from any other mode is
@@ -362,8 +363,17 @@ def _read_jsonl(path: Path) -> list:
     return rows
 
 
+def _load_one(path: Path, where: str) -> object:
+    try:
+        return json.loads(read_hand_saved(path))
+    except (OSError, ValueError, RecursionError) as exc:
+        exc.add_note(where)  # main prints it: which of several files failed
+        raise
+
+
 def _load(paths: list) -> list:
-    return [json.loads(Path(p).read_text(encoding="utf-8-sig")) for p in paths]
+    n = len(paths)
+    return [_load_one(p, f" (file {i} of {n})" if n > 1 else "") for i, p in enumerate(paths, 1)]
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -402,7 +412,8 @@ def main(argv: list | None = None) -> int:
     except (OSError, ValueError, RecursionError) as exc:
         # RefusedError (a ValueError) is a refused window; the rest is input.
         refused = isinstance(exc, RefusedError)
-        err = f"refused: {exc}" if refused else f"unreadable input: {type(exc).__name__}"
+        err = f"refused: {exc}" if refused else f"unreadable input: {type(exc).__name__}" + "".join(
+            getattr(exc, "__notes__", ()))
         code = EXIT_REFUSED if refused else EXIT_UNREADABLE
     if err is not None:
         print(err, file=sys.stderr)

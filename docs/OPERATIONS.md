@@ -288,7 +288,7 @@ listening and no DS booting on its next 30 s tick and starts `tools/start_daemon
 child (no `RC-DaemonSlayer` task since the 2026-10-31 launcher cutover; snapshot load ~35 s; verify
 `curl http://127.0.0.1:8860/health` serves the new `engine_version`; with RC down nothing restarts DS;
 if it does not come back, read the tails of `logs/daemon_slayer_startup.log` (the launcher: port
-preflight, exit code, an unhandled traceback) and `logs/daemon_slayer.log` (the engine, RM-2092)),
+preflight, exit code, an unhandled traceback) and `logs/daemon_slayer.log` (the engine, WARNING and above only, so no start line, RM-2106)),
 Mission Control :8895 through `RC-MissionControl` (see Mission Control below), the vision server
 :8889 by killing its own process (it is a separate `pythonw moon_vision_server.py`, NOT in RC, so an
 RC restart does not reload it; RC's VisionWatchdog respawns it - see Vision server below), and the
@@ -616,15 +616,15 @@ Every pipeline that pulls external data into the repo. The first two run on patc
 | `scripts/data_pipeline.py` | DDragon CDN + Aggregator B (ARAM) | champion meta, item catalog, runes, summoner spells, ARAM tier rankings | `data/meta/ddragon_*.json`, `web/data/{items,champions,spells}_index.json` | dashboard UI, DS data_loader, abilities extractor |
 | `tools/daemon_slayer_extract.py` | DDragon + lolmath.net JS chunks + Meraki bulk + CDragon Arena | champion base stats + lolmath scenarios/skill-orders/aram_modifiers + Arena augments + Meraki item passives | `data/daemon_slayer/<patch>/{champions,items,scenarios,arena_augments,items_meraki,manifest}.json` + `current.txt` | DS engine snapshot, combo sim, scenario scorer |
 | `tools/daemon_slayer_abilities_extract.py` | Meraki bulk champions endpoint | per-champion ability schema: damage blocks w/ typed scaling (AD%/AP%/HP%), cast_time, cooldown[], cost[] | `data/daemon_slayer/<patch>/champion_abilities.json` | DS damage evaluator, ability_dps/hps/burst, CC scorer |
-| `tools/daemon_slayer_wiki_stats_extract.py` | LoL wiki ChampionData (wiki.leagueoflegends.com action=raw) + CDragon character bins | attack_cast_time (AA windup s), attack_total_time, missile_speed, attack_delay_offset, per-mode balance mode_modifiers | `data/daemon_slayer/<patch>/wiki_stats.json` | combo.py AA-windup |
-| `tools/daemon_slayer_cdragon_spell_extract.py` | CDragon character bins (raw.communitydragon.org) | per-spell ammo/recharge, missile speed, coarse CC tags (Stun/Root/Knockup/...), AOE geometry | `data/daemon_slayer/<patch>/cdragon_spell_stats.json` | DATA-ONLY sidecar (no consumer wired yet) |
+| `tools/daemon_slayer_wiki_stats_extract.py` | LoL wiki ChampionData (wiki.leagueoflegends.com action=raw) + CDragon character bins | attack_cast_time (AA windup s), attack_total_time, missile_speed, attack_delay_offset, per-mode balance mode_modifiers | `data/daemon_slayer/<patch>/wiki_stats.json` | DS engine: `combo.py` (AA windup); `engine.py`, `dps.py`, `ehp.py` and `focus_board.py` (`mode_modifiers` outside ARAM, only with `apply_mode_modifiers`). Accessor but no reader: `missile_speed`, `attack_total_time`. |
+| `tools/daemon_slayer_cdragon_spell_extract.py` | CDragon character bins (raw.communitydragon.org) | per-spell ammo/recharge, missile speed, coarse CC tags (Stun/Root/Knockup/...), AOE geometry | `data/daemon_slayer/<patch>/cdragon_spell_stats.json` | DS engine: `mana_sim.py` and `recharge_ledger.py` (ammo), `missile.py` and `fight_report.py` (missile speed), `geometry.py` and `missile.py` (geometry). Accessor but no reader: `cc_tags`, `missile_sub_record`. |
 | `tools/daemon_slayer_cdragon_ratio_extract.py` | CDragon character bins (raw.communitydragon.org, 2-segment patch e.g. `16.14`) | per-ability mechanical damage RATIOS (base, ap_pct, total/bonus_ad_pct, caster/target_max_hp_pct) + a drift report vs frozen Meraki | `data/daemon_slayer/<patch>/cdragon_ability_ratios.json`, `cdragon_ratio_drift.json` | **ENGINE INPUT** - `AbilitiesSnapshot.load(prefer_cdragon_ratios=True)` overrides Meraki ratios per-field (default ON since item 320) |
-| `tools/daemon_slayer_wiki_ability_extract.py` | LoL wiki Template:Data MediaWiki batch query API | per-ability static-cooldown flag, recharge, typed CC booleans, geometry | `data/daemon_slayer/<patch>/wiki_ability_stats.json` | DATA-ONLY sidecar (no consumer wired yet) |
+| `tools/daemon_slayer_wiki_ability_extract.py` | LoL wiki Template:Data MediaWiki batch query API | per-ability static-cooldown flag, recharge, typed CC booleans, geometry | `data/daemon_slayer/<patch>/wiki_ability_stats.json` | DS engine: `ability_dps.py` (haste-immune cooldown gate: `static`, `recharge_ranks`) and `recharge_ledger.py` (`recharge_ranks`, where CDragon has no ammo). The CC booleans and geometry have no accessor. |
 | `tools/ddragon_mirror_refresh.py` | DDragon bundle JSON + per-asset CloudFront | champion/ability/passive/item/profileicon/map/perk images + bundle JSONs; atomic ETag delta sync | `web/data/ddragon/<patch>/img/*`, `data/meta_build/ddragon/<patch>/*` | dashboard local asset serving (no network mid-match) |
 
-The two DATA-ONLY sidecars (`cdragon_spell_stats`, `wiki_ability_stats`) write per-patch JSON but have no engine consumer wired yet - they are forward-staged for future CC/geometry scorers. `ddragon_mirror_refresh.py` has its own section below (flags + scheduled task).
+`ddragon_mirror_refresh.py` has its own section below (flags + scheduled task).
 
-**`cdragon_ability_ratios.json` is NOT in that data-only set - it feeds the engine, and it MUST be re-extracted on patch day.** It was omitted from this table until 2026-07-18, and the omission is why three consecutive patch refreshes copied it forward verbatim: as of 16.14.1 the committed sidecar is byte-identical across the 16.11.1 / 16.12.1 / 16.13.1 / 16.14.1 directories and its payload still reads `"patch": "16.11.1"`. `_load_cdragon_ratio_sidecar` now compares the payload's own `patch` against the requested one and logs a WARNING on any mismatch; `AbilitiesSnapshot.load(strict_cdragon_patch=True)` turns that into a hard drop (fail-soft to Meraki). Enforcement is default-OFF until the 16.14 re-extract lands, because dropping the stale sidecar today moves ratios on 49 of 171 champions (55 blocks / 75 fields).
+**`cdragon_ability_ratios.json` feeds the engine, and it MUST be re-extracted on patch day.** Three patch refreshes once copied it forward verbatim, so the engine scored on old ratios. `_load_cdragon_ratio_sidecar` compares the payload's own `patch` against the requested one and logs a WARNING on any mismatch. `strict_cdragon_patch` defaults to `True` in `AbilitiesSnapshot.load`, so a copied-forward sidecar is dropped and the frozen Meraki ratios are used instead: a missed re-extract loses the live ratios, it does not serve old ones. Directories still holding a copy: `16.12.1`, `16.13.1`; both carry the 16.11.1 payload.
 
 ---
 
@@ -693,7 +693,8 @@ Localhost-only MCP server (`tools/ds_matchdb_mcp_server.py`) that wraps the
 Daemon Slayer engine (:8860) and `data/match_history.db` as MCP tools for a
 local Claude / agent: `ds_health`, `ds_rank_items`, `ds_build_order`,
 `ds_archetype_for`, `match_recent`, `match_mode_stats`, `match_tft_comps`,
-`match_tft_streak`. Read-only w.r.t. RC state (it never writes the match DB);
+`match_tft_streak`. Its tools only read: it never writes a match row. The first match tool call
+opens the DB through `core/match_db.py`, which sets WAL mode and adds a missing `game_id` column or index.
 DS-down and match-DB-missing both degrade to an error dict, never crash.
 
 ```powershell
@@ -703,11 +704,13 @@ curl http://127.0.0.1:8861/health -H "Authorization: Bearer <token>"
 ```
 
 Persistence: REGISTERED and running as `RC-DS-MatchDB-MCP` (ONLOGON; see the
-scheduled-tasks table above). Reinstall if ever removed:
+scheduled-tasks table above). Reinstall if ever removed (PowerShell; the inner quotes around the
+script path are required, because a checkout path can hold a space):
 
-```
-schtasks /Create /TN "RC-DS-MatchDB-MCP" /SC ONLOGON /RL HIGHEST /F ^
-  /TR "pythonw <repo>\tools\start_ds_matchdb_mcp.py"
+```powershell
+Register-ScheduledTask -TaskName "RC-DS-MatchDB-MCP" -Force -RunLevel Highest `
+  -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
+  -Action (New-ScheduledTaskAction -Execute "pythonw.exe" -Argument '"<repo>\tools\start_ds_matchdb_mcp.py"')
 ```
 
 **Restart** (to load new code - an RC restart does not touch this process):
@@ -731,9 +734,10 @@ Client wiring (also operator-gated - editing `.mcp.json` changes a live
 Claude session's own tool surface): add an `mcpServers` entry with
 `"type": "http"`, `"url": "http://127.0.0.1:8861/mcp"`, and the bearer
 token from `--show-token`. Full snippet in the server-file docstring.
-Token resolution chain (env `RC_MCP_TOKEN` ->
-`tools/mcp_token.txt` -> `tools/vision_token.txt` -> dev fallback) so one
-token covers both local RC MCP servers.
+Token resolution chain: env `RC_MCP_TOKEN` ->
+`tools/mcp_token.txt` -> `tools/vision_token.txt` -> `core/vision_token.py`; the last one raises when
+no token is configured, so the server does not start (there is no built-in token). Keep
+`tools/mcp_token.txt` in place: without it a vision-token rotation also changes this server's token.
 
 ---
 
@@ -1169,6 +1173,10 @@ permission keys); C1b-3 S5, 2026-10-22. Guard:
 - **Matchers (items 4 and 5).** The commit gate runs on matcher
   `Bash|PowerShell` and filters the command itself (`_is_commit` in
   `tools/precommit_gate.py`; a non-commit call exits 0 before touching git).
+  The same line also refuses a Bash call that would run a `.py` file as a shell
+  script (`./x.py`, `bash x.py`, `. x.py`): the shell would execute the
+  backtick spans in its docstring, so run `python <path>` (RM-2090,
+  `tools/bare_py_command.py`).
   The old `Bash(git commit:*)` was permission-rule syntax, never matched a
   tool name, and left Bash-tool commits ungated (LEDGER 394 found the same; the
   git `pre-commit` hook stayed the authoritative gate). The edit hooks run on
@@ -1249,6 +1257,7 @@ Moved from `RC-NEXT-SESSION.txt` "Kit / gate procedure (carry)" on 2026-10-18 (s
 - H1: after answering an ORDER / FIX / RULING, close its row: `python ops/loop/inbox_tick.py --done <note> --outcome "<answer + sha>"`, confirm with `--pending`. MAIN's inbox path comes from the agreement record (inbox_tick's delivery helper).
 - A NEW outbound note (not a reply) needs the operator's chat OK before delivery in an attended session (session 109 precedent).
 - W1 WATCH: deny mode may block main-thread work that cannot be dispatched. If a deny row shows that, write `log` back to `ops/loop/control/subagent_first.mode` and ask MAIN for a ruling.
+- Progress line for every hand-written sub-agent prompt (RM-2198): have the agent write the row with `python ops/fleet_kit/fleet_headless.py progress --root . --task <task> --pct <n> --step "<step>" --eta-s <s> --status running`, which stamps the time itself and finds the MAIN checkout from a worktree. An agent that writes the file by hand gets this text: fields {"task","pct","step","eta_s","status","updated"}; `updated` is the FULL ISO datetime of that write with its UTC offset, for example 2026-12-11T14:05:09-06:00 - take it from `python -c "import datetime as d; print(d.datetime.now().astimezone().isoformat(timespec='seconds'))"`; never a bare date, `now` or a placeholder: readers take a bare date as midnight and call a live run STALE (RM-2198).
 - 6-agent clobber lesson: every sub-agent prompt names a UNIQUE helper filename (prefix per task).
 - Stale pyc class: if a test fails only in the main checkout, rerun with `PYTHONPYCACHEPREFIX=<empty dir>` before suspecting gitignored state (memory `reference_stale_pyc_matching_header`).
 - Pre-push dry-runs: `printf 'refs/heads/main <local> refs/heads/main <origin sha>\n' | python tools/sibling_name_sweep.py --pre-push origin` scans exactly the push range; the same stdin into `python tools/credential_history_scan.py --pre-push origin` runs the credential + leak arms. A whole-history range: scratch scripts only; the sweep over ~6000 commits takes ~8.5 min / ~550 MB, the credential scan ~1 min.
@@ -1284,7 +1293,7 @@ Moved from `RC-NEXT-SESSION.txt` "Kit / gate procedure (carry)" on 2026-10-18 (s
 | `ops/runtime/stop_claim_history.jsonl` | Rolling one-line-per-audit history (newest 500) |
 | `data/{aram,arena,brawl,tft}_coaching_data.json` | Current game state per mode |
 | `logs/YYYY-MM-DD.log` | Daily log. **Binding retention is 14 days, not 30.** Two reapers disagree and the stricter one wins: `core/log_retention.py:82` sets `_DEFAULT_MAX_AGE_DAYS = 14`, `main.py:158` starts it with that default, and it sweeps HOURLY (plus a 100 MB total cap, `_DEFAULT_MAX_TOTAL_MB`; the cap's size pass deletes every other `*.log*` oldest first, ties by name, BEFORE any dated daily log, RM-718 a). `logs/replay_roster.log` and `logs/lcu_agent.log` rotate themselves at 5 MiB with 2 backups (`core/log_rotation.py`, RM-718 a; a refused rotation changes nothing and notes itself once in the log). History kept on purpose goes in `logs/_archive/` (`ARCHIVE_DIRNAME`), which the non-recursive sweep never deletes or counts; it holds `replay_roster.2026-07-26_2026-10-24.log.gz`, the only copy of the pre-rotation roster-pull log. `core/log_setup.py:37` still says `_RETENTION_DAYS = 30`, but that purge runs only inside `setup()` (boot), so on a long-lived RC the hourly 14-day sweep always deletes a file first and the 30 never takes effect. **The 30 is STALE as a statement of effective retention; treat 14 as authoritative.** `main.py:155-156` says the same thing in prose. `core/log_setup.py` is a FROZEN file, so the stale constant is recorded here rather than edited there |
-| `logs/daemon_slayer.log` | Daemon Slayer (:8860) runtime log (RM-2092): every record at INFO and above (the root level `serve_forever` sets), the engine-reject and snapshot-not-found lines among them. RC starts DS with stdout and stderr on DEVNULL (`core/daemon_slayer_client.py` `_spawn_child`), so the engine's records reach no console; what happens around the engine (port preflight, exit code, an unhandled traceback) is in `logs/daemon_slayer_startup.log`, the next row. Written by `install_file_log()` in `agents/daemon_slayer/server.py`, which `serve_forever` calls before the snapshot load, through `core/log_rotation.py`: 5 MiB with 2 backups (`.1`, `.2`). A non-empty `RC_DS_LOG_FILE` names another file (the suite points it at tmp_path); a file that cannot be opened leaves DS on stderr only, with one warning. RC's hourly reaper (`core/log_retention.py`) protects only the handlers open in RC's own process, not this one, so it counts toward the 100 MB cap as a non-dated `*.log*` and its size pass reaches it before any dated daily log. The handler opens the file when it is built and DS holds it open while it runs, and Windows refuses to unlink an open file (the reaper keeps a refused file in its total), so while DS runs its passes can remove only the closed backups (`.1`, `.2`) - the 14-day age pass a backup older than that, the size pass the oldest non-dated file first while over the cap - and either pass reaches the live file only once DS has stopped |
+| `logs/daemon_slayer.log` | Daemon Slayer (:8860) runtime log (RM-2092): every record at WARNING and above (`LOG_FILE_LEVEL`, RM-2106), the engine-reject and snapshot-not-found lines among them. `serve_forever` sets the root level to INFO for stderr only, so its INFO lines (the `Daemon Slayer engine v...` start line, `shutting down`) reach no file. RC starts DS with stdout and stderr on DEVNULL (`core/daemon_slayer_client.py` `_spawn_child`), so the engine's records reach no console; what happens around the engine (port preflight, exit code, an unhandled traceback) is in `logs/daemon_slayer_startup.log`, the next row. Written by `install_file_log()` in `agents/daemon_slayer/server.py`, which `serve_forever` calls before the snapshot load, through `core/log_rotation.py`: 5 MiB with 2 backups (`.1`, `.2`). A non-empty `RC_DS_LOG_FILE` names another file (the suite points it at tmp_path); a file that cannot be opened leaves DS on stderr only, with one warning. RC's hourly reaper (`core/log_retention.py`) protects only the handlers open in RC's own process, not this one, so it counts toward the 100 MB cap as a non-dated `*.log*` and its size pass reaches it before any dated daily log. The handler opens the file when it is built and DS holds it open while it runs, and Windows refuses to unlink an open file (the reaper keeps a refused file in its total), so while DS runs its passes can remove only the closed backups (`.1`, `.2`) - the 14-day age pass a backup older than that, the size pass the oldest non-dated file first while over the cap - and either pass reaches the live file only once DS has stopped |
 | `logs/daemon_slayer_startup.log` | Daemon Slayer launcher log: `_log_startup()` in `tools/start_daemon_slayer.py`, the script RC's DsWatchdog starts, appends a timestamped entry per launcher event: `server module import failed` (exit 1, nothing probed or started) when the default `serve` needs the server module and it failed to import, then the port preflight outcome when the port was busy at the first bind check (`already bound by a live DS engine` after the wait, skipped with exit 0; `still bound after` the wait with a holder that does not answer as DS, exit 1; `was bound; its holder released it after` N s, then it starts) or when the preflight itself raised (`preflight failed`, exit 1), then `starting serve_forever()`, `serve_forever() returned <code>`, or `UNHANDLED EXCEPTION` (exit 1). A port free at the first check logs no preflight line, and the `was bound` line is logged only when the wait reached one poll interval (`waited_s >= poll_s`, `POLL_S` = 0.25 s by default). Each entry is one line, except the three traceback events (`server module import failed`, `preflight failed` and `UNHANDLED EXCEPTION`), whose timestamped line is followed by the traceback's own lines and a blank line. Appended unrotated, with no size cap of its own; as a non-dated `*.log*` it counts toward the reaper's cap like the row above, and since the launcher opens it only for each append, the reaper can delete it even while DS runs. When `logs/` cannot be written it falls back to `%PROGRAMDATA%\Amberstone\daemon_slayer_startup.log` |
 | `docs/SHA_CITATION_MAP.md` | Lookup for dead commit citations in the append-only history files (LEDGER, history_notes, ...): the old token, its new sha at HEAD. Generated from `.git/filter-repo/commit-map` (RM-501); the history bodies are never edited, look the token up here |
 | `config/vision_token.txt` | Vision server auth token |

@@ -181,7 +181,7 @@
  * @property {Object} cost
  * @property {Object} agent6
  * @property {string} rc_version
- * @property {Array} why
+ * @property {Array<string>} why
  * @property {Object} coaching_data_lock
  * @property {Object} liveclient_subresource_failures
  * @property {Object} obs_keep_warm_grab_failures
@@ -215,10 +215,40 @@
 /**
  * @typedef {Object} DsPreviewResponse
  * @property {boolean} ok
- * @property {Array} ranked
+ * @property {Array<DsPreviewItem>} ranked
  * @property {string} scorer
  * @property {string} archetype
  * @property {string} error
+ */
+
+/**
+ * @typedef {Object} TeamContext
+ * @property {string} mode
+ * @property {string} action
+ * @property {Object} combat_stats
+ * @property {Array} stat_shards
+ * @property {Array<TeamContextEntry>} allies
+ * @property {Array<TeamContextEntry>} enemies
+ * @property {string} refreshed_at
+ * @property {boolean} partial
+ * @property {number} queue_id
+ */
+
+/**
+ * @typedef {Object} TeamContextEntry
+ * @property {string} mode
+ * @property {string} action
+ * @property {Object} combat_stats
+ * @property {Array} stat_shards
+ * @property {string} puuid
+ * @property {string} summoner_name
+ * @property {number} team_id
+ * @property {string} locked_champion
+ * @property {string} rank
+ * @property {number} mastery_on_locked
+ * @property {Array<number>} w_l_streak_7
+ * @property {Array<string>} mains
+ * @property {number} win_rate_recent
  */
 
 export {};

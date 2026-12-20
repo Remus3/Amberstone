@@ -13,7 +13,9 @@ from tests._module_view import bind_which
 
 def test_never_the_wsl_launcher():
     bash = _git_bash.git_bash()
-    assert bash is None or "system32" not in bash.lower(), bash
+    # None is a miss, not a pass (RM-2200): every CI and dev host here has bash.
+    assert bash is not None, _git_bash.skip_reason()
+    assert "system32" not in bash.lower(), bash
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows PATH shape")

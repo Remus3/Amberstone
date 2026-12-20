@@ -76,6 +76,8 @@ _REPO = Path(__file__).resolve().parent.parent
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from tools.hand_saved_text import read_hand_saved
+
 # Restates core/build_order.py plan_build_order(incumbent_margin=0.03); pinned
 # to the production default by tests/test_gated_g238_top_pick_flip.py.
 DEFAULT_MARGIN = 0.03
@@ -364,17 +366,19 @@ def capture(rendered: Optional[str] = None, since_levelup_s: Optional[float] = N
 
 
 def _load_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(read_hand_saved(path))
 
 
 def _load_jsonl(path: Path) -> list:
+    # A bad line stays in the list as None, so grade() names it instead of
+    # skipping evidence.
     out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in read_hand_saved(path).split("\n"):
         if not line.strip():
             continue
         try:
             out.append(json.loads(line))
-        except ValueError:
+        except (ValueError, RecursionError):
             out.append(None)
     return out
 
@@ -409,7 +413,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             data = _load_json(Path(a.rank_json))
         else:
             data = _load_jsonl(Path(a.glances))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"unreadable input: {exc}", file=sys.stderr)
         return 2
     if a.cmd == "band":

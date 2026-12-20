@@ -280,6 +280,12 @@ def test_the_strip_redraws_when_the_items_index_lands(
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    # The app draws the strip on the same mount from the live routes, and an
+    # unanswered route hides it (S144-T-2961), so answer both with no rows.
+    for route in ("**/api/item-wpa*", "**/api/skill-wpa*"):
+        page.route(f"{route}", lambda r: r.fulfill(  # s201 landing merge: a string glob (RM-1506)
+            status=200, content_type="application/json",
+            body='{"ok": true, "items": []}'))
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=arena#last-match",
                   wait_until="domcontentloaded", timeout=15_000)

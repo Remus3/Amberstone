@@ -323,9 +323,19 @@ class TeamObjectiveTests(unittest.TestCase):
         self.assertIs(blue["first_tower"], True)
         self.assertIs(blue["first_inhibitor"], True)
 
-    def test_missing_teams_yields_empty_list(self):
+    def test_missing_teams_names_each_result_and_no_objective(self):
+        # S144-T-3119: the players' own results name the winner; an
+        # objective nothing recorded is None, never 0.
         out = _enrich_from_lcu(_detail(drop_teams=True), _PUUID)
-        self.assertEqual(out["teams"], [])
+        self.assertEqual([(t["team_id"], t["win"]) for t in out["teams"]],
+                         [(100, True), (200, False)])
+        self.assertEqual({t["tower_kills"] for t in out["teams"]}, {None})
+
+    def test_missing_teams_and_team_ids_yields_empty_list(self):
+        detail = _detail(drop_teams=True)
+        for part in detail["participants"]:
+            del part["teamId"]
+        self.assertEqual(_enrich_from_lcu(detail, _PUUID)["teams"], [])
 
 
 class ModeInvarianceTests(unittest.TestCase):

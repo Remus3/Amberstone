@@ -44,6 +44,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 _GIT = "'git -C ../rc commit -n'"
@@ -103,11 +104,14 @@ UNPLACED = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("rc", "other", "caller"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -126,32 +130,32 @@ def _old(func, *args, **kwargs):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_a_called_local_counts_at_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_called_local_counts_at_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_each_new_count_was_a_miss_before_this_row(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_each_new_count_was_a_miss_before_this_row(shape, repos):
+    caller, rc_common = repos
     assert _old(gate._has_bypass, shape) is False
     assert _old(gate._bypass_targets, shape, caller) == []
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", NO_BYPASS)
-def test_no_bypass(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_no_bypass(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", UNCHANGED_AT_RC)
-def test_unchanged_at_rc(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_unchanged_at_rc(shape, repos):
+    caller, _ = repos
     assert gate._has_bypass(shape) is True
     assert _old(gate._has_bypass, shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
@@ -159,15 +163,15 @@ def test_unchanged_at_rc(shape, tmp_path):
 
 
 @pytest.mark.parametrize("shape", OVER_COUNTS)
-def test_an_escaped_local_is_an_over_count_kept(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_an_escaped_local_is_an_over_count_kept(shape, repos):
+    caller, _ = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
 
 
 @pytest.mark.parametrize("shape", UNPLACED)
-def test_an_unplaced_directory_stays_fail_closed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_an_unplaced_directory_stays_fail_closed(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert gate._bypass_targets(shape, caller) == [None]
     assert _old(gate._bypass_targets, shape, caller) == [None]
@@ -177,8 +181,8 @@ def test_an_unplaced_directory_stays_fail_closed(shape, tmp_path):
 @pytest.mark.parametrize(
     "shape", NOW_AT_RC + NO_BYPASS + UNCHANGED_AT_RC + OVER_COUNTS
     + UNPLACED)
-def test_the_old_answer_is_a_prefix(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_the_old_answer_is_a_prefix(shape, repos):
+    caller, _ = repos
     old = _old(gate._bypass_targets, shape, caller)
     new = gate._bypass_targets(shape, caller)
     assert new[:len(old)] == old

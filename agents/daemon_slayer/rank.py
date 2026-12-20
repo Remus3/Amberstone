@@ -181,10 +181,10 @@ CARRY_POOL_WIDEN_ITEM_NAMES: frozenset[str] = frozenset({
 # identical pollution then recurred one map over. DDragon 16.14.1 ships FOUR
 # Golden Spatula rows and TWO Talisman of Ascension rows in separate map-mirror
 # id namespaces; the pre-A-27b deny caught exactly one of each, so the Arena
-# twins 224403 + 443064 stayed reachable (MEASURED: 224403 sits at slot index 2
-# of ad_heavy / ap_heavy / balanced for 82 of 173 champions in
-# build_orders_arena.json - 246 branch instances; SR + ARAM carry it zero
-# times). Full sweep, by id + maps + purchasable, all six rows:
+# twins 224403 + 443064 stayed reachable (MEASURED at 16.14.1: before the deny 224403
+# sat at slot index 2 of ad_heavy / ap_heavy / balanced for 82 of 173
+# champions in build_orders_arena.json - 246 branch instances; SR + ARAM
+# carried it zero times). Full sweep, by id + maps + purchasable, all six rows:
 #   994403 Golden Spatula                 maps 12  2500g purchasable  DENIED
 #   224403 The Golden Spatula             maps 30  2500g purchasable  DENIED (new)
 #     4403 The Golden Spatula             maps 21  7187g purchasable  DENIED (new)

@@ -245,7 +245,7 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 114, "S607": 74}  # S144-Q-431 +1 S603 (census_pins_for)
+    assert dict(per_rule) == {"S603": 114, "S607": 74}  # S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
     assert len(_CENSUS) == 125
 
 

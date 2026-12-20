@@ -34,8 +34,11 @@ Facts measured at source (s144 lane gated c72) that shape the check:
   ``renderActiveMatch`` and ``_amRenderDsCluster`` both return before the chip
   call otherwise, so the chip keeps its LAST paint (a post-game page can still
   show the previous game's gap). Only a capture inside a live game counts, and
-  live is ``/api/state`` ``lcu.phase == "InProgress"`` exactly: the client reads
-  a missing or blank phase as "-", which is not live (S144-T-2066).
+  live here is ``/api/state`` ``lcu.phase == "InProgress"`` exactly. The client
+  also paints through a blank phase (S144-U-1007) or ``Reconnect`` (S144-U-1009)
+  while the feed answers or is held (``live_directive_gate.js liveMatchPhase``),
+  but neither phase proves the operator is in the game, so such a capture stays
+  NO_GAME (S144-T-2066).
 
 Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
 
@@ -258,8 +261,9 @@ def grade(state: dict, dom: dict, state_ts: float,
     lcu = state.get("lcu") if isinstance(state.get("lcu"), dict) else {}
     ctx["lcu_phase"] = lcu.get("phase")
     # The client repaints the chip only in a live game (renderActiveMatch:
-    # isLive = phase === "InProgress", a missing phase reading "-"); an
-    # end-of-game screen with a not-yet-stale feed can still carry the last paint.
+    # isLive = phase === "InProgress"; a blank phase with the feed up counts
+    # there, S144-U-1007, but proves nothing here); an end-of-game
+    # screen with a not-yet-stale feed can still carry the last paint.
     if lcu.get("phase") != "InProgress":
         return out("NO_GAME")
     if not lc or not _players(lc) or str(state.get("mode_key") or "") != "sr":

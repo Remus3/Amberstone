@@ -231,25 +231,58 @@ export function scrubOwnPlayer(row) {
   return out;
 }
 
+// A name as { full, base }, lower-cased: full is the whole text ("name#tag"
+// or "name"), base the part before any "#". An empty base is no name at all
+// (S144-T-2804: "#TAG" once matched every "#..." name).
+function nameParts(value) {
+  const t = text(value);
+  if (!t) return null;
+  const full = t.toLowerCase();
+  const base = full.split("#")[0].trim();
+  return base ? { full, base, tagged: full.includes("#") } : null;
+}
+
+// Adds a name to an own-name set: the tagged form (if any) and the bare name.
+function addOwnName(names, value) {
+  const p = nameParts(value);
+  if (!p) return;
+  names.add(p.full);
+  names.add(p.base);
+}
+
 export function ownNameSet(activePlayer) {
   const names = new Set();
   if (!isObj(activePlayer)) return names;
-  for (const k of NAME_FIELDS) {
-    const t = text(activePlayer[k]);
-    if (!t) continue;
-    names.add(t.toLowerCase());
-    if (t.includes("#")) names.add(t.split("#")[0].toLowerCase());
-  }
+  for (const k of NAME_FIELDS) addOwnName(names, activePlayer[k]);
   return names;
 }
 
-function isOwnName(names, value) {
-  const t = text(value);
-  return Boolean(t) && (names.has(t.toLowerCase()) || names.has(t.split("#")[0].toLowerCase()));
+function hasTaggedName(names) {
+  for (const n of names) if (typeof n === "string" && n.includes("#")) return true;
+  return false;
 }
 
+// Tag-aware (S144-T-2804): when the user's tagged Riot ID is known, a tagged
+// candidate must equal it - "Name#EUW" is another player than "Name#AMB" even
+// though they share a game name. A bare candidate (no tag) can only be
+// compared by name.
+function isOwnName(names, value) {
+  const p = nameParts(value);
+  if (!p || !names) return false;
+  if (p.tagged && hasTaggedName(names)) return names.has(p.full);
+  return names.has(p.base);
+}
+
+// A row is decided by its tagged Riot ID when both sides know one; only a row
+// (or a user) with no tag falls back to the bare-name fields.
 function isOwnRow(names, row) {
-  return isObj(row) && NAME_FIELDS.concat(["gameName"]).some((k) => isOwnName(names, row[k]));
+  if (!isObj(row)) return false;
+  const fields = NAME_FIELDS.concat(["gameName"]);
+  if (hasTaggedName(names)) {
+    const tagged = fields.map((k) => nameParts(row[k])).filter((p) => p && p.tagged);
+    if (tagged.length) return tagged.some((p) => names.has(p.full));
+  }
+  return fields.some((k) => isOwnName(names, row[k]));
 }
 
 const OWN_EVENT_NAMES = new Set([
@@ -372,12 +405,7 @@ export function scrubEndGame(value, names) {
   const eg = endGameValue(value);
   if (!eg || !Array.isArray(eg.teams)) return null;
   const own = new Set(names || []);
-  for (const k of ["summonerName", "riotId", "gameName"]) {
-    const t = text(eg[k]);
-    if (!t) continue;
-    own.add(t.toLowerCase());
-    if (t.includes("#")) own.add(t.split("#")[0].toLowerCase());
-  }
+  for (const k of ["summonerName", "riotId", "gameName"]) addOwnName(own, eg[k]);
   let found = null;
   if (own.size) {
     for (const team of eg.teams) {
@@ -414,6 +442,15 @@ function matchDigits(id) {
   return m ? m[1] : null;
 }
 
+// Two match ids name the same match: equal digit runs when both have one,
+// else equal text.
+function sameMatch(a, b) {
+  const da = matchDigits(a);
+  const db = matchDigits(b);
+  if (da && db) return da === db;
+  return String(a) === String(b);
+}
+
 // How long after a record was saved an end_game with no comparable match id
 // may still be merged into it.
 export const END_GAME_MERGE_WINDOW_MS = 15 * 60 * 1000;
@@ -424,7 +461,10 @@ export const END_GAME_MERGE_WINDOW_MS = 15 * 60 * 1000;
 //   IN_GAME --GameEnd event or matchEnd event--> ENDED (record saved, then
 //            onRecord(record) is called; only now may the window hear of it)
 //   IN_GAME --game exit with no end signal--> IDLE (buffer dropped, nothing shown)
+//   IN_GAME --a different matchId--> IN_GAME (earlier buffer dropped, nothing shown)
 //   ENDED   --game exit--> IDLE; --game-detected / matchStart / new matchId--> IN_GAME
+// "Different" and "new" compare match ids by their digit run (sameMatch), so
+// "NA1_4711" repeats 4711.
 // deps: { store: { save(record) }, logger?, onRecord?(record), now?() }
 // ---------------------------------------------------------------------------
 export function createLolRecorder(deps = {}) {
@@ -583,9 +623,15 @@ export function createLolRecorder(deps = {}) {
     if (state === RECORDER_STATE.ENDED) {
       // After the end signal only a NEW match id re-opens the recorder; a
       // repeat of the finished match's id (or anything else) is ignored.
-      if (!matchId || matchId === lastMatchId) return;
+      if (!matchId || (lastMatchId != null && sameMatch(matchId, lastMatchId))) return;
       begin();
     } else if (state === RECORDER_STATE.IDLE) {
+      begin();
+    } else if (matchId && buf.match_id != null && !sameMatch(matchId, buf.match_id)) {
+      // S144-T-2805: a different match while one is buffered means the earlier
+      // game closed with no end signal we saw. Its buffer is dropped (never
+      // shown, as on a game exit) so two games never mix in one record.
+      logger.info("League match changed with no match-end signal; the earlier buffer was dropped");
       begin();
     }
     const lcd = buf.live_client_data;
@@ -692,6 +738,17 @@ function stampOf(iso) {
 }
 
 const FILE_RE = /^lol-[0-9A-Za-z-]+\.json$/;
+// The store's own temp files: "." + <record file> + "." + pid + "." + ms + ".tmp".
+const TMP_RE = /^\.lol-[0-9A-Za-z-]+\.json\.\d+\.\d+\.tmp$/;
+// A temp file older than this was left by a crashed or failed write; a
+// younger one may be another instance's write in flight and is kept.
+export const STALE_TMP_MS = 10 * 60 * 1000;
+
+// A stored League record: a plain object that is not some other kind
+// (S144-T-2807: "null", a number or an array once came back as "the review").
+function isLolRecord(rec) {
+  return isObj(rec) && (rec.kind == null || rec.kind === "lol-post-game");
+}
 
 export function createLolStore(opts = {}) {
   const userDataDir = assertDataDir(opts.userDataDir, "League store");
@@ -710,7 +767,28 @@ export function createLolStore(opts = {}) {
     return entries.filter((f) => FILE_RE.test(f)).sort();
   };
 
+  // S144-T-2806 backfill: temp files an earlier failed or crashed write left
+  // behind (the store never listed them, so nothing ever removed them).
+  const sweepTmp = async () => {
+    let entries;
+    try {
+      entries = await fsp.readdir(dir);
+    } catch (_err) {
+      return;
+    }
+    const cutoff = Date.now() - STALE_TMP_MS;
+    for (const f of entries.filter((e) => TMP_RE.test(e))) {
+      try {
+        const st = await fsp.stat(path.join(dir, f));
+        if (st.isFile() && st.mtimeMs < cutoff) await fsp.unlink(path.join(dir, f));
+      } catch (err) {
+        logger.warn("League review temp sweep skipped a file: " + errMessage(err));
+      }
+    }
+  };
+
   const prune = async () => {
+    await sweepTmp();
     const all = await names();
     for (const f of all.slice(0, Math.max(all.length - max, 0))) {
       try {
@@ -727,8 +805,14 @@ export function createLolStore(opts = {}) {
     const file = "lol-" + stampOf(record && record.recorded_at ? record.recorded_at : new Date().toISOString()) + id + ".json";
     const target = path.join(dir, file);
     const tmp = path.join(dir, "." + file + "." + process.pid + "." + Date.now() + ".tmp");
-    await fsp.writeFile(tmp, JSON.stringify(record) + "\n", "utf8");
-    await fsp.rename(tmp, target);
+    try {
+      await fsp.writeFile(tmp, JSON.stringify(record) + "\n", "utf8");
+      await fsp.rename(tmp, target);
+    } catch (err) {
+      // S144-T-2806: never leave the temp file behind (forward.js does the same).
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+      throw err;
+    }
     await prune();
     return { ok: true, file };
   };
@@ -745,11 +829,14 @@ export function createLolStore(opts = {}) {
     const all = (await names()).reverse();
     for (const f of all) {
       if (out.length >= limit) break;
+      let rec;
       try {
-        out.push(JSON.parse(await fsp.readFile(path.join(dir, f), "utf8")));
+        rec = JSON.parse(await fsp.readFile(path.join(dir, f), "utf8"));
       } catch (_err) {
         // A corrupt or half-written file is skipped, never fatal.
+        continue;
       }
+      if (isLolRecord(rec)) out.push(rec);
     }
     return out;
   };
@@ -774,7 +861,18 @@ export function wireLolIpc(deps) {
   const store = deps.store || null;
   const win = deps.window || null;
   const logger = deps.logger || silentLogger;
-  const trusted = (event) => !win || !event || event.sender === win.webContents;
+  // Fails CLOSED (S144-T-2808): with a window wired, only an event whose
+  // sender IS that window's webContents is answered. No event, no sender or a
+  // destroyed window (whose webContents getter throws) is untrusted.
+  const trusted = (event) => {
+    if (!win) return true;
+    try {
+      if (typeof win.isDestroyed === "function" && win.isDestroyed()) return false;
+      return isObj(event) && event.sender != null && event.sender === win.webContents;
+    } catch (_err) {
+      return false;
+    }
+  };
 
   const onLastReview = async (event) => {
     if (!trusted(event)) {
@@ -796,10 +894,16 @@ export function wireLolIpc(deps) {
 
   const notifyReady = () => {
     if (recorder.isGameActive()) return false;
-    if (!win || !win.webContents || typeof win.webContents.send !== "function") return false;
-    if (typeof win.isDestroyed === "function" && win.isDestroyed()) return false;
-    win.webContents.send(IPC_LEAGUE_REVIEW_READY);
-    return true;
+    if (!win) return false;
+    try {
+      if (typeof win.isDestroyed === "function" && win.isDestroyed()) return false;
+      if (!win.webContents || typeof win.webContents.send !== "function") return false;
+      win.webContents.send(IPC_LEAGUE_REVIEW_READY);
+      return true;
+    } catch (err) {
+      logger.warn("League review-ready signal could not be sent: " + errMessage(err));
+      return false;
+    }
   };
 
   ipcMain.handle(IPC_LEAGUE_LAST_REVIEW, onLastReview);

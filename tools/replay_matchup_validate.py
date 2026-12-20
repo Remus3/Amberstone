@@ -10,7 +10,9 @@ is a trustworthy enough signal to flip a live coach off its Claude Haiku
 How it works
 ------------
 1. Select Summoner's Rift / Classic matches from the local ``rewind_history.db``
-   (game_mode='CLASSIC'; the SR queue family). Limit with ``--limit N``.
+   (game_mode='CLASSIC' on a PvP queue, ``SR_PVP_QUEUES``; bot games are not lane
+   evidence). Limit with ``--limit N``. A match with no frame within a minute of
+   the gold minute ended early and is skipped (``matches_skipped_short``).
 2. Per match, pair same-lane opponents across the two teams by ``team_position``
    (TOP vs TOP, JUNGLE vs JUNGLE, MIDDLE vs MIDDLE, BOTTOM vs BOTTOM,
    UTILITY vs UTILITY). Team 100 = participant_id 1-5, team 200 = 6-10.
@@ -57,6 +59,7 @@ import json
 import math
 import sqlite3
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -66,6 +69,8 @@ _THIS = Path(__file__).resolve()
 _ROOT = _THIS.parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+from core.archetype_picks import canonical_champion_id  # noqa: E402
 
 # ----------------------------------------------------------------- tunable defaults
 _DEFAULT_DB = _ROOT / "data" / "rewind_history.db"
@@ -82,6 +87,15 @@ _LANES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
 
 # game_mode value that identifies Summoner's Rift / Classic in rewind_history.db.
 _SR_GAME_MODE = "CLASSIC"
+
+# The PvP queues played on the Rift: normal draft, ranked solo, blind, ranked flex,
+# quickplay and Clash. Co-op vs AI (830 and its kin) is CLASSIC too, but a bot
+# lane says nothing about a matchup (S144-R-134).
+SR_PVP_QUEUES = (400, 420, 430, 440, 490, 700)
+
+# Frames come once a minute. A match whose nearest frame is further than this
+# from the gold minute ended before it, so its gold is another minute's gold.
+_FRAME_TOLERANCE_MS = 60_000
 
 
 # ------------------------------------------------------------------------- datatypes
@@ -114,6 +128,18 @@ class LevelResult:
     n_no_duel: int = 0  # the lane pair never solo-killed each other (trade mode)
     n_kill_tie: int = 0  # equal solo-kill counts (trade mode) - excluded
     per_role: Dict[str, Dict[str, int]] = field(default_factory=dict)
+    # champion name -> engine_none pairs it was in (S144-R-135); see record_none.
+    engine_none_names: dict[str, int] = field(default_factory=dict)
+
+    def record_none(self, pair: LanePair, snapshot: object) -> None:
+        """Count one engine_none pair under the champion name(s) behind it."""
+        # A name the snapshot's roster lacks is the cause and is counted alone.
+        # With no such name, or no roster to ask, both laners are counted.
+        self.n_engine_none += 1
+        names = {pair.champ_a, pair.champ_b}
+        roster = getattr(snapshot, "champions", None) or names
+        for name in {n for n in names if n not in roster} or names:
+            self.engine_none_names[name] = self.engine_none_names.get(name, 0) + 1
 
     def record(self, role: str, agreed: bool) -> None:
         self.n_decisive += 1
@@ -151,6 +177,7 @@ class LevelResult:
                 "even_band": self.n_even,
                 "gold_tie": self.n_gold_tie,
                 "engine_none": self.n_engine_none,
+                "engine_none_names": dict(sorted(self.engine_none_names.items())),
                 "no_duel": self.n_no_duel,
                 "kill_tie": self.n_kill_tie,
             },
@@ -174,14 +201,18 @@ def wilson_interval(successes: int, n: int, z: float = 1.96) -> Tuple[Optional[f
 
 
 # --------------------------------------------------------------------------- db reads
-def select_sr_match_ids(conn: sqlite3.Connection, limit: int) -> List[str]:
+def select_sr_match_ids(
+    conn: sqlite3.Connection,
+    limit: int,
+    queues: Sequence[int] = SR_PVP_QUEUES,
+) -> List[str]:
     """Return SR/Classic match_ids that carry a timeline, most-recent first.
 
-    ``limit <= 0`` means all. Fail-soft: a missing column degrades to an empty
-    list rather than raising.
+    Only matches on ``queues`` count. ``limit <= 0`` means all. Fail-soft: a
+    missing column degrades to an empty list rather than raising.
     """
     sql = (
-        "SELECT match_id FROM matches "
+        "SELECT match_id, queue_id FROM matches "
         "WHERE game_mode = ? AND has_timeline = 1 "
         "ORDER BY game_creation_ts DESC"
     )
@@ -189,14 +220,18 @@ def select_sr_match_ids(conn: sqlite3.Connection, limit: int) -> List[str]:
         rows = conn.execute(sql, (_SR_GAME_MODE,)).fetchall()
     except sqlite3.Error:
         return []
-    ids = [r[0] for r in rows if r and r[0]]
+    ids = [match_id for match_id, queue_id in rows if match_id and queue_id in queues]
     if limit and limit > 0:
         ids = ids[:limit]
     return ids
 
 
-def _nearest_frame_ts(conn: sqlite3.Connection, match_id: str, target_ms: int) -> Optional[int]:
-    """Distinct frame timestamp closest to ``target_ms`` for this match, or None."""
+def nearest_frame_ts(conn: sqlite3.Connection, match_id: str, target_ms: int) -> Optional[int]:
+    """Find the match's frame timestamp closest to ``target_ms``, or None.
+
+    None also when the closest one is over ``_FRAME_TOLERANCE_MS`` away: that
+    match never reached the minute asked for.
+    """
     try:
         rows = conn.execute(
             "SELECT DISTINCT timestamp_ms FROM timeline_frames WHERE match_id = ?",
@@ -207,14 +242,23 @@ def _nearest_frame_ts(conn: sqlite3.Connection, match_id: str, target_ms: int) -
     stamps = [r[0] for r in rows if r and r[0] is not None]
     if not stamps:
         return None
-    return min(stamps, key=lambda t: abs(t - target_ms))
+    nearest = min(stamps, key=lambda t: abs(t - target_ms))
+    return nearest if abs(nearest - target_ms) <= _FRAME_TOLERANCE_MS else None
+
+
+def ended_before(conn: sqlite3.Connection, match_id: str, gold_frame_min: int) -> bool:
+    """Return True when the match has no timeline frame near ``gold_frame_min``."""
+    return nearest_frame_ts(conn, match_id, gold_frame_min * 60 * 1000) is None
 
 
 def extract_lane_pairs(conn: sqlite3.Connection, match_id: str, gold_frame_min: int) -> List[LanePair]:
     """Pair same-lane opponents in one match and attach gold at the chosen frame.
 
     Returns one LanePair per lane that has BOTH a team-100 and a team-200 entry
-    with a resolvable gold figure. Fail-soft: any DB error -> empty list.
+    with a resolvable gold figure. Champion names come out as DDragon ids: the
+    replay rows hold the Match-V5 spelling ("FiddleSticks"), which the engine
+    does not know. A match that ended before the gold minute gives no pairs.
+    Fail-soft: any DB error -> empty list.
     """
     try:
         prows = conn.execute(
@@ -243,7 +287,7 @@ def extract_lane_pairs(conn: sqlite3.Connection, match_id: str, gold_frame_min: 
             side = "B"
         by_lane.setdefault(lane, {})[int(pid)] = (champ, side)
 
-    frame_ts = _nearest_frame_ts(conn, match_id, gold_frame_min * 60 * 1000)
+    frame_ts = nearest_frame_ts(conn, match_id, gold_frame_min * 60 * 1000)
     if frame_ts is None:
         return []
 
@@ -277,8 +321,8 @@ def extract_lane_pairs(conn: sqlite3.Connection, match_id: str, gold_frame_min: 
             LanePair(
                 match_id=match_id,
                 lane=lane,
-                champ_a=champ_a,
-                champ_b=champ_b,
+                champ_a=canonical_champion_id(champ_a),
+                champ_b=canonical_champion_id(champ_b),
                 gold_a=gold_by_pid[pid_a],
                 gold_b=gold_by_pid[pid_b],
                 pid_a=pid_a,
@@ -479,17 +523,18 @@ def run_validation(
         results: Dict[int, LevelResult] = {lvl: LevelResult(level=lvl) for lvl in levels}
 
         n_matches_used = 0
-        n_matches_skipped = 0
+        skipped = Counter()
         n_pairs_total = 0
 
         for mid in match_ids:
             try:
                 pairs = extract_lane_pairs(conn, mid, gold_frame_min)
             except Exception:  # noqa: BLE001
-                n_matches_skipped += 1
+                skipped["all"] += 1
                 continue
             if not pairs:
-                n_matches_skipped += 1
+                skipped["all"] += 1
+                skipped["short"] += ended_before(conn, mid, gold_frame_min)
                 continue
             n_matches_used += 1
             n_pairs_total += len(pairs)
@@ -498,7 +543,7 @@ def run_validation(
                     lr = results[lvl]
                     status, agreed = score_pair(pair, lvl, snapshot, matchup_fn, even_band)
                     if status == "engine_none":
-                        lr.n_engine_none += 1
+                        lr.record_none(pair, snapshot)
                     elif status == "even":
                         lr.n_even += 1
                     elif status == "gold_tie":
@@ -512,12 +557,14 @@ def run_validation(
         "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "db": str(db_path),
         "game_mode": _SR_GAME_MODE,
+        "queues": list(SR_PVP_QUEUES),
         "gold_frame_min": gold_frame_min,
         "even_band": even_band,
         "limit": limit,
         "matches_selected": len(match_ids),
         "matches_used": n_matches_used,
-        "matches_skipped": n_matches_skipped,
+        "matches_skipped": skipped["all"],
+        "matches_skipped_short": skipped["short"],
         "pairs_total": n_pairs_total,
         "levels": [results[lvl].to_dict() for lvl in levels],
         "interpretation": (
@@ -555,7 +602,7 @@ def run_trade_validation(
         anyk: Dict[int, LevelResult] = {lvl: LevelResult(level=lvl) for lvl in levels}
 
         n_matches_used = 0
-        n_matches_skipped = 0
+        skipped = Counter()
         n_pairs_total = 0
         n_pairs_with_solo_duel = 0
         n_pairs_with_any_duel = 0
@@ -564,10 +611,11 @@ def run_trade_validation(
             try:
                 pairs = extract_lane_pairs(conn, mid, gold_frame_min)
             except Exception:  # noqa: BLE001
-                n_matches_skipped += 1
+                skipped["all"] += 1
                 continue
             if not pairs:
-                n_matches_skipped += 1
+                skipped["all"] += 1
+                skipped["short"] += ended_before(conn, mid, gold_frame_min)
                 continue
             n_matches_used += 1
             n_pairs_total += len(pairs)
@@ -594,12 +642,14 @@ def run_trade_validation(
         "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "db": str(db_path),
         "game_mode": _SR_GAME_MODE,
+        "queues": list(SR_PVP_QUEUES),
         "ground_truth": "solo_kill_duel",
         "even_band": even_band,
         "limit": limit,
         "matches_selected": len(match_ids),
         "matches_used": n_matches_used,
-        "matches_skipped": n_matches_skipped,
+        "matches_skipped": skipped["all"],
+        "matches_skipped_short": skipped["short"],
         "pairs_total": n_pairs_total,
         "pairs_with_solo_duel": n_pairs_with_solo_duel,
         "pairs_with_any_duel": n_pairs_with_any_duel,
@@ -624,7 +674,7 @@ def _accumulate_trade(lr: LevelResult, pair: LanePair, level: int, snapshot,
     status, agreed = score_pair_trade(
         pair, level, snapshot, matchup_fn, a_kills_b, b_kills_a, even_band)
     if status == "engine_none":
-        lr.n_engine_none += 1
+        lr.record_none(pair, snapshot)
     elif status == "even":
         lr.n_even += 1
     elif status == "no_duel":
@@ -649,7 +699,8 @@ def print_summary(report: dict) -> None:
     )
     print(
         f"matches: selected={report['matches_selected']} used={report['matches_used']} "
-        f"skipped={report['matches_skipped']}  pairs={report['pairs_total']}"
+        f"skipped={report['matches_skipped']} (short={report['matches_skipped_short']})  "
+        f"pairs={report['pairs_total']}"
     )
     print()
     print(f"{'level':>5}  {'n':>6}  {'agree':>6}  {'95% Wilson':>16}  excluded(even/tie/none)")
@@ -686,7 +737,8 @@ def print_trade_summary(report: dict) -> None:
     )
     print(
         f"matches: selected={report['matches_selected']} used={report['matches_used']} "
-        f"skipped={report['matches_skipped']}  pairs={report['pairs_total']}  "
+        f"skipped={report['matches_skipped']} (short={report['matches_skipped_short']})  "
+        f"pairs={report['pairs_total']}  "
         f"pairs_with_duel solo={report['pairs_with_solo_duel']} any={report['pairs_with_any_duel']}"
     )
     for label, key in (("SOLO (1v1)", "levels_solo"), ("ANY (incl gank)", "levels_any")):

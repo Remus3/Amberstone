@@ -51,15 +51,22 @@
   },
 
   "field_constraints": {
-    "backup_retention_count": { "minimum": 1 }
+    "backup_retention_count": { "minimum": 1 },
+    "heartbeat_interval_s": { "exclusiveMinimum": 0 },
+    "command_poll_interval_s": { "exclusiveMinimum": 0 },
+    "max_heartbeat_age_seconds": { "exclusiveMinimum": 0 },
+    "poll_interval_seconds": { "exclusiveMinimum": 0 },
+    "startup_heartbeat_timeout_s": { "exclusiveMinimum": 0 },
+    "restart_window_seconds": { "exclusiveMinimum": 0 },
+    "restart_cooldown_seconds": { "exclusiveMinimum": 0 }
   },
 
   "_field_notes": {
-    "field_constraints": "Mirrors field_ranges of _RC_CONFIG_SPEC in core/config_validator.py: a value outside it is a boot ERROR. backup_retention_count below 1 would make the backup prune erase every backup, the rollback snapshot included (RM-161).",
+    "field_constraints": "Mirrors field_ranges of _RC_CONFIG_SPEC in core/config_validator.py: a value outside it is a boot ERROR. backup_retention_count below 1 would make the backup prune erase every backup, the rollback snapshot included (RM-161). An interval at 0 or less makes its reader exit, spin, or call a healthy app stale, or stops the crash-loop breaker from holding (S144-T-3174).",
     "heartbeat_interval_s": "Read by main.py when constructing DevRuntime. Default 1.0s if absent. Not present in the live rc_config.json today - main.py falls back to hardcoded default.",
     "command_poll_interval_s": "Read by main.py when constructing DevRuntime. Default 0.5s if absent. Not present in live rc_config.json today.",
     "heartbeat_timeout": "max_heartbeat_age_seconds (here) is read directly by rc_supervisor.py (FROZEN). Validator covers the non-frozen read path; the frozen read is self-documenting.",
-    "app_cmd": "Must be a list with at least one element. First element is the Python executable.",
+    "app_cmd": "Must be a list with at least one element, each non-empty text. First element is the Python executable.",
     "daily_budget_usd": "Daily API spend cap in USD, read by core/cost_tracker.py from this file only (a copy in config/coach_settings.json is ignored, S144-P-1238). Absent or 0 = unlimited; a malformed value is logged and read as unlimited. Not in the shipped file.",
     "warn_at_fraction": "Fraction of daily_budget_usd at which the cost banner turns warn, read by core/cost_tracker.py. Default 0.75. Not in the shipped file."
   }

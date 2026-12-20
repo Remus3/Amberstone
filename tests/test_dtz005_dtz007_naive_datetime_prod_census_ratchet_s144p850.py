@@ -64,7 +64,6 @@ _CENSUS = {
     ("DTZ005", "ops/rc_transactional_deploy.py"): 1,
     ("DTZ005", "performance_tracker.py"): 2,
     ("DTZ005", "scripts/champion_drift_alerts.py"): 1,
-    ("DTZ005", "scripts/db_size_monitor.py"): 1,
     ("DTZ005", "scripts/repair_tft_match_rows.py"): 3,
     ("DTZ005", "tft/placement_aggregator.py"): 1,
     ("DTZ005", "tools/gated_g312_aram_debounce_lag.py"): 1,
@@ -86,11 +85,11 @@ _CENSUS = {
 }
 
 # Per-rule totals.
-_RULE_TOTALS = {"DTZ005": 35, "DTZ007": 8}
+_RULE_TOTALS = {"DTZ005": 34, "DTZ007": 8}
 
 # (rule, callee spelling) -> exact production site count; the callee is the span text up to the opening parenthesis.
 _CALLEES = {
-    ("DTZ005", "datetime.now"): 30,
+    ("DTZ005", "datetime.now"): 29,
     ("DTZ005", "datetime.datetime.now"): 4,
     ("DTZ005", "_dt.datetime.now"): 1,
     ("DTZ007", "datetime.strptime"): 7,
@@ -162,17 +161,17 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one rule's count for another's."""
-    assert sum(_CENSUS.values()) == 43
-    assert len(_CENSUS) == 31
-    assert sum(_RULE_TOTALS.values()) == 43
+    assert sum(_CENSUS.values()) == 42
+    assert len(_CENSUS) == 30
+    assert sum(_RULE_TOTALS.values()) == 42
     assert set(_RULE_TOTALS) == set(_RULES.split(","))
     by_rule: Counter = Counter()
     for (code, _), n in _CENSUS.items():
         by_rule[code] += n
     assert dict(by_rule) == _RULE_TOTALS
-    assert sum(_CALLEES.values()) == 43
+    assert sum(_CALLEES.values()) == 42
     assert not [rel for _, rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
-    assert len({rel for _, rel in _CENSUS}) == 26
+    assert len({rel for _, rel in _CENSUS}) == 25
 
 
 def test_no_row_sits_in_a_frozen_or_launcher_file():

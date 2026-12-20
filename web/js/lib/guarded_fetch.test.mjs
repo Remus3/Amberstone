@@ -307,3 +307,146 @@ test("a non-2xx answer's body is released, not dropped unread (RM-2174)", async 
     f.restore();
   }
 });
+
+// ---- S144-T true-audit pass (cycle 684) -------------------------------------
+
+test("S144-T-2750: an onRetry that throws stays inside the module", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = stubFetch(() => answer({ ok: false }, false));
+  const seen = [];
+  const onUncaught = (e) => { seen.push(e); };
+  process.on("uncaughtException", onUncaught);
+  try {
+    const g = createGuardedFetch();
+    let nudges = 0;
+    g.get("a", "/api/x", () => true, () => {},
+      () => { nudges += 1; throw new Error("render"); });
+    await flush();
+    assert.doesNotThrow(() => t.mock.timers.tick(GUARDED_FAIL_TTL_MS + 101),
+      "a throwing retry nudge escapes into the timer");
+    assert.strictEqual(nudges, 1);
+    assert.deepStrictEqual(seen, []);
+  } finally {
+    process.off("uncaughtException", onUncaught);
+    f.restore();
+  }
+});
+
+test("S144-T-2750: an onGood that throws neither escapes nor marks the key failed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = stubFetch(() => answer(OK));
+  try {
+    const g = createGuardedFetch();
+    let fails = 0;
+    let retries = 0;
+    g.get("a", "/api/x", () => true, () => { throw new Error("paint"); },
+      () => { retries += 1; }, () => { fails += 1; });
+    await flush();
+    assert.strictEqual(fails, 0, "a good body is not a failure because its painter threw");
+    assert.strictEqual(g.busy("a"), false, "the key is free to ask again");
+    t.mock.timers.tick(GUARDED_TIMEOUT_MS + GUARDED_FAIL_TTL_MS + 1000);
+    assert.strictEqual(retries, 0);
+  } finally {
+    f.restore();
+  }
+});
+
+test("S144-T-2751: out-of-range options fall back to the defaults", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const bad of [-1, 0, 2 ** 31, 3e9, NaN, Infinity, "15000", null]) {
+    const f = stubFetch(() => new Promise(() => {}));
+    try {
+      const g = createGuardedFetch({ timeoutMs: bad, failTtlMs: bad });
+      g.get("a", "/api/x", () => true, () => {}, null);
+      t.mock.timers.tick(GUARDED_TIMEOUT_MS - 1);
+      assert.strictEqual(f.calls[0].opts.signal.aborted, false,
+        `timeoutMs=${String(bad)} aborted the request before the default timeout`);
+      t.mock.timers.tick(2);
+      assert.strictEqual(f.calls[0].opts.signal.aborted, true,
+        `timeoutMs=${String(bad)} never timed the request out`);
+      t.mock.timers.tick(GUARDED_FAIL_TTL_MS - 2);
+      assert.strictEqual(g.busy("a"), true,
+        `failTtlMs=${String(bad)} lifted the back-off early`);
+      t.mock.timers.tick(GUARDED_FAIL_TTL_MS);
+      assert.strictEqual(g.busy("a"), false,
+        `failTtlMs=${String(bad)} never lifted the back-off`);
+    } finally {
+      f.restore();
+    }
+  }
+});
+
+test("S144-T-2751: a negative or fractional retryMax is read sanely", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const [given, want] of [[-2, GUARDED_RETRY_MAX], [1.7, 1], [0, 0]]) {
+    const f = stubFetch(() => answer({ ok: false }, false));
+    try {
+      const g = createGuardedFetch({ retryMax: given });
+      let nudges = 0;
+      const ask = () => g.get("a", "/api/x", () => true, () => {}, () => { nudges += 1; });
+      for (let i = 0; i < GUARDED_RETRY_MAX + 2; i += 1) {
+        ask();
+        await flush();
+        t.mock.timers.tick(GUARDED_FAIL_TTL_MS + 101);
+      }
+      assert.strictEqual(nudges, want, `retryMax=${given}`);
+    } finally {
+      f.restore();
+    }
+  }
+});
+
+test("S144-T-2752: a clock stepped backwards does not pin a failed key", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 10 * 3600 * 1000 });
+  const f = stubFetch(() => answer({ ok: false }, false));
+  try {
+    const g = createGuardedFetch();
+    g.get("a", "/api/x", () => true, () => {}, null);
+    await flush();
+    assert.strictEqual(g.busy("a"), true);
+    t.mock.timers.setTime(Date.now() - 3600 * 1000);
+    assert.strictEqual(g.busy("a"), false,
+      "a failure stamped in the future holds its key until the wall clock catches up");
+  } finally {
+    f.restore();
+  }
+});
+
+test("S144-T-2753: reset aborts the requests it orphans", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = stubFetch(() => new Promise(() => {}));
+  try {
+    const g = createGuardedFetch();
+    g.get("a", "/api/x", () => true, () => {}, null);
+    g.reset();
+    assert.strictEqual(f.calls[0].opts.signal.aborted, true,
+      "the orphaned request keeps its connection until its own timeout");
+    assert.strictEqual(g.get("a", "/api/x", () => true, () => {}, null), true);
+    assert.strictEqual(f.calls[1].opts.signal.aborted, false);
+  } finally {
+    f.restore();
+  }
+});
+
+test("S144-T-2753: a retry nudge belongs to the failure that scheduled it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = stubFetch(() => answer({ ok: false }, false));
+  try {
+    const g = createGuardedFetch();
+    let nudges = 0;
+    const ask = () => g.get("a", "/api/x", () => true, () => {}, () => { nudges += 1; });
+    ask();
+    await flush();
+    g.reset();
+    t.mock.timers.tick(GUARDED_FAIL_TTL_MS / 2);
+    ask();
+    await flush();
+    t.mock.timers.tick(GUARDED_FAIL_TTL_MS / 2 + 101);
+    assert.strictEqual(nudges, 0,
+      "the pre-reset failure's nudge fired while the new failure was still backing off");
+    t.mock.timers.tick(GUARDED_FAIL_TTL_MS / 2);
+    assert.strictEqual(nudges, 1, "the new failure nudges once after its own back-off");
+  } finally {
+    f.restore();
+  }
+});

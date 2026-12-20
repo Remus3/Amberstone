@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import math
 import re
 import subprocess
 import time
@@ -45,6 +46,7 @@ import win32con  # noqa: E402
 import win32gui  # noqa: E402
 import win32process  # noqa: E402
 from pywinauto import Desktop, keyboard  # noqa: E402
+from pywinauto.findwindows import ElementNotFoundError  # noqa: E402
 
 CREATE_NO_WINDOW = 0x08000000
 _NO_INHERIT = False  # OpenProcess bInheritHandle: child handles are never inherited
@@ -83,6 +85,11 @@ class _PROCESSENTRY32W(ctypes.Structure):
 _k32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
 _k32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
 _INVALID_HANDLE = ctypes.c_void_p(-1).value
+# QueryFullProcessImageNameW: first try, then the NT long-path ceiling.
+_NAME_BUFFERS = (1024, 32768)
+_ERROR_INSUFFICIENT_BUFFER = 122
+# How long kill() waits for a started proc to be reaped after each attempt.
+_REAP_TIMEOUT = 5.0
 
 
 def _read_one(el: object, name: str) -> object:
@@ -109,8 +116,12 @@ class RealBackend:
 
     # -- processes -------------------------------------------------------------
     def launch(self, argv: list[str]) -> int:
-        """Start a GUI process (no console, no DETACHED_PROCESS); return its pid."""
-        proc = subprocess.Popen(argv)
+        """Start a GUI process (no console, no DETACHED_PROCESS); return its pid.
+
+        CREATE_NO_WINDOW is ignored by a GUI-subsystem image and stops a
+        console-subsystem one from flashing a console on the operator's box.
+        """
+        proc = subprocess.Popen(argv, creationflags=CREATE_NO_WINDOW)
         self._procs[proc.pid] = proc
         return proc.pid
 
@@ -120,10 +131,14 @@ class RealBackend:
         if not h:
             return ""
         try:
-            buf = ctypes.create_unicode_buffer(1024)
-            size = wintypes.DWORD(len(buf))
-            if _k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                return Path(buf.value).name
+            for n in _NAME_BUFFERS:
+                buf = ctypes.create_unicode_buffer(n)
+                size = wintypes.DWORD(n)
+                if _k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                    return Path(buf.value).name
+                # Only a too-small buffer is worth a second, larger try.
+                if ctypes.get_last_error() != _ERROR_INSUFFICIENT_BUFFER:
+                    break
             return ""
         finally:
             _k32.CloseHandle(h)
@@ -166,10 +181,28 @@ class RealBackend:
             _k32.CloseHandle(h)
 
     def kill(self, pid: int) -> None:
-        """Force-kill one of the run's own pids (taskkill /F, never Stop-Process)."""
-        subprocess.run(["taskkill", "/F", "/PID", str(int(pid))],
-                       capture_output=True, creationflags=CREATE_NO_WINDOW,
-                       check=False, timeout=15)
+        """Force-kill one of the run's own pids (taskkill /F, never Stop-Process).
+
+        Never raises: `Harness.finish` calls this during teardown and then
+        measures the outcome with `pid_alive`, so a hung or missing taskkill
+        must not cost the run its signed report. A pid this backend started is
+        also terminated through its own handle if taskkill left it running,
+        then reaped so its handle is released.
+        """
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/F", "/PID", str(int(pid))],
+                           capture_output=True, creationflags=CREATE_NO_WINDOW,
+                           check=False, timeout=15)
+        proc = self._procs.get(pid)
+        if proc is None:
+            return
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=_REAP_TIMEOUT)
+            return
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=_REAP_TIMEOUT)
 
     # -- windows -------------------------------------------------------------
     @staticmethod
@@ -187,15 +220,33 @@ class RealBackend:
         return found
 
     def find_window(self, pid: int, timeout: float) -> Window:
-        """Return a WindowSpecification for the top window of `pid`, or raise."""
+        """Return a WindowSpecification for the top window of `pid`, or raise.
+
+        `timeout` is finite seconds >= 0 (ValueError otherwise: an infinite one
+        polled forever). TimeoutError when no window shows in time, or at once
+        when a pid this backend started has already exited.
+        """
+        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                or not math.isfinite(timeout) or timeout < 0):
+            msg = f"find_window timeout must be finite seconds >= 0, got {timeout!r}"
+            raise ValueError(msg)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            proc = self._procs.get(pid)
+            if proc is not None and proc.poll() is not None:
+                msg = f"pid {pid} exited (rc {proc.poll()}) before showing a window"
+                raise TimeoutError(msg)
             hwnds = self._hwnds_of(pid)
             if hwnds:
                 # Resolve once now so a dead handle fails here; it still supports
-                # child_window and resolves to the wrapper on later use.
+                # child_window and resolves to the wrapper on later use. A window
+                # that closed between the enumeration and the resolve is retried.
                 spec = Desktop(backend="uia").window(handle=hwnds[0])
-                spec.wrapper_object()
+                try:
+                    spec.wrapper_object()
+                except ElementNotFoundError:
+                    time.sleep(0.25)
+                    continue
                 return spec
             time.sleep(0.25)
         msg = f"no visible window for pid {pid} within {timeout}s"

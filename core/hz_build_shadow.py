@@ -24,6 +24,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.jsonl_append import append_lines
+
 log = logging.getLogger("rc.hz_build_shadow")
 
 # Default shadow path - project root is two levels above this file (core/).
@@ -143,10 +145,10 @@ def log_precomputed_build(
                 # choice is refused, never written as non-strict JSON.
                 _warn_once("encode", "hz build shadow row refused", exc)
                 return None
-            line = (text + "\n").encode("utf-8")
 
             try:
-                _append_line(target, line)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                append_lines(target, text + "\n")
             except OSError as exc:
                 _warn_once("write:" + tkey, "hz build shadow write failed", exc)
                 return None
@@ -234,23 +236,6 @@ def _target(path: object) -> Path:
     if isinstance(path, Path):
         return path
     return Path(path)
-
-
-def _append_line(target: Path, line: bytes) -> None:
-    """Append one LF-terminated row as bytes (RM-1594: text mode wrote
-    CRLF on Windows - 57427 of 57427 live rows, measured 2026-11-05). A file
-    whose last byte is not LF (a crash mid-append, or a NUL-filled extent) is
-    terminated first, so the torn row stays one unreadable line instead of
-    swallowing the new one. Raises OSError."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a+b") as fh:
-        fh.seek(0, 2)
-        end = fh.tell()
-        if end:
-            fh.seek(end - 1)
-            if fh.read(1) != b"\n":
-                line = b"\n" + line
-        fh.write(line)
 
 
 def _warn_once(key: str, what: str, exc: BaseException) -> None:

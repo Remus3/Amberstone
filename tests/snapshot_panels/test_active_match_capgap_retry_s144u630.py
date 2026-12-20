@@ -22,16 +22,25 @@ routed to an unchanged in-game SR envelope built from the tracked
 web/data/ui_mock/active_match_sr.json fixture (synthetic names, RM-906).
 Time moves with Playwright's clock. Text-first: hit counts, the chip's
 hidden flag and its axis text. No pixels.
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_routes,
+)
 from tests.snapshot_panels._route_match import on_path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SR_FIXTURE = ROOT / "web" / "data" / "ui_mock" / "active_match_sr.json"
+
+_HOLD_MS = 1500
 
 _DS_BODY = {"ok": True, "ranked": [
     {"item_id": 3089, "name": "Synthetic Cap", "score": 1.0}],
@@ -65,18 +74,27 @@ def _is_capgap(route):
             and bool(body.get("enemies")))
 
 
-def _run(mock_server, pw_browser, decide, steps):
+def _run(mock_server, pw_browser, decide, steps, hold_ms=0, quiet=False):
     """Open Active Match on the live poll path with /api/ds-preview answered
     by decide(phase) -> "ok" | "fail" | "neterr" | "hang" (phase is 0 until
-    the first read, 1 after it), move the clock by each step and read the
-    capability-gap hit count after each. Returns (reads, paint)."""
+    the first read, 1 after it), every answer but a hung one kept back
+    hold_ms, move the clock by each step and read the capability-gap hit
+    count after each. quiet=True refuses /api/state once the chip has asked
+    (no further tick renders). Returns (reads, paint)."""
     mock_server._store["data"] = {}
     envelope = _envelope()
     hits = [0]
-    parked = []
+    # Every request to the route, the DS rerank's too: the parked ordinals
+    # are the page's own.
+    sent = [0]
+    parked = {}
+    # The state poll is what renders, so a step waits for its answer too.
+    routes = {"/api/state": (), "/api/ds-preview": parked}
     phase = [0]
 
     def _preview(route):
+        ordinal = sent[0]
+        sent[0] += 1
         if not _is_capgap(route):
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"ok": True, "ranked": []}))
@@ -84,8 +102,10 @@ def _run(mock_server, pw_browser, decide, steps):
         hits[0] += 1
         verdict = decide(phase[0])
         if verdict == "hang":
-            parked.append(route)  # never fulfilled: a hung request
+            parked[ordinal] = route  # a hung request
             return
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -98,6 +118,9 @@ def _run(mock_server, pw_browser, decide, steps):
                       body=json.dumps(_DS_BODY))
 
     def _state(route):
+        if quiet and hits[0]:
+            route.abort("failed")
+            return
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(envelope))
 
@@ -110,6 +133,7 @@ def _run(mock_server, pw_browser, decide, steps):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     reads = []
@@ -120,7 +144,7 @@ def _run(mock_server, pw_browser, decide, steps):
             if hits[0] >= 1:
                 break
             page.wait_for_timeout(100)
-        page.wait_for_timeout(500)
+        settle_routes(page, routes)
         reads.append(hits[0])
         phase[0] = 1
         for step in steps:
@@ -128,26 +152,30 @@ def _run(mock_server, pw_browser, decide, steps):
             # next one is due.
             for _ in range(step // 1000):
                 page.clock.run_for(1000)
-                page.wait_for_timeout(20)
-            page.wait_for_timeout(500)
+                settle_routes(page, routes, quiet_ms=20)
+            settle_routes(page, routes)
             reads.append(hits[0])
         paint = page.evaluate(_PAINT)
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, list(parked.values()))
     assert not errors, errors[:3]
     return reads, paint
 
 
+@pytest.fixture(scope="module", params=[0, _HOLD_MS], ids=["at_once", "held"])
+def hold_ms(request):
+    return request.param
+
+
 @pytest.fixture(scope="module", params=["fail", "neterr"])
-def fail_once(request, mock_server, pw_browser):
+def fail_once(request, hold_ms, mock_server, pw_browser):
     """The chip's request fails (503, or a network error) while the page
     opens, then every later answer is good. The roster never changes."""
     kind = request.param
     reads, paint = _run(
         mock_server, pw_browser,
         lambda phase: kind if phase == 0 else "ok",
-        steps=(5_000, 20_000))
+        steps=(5_000, 20_000), hold_ms=hold_ms)
     return kind, reads, paint
 
 
@@ -178,12 +206,12 @@ def test_fail_once_retried_answer_is_painted(fail_once):
 
 
 @pytest.fixture(scope="module")
-def hung_once(mock_server, pw_browser):
+def hung_once(hold_ms, mock_server, pw_browser):
     """The chip's requests never answer while the page opens; every later
     answer is good."""
     return _run(mock_server, pw_browser,
                 lambda phase: "hang" if phase == 0 else "ok",
-                steps=(5_000, 30_000))
+                steps=(5_000, 30_000), hold_ms=hold_ms)
 
 
 def test_hung_request_was_pending(hung_once):
@@ -205,11 +233,23 @@ def test_hung_then_answered_is_painted(hung_once):
         f"the answer after a hung request never painted: {paint}")
 
 
-def test_good_answer_is_asked_once_and_painted(mock_server, pw_browser):
+def test_a_quiet_page_asks_again_and_paints_by_itself(hold_ms, mock_server,
+                                                      pw_browser):
+    """On a busy page the next state tick asks and paints too, so the cases
+    above pass with the chip's own retry, or its own paint, taken out."""
+    reads, paint = _run(
+        mock_server, pw_browser, lambda phase: "fail" if phase == 0 else "ok",
+        steps=(5_000, 20_000), hold_ms=hold_ms, quiet=True)
+    assert reads == [1, 1, 2], reads
+    assert paint == "Anti-tank", paint
+
+
+def test_good_answer_is_asked_once_and_painted(hold_ms, mock_server,
+                                               pw_browser):
     """Positive control: with a healthy route the chip is asked once for the
     unchanged roster, across many state ticks, and paints."""
     reads, paint = _run(mock_server, pw_browser, lambda phase: "ok",
-                        steps=(20_000,))
+                        steps=(20_000,), hold_ms=hold_ms)
     assert reads[0] == 1, reads
     assert reads[1] == reads[0], reads
     assert paint == "Anti-tank", paint

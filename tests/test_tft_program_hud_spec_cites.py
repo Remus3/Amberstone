@@ -17,12 +17,19 @@ the wrong lines sends a builder to the wrong code. Measured 2026-10-26:
 Each check reads the cited lines and asserts they hold the code the sentence
 describes. When one of these files is edited above a cited line this test goes
 red on purpose: the fix is the citation in docs/TFT_PROGRAM.md, not this test.
+
+S144-Q-538: no check read the ten line numbers that eight other sentences gave for
+six more files, and seven of the ten had drifted. Those sentences now name the
+function, which an edit above it cannot move. `_SYMBOL_CITES` holds each one to the
+code it describes, and a line number into one of those files is refused.
 """
 from __future__ import annotations
 
 import ast
 import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "TFT_PROGRAM.md"
@@ -124,3 +131,65 @@ def test_ledger_entries_named_in_section_10_exist():
         assert f"LEDGER entry {entry}" in section, f"section 10 should cite LEDGER entry {entry}"
         m = re.search(rf"^{entry}\. DONE .*$", ledger, re.M)
         assert m and label in m.group(0), f"LEDGER entry {entry} is not the {label} entry"
+
+
+# (item start, item end, file, symbol, text the symbol's source must hold)
+_SYMBOL_CITES = (
+    ("- The OCR stream is", "- `/api/state` is the recorder's",
+     "tft/tft_ocr_reader.py", "TftOcrReader.read", ('logger.debug("OCR read: %s"',)),
+    ("- HUD-00's OCR input is", "- The existing frames are",
+     "tft/tft_ocr_reader.py", "TftOcrReader.read", ('logger.debug("OCR read: %s"',)),
+    ("- **LLM calls per match.**", "- **Tesseract cost.**",
+     "tft/tft_live_analysis.py", "TftLiveAnalysis._loop",
+     ("Vision: planning scan", "self._last_vision)>=20.0")),
+    ("**The bottleneck.**", "**State cadence.**",
+     "tft/tft_coach_engine.py", "TftCoachEngine.submit", ("< self._debounce_s",)),
+    ("**The bottleneck.**", "**State cadence.**",
+     "tft/tft_coach_engine.py", "TftCoachEngine._write_fields",
+     ("if not changed:", "advice unchanged, skipping overlay write")),
+    ("**State cadence.**", "**EoG lag.**",
+     "dashboard/routes_state.py", "_state_cadence_s",
+     ('"RC_STATE_CADENCE_SEC", "0.5"',)),
+    ("**EoG lag.**", "### 10.4",
+     "tft/tft_standalone.py", "_round_state",
+     ("the client rewrites the file at combat start", '"as_of_game_s"')),
+    ("**Shop (HUD-07).**", "**First sight**",
+     "tft/cv/ocr_fields.py", "load_vocab", ("vocab = Vocab(",)),
+)
+
+
+def _symbol_source(rel: str, dotted: str) -> str:
+    src = (ROOT / rel).read_text(encoding="utf-8")
+    body, node = ast.parse(src).body, None
+    for part in dotted.split("."):
+        node = next((n for n in body
+                     if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name == part), None)
+        assert node is not None, f"{rel} has no {dotted}"
+        body = node.body
+    return ast.get_source_segment(src, node) or ""
+
+
+@pytest.mark.parametrize(("begin", "end", "rel", "symbol", "needles"), _SYMBOL_CITES)
+def test_symbol_cite_names_the_code_the_sentence_describes(begin, end, rel, symbol, needles):
+    item = _item(_section_10(), begin, end)
+    assert re.search(rf"`{re.escape(rel)}`\s+`{re.escape(symbol)}`", item), (
+        f"the sentence at {begin!r} should cite `{rel}` `{symbol}`")
+    source = _symbol_source(rel, symbol)
+    for needle in needles:
+        assert needle in source, f"{rel} {symbol} no longer holds {needle!r}"
+
+
+def test_files_cited_by_symbol_carry_no_line_number():
+    section = _section_10()
+    hits = {rel: _cites(section, rel) for rel in {c[2] for c in _SYMBOL_CITES}}
+    assert not any(hits.values()), (
+        f"section 10 cites lines of {hits}; name the function instead, "
+        "an edit above a cited line moves it")
+
+
+def test_coach_debounce_value_matches_the_engine():
+    item = _item(_section_10(), "**The bottleneck.**", "**State cadence.**")
+    stated = re.search(r"(\d+) s debounce", item)
+    init = _symbol_source("tft/tft_coach_engine.py", "TftCoachEngine.__init__")
+    actual = re.search(r"self\._debounce_s = (\d+(?:\.\d+)?)", init)
+    assert stated and actual and float(stated.group(1)) == float(actual.group(1))

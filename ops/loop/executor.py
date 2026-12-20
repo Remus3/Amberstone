@@ -38,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 
 
 def _fleet_route_module():
@@ -62,6 +63,16 @@ def _fleet_route_module():
             sys.modules[name] = mod
             spec.loader.exec_module(mod)
         return sys.modules[name]
+
+
+def _subagent_cli_module() -> ModuleType:
+    """`ops/loop/subagent_cli.py` (the flag and its CLI pin), by import or by path."""
+    try:
+        from ops.loop import subagent_cli as mod
+    except ModuleNotFoundError:
+        mod = _fleet_route_module()._load(
+            "rc_ops_loop_subagent_cli", Path(__file__).resolve().parent / "subagent_cli.py")
+    return mod
 
 
 # The checkout this module ships in (ops/loop/executor.py -> parents[2]).
@@ -120,6 +131,77 @@ def _clipped_repr(raw: object) -> str:
     return text if len(text) <= _LOG_VALUE_CHARS else text[:_LOG_VALUE_CHARS] + "..."
 
 
+# S144-P-1267: a per-cycle cost above this is junk, not a receipt. The same
+# ceiling as loop_controller's _METER_MAX_RECORD_USD (a parity test pins it).
+_RECEIPT_MAX_USD = 1e12
+
+
+def receipt_usd(raw: object) -> float:
+    """Return the CLI receipt's cost as a finite float in 0..1e12, else 0.0."""
+    # 0.0 is the controller's "no receipt", so a junk value records nothing.
+    # A bool or a string is junk: the CLI writes a JSON number.
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return 0.0
+    try:
+        value = float(raw)
+    except OverflowError:
+        return 0.0
+    ok = math.isfinite(value) and 0.0 <= value <= _RECEIPT_MAX_USD
+    return value if ok else 0.0
+
+
+def receipt_session_id(raw: object) -> str | None:
+    """Return the CLI receipt's session_id as a non-blank stripped str, else None."""
+    if not isinstance(raw, str):
+        return None
+    return raw.strip() or None
+
+
+# S144-P-1268: a git object name, abbreviated (7, git's default) up to a full
+# SHA-256 id (64). ASCII only: \d and str.isalnum would admit full-width digits.
+_DONE_SHA_RE = re.compile(r"[0-9a-f]{7,64}", re.ASCII)
+
+
+def done_sha(raw: object) -> str:
+    """Return a cycle's reported sha as a lower-case 7..64 hex id, else ""."""
+    # "" is the controller's cue to read HEAD alone (cycle_sha in the controller).
+    # DONE_SCHEMA types sha as any string, so model text must not stand in
+    # for a commit: it would steer the no-progress guard and the audit range.
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip().lower()
+    return text if _DONE_SHA_RE.fullmatch(text) else ""
+
+
+def _cycle_sha(cycle: int, raw: object, log: Callable[[str], object]) -> str:
+    """Return done_sha(raw), logging a present value it refuses."""
+    sha = done_sha(raw)
+    # Absent (None) or empty ("", what done_sentinel writes when git fails)
+    # is no report at all; anything else refused is junk worth a log line.
+    if not sha and raw is not None and (raw or not isinstance(raw, str)):
+        log(f"cycle {cycle}: done sha {_clipped_repr(raw)} is not a commit id "
+            "(7-64 hex); the controller reads HEAD instead")
+    return sha
+
+
+def _cycle_cost(cycle: int, raw: object, log: Callable[[str], object]) -> float:
+    """Return receipt_usd(raw), logging a present value it refuses."""
+    cost = receipt_usd(raw)
+    # No set-membership test here: a list or object cost is unhashable.
+    if not cost and raw is not None and raw != 0:
+        log(f"cycle {cycle}: sdk total_cost_usd {_clipped_repr(raw)} "
+            "is not a finite cost in 0..1e12; no receipt")
+    return cost
+
+
+def _object_text(out: str) -> str:
+    """Return stdout text that can only parse to a JSON object, else ""."""
+    # "" makes json.loads raise, so a list, string, number or null record takes
+    # the caller's unparseable-result path; empty stdout is still "{}".
+    text = out.strip() or "{}"
+    return text if text.startswith("{") else ""
+
+
 def cycle_deadline_sec(cfg: dict | None, log: Callable[[str], object] | None = None) -> float:
     """Return the cycle deadline in seconds: a positive finite value, else the default."""
     cfg = cfg or {}
@@ -146,13 +228,36 @@ def _budget_arg(raw: object, log: Callable[[str], object]) -> str | None:
     return raw.strip() if isinstance(raw, str) else str(raw)
 
 
+# The CLI's permission modes, a copy of the kit's PERMISSION_MODES
+# (ops/fleet_kit/fleet_headless.py), pinned equal to it by
+# tests/test_loop_executor_permission_mode_s144p1265.py.
+PERMISSION_MODES = ("acceptEdits", "bypassPermissions", "default", "dontAsk", "plan")
+DEFAULT_PERMISSION_MODE = "bypassPermissions"
+
+
+def permission_mode(cfg: dict | None) -> str:
+    """Return the --permission-mode value; a junk value raises ValueError."""
+    # An absent key is the default. A junk value is refused, never defaulted:
+    # the default is the widest mode, so a fallback would widen the run silently.
+    cfg = cfg or {}
+    if "permission_mode" not in cfg:
+        return DEFAULT_PERMISSION_MODE
+    raw = cfg["permission_mode"]
+    if isinstance(raw, str) and raw.strip() in PERMISSION_MODES:
+        return raw.strip()
+    msg = (f"permission_mode {_clipped_repr(raw)} is not one of "
+           f"{', '.join(PERMISSION_MODES)}")
+    raise ValueError(msg)
+
+
 # RM-137 (CCR-146). Appended to the system prompt of EVERY subagent a headless
 # cycle spawns via --append-subagent-system-prompt, which is something no hook
 # can do. The flag is UNDOCUMENTED (absent from `claude --help` on the pinned CLI
 # version, accepted by the binary, propagation proven by canary with a negative
 # control - LEDGER 1147). It is a per-spawn token cost on every lane, so it stays
 # short: standing rules only, never a paste of CLAUDE.md.
-# Guarded by tests/test_subagent_prompt_flag.py - that file also owns the CLI pin.
+# Guarded by tests/test_subagent_prompt_flag.py. The flag and the CLI version it
+# was proven on live in ops/loop/subagent_cli.py (RM-2222).
 SUBAGENT_STANDING_RULES = (
     "RC standing rules. (1) 7-bit ASCII only: no em-dash, en-dash or smart "
     "quotes. (2) Verify before claiming: cite file:line, and never report a "
@@ -1219,7 +1324,7 @@ class AhkExecutor:
             done["summary"] = stamped
         return DoneRecord(
             cycle=cycle,
-            sha=done.get("sha") or "",
+            sha=_cycle_sha(cycle, done.get("sha"), self.log),
             tests_pass=done.get("tests_pass", "?"),
             regressions=bool(done.get("regressions")),
             raw=done,
@@ -1373,7 +1478,7 @@ class SdkExecutor:
         import json as _json
         extra = [
             "--input-format", "text",
-            "--permission-mode", self.cfg.get("permission_mode", "bypassPermissions"),
+            "--permission-mode", permission_mode(self.cfg),
             "--json-schema", _json.dumps(DONE_SCHEMA),
             "--add-dir", str(cfg_repo_root(self.cfg)),
         ]
@@ -1382,7 +1487,7 @@ class SdkExecutor:
         # kill is deleting one key, not editing code mid-incident.
         subagent_prompt = str(self.cfg.get("subagent_prompt", "") or "").strip()
         if subagent_prompt:
-            extra += ["--append-subagent-system-prompt", subagent_prompt]
+            extra += [_subagent_cli_module().FLAG, subagent_prompt]
         budget = _budget_arg(self.cfg.get("cycle_budget_usd"), self.log)
         if budget is not None:
             extra += ["--max-budget-usd", budget]
@@ -1421,6 +1526,21 @@ class SdkExecutor:
                             plan["extra"], stdin=True, session_id=plan["session_id"],
                             resume=plan["resume"])
 
+    def _warn_on_cli_drift(self, cycle: int, plan: dict, fr: ModuleType, stream_log: str) -> None:
+        """Log a WARNING when this cycle's run was not on the pinned CLI."""
+        # RM-2222. The version is the one the run itself reported, so it names the
+        # exe the kit really picked and needs no second process. Only a run that
+        # carried the flag is judged, and a fault here never fails the cycle.
+        try:
+            cli = _subagent_cli_module()
+            if cli.FLAG not in plan["extra"]:
+                return
+            reason = cli.drift_reason(fr._usage_cause().cli_version_from_log(stream_log))
+        except Exception as exc:  # noqa: BLE001 - a warning never fails a cycle
+            reason = f"the CLI version check failed ({type(exc).__name__})"
+        if reason:
+            self.log(f"cycle {cycle}: WARNING - {reason}")
+
     def run(self, cycle: int, body: str, src: str) -> DoneRecord:
         import json as _json
 
@@ -1439,7 +1559,6 @@ class SdkExecutor:
         body = enforce_agent_disjointness(cycle, body, log=self.log,
                                           awrite=self.awrite, ctl=self.ctl,
                                           note=self.deviations.append)
-        plan = self.spawn_plan(cycle)
         prompt = sdk_prompt(cycle, body, src)
         timeout = cycle_deadline_sec(self.cfg, self.log)
         self.log(f"cycle {cycle}: sdk executor starting ({len(body)} chars, timeout {timeout:.0f}s)")
@@ -1457,6 +1576,9 @@ class SdkExecutor:
         stream_log = str(cfg_repo_root(self.cfg) / "logs" /
                          f"sdk_cycle{cycle}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.stream.jsonl")
         try:
+            # Inside the try (S144-P-1265): a junk permission_mode raises
+            # ValueError here and is a failed cycle that starts nothing.
+            plan = self.spawn_plan(cycle)
             _line, proc = fr.spawn(prompt, caller=SDK_CALLER, note=SDK_NOTE,
                                    log_path=stream_log,
                                    writes_code=True, bare=False, extra=plan["extra"],
@@ -1475,6 +1597,7 @@ class SdkExecutor:
             # reset the status; this only records the failed cycle.
             self.log(f"cycle {cycle}: sdk timeout after {timeout:.0f}s - "
                      "the kit killed the child tree")
+            self._warn_on_cli_drift(cycle, plan, fr, stream_log)
             # Every failure path stamps too, and into raw as well as onto the
             # record. A cycle that deviated and THEN failed is the case where the
             # director most needs to know its directive was corrected: it is about
@@ -1492,6 +1615,7 @@ class SdkExecutor:
         out = (getattr(proc, "stdout", None) or "") if proc is not None else ""
         err = (getattr(proc, "stderr", None) or "") if proc is not None else ""
         rc = getattr(proc, "returncode", None) if proc is not None else None
+        self._warn_on_cli_drift(cycle, plan, fr, stream_log)
 
         try:
             try:
@@ -1499,7 +1623,9 @@ class SdkExecutor:
             except Exception:  # noqa: BLE001 - a missing loader falls back to stdout
                 res = None
             if res is None:
-                res = _json.loads(out.strip() or "{}")
+                # S144-P-1267: a list, string, number or null here raised
+                # AttributeError on res.get, out of run() and the controller.
+                res = _json.loads(_object_text(out))
         except ValueError:
             head = (out or err or "").strip().replace("\n", " ")[:200]
             self.log(f"cycle {cycle}: sdk returned unparseable stdout: {head}")
@@ -1507,8 +1633,12 @@ class SdkExecutor:
             return DoneRecord(cycle=cycle, error=f"unparseable result: {head}",
                               summary=stamped, raw=deviation_only_raw(stamped))
 
-        cost = float(res.get("total_cost_usd") or 0.0)
-        sid = res.get("session_id")
+        # S144-P-1267: float() raised on a string, a huge int or a list (out of
+        # run() and the controller), and kept NaN / Infinity / a negative / true,
+        # which the controller wrote into budget.json as executor_usd.
+        cost = _cycle_cost(cycle, res.get("total_cost_usd"), self.log)
+        # A non-str or blank id was stored and became the next cycle's --resume.
+        sid = receipt_session_id(res.get("session_id"))
         if sid:
             self.session_id = sid
 
@@ -1542,7 +1672,7 @@ class SdkExecutor:
             raw["summary"] = stamped
         return DoneRecord(
             cycle=cycle,
-            sha=str(so.get("sha") or ""),
+            sha=_cycle_sha(cycle, so.get("sha"), self.log),
             tests_pass=str(so.get("tests_pass", "?")),
             regressions=bool(so.get("regressions")),
             cost_usd=cost,

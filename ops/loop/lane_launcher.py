@@ -127,7 +127,9 @@ def resolve_worktree_base(env=None, config: Path | None = None,
     if override:
         return Path(override)
     try:
-        doc = json.loads(Path(config or WORKTREE_CONFIG).read_text(encoding="utf-8"))
+        # utf-8-sig: the per-host config is hand-edited, and a BOM-led file would
+        # drop its base silently to the fallback (S144-P-1284).
+        doc = json.loads(Path(config or WORKTREE_CONFIG).read_text(encoding="utf-8-sig"))
         raw = doc.get("base") if isinstance(doc, dict) else None
         # A non-string base (5, true, a list) reads as absent: str() of it
         # would be a relative path resolved against the launcher's cwd.
@@ -416,7 +418,8 @@ def ensure_worktree(lane: str, base: Path | None = None,
         return wt
     wt.parent.mkdir(parents=True, exist_ok=True)
     branch = branch_name(lane)
-    exists = _git(["rev-parse", "--verify", "--quiet", branch], cwd=repo)
+    # refs/heads/: a tag of the same name is not the branch (RM-2099).
+    exists = _git(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=repo)
     args = (["worktree", "add", str(wt), branch] if exists.returncode == 0
             else ["worktree", "add", str(wt), "-b", branch])
     out = _git(args, cwd=repo)

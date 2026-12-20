@@ -83,7 +83,10 @@ def _game_id(v) -> Optional[int]:
     if isinstance(v, str):
         s = v.strip()
         # isascii: str.isdigit() is true for "2" superscript, which int() rejects.
-        v = int(s) if s.isascii() and s.isdigit() else None
+        try:
+            v = int(s) if s.isascii() and s.isdigit() else None
+        except ValueError:      # past int()'s 4300-digit limit
+            v = None
     gid = _int(v)
     return gid if gid is not None and gid > 0 else None
 
@@ -159,10 +162,10 @@ def trait_breakpoints(set_number, root=None) -> dict:
     """{trait display name: sorted distinct breakpoints} from the set's own
     CommunityDragon extract; {} when that set is not ingested."""
     out = {}
-    for t in _cdragon(set_number, root).get("traits") or []:
+    for t in _list(_cdragon(set_number, root).get("traits")):
         if not isinstance(t, dict) or not isinstance(t.get("name"), str):
             continue
-        bps = sorted({b for b in (t.get("breakpoints") or [])
+        bps = sorted({b for b in _list(t.get("breakpoints"))
                       if isinstance(b, int) and not isinstance(b, bool) and b > 0})
         if bps:
             out[t["name"]] = bps
@@ -178,11 +181,65 @@ def unit_traits(set_number, root=None) -> dict:
             if isinstance(k, str) and isinstance(v, list)}
 
 
-def trait_counts_from_board(board, traits_by_unit: dict) -> list[dict]:
+def set_trait_names(set_number: int | None, root: object = None) -> frozenset[str]:
+    """Return the trait names of the set's own extract, empty when not ingested."""
+    return frozenset(t["name"] for t in _list(_cdragon(set_number, root).get("traits"))
+                     if isinstance(t, dict) and isinstance(t.get("name"), str))
+
+
+def emblem_traits(set_number: int | None, root: object = None) -> dict[str, str]:
+    """Return {emblem item api: trait name} from the set's own extract."""
+    # By id, because a client id can keep a trait's old name: Set 18 calls
+    # DA_18_EmblemSlayer "Ravager Emblem". A "Phantom Emblem" names no trait of
+    # the set, so it is left out.
+    names = set_trait_names(set_number, root)
+    out = {}
+    for item in _list(_cdragon(set_number, root).get("items")):
+        api = item.get("apiName") if isinstance(item, dict) else None
+        if not isinstance(api, str) or "Emblem" not in api:
+            continue
+        trait = _unit_name(item).removesuffix(" Emblem")
+        if trait in names:
+            out[api] = trait
+    return out
+
+
+def _emblem_trait(item: object, emblems: dict[str, str],
+                  names: frozenset[str]) -> str | None:
+    """Return the trait a held item grants, or None."""
+    if not isinstance(item, dict):
+        return None
+    api = item.get("name_id")
+    if isinstance(api, str) and api in emblems:
+        return emblems[api]
+    shown = _unit_name(item)
+    trait = shown.removesuffix(" Emblem")
+    # With no extract for the set (no names) the shown name is all there is.
+    if not trait or trait == shown or (names and trait not in names):
+        return None
+    return trait
+
+
+def _emblem_only_names(board: list[dict], names: frozenset[str]) -> set[str]:
+    """Return the "<X>" of held "<X> Emblem" items that is no trait at all."""
+    # Not a trait of the set (`names`) and not carried by a unit. Empty with no
+    # extract for the set: nothing then says what a trait is.
+    if not names:
+        return set()
+    shown = {n.removesuffix(" Emblem") for u in board for n in _item_names(u)
+             if n.endswith(" Emblem")}
+    carried = {_unit_name(t) for u in board for t in _list(u.get("traits"))}
+    return shown - names - carried
+
+
+def trait_counts_from_board(board, traits_by_unit: dict,
+                            emblems: dict[str, str] | None = None,
+                            names: frozenset[str] = frozenset()) -> list[dict]:
     """Unique-unit trait counts of a board whose units carry no traits (the
     per-round file, the gameclient block), from the set's unit -> traits
-    table plus "<Trait> Emblem" items - the count rule of
-    tft_placement._eog_trait_counts."""
+    table plus the emblems held: by item id (`emblems`, emblem_traits), else
+    by a "<Trait> Emblem" name that is in `names` (set_trait_names). With no
+    `names` - a set that is not ingested - any such name counts."""
     counts: dict = {}
     seen = set()
     for u in _list(board):
@@ -190,11 +247,11 @@ def trait_counts_from_board(board, traits_by_unit: dict) -> list[dict]:
         if not name or name in seen:
             continue
         seen.add(name)
-        names = {t for t in _list(traits_by_unit.get(name)) if isinstance(t, str)}
-        for nm in _item_names(u):
-            if nm.endswith(" Emblem") and len(nm) > 7:
-                names.add(nm[:-7])
-        for nm in names:
+        held = {t for t in _list(traits_by_unit.get(name)) if isinstance(t, str)}
+        granted = {_emblem_trait(i, emblems or {}, names)
+                   for i in _list(u.get("items"))}
+        held |= granted - {None}
+        for nm in held:
             counts[nm] = counts.get(nm, 0) + 1
     return [{"name": nm, "units": n} for nm, n in
             sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
@@ -295,9 +352,15 @@ def final_from_record(rec, *, root=None, source: str = SOURCE_STORE) -> Optional
                                          -(_int(u.get("cost")) or 0),
                                          -len(_list(u.get("items")))))
     set_n = set_number_of(rec, root)
-    traits = _list(me.get("traits"))
+    names = set_trait_names(set_n, root)
+    # tft_placement._eog_trait_counts counts every "<X> Emblem" held, so a stored
+    # record can list "Phantom". An entry with an id or a tier came from the client.
+    no_trait = _emblem_only_names(board, names)
+    traits = [t for t in _list(me.get("traits")) if _unit_name(t) not in no_trait
+              or t.get("id") or t.get("tier") is not None]
     if not traits and board:
-        traits = trait_counts_from_board(board, unit_traits(set_n, root))
+        traits = trait_counts_from_board(board, unit_traits(set_n, root),
+                                         emblem_traits(set_n, root), names)
     classified = classify_traits(traits, trait_breakpoints(set_n, root))
     active = ordered_active(classified)
     last_round = _int(me.get("last_round"))

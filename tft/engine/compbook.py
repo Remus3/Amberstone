@@ -13,7 +13,8 @@ build_compbook() merges four sources into one list, in fixed precedence
 A lower-precedence comp whose LATE board has unit Jaccard >= DEDUPE_JACCARD
 with a comp already kept is dropped and its origin appended to the kept
 comp's `merged` list; an operator comp that absorbs an own-history comp
-takes its sample. Untested math never poses as evidence: a solver row has no
+takes its sample. Operator comps never fold into each other: every comp the
+player pinned stays listed. Untested math never poses as evidence: a solver row has no
 sample. A lobby cluster under the MIN_GAMES floor is left out (one past
 opponent's board is not a cluster).
 
@@ -40,7 +41,8 @@ tier list or stats site into it (RM-846 class). The file is gitignored
 runtime state; its provenance is checked here because the tracked-file guard
 (tests/test_tft_meta_provenance_rm846.py) cannot see it, with that guard's
 own constants (RC_OWN, DESCRIPTOR_RE, HOST_RE, STAT_KEYS; a test pins
-equality).
+equality). A wrong-shaped value costs its own comp, never the book, and file
+text reaches a problem string (a log line) escaped and cut to SHOWN_MAX.
 
 PURITY: no file I/O, no clock, no randomness, no network (rulings R10;
 tests/test_tft_engine_guards.py sweeps this module). The caller reads the
@@ -79,6 +81,7 @@ HEX_DIGITS = 10
 CURATED_SCHEMA = 1
 LABEL_MAX = 40
 NOTES_MAX = 120
+SHOWN_MAX = 64
 STAGES = ("early", "mid", "late")
 BOARD_LIMITS = {"early": (1, 6), "mid": (1, 8), "late": (1, 10)}
 COMP_ID_RE = re.compile(r"^op-[a-z0-9-]{1,40}$")
@@ -594,7 +597,7 @@ def _merge(candidates: list, limit: int) -> list:
     kept: list = []
     seen_ids: set = set()
     for row in candidates:
-        best = _best_match(row, kept)
+        best = None if row["origin"] == "operator" else _best_match(row, kept)
         if best is not None:
             if row["origin"] not in best["merged"]:
                 best["merged"].append(row["origin"])
@@ -646,12 +649,30 @@ def _source_problems(src: object) -> list:
     return out
 
 
+def _shown(value: object) -> str:
+    """Return file text as one printable ASCII line of at most SHOWN_MAX."""
+    if not isinstance(value, str):
+        return f"<{type(value).__name__}>"
+    return ascii(value[:SHOWN_MAX])[1:-1][:SHOWN_MAX]
+
+
+def _known(api: object, setdata: comps.SetData) -> bool:
+    """Return True for a unit api of the set; an unhashable value is simply unknown."""
+    return isinstance(api, str) and api in setdata.units
+
+
+def _file_set_id(value: object) -> int | None:
+    """Return the file's set id; a fraction is none (as_int cuts 19.9 to 19)."""
+    sid = comps.as_int(value)
+    return None if isinstance(value, float) and sid != value else sid
+
+
 def _doc_problems(doc: Mapping, setdata: comps.SetData) -> list:
     out = _source_problems(doc.get("_source"))
     schema = doc.get("schema")
     if isinstance(schema, bool) or schema != CURATED_SCHEMA:
         out.append("bad_schema")
-    sid = comps.as_int(doc.get("set_id"))
+    sid = _file_set_id(doc.get("set_id"))
     if sid is None or (setdata.set_id is not None and sid != setdata.set_id):
         out.append("set_id_mismatch")
     rest = {k: v for k, v in doc.items() if k != "comps"}
@@ -667,13 +688,13 @@ def _text_ok(value: object, cap: int) -> bool:
 
 
 def _carry_problems(carry: object, setdata: comps.SetData) -> list:
-    if not isinstance(carry, Mapping) or carry.get("unit_api") not in setdata.units:
+    if not isinstance(carry, Mapping) or not _known(carry.get("unit_api"), setdata):
         return ["unknown_carry"]
     items = carry.get("items", [])
     if not isinstance(items, list) or len(items) > ITEM_SLOTS:
         return ["bad_items"]
     known = setdata.item_names
-    return [f"unknown_item:{i}" for i in items
+    return [f"unknown_item:{_shown(i)}" for i in items
             if not isinstance(i, str) or i not in known]
 
 
@@ -687,8 +708,8 @@ def _board_problems(boards: object, setdata: comps.SetData) -> list:
         if not isinstance(rows, list) or not low <= len(rows) <= high:
             out.append(f"bad_board:{stage}")
             continue
-        unknown = [a for a in rows if not isinstance(a, str) or a not in setdata.units]
-        out.extend(f"unknown_unit:{a}" for a in unknown)
+        unknown = [a for a in rows if not _known(a, setdata)]
+        out.extend(f"unknown_unit:{_shown(a)}" for a in unknown)
         if not unknown and len({_family(a, setdata) for a in rows}) != len(rows):
             out.append(f"duplicate_unit:{stage}")
     return out
@@ -709,7 +730,8 @@ def _comp_problems(comp: object, setdata: comps.SetData) -> list:
     if not out:
         on_board = {a for s in STAGES for a in comp["boards"][s]}
         stars = comp.get("three_star", [])
-        if not isinstance(stars, list) or any(a not in on_board for a in stars):
+        if not isinstance(stars, list) or any(
+                not isinstance(a, str) or a not in on_board for a in stars):
             out.append("bad_three_star")
     if not _text_ok(comp.get("notes", ""), NOTES_MAX):
         out.append("bad_notes")
@@ -723,7 +745,8 @@ def _curated_row(comp: Mapping, setdata: comps.SetData) -> dict:
         "comp_id": comp["comp_id"], "origin": "operator", "label": comp.get("label"),
         "carry": comp["carry"]["unit_api"], "items": items,
         "items_source": "operator" if items else "none", "trait_targets": targets,
-        "boards": comp["boards"], "three_star": comp.get("three_star"),
+        "boards": comp["boards"],
+        "three_star": list(dict.fromkeys(comp.get("three_star", []))),
         "notes": comp.get("notes")}, setdata)
 
 

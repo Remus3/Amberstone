@@ -54,10 +54,11 @@ Facts measured at source (s144 lane gated c73) that shape the check:
   a freeze over an earlier FILLED paint (every row cache later overwritten by an
   ok-but-empty reply) still shows filled rows and grades RENDER_MISMATCH, so the
   READY block's one re-capture uses a freshly opened page.
-- The BUILD pane's repaint signature keys the hints on ``criterion:satisfied``
-  only, so a hint whose DETAIL changes alone (C2's heal-source count after an
-  enemy heal-item buy) may not repaint until another signature input moves.
-  Chips that agree on label, ok and high but not on detail grade DETAIL_LAG.
+- The BUILD pane's repaint signature holds every hint field a chip draws
+  (S144-U-1071, RM-1664), so a hint whose DETAIL changes alone (C2's heal-source
+  count after an enemy heal-item buy) repaints on the next render after its
+  fetch lands. Chips that agree on label, ok and high but not on detail grade
+  DETAIL_LAG: a capture one fetch behind, or a repaint that did not happen.
 - The in-process path cannot see the route's outer fail-soft (a raise in the
   plan tick answers ok:false with no hints, and the client then paints none);
   the optional served cross-check (--plan) does, as PLAN_ERROR.
@@ -86,7 +87,7 @@ Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
         PANE_ABSENT (3)        ``#am-build-body`` is not in the captured DOM
         RENDER_MISMATCH (3)    the painted chips differ from the expected list
         DETAIL_LAG (3)         same chips, label, ok and high, but a detail text
-                               differs (the repaint signature ignores detail)
+                               differs (re-capture: one fetch behind?)
         PLAN_ERROR (3)         the --plan reply is ok:false
         NO_GAME (4)            no roster, mode_key not sr / aram, or an LCU phase
                                other than exactly InProgress (the client keeps
@@ -115,6 +116,8 @@ from typing import Any, Callable, Optional
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+from tools.hand_saved_text import read_hand_saved
 
 TOOL = "gated_g416_counter_chips"
 PANE_ID = "am-build-body"
@@ -411,7 +414,7 @@ def grade(state: dict, dom: dict, state_ts: float,
 
 
 def _load(path: str) -> dict:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(read_hand_saved(Path(path)))
     if not isinstance(data, dict):
         raise ValueError(f"{Path(path).name}: not a JSON object")
     return data
@@ -462,7 +465,7 @@ def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return run(args)
-    except (ValueError, KeyError, TypeError, OSError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, RecursionError) as exc:
         print(f"REFUSED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 

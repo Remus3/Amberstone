@@ -16,12 +16,10 @@ Cassiopeia / Gangplank); a low score (or zero) means a champion who threatens a
 TARGET but controls no ground at all (Master Yi / Talon / Tryndamere / Zed /
 most assassins and single-target duelists).
 
-Purely ADDITIVE: a new standalone scorer and a new ``/zone-control`` route. It
-reads no existing scorer and is read by none, so every existing route is
-byte-identical (the opt-in is the new endpoint itself - inert until a caller
-invokes it, the section-5 "default inert" contract for a brand-new surface).
-Wiring it into a live teamfight / objective / draft-zoning coach surface is the
-separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/zone-control``
+route that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``core/ds_capability_gap.py`` and
+``dashboard/routes_ds_profile.py``.
 
 Unlike the threat-range / wave-clear axes (which classify the FULL roster), this
 axis is deliberately SPARSE: a champion with no real area-denial carries no

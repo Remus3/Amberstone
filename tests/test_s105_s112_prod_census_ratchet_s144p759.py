@@ -78,7 +78,7 @@ _CENSUS = {
     ("S112", "ops/launcher/service_host.py"): 1,
     ("S105", "ops/loop/executor.py"): 1,
     ("S112", "ops/loop/interrupt.py"): 1,
-    ("S112", "ops/loop/loop_controller.py"): 3,
+    ("S112", "ops/loop/loop_controller.py"): 2,  # S144-P-1264: meter's per-file handler is a typed OSError now
     ("S112", "tft/tft_standalone.py"): 1,
     ("S105", "tools/bootstrap_env_check.py"): 1,
     ("S105", "tools/build_portable.py"): 1,
@@ -150,7 +150,7 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S105": 20, "S112": 29}
+    assert dict(per_rule) == {"S105": 20, "S112": 28}
 
 
 def test_s105_literals_are_not_credential_shaped():
@@ -171,7 +171,7 @@ def test_s105_literals_are_not_credential_shaped():
 def test_s112_sites_are_silent_continue_handlers():
     """Every S112 site has an ``except`` and a ``continue`` within its few lines."""
     sites = [(rel, row) for code, rel, row in _prod_findings() if code == "S112"]
-    assert len(sites) == 29
+    assert len(sites) == 28
     for rel, row in sites:
         lines = (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines()
         window = chr(10).join(lines[max(0, row - 3):row + 1])

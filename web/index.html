@@ -88,8 +88,8 @@
       </div>
       <span class="champion-pill" id="champion-pill" title="from live-client or fallback">-</span>
       <!-- self-spells (D/F summoners) hidden via .self-spells { display:none }
-           per user 2026-04-25. JS still populates the cells so the data
-           is queryable; un-hide one line of CSS to restore. -->
+           per user 2026-04-25. While hidden, JS builds no cells (renderHeader
+           skips a display:none slot); un-hide one line of CSS to restore. -->
       <span class="self-spells" id="self-spells" aria-hidden="true"></span>
       <!-- WIN pill moved to row 1 (2026-04-25), occupying the slot
            where the summoner-spells used to live. Anchors the win-prob
@@ -172,7 +172,7 @@
     <div class="home-hero" id="home-hero">
       <div class="home-hero-bg" id="home-hero-bg" aria-hidden="true"></div>
       <div class="home-hero-greet">
-        <div class="home-hero-sub"  id="home-hero-sub">no games yet today</div>
+        <div class="home-hero-sub"  id="home-hero-sub">loading...</div>
         <!-- RC 2.0 E9 rank-identity badge. Solo-queue tier/division/LP from
              the local LCU (no Riot key). ABSORBED into the player-snapshot
              card header (spec 7.1, Task 6) - hidden here to avoid a
@@ -186,8 +186,8 @@
              _homeRenderWlStrip from the home payload's last20 dict
              (rewind tracked_win). Hidden when there is no decided
              history. W pips are filled good-token, L pips hollow
-             bad-token (shape differs, not hue alone - WCAG 1.4.1). -->
-        <div class="home-rank-wl" id="home-hero-rank-wl" hidden></div>
+             bad-token (shape differs, not hue alone - WCAG 1.4.1). Room kept until the first answer (S144-U-1094). -->
+        <div class="home-rank-wl is-reserved" id="home-hero-rank-wl"></div>
       </div>
       <!-- Center column: the momentum headline (idle = recent-form verdict,
            main.js _homeMomentumVerdict) + the primary Find Match CTA. Home's
@@ -333,8 +333,10 @@
            to the "-" sentinel when tips are absent (item 281).
          (HOME_QA C1: Section 3 "Advisories" was dropped - the footer
           health-dot + advisory badge already carry that signal.) -->
-    <div class="home-combo" id="home-combo" hidden>
-      <div class="home-coach-pick hx-card" id="home-coach-pick" hidden>
+    <!-- S144-U-1095: the card keeps its room until the first answer, as a
+         picked tab does (home.css, aria-busy); no pick drops it. -->
+    <div class="home-combo" id="home-combo" aria-busy="true">
+      <div class="home-coach-pick hx-card" id="home-coach-pick">
         <div class="home-coach-pick-head hx-card-head">TONIGHT'S PICK</div>
         <div class="home-coach-pick-body">
           <div class="home-pick-section home-pick-section-1">
@@ -481,14 +483,6 @@
         </div>
         <div class="kv">
           <span>Base</span><span id="rn-reset">-</span>
-        </div>
-        <!-- s240: on-demand VLM coach. One click -> one Sonnet pass over
-             the frame RC already holds -> a tactical one-liner on the
-             dedicated pill below (does NOT clobber #rn-immediate). -->
-        <div class="rn-screenread">
-          <button type="button" id="rn-sr-btn" class="rn-sr-btn"
-                  title="Ask the VLM coach: one Sonnet pass over the current game screen, one tactical one-liner. Needs a live game (uses the frame RC already holds - no new capture).">SCREEN READ</button>
-          <span class="rn-sr-pill" id="rn-sr-pill" hidden></span>
         </div>
         <!-- Personal context: top-3 recurring death patterns from
              rewind_history.db, mined by scripts/postmortem_analyze.py
@@ -768,6 +762,9 @@
         <h2 id="lv-view-title">Pre-Game Lobby</h2>
         <span class="view-section-sub" id="lv-window">awaiting LCU lobby data...</span>
       </div>
+      <!-- S144-U-956: says what a Lobby copy button did (main.js _lvCopyText);
+           outside the lists the lobby repaint rebuilds. Visually hidden. -->
+      <span class="lv-copy-say" id="lv-copy-say" role="status" aria-live="polite" aria-atomic="true"></span>
       <div class="view-section-body">
         <div class="lobby-view-grid">
           <div class="lobby-view-card lobby-view-card-queue">
@@ -886,7 +883,7 @@
           <div class="lobby-view-card lobby-view-card-party">
             <div class="lv-panel-title"><span class="lv-panel-title-text">PARTY</span></div>
             <ul class="lobby-members-list" id="lv-members-list">
-              <li class="home-empty">no members visible - LCU agent needs to forward lcu.lobby.members[]</li>
+              <li class="home-empty">no party members to show yet</li>
             </ul>
             <!-- RM-881 (b): duo picks, fetched from /api/duo-synergy once the
                  party reaches 2 (panels/lobby_duo_synergy.js); hidden solo. -->
@@ -938,7 +935,7 @@
                 </div>
               </div>
               <ul class="lv-mainchamps-list" id="lv-mainchamps-list">
-                <li class="home-empty">main champions populate when LCU mastery data is wired</li>
+                <li class="home-empty">loading...</li>
               </ul>
               </div>
             </div>
@@ -950,9 +947,9 @@
                  persists) + a search row below for adding new entries.
                  E11: the old Recently Played renderer (_renderFriendsRecent)
                  was removed (dead - zero call sites). -->
-            <div class="lv-friends-title"><span class="lv-friends-title-text">My Top 8</span></div>
+            <div class="lv-friends-title" role="status"><span class="lv-friends-title-text">My Top 8</span> <span class="lv-top8-save-state" id="lv-top8-save-state"></span></div>
             <ul class="lv-top8-list" id="lv-top8-list">
-              <li class="home-empty">Top 8 populates from search row below</li>
+              <li class="home-empty">loading...</li>
             </ul>
             <!-- Search / add row. Input spans the first 5 cols of the
                  9-col row grid (name + games + role + rank + tag) so
@@ -1040,7 +1037,13 @@
             <div class="csv-card-head">Enemies</div>
             <div class="csv-card-body">
               <ul class="csv-team-list" id="csv-enemies-list">
-                <li class="csv-empty">waiting for their_team data...</li>
+                <!-- S144-U-1104: the five empty cells of an open draft, so
+                     the first row is as tall before the draft lands. -->
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
+                <li class="csv-team-cell empty"><div class="csv-team-cell-icon"></div><div class="csv-team-cell-nm">-</div></li>
               </ul>
             </div>
           </div>
@@ -1116,17 +1119,6 @@
               <!-- QA 2026-07-03 slice A: the cooldown-watch card (B19) +
                    the ally CC-pairing card (B12) were removed from champ
                    select; their backends stay. -->
-              <!-- 2026-06-25: personal best-build card. For the operator's
-                   OWN locked champion (cs.my_champion), the completed items
-                   they actually WIN with from their rewind_history.db -
-                   confidence-weighted win-rate lift vs their own baseline, a
-                   "your best build" read alongside the DS engine pick. Backend:
-                   dashboard/routes_personal_build.py. Read-only, no Riot/Claude
-                   dependency. Hidden until a champion locks + the personal
-                   sample clears the backend threshold. -->
-              <div class="csv-sugg-section personal-build"
-                   id="csv-personal-build"
-                   hidden></div>
               <!-- QA 2026-07-03 slice A (B20/B22/B23): the DS profile,
                    DS knobs, DS stat-check mounts moved to the Builds/DS
                    view (slice C re-mounts them); the player-GPI radar
@@ -1134,6 +1126,19 @@
                    surfaces). B21 KEEP: DS skill order stays - the one
                    DS card remaining on champ select. -->
               <div class="ds-skill-order" id="csv-sugg-ds-skill-order" hidden></div>
+              <!-- 2026-06-25: personal best-build card. For the operator's
+                   OWN locked champion (cs.my_champion), the completed items
+                   they actually WIN with from their rewind_history.db -
+                   confidence-weighted win-rate lift vs their own baseline, a
+                   "your best build" read alongside the DS engine pick. Backend:
+                   dashboard/routes_personal_build.py. Read-only, no Riot/Claude
+                   dependency. Hidden until a champion locks + the personal
+                   sample clears the backend threshold. S144-U-1104: last in the
+                   card, because its height follows its item names and most
+                   champions have none. -->
+              <div class="csv-sugg-section personal-build"
+                   id="csv-personal-build"
+                   hidden></div>
 
             </div>
           </div>
@@ -1196,11 +1201,12 @@
              (oldest->newest) + a verdict (cooling off / heating up / steady,
              fatigue-flagged on long declining sessions), derived from
              d.matches already in hand by _renderSessionTrend. Hidden for
-             <2 graded games (small-sample). -->
-        <div class="session-trend" id="session-trend" data-kind="" hidden>
+             <2 graded games (small-sample). S144-U-1099: drawn busy, so its
+             room is kept until the first answer. -->
+        <div class="session-trend" id="session-trend" data-kind="" aria-busy="true">
           <div class="session-trend-head">
             <span class="session-trend-label" id="session-trend-label">Session trend</span>
-            <span class="session-trend-text" id="session-trend-text"></span>
+            <span class="session-trend-text" id="session-trend-text">loading...</span>
           </div>
           <ol class="session-trend-strip" id="session-trend-strip"
               aria-label="Grade by game order, oldest to newest"></ol>
@@ -1361,7 +1367,12 @@
               <span class="ub-count" id="ub-count">-</span>
             </div>
             <ul class="ub-build-list" id="ub-build-list">
-              <li class="home-empty">pick a champion above ↑</li>
+              <!-- S144-U-965: the arrow is a picture, so a screen reader
+                   reads the words only; one sentence span keeps it on the
+                   sentence's line in the .home-empty column flex box.
+                   Pinned by
+                   tests/snapshot_panels/test_user_builds_pick_arrow_s144u965.py -->
+              <li class="home-empty"><span>pick a champion above<span class="ub-pick-arrow" aria-hidden="true"> &#x2191;</span></span></li>
             </ul>
           </aside>
           <section class="ub-form-pane" id="ub-form-pane" hidden>
@@ -1694,7 +1705,14 @@
              already has its top-level one). -->
         <div class="replay-main-pane" role="region" aria-label="Selected match">
           <div class="replay-meta-row">
-            <div class="replay-meta" id="replay-meta">Select a match from the list &lt;-</div>
+            <!-- S144-U-963: a polite status line, so a screen reader hears
+                 what a pick did (loading, loaded, could not load).
+                 S144-U-964: the pointer is a picture, so it is
+                 aria-hidden, and primitives.css hides it where the panes
+                 stack (the list is above, not to the left). A pick
+                 rewrites the whole line (dev.js), span included. -->
+            <div class="replay-meta" id="replay-meta"
+                 role="status" aria-atomic="true">Select a match from the list<span class="replay-meta-arrow" aria-hidden="true"> &lt;-</span></div>
             <div class="replay-clock" id="replay-clock">-</div>
           </div>
           <!-- S144-U-730: named; dev.js sets aria-valuetext to the frame's
@@ -1771,7 +1789,10 @@
             <p class="replay-events-hint" id="replay-events-hint" hidden></p>
             <ol class="replay-events-list" id="replay-events-list"
                 aria-labelledby="replay-events-h" aria-hidden="true"></ol>
-            <div class="replay-events-empty" id="replay-events-empty" hidden>
+            <!-- S144-U-962: a polite status line, so a screen reader hears
+                 the note change in place (loading, unavailable, none). -->
+            <div class="replay-events-empty" id="replay-events-empty"
+                 role="status" aria-atomic="true" hidden>
               No timeline events for this match.
             </div>
           </section>
@@ -2301,6 +2322,13 @@
       <div class="view-section-head">
         <h2 id="am-view-title">ACTIVE MATCH</h2>
         <span class="view-section-sub" id="am-sub">Waiting for in-game data</span>
+        <!-- s240 on-demand VLM coach (panels/screen_read.js): one click, one
+             Sonnet pass over the frame RC already holds, one line of advice
+             in the pill. S144-Q-517: it sat in the RIGHT NOW panel, which
+             every view hides. Not shown on the overlay HUD (overlay.css). -->
+        <button type="button" id="rn-sr-btn" class="rn-sr-btn"
+                title="Ask the VLM coach: one Sonnet pass over the current game screen, one tactical one-liner. Needs a live game (uses the frame RC already holds - no new capture).">SCREEN READ</button>
+        <span class="rn-sr-pill" id="rn-sr-pill" role="status" hidden></span>
       </div>
       <div class="view-section-body am-grid">
         <!-- RC Overlay Doctrine w-trinket: movable position-fixed cue widget.
@@ -2385,6 +2413,26 @@
                overlay strips it; its name still says what the widget is). -->
           <div class="am-pane-head" aria-hidden="true">BUILD</div>
           <div class="am-pane-chips"><span class="draft-elo-chip" id="am-draft-elo" data-de-state="init"></span></div>
+          <!-- L4 capability-gap chip (active-match twin of the item-633
+               champ-select chip). Reuses the EXISTING /api/ds-preview
+               capability_gap field (default-OFF RC_CAPGAP_SURFACE); the
+               am- prefix avoids colliding with champ-select's
+               csv-sugg-capability-gap mount (both views live in the DOM).
+               Styling inherits from web/css/panels/capability_gap.css. -->
+          <!-- S144-U-283: data-ovx-drop makes the chip the LAST section the
+               overlay fit drops (overlay_layout._fitDropGroups), after the
+               build body's THREATS, COUNTER and DEFENSE. S144-U-377:
+               data-ovx-drop-first="bottom" makes it the FIRST one dropped
+               in a bottom-pinned widget, where it sits above the LIVE row
+               and evicting a section for it moved that row. -->
+          <div class="capability-gap" id="am-sugg-capability-gap" data-ovx-drop="capgap" data-ovx-drop-first="bottom" hidden></div>
+          <!-- S144-U-1110: the build list leads the pane and the cards below
+               follow it, so a card landing never moves what to buy next. The
+               gap chip stays before the list here for the overlay; the
+               dashboard orders it under the list (active_match.css). -->
+          <div class="am-pane-body" id="am-build-body">
+            <div class="am-empty">DS engine ranks + owned items list will render here mid-game.</div>
+          </div>
           <div class="spike-curve-container" id="am-spike-curve" data-spk-state="init"></div>
           <!-- 2026-05-30 competitor lift #4: live power-spike markers
                (level 6/11/16 + item 1/2/3) for the operator's champion,
@@ -2403,19 +2451,6 @@
                their render fns are unchanged. Hidden until live data lands. -->
           <div class="ds-sweep" id="csv-sugg-ds-sweep" hidden></div>
           <div class="ds-matchup" id="csv-sugg-ds-matchup" hidden></div>
-          <!-- L4 capability-gap chip (active-match twin of the item-633
-               champ-select chip). Reuses the EXISTING /api/ds-preview
-               capability_gap field (default-OFF RC_CAPGAP_SURFACE); the
-               am- prefix avoids colliding with champ-select's
-               csv-sugg-capability-gap mount (both views live in the DOM).
-               Styling inherits from web/css/panels/capability_gap.css. -->
-          <!-- S144-U-283: data-ovx-drop makes the chip the LAST section the
-               overlay fit drops (overlay_layout._fitDropGroups), after the
-               build body's THREATS, COUNTER and DEFENSE. S144-U-377:
-               data-ovx-drop-first="bottom" makes it the FIRST one dropped
-               in a bottom-pinned widget, where it sits above the LIVE row
-               and evicting a section for it moved that row. -->
-          <div class="capability-gap" id="am-sugg-capability-gap" data-ovx-drop="capgap" data-ovx-drop-first="bottom" hidden></div>
           <div class="ds-combo" id="csv-sugg-ds-combo" hidden></div>
           <div class="ds-relscore" id="csv-ds-relscore" hidden></div>
           <!-- QA 2026-07-03 B20/B22: ds-profile / ds-knobs / ds-statcheck
@@ -2432,9 +2467,6 @@
           <div class="ds-profile" id="csv-sugg-ds-profile" hidden></div>
           <div class="ds-knobs" id="csv-ds-knobs" hidden></div>
           <div class="ds-statcheck" id="csv-ds-statcheck" hidden></div>
-          <div class="am-pane-body" id="am-build-body">
-            <div class="am-empty">DS engine ranks + owned items list will render here mid-game.</div>
-          </div>
         </div>
         <!-- HZ-D1 Phase 4 (2026-06-10): in-overlay DS fight-model
              controls. Overlay-only surface - the pane ships hidden +

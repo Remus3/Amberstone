@@ -110,6 +110,34 @@ test("characterization: fewer than 2 events renders nothing", () => {
   assert.strictEqual(W._svgHtml([ev(0, 0.5)], [], 100, []), "");
 });
 
+// ---------------------------------------------------------------- S144-U-1077
+
+function areas(svg) {
+  return [...svg.matchAll(/<polygon class="pwp-area pwp-area-(\w+)" points="([^"]*)"/g)]
+    .map((m) => [m[1], m[2]]);
+}
+
+test("S144-U-1077: the fill is cut where the curve crosses 50%", () => {
+  // Up to 100% at 10:00, down to 0% at 20:00: the crossing is at 15:00.
+  const game = [ev(0, 0.5), ev(600, 1.0), ev(1200, 0.0)];
+  const above = "40.0,85.0 40.0,85.0 314.0,12.0 451.0,85.0 588.0,85.0 588.0,85.0";
+  const below = "40.0,85.0 40.0,85.0 314.0,85.0 451.0,85.0 588.0,158.0 588.0,85.0";
+  assert.deepStrictEqual(areas(W._svgHtml(game, [], 100, [])),
+    [["ally", above], ["enemy", below]]);
+  // Team 200 sees the same game upside down, so the two parts trade minutes.
+  assert.deepStrictEqual(areas(W._svgHtml(game, [], 200, [])),
+    [["ally", below.replace("158.0", "12.0")],
+     ["enemy", above.replace("12.0", "158.0")]]);
+});
+
+test("S144-U-1077: a side the curve never visits draws no fill", () => {
+  const sides = (a, b) =>
+    areas(W._svgHtml([ev(0, a), ev(600, b)], [], 100, [])).map((x) => x[0]);
+  assert.deepStrictEqual(sides(0.5, 0.7), ["ally"]);
+  assert.deepStrictEqual(sides(0.5, 0.3), ["enemy"]);
+  assert.deepStrictEqual(sides(0.5, 0.5), []);
+});
+
 // ---------------------------------------------------------------- S144-T-1824
 
 test("S144-T-1824: a non-numeric game_time never turns the curve into NaN", () => {
@@ -321,12 +349,53 @@ test("S144-T-1829: a non-2xx answer is never rendered as a payload", async () =>
   const dom = installDom();
   const f = installFetch();
   try {
-    renderPgrWinprob("MATCH_A", 100);
+    renderPgrWinprob("MATCH_C", 100);
     f.calls[0].resolve(resp(GOOD_A, false));
     await flush();
     assert.strictEqual(dom.mount.hidden, true);
     assert.strictEqual(dom.mount.innerHTML, "");
   } finally {
+    f.restore();
+    dom.restore();
+  }
+});
+
+test("S144-U-1089: a failed refresh keeps this match's graph, never another's", async () => {
+  const dom = installDom();
+  const f = installFetch();
+  const warn = console.warn;
+  console.warn = () => {};
+  const failed = (status) => ({ ...resp(null, false), status });
+  try {
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[0].resolve(resp(GOOD_A));
+    await flush();
+    const drawn = dom.mount.innerHTML;
+    assert.ok(drawn.includes("pwp-card"));
+
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[1].resolve(failed(503));
+    await flush();
+    assert.strictEqual(dom.mount.hidden, false);
+    assert.strictEqual(dom.mount.innerHTML, drawn);
+
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[2].reject(new Error("network"));
+    await flush();
+    assert.strictEqual(dom.mount.innerHTML, drawn);
+
+    renderPgrWinprob("MATCH_E", 100);
+    f.calls[3].resolve(failed(503));
+    await flush();
+    assert.strictEqual(dom.mount.hidden, true);
+
+    // The graph of the match before is not brought back either.
+    renderPgrWinprob("MATCH_D", 100);
+    f.calls[4].resolve(failed(503));
+    await flush();
+    assert.strictEqual(dom.mount.hidden, true);
+  } finally {
+    console.warn = warn;
     f.restore();
     dom.restore();
   }
@@ -342,6 +411,18 @@ test("fail-soft: a non-array events field hides the panel without throwing", () 
     renderWinprob({ ok: true, events: "not-a-list" }, 100);
     assert.strictEqual(dom.mount.hidden, true);
     assert.strictEqual(dom.mount.innerHTML, "");
+  } finally {
+    dom.restore();
+  }
+});
+
+test("S144-U-1028: one event reads '1 event', never '1 events'", () => {
+  const dom = installDom();
+  try {
+    for (const [n, words] of [[1, " 1 event . "], [2, " 2 events . "]]) {
+      const html = W._cardHtml({ ok: true, events: [ev(0, 0.5), ev(600, 0.7)], event_count: n }, 100);
+      assert.ok(html.includes(words), html);
+    }
   } finally {
     dom.restore();
   }

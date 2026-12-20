@@ -51,9 +51,14 @@ zero-base game; we do NOT pretend the operator got "100% of nothing".
 
 Fail-soft contract: missing match_id, blank puuid, malformed schema,
 malformed challenges_json (non-JSON / missing key / non-numeric /
-nested past the parser's recursion limit), an identifier sqlite cannot
-bind (a lone surrogate), or any sqlite error returns 0.0. Never raises
-for a sqlite3 connection.
+nested past the parser's recursion limit / not valid UTF-8), or an
+identifier sqlite cannot bind (a lone surrogate) returns 0.0.
+
+A read that FAILED is not a game without objectives: when SQLite itself
+could not read the db (busy, interrupted, I/O error, corrupt, not a
+database) the sqlite3.Error is raised, so no caller grades or caches a
+made-up zero (S144-T-3074). That is the only exception raised for a
+sqlite3 connection.
 
 Every single count is validated on its own before it is summed
 (``_coerce_float``): a value that is non-finite (NaN / Infinity, which
@@ -108,6 +113,15 @@ _MAX_COUNT = 1_000_000.0
 _HERALD_KEY = "riftHeraldTakedowns"
 _VOID_KEY = "voidMonsterKill"
 _TURRET_KEY = "turretTakedowns"
+
+
+def _is_read_failure(exc: sqlite3.Error) -> bool:
+    """Tell a db SQLite could not read (True) from a schema surprise."""
+    # A missing table or column is the generic SQLITE_ERROR, and an error the
+    # sqlite3 module raises by itself carries no code. Every other code (the
+    # low byte is the primary one) is a failed read.
+    code = getattr(exc, "sqlite_errorcode", None)
+    return code is not None and code & 0xFF != sqlite3.SQLITE_ERROR
 
 
 def _coerce_float(value) -> float:
@@ -182,12 +196,15 @@ def compute_obj_participation(
             bind (a lone surrogate)
           - no matching participants row
           - team total is 0 (rubric correctly under-scores a no-objectives game)
-          - any sqlite error or unexpected schema shape
+          - an unexpected schema shape (missing table or column)
           - malformed challenges_json (handled per-row; the SQL trip
             still succeeds and other rows contribute normally)
         A single corrupt count (non-finite, negative, boolean, above
         ``_MAX_COUNT``) contributes 0.0 and the rest of the row and
         team still count.
+
+    Raises:
+        sqlite3.Error: SQLite could not read the db (see _is_read_failure).
 
     """
     # isinstance BEFORE truthiness: a non-str whose __bool__ raises (an
@@ -214,35 +231,44 @@ def compute_obj_participation(
             return 0.0
 
         # Pull every team row's 6 SQL columns ONE BY ONE (so each count is
-        # validated before it is summed) + the puuid + challenges_json so
-        # we can tally herald + voidgrubs + non-overlapping turrets in
-        # Python and identify the operator row without a second query.
-        # Try the widened SELECT first (modern schema). On
-        # OperationalError (legacy schema without challenges_json), fall
-        # back to the 6-column SELECT.
+        # validated before it is summed) + an is-operator flag +
+        # challenges_json so we can tally herald + voidgrubs +
+        # non-overlapping turrets in Python and identify the operator row
+        # without a second query. The puuid is compared in SQL and the blob
+        # is read as bytes: text that is not valid UTF-8 would otherwise
+        # fail the whole query, not just its own cell (S144-T-3076).
+        # Try the widened SELECT first (modern schema). On a schema error
+        # (legacy schema without challenges_json), fall back to the
+        # 6-column SELECT; a failed read is not a legacy schema
+        # (S144-T-3075).
         try:
             team_sql = (
-                f"SELECT puuid, {_ROW_COLS_SQL}, challenges_json "
+                f"SELECT puuid = ?, {_ROW_COLS_SQL}, "
+                "CAST(challenges_json AS BLOB) "
                 "FROM participants "
                 "WHERE match_id = ? AND team_id = ?"
             )
-            cur = conn.execute(team_sql, (match_id, team_id))
+            cur = conn.execute(team_sql, (puuid, match_id, team_id))
             rows = cur.fetchall()
             has_challenges = True
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            if _is_read_failure(exc):
+                raise
             # Legacy schema (no challenges_json column). Degrade to the
             # 6-column model; the test
             # FailSoftWithMissingObjColumnsTests::test_legacy_schema_without_obj_cols_falls_back_to_zero
             # pins this contract through to the route layer.
             team_sql = (
-                f"SELECT puuid, {_ROW_COLS_SQL} "
+                f"SELECT puuid = ?, {_ROW_COLS_SQL} "
                 "FROM participants "
                 "WHERE match_id = ? AND team_id = ?"
             )
-            cur = conn.execute(team_sql, (match_id, team_id))
+            cur = conn.execute(team_sql, (puuid, match_id, team_id))
             rows = cur.fetchall()
             has_challenges = False
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        if _is_read_failure(exc):
+            raise
         return 0.0
     except UnicodeEncodeError:
         # A str identifier holding a lone surrogate cannot be bound as
@@ -253,7 +279,6 @@ def compute_obj_participation(
     numerator = 0.0
     denominator = 0.0
     for row in rows:
-        row_puuid = row[0]
         counts = [_coerce_float(v) for v in row[1:1 + ncols]]
         row_sum6 = sum(counts)
         # Parse challenges_json ONCE per row and extract herald +
@@ -270,7 +295,7 @@ def compute_obj_participation(
             herald, void, turret_extra = (0.0, 0.0, 0.0)
         row_total = row_sum6 + herald + void + turret_extra
         denominator += row_total
-        if row_puuid == puuid:
+        if row[0]:
             numerator = row_total
 
     if denominator <= 0:

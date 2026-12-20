@@ -27,6 +27,15 @@
   border-radius: var(--radius);
 }
 
+/* S144-U-998: the Home card hides on the ALL tab (main.js
+ * _renderHomeSnapshot sets el.hidden), but every display rule in this file
+ * (the flex column, the empty grid, the wide-host grid) outranks the
+ * user-agent [hidden] rule, so once a mode tab had painted the card,
+ * picking ALL left that mode's card on screen under the ALL tab.
+ * !important because the wide-host rule below is three classes deep.
+ * Guard: tests/snapshot_panels/test_home_snapshot_stale_reply_s144u998.py. */
+.player-snapshot[hidden] { display: none !important; }
+
 /* ----- Empty / reserved-height state -------------------------------------
  * Same height as the populated card so mounting/unmounting data never
  * reflows the surrounding layout (feedback_no_reflow_on_data_absence).
@@ -311,7 +320,14 @@
   font-size: var(--fs-xs);
 }
 
-.ps-tag {
+/* S144-U-1002: .ps-tag-pad (player_snapshot.js _tagsHtml) pads a graded
+ * card's 1- or 2-tag row to the reserve's 3 cells, so the row count, and
+ * the card's height, follows the width alone, never the tag count (a
+ * 1-tag Home card was 74 px shorter than the empty card at a 400 px
+ * window). Same box as a chip, never seen or read.
+ * Guard: tests/snapshot_panels/test_player_snapshot_tag_count_s144u1002.py. */
+.ps-tag,
+.ps-tag-pad {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -324,6 +340,11 @@
   border: 1px solid;
   border-radius: var(--panel-radius-sm);
   background: var(--surface-2);
+}
+
+.ps-tag-pad {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* ----- View Profile expand button ----------------------------------------
@@ -411,5 +432,6 @@
     white-space: normal;
     text-align: start;
   }
+  .ps-wide-host .ps-tag-pad { display: none; }
   .ps-wide-host .ps-viewprofile { grid-area: side; align-self: end; }
 }

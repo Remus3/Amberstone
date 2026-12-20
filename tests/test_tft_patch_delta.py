@@ -385,7 +385,8 @@ def test_cli_fetches_through_the_fetcher_and_caches_numbered_directories_only(tm
     assert d["_new"]["content_version"] == "latest.9+b"
     n = len(calls)
     assert tpd.main(["16.20", "latest", "--cache-dir", str(cache), "--out", str(out)]) == 0
-    assert not any("/16.20/" in u for u in calls[n:])  # the numbered dir came from the cache
+    # The numbered payload came from the cache; only its small metadata is re-read (RM-2068).
+    assert [u for u in calls[n:] if "/16.20/" in u] == [tpd.patch_metadata_url("16.20")]
     assert any("/latest/" in u for u in calls[n:])  # a moving branch is re-read
 
 
@@ -504,3 +505,214 @@ def test_ability_note_counts_trait_bearing_rows_only():
     p = _payload(champs, traits, items)
     d = tpd.diff_set(p, p)
     assert d["ability_values"] == "carried for 1 of 4 units; the rest not carried by source"
+
+
+# --- RM-2068: the payload cache is keyed by the directory's content version ------
+
+class _Cdragon:
+    """A stub CommunityDragon directory: `payload` / `version` can be re-cut, and
+    either GET can be made to fail. `calls` logs the urls."""
+
+    def __init__(self, monkeypatch, hp, version):
+        self.recut(hp, version)
+        self.fail_payload = self.fail_meta = None
+        self.after_meta = None
+        self.calls = []
+        monkeypatch.setattr(fct, "_http_get", self._get)
+
+    def recut(self, hp, version):
+        self.payload, self.version = {"hp": hp}, version
+
+    def _get(self, url, **_k):
+        self.calls.append(url)
+        if url.endswith("content-metadata.json"):
+            if self.fail_meta:
+                raise self.fail_meta
+            body = json.dumps({"version": self.version}).encode("ascii")
+            if self.after_meta:
+                self.after_meta()
+            return body
+        if self.fail_payload:
+            raise self.fail_payload
+        return json.dumps(self.payload).encode("ascii")
+
+    def payload_reads(self):
+        return self.calls.count(tpd.patch_url("16.20"))
+
+
+def _load(tmp_path):
+    return tpd.load_payload("16.20", cache_dir=tmp_path)
+
+
+def test_a_recut_numbered_directory_is_fetched_again(tmp_path, monkeypatch, capsys):
+    cd = _Cdragon(monkeypatch, 1, "16.20.1+a")
+    assert _load(tmp_path) == ({"hp": 1}, "16.20.1+a")
+    cd.recut(2, "16.20.2+b")
+    assert _load(tmp_path) == ({"hp": 2}, "16.20.2+b")
+    assert _load(tmp_path) == ({"hp": 2}, "16.20.2+b")
+    assert cd.payload_reads() == 2  # the third read is a hit on the re-cut payload
+    assert capsys.readouterr().err == ""  # a checked hit says nothing
+    assert json.loads((tmp_path / "16.20" / "en_us.json").read_bytes()) == {"hp": 2}
+
+
+def test_a_cached_payload_with_no_version_is_fetched_once_a_version_is_known(tmp_path, monkeypatch):
+    cd = _Cdragon(monkeypatch, 1, "16.20.1+a")
+    cd.fail_meta = OSError("down")
+    assert _load(tmp_path) == ({"hp": 1}, None)
+    cd.fail_meta = None
+    assert _load(tmp_path) == ({"hp": 1}, "16.20.1+a")
+    assert tpd._cached_version(tmp_path / "16.20" / "content-metadata.json") == "16.20.1+a"
+    assert _load(tmp_path) == ({"hp": 1}, "16.20.1+a")
+    assert cd.payload_reads() == 2
+
+
+@pytest.mark.parametrize("cached_version", ["16.20.1+a", None])
+def test_an_unreadable_live_version_serves_the_cache_and_says_so(
+        tmp_path, monkeypatch, capsys, cached_version):
+    cd = _Cdragon(monkeypatch, 1, cached_version)
+    _load(tmp_path)
+    cd.fail_meta = cd.fail_payload = OSError("down")
+    capsys.readouterr()
+    assert _load(tmp_path) == ({"hp": 1}, cached_version)
+    assert cd.payload_reads() == 1
+    err = capsys.readouterr().err.splitlines()
+    assert len(err) == 1 and "16.20" in err[0] and "not checked" in err[0]
+
+
+def test_a_known_stale_cache_is_not_served_when_the_payload_get_fails(tmp_path, monkeypatch):
+    cd = _Cdragon(monkeypatch, 1, "16.20.1+a")
+    _load(tmp_path)
+    cd.recut(2, "16.20.2+b")
+    cd.fail_payload = OSError("down")
+    with pytest.raises(OSError, match="down"):
+        _load(tmp_path)
+    cd.fail_payload = None
+    assert _load(tmp_path) == ({"hp": 2}, "16.20.2+b")
+
+
+def test_a_recut_between_the_two_reads_is_caught_on_the_next_run(tmp_path, monkeypatch):
+    """The version is read BEFORE the payload, so a publish between the two
+    leaves an old label on new bytes - a miss next time - never the reverse."""
+    cd = _Cdragon(monkeypatch, 1, "16.20.1+a")
+    cd.after_meta = lambda: cd.recut(2, "16.20.2+b")
+    _load(tmp_path)
+    cd.after_meta = None
+    assert _load(tmp_path) == ({"hp": 2}, "16.20.2+b")
+    assert cd.payload_reads() == 2
+
+
+def test_a_refetch_with_no_version_drops_the_old_label(tmp_path, monkeypatch):
+    cd = _Cdragon(monkeypatch, 1, "16.20.1+a")
+    _load(tmp_path)
+    (tmp_path / "16.20" / "en_us.json").write_bytes(b"<html>")
+    cd.recut(2, "16.20.2+b")
+    cd.fail_meta = OSError("down")
+    assert _load(tmp_path) == ({"hp": 2}, None)
+    assert _load(tmp_path) == ({"hp": 2}, None)  # not labelled 16.20.1+a
+
+
+def test_a_write_cut_short_never_leaves_new_bytes_under_the_old_label(tmp_path, monkeypatch):
+    cd = _Cdragon(monkeypatch, 1, "16.20.1+a")
+    _load(tmp_path)
+    cd.recut(2, "16.20.2+b")
+    real = tpd._write_bytes_atomic
+
+    def _dies_on_metadata(path, data):
+        if path.name == "content-metadata.json":
+            raise OSError("cut short")
+        real(path, data)
+
+    monkeypatch.setattr(tpd, "_write_bytes_atomic", _dies_on_metadata)
+    with pytest.raises(OSError, match="cut short"):
+        _load(tmp_path)
+    cd.fail_meta = OSError("down")
+    assert _load(tmp_path) == ({"hp": 2}, None)
+
+
+# --- S144-R-108: every field the tracked extract keeps is compared --------------
+
+UNIT, TRAIT = "DA_18_Kobuko", "DA_18_Elderwood"
+AUGMENT, ITEM = "DA_18_BigGrabBag", "TFT_Item_Rapidfire"
+
+
+def _edited(section, field, value):
+    """Return the `_base()` payload with one raw field of one row replaced."""
+    champs, traits, items = _base()
+    row = {"units": champs[2], "traits": traits[0], "augments": items[0],
+           "items": items[2]}[section]
+    if field.startswith("ability."):
+        row, field = row["ability"], field.partition(".")[2]
+    row[field] = value
+    return _payload(champs, traits, items)
+
+
+def _extract(payload):
+    return fct.build_extract(payload, 18, branch="latest", content_version=None, fetched="x")
+
+
+# (section, apiName, raw field, new value, delta key, the key's value)
+KEPT_FIELDS = [
+    ("units", UNIT, "name", "Kobuko2", "name", {"old": "Kobuko", "new": "Kobuko2"}),
+    ("units", UNIT, "role", "APTank", "role", {"old": None, "new": "APTank"}),
+    ("units", UNIT, "cost", 2, "cost", {"old": 1, "new": 2}),
+    ("units", UNIT, "traits", ["Brawler"], "traits", {"old": ["Fae"], "new": ["Brawler"]}),
+    ("units", UNIT, "stats", {"attackSpeed": 0.7, "initialMana": 30, "hp": 650.0}, "stats",
+     {"hp": {"old": 600.0, "new": 650.0}}),
+    ("units", UNIT, "ability.name", "b", "ability_name", {"old": "a", "new": "b"}),
+    ("units", UNIT, "ability.desc", "e", "ability_desc", {"old": "d", "new": "e"}),
+    ("units", UNIT, "ability.variables", [{"name": "Dmg", "value": 9}], "ability",
+     {"Dmg": {"old": None, "new": 9}}),
+    ("traits", TRAIT, "name", "Elder", "name", {"old": "Elderwood", "new": "Elder"}),
+    ("traits", TRAIT, "desc", "New desc", "desc", {"old": "Trait desc", "new": "New desc"}),
+    ("traits", TRAIT, "effects", [{"minUnits": 3, "maxUnits": 4,
+                                   "variables": {ELDER_KEY: 0.25, "Flat": 10}}],
+     "breakpoints", [{"index": 1, "minUnits": 5, "maxUnits": 25000, "removed": True,
+                      "variables": {"Flat": {"old": 20, "new": None},
+                                    ELDER_KEY: {"old": 0.5, "new": None}}}]),
+    ("augments", AUGMENT, "name", "Grab", "name", {"old": AUGMENT, "new": "Grab"}),
+    ("augments", AUGMENT, "desc", "Gain.", "desc", {"old": "Gain @Gold@ gold.", "new": "Gain."}),
+    ("augments", AUGMENT, "associatedTraits", ["Fae"], "associatedTraits",
+     {"old": [], "new": ["Fae"]}),
+    ("items", ITEM, "name", "Bow", "name", {"old": ITEM, "new": "Bow"}),
+    ("items", ITEM, "desc", "d2", "desc", {"old": "desc", "new": "d2"}),
+    ("items", ITEM, "composition", ["TFT_Item_Bow", "TFT_Item_Bow"], "composition",
+     {"old": [], "new": ["TFT_Item_Bow", "TFT_Item_Bow"]}),
+]
+
+
+@pytest.mark.parametrize(("section", "api", "field", "value", "key", "change"), KEPT_FIELDS,
+                         ids=[f"{r[0]}-{r[2]}" for r in KEPT_FIELDS])
+def test_a_change_to_one_kept_field_is_one_change(section, api, field, value, key, change):
+    old, new = _payload(*_base()), _edited(section, field, value)
+    assert _extract(old) != _extract(new)
+    d = tpd.diff_set(old, new)
+    assert d["reason"] is None
+    assert d[section] == {api: {key: change}}
+    assert {s: d["_counts"][s] for s in tpd.SECTIONS} == {
+        s: int(s == section) for s in tpd.SECTIONS}
+
+
+def test_the_kept_field_table_covers_every_key_the_extract_writes():
+    """A field added to the extract fails here until the delta compares it."""
+    ex = _extract(_payload(*_base()))
+    derived = {"apiName", "ability_values", "effects"}  # id; from variables; from breakpoints
+    written = {(s, k) for s in tpd.SECTIONS for row in ex[s] for k in row} | {
+        ("units", f"ability.{k}") for u in ex["units"] for k in u["ability"]}
+    written = {(s, k) for s, k in written if k not in derived} - {("units", "ability")}
+    covered = {(s, "breakpoints" if f == "effects" else f) for s, _, f, *_ in KEPT_FIELDS}
+    assert written == covered
+
+
+@pytest.mark.parametrize(("section", "field", "value"), [
+    ("units", "icon", "x.tex"), ("traits", "icon", "x.tex"),
+    ("items", "icon", "x.tex"), ("items", "tags", ["t"]), ("items", "unique", True),
+    ("items", "from", [1]), ("items", "incompatibleTraits", ["Fae"]),
+    ("items", "associatedTraits", ["Fae"]), ("augments", "composition", ["TFT_Item_Bow"]),
+    ("units", "role", ""), ("units", "role", 7),
+])
+def test_a_field_the_extract_does_not_keep_is_not_a_change(section, field, value):
+    old, new = _payload(*_base()), _edited(section, field, value)
+    assert _extract(old) == _extract(new)
+    d = tpd.diff_set(old, new)
+    assert d["reason"] is None
+    assert {d["_counts"][s] for s in tpd.SECTIONS} == {0}

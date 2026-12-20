@@ -50,6 +50,7 @@ timeline does not carry.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -58,6 +59,7 @@ import shutil
 import time
 import urllib.error
 import urllib.parse
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +71,7 @@ from pathlib import Path
 # by contract - duplicating them is what produced the divergence being fixed
 # here. polled_json imports stdlib only, so there is no import cycle.
 from core import operator_identity
+from core.jsonl_append import append_lines
 from core.polled_json import (
     _replace_with_retry,
     _scratch_path,
@@ -263,9 +266,9 @@ def archive_highlights(source_dir, archive_dir, index_path=None) -> ArchiveResul
         logger.debug("highlights dir absent, nothing to archive: %s", source_dir)
         return res
 
-    index = _load_index(index_path, key="clips")
+    index, may_write = _index_for_update(
+        index_path, "clips", lambda known: _clips_on_disk(dest_dir, known))
     known = index["clips"]
-    dirty = False
 
     for entry in sorted(source_dir.iterdir()):
         if not entry.is_file():
@@ -299,11 +302,10 @@ def archive_highlights(source_dir, archive_dir, index_path=None) -> ArchiveResul
             "size": size,
             "archived_at": datetime.now(timezone.utc).isoformat(),
         }
-        dirty = True
         res.copied.append(clip_key)
         logger.info("archived clip %s (patch %s, %d bytes)", clip_key, patch, size)
 
-    if dirty or not index_path.exists():
+    if may_write and (res.copied or not index_path.exists()):
         _atomic_write_json(index_path, index)
     return res
 
@@ -425,8 +427,7 @@ def record_pull_observation(archive_dir, account, match_ids, now=None) -> None:
     }
     try:
         archive_dir.mkdir(parents=True, exist_ok=True)
-        with (archive_dir / _PULL_LOG).open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(row, sort_keys=True) + "\n")
+        append_lines(archive_dir / _PULL_LOG, json.dumps(row, sort_keys=True) + "\n")
     except OSError as exc:
         logger.warning("could not record pull observation for %s: %s", account, exc)
 
@@ -439,18 +440,24 @@ def load_pull_observations(archive_dir) -> list:
         return []
     rows = []
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-    except (OSError, UnicodeDecodeError) as exc:
+        lines = path.read_bytes().split(b"\n")
+    except OSError as exc:
         logger.warning("cannot read %s: %s", path, exc)
         return []
     for n, line in enumerate(lines, 1):
         if not line.strip():
             continue
+        # Decoded one line at a time, so a byte that is not UTF-8 costs its own
+        # line only (RM-291A: UnicodeDecodeError is a ValueError).
         try:
-            rows.append(json.loads(line))
-        except ValueError as exc:
+            row = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError) as exc:
             logger.warning("skipping corrupt pull-log line %d: %s", n, exc)
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            logger.warning("skipping corrupt pull-log line %d: not an object", n)
     return rows
 
 
@@ -663,7 +670,8 @@ def download_replays(urls, archive_dir, index_path=None, fetcher=None,
     fetcher = fetcher or _http_get_bytes
 
     res = DownloadResult()
-    index = _load_index(index_path)
+    index, may_write = _index_for_update(
+        index_path, "replays", lambda known: _replays_on_disk(archive_dir, known))
     known = index["replays"]
     dirty = False
 
@@ -760,7 +768,7 @@ def download_replays(urls, archive_dir, index_path=None, fetcher=None,
         res.downloaded.append(match_id)
         logger.info("downloaded replay %s (%d bytes)", match_id, len(body))
 
-    if dirty or not index_path.exists():
+    if may_write and (dirty or not index_path.exists()):
         _atomic_write_json(index_path, index)
     return res
 
@@ -940,31 +948,148 @@ def load_index(index_path) -> dict:
     return _load_index(Path(index_path))
 
 
-def _load_index(index_path: Path, key: str = "replays") -> dict:
-    """Read an archive index, recovering loudly from a corrupt one.
+def _read_index(index_path: Path, key: str) -> tuple[dict | None, bytes | None]:
+    """Read an archive index once: (index, its bytes).
+
+    The index is None, with a WARNING, when it is damaged. The bytes are None
+    when the file could not be read at all.
 
     *key* is the top-level collection name ("replays" for .rofl files,
     "clips" for highlights) so both archives share one implementation and one
-    corrupt-index policy.
+    damaged-index policy.
     """
     if not index_path.exists():
-        return {key: {}}
+        return {key: {}}, None
+    data = None
     try:
-        raw = json.loads(index_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        data = index_path.read_bytes()
+        raw = json.loads(data.decode("utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as exc:
         # Recover, but never silently: a swallowed corrupt index would quietly
         # re-copy everything and hide real disk trouble.
-        logger.warning(
-            "archive index unreadable (%s) - rebuilding from disk: %s",
-            index_path, exc,
-        )
-        return {key: {}}
+        logger.warning("archive index unreadable (%s): %s", index_path, exc)
+        return None, data
     if not isinstance(raw, dict) or not isinstance(raw.get(key), dict):
         logger.warning(
-            "archive index has unexpected shape (%s) - rebuilding", index_path
+            "archive index has unexpected shape (%s)", index_path
         )
-        return {key: {}}
-    return raw
+        return None, data
+    return raw, data
+
+
+def _load_index(index_path: Path, key: str = "replays") -> dict:
+    """Read an archive index without changing it; a damaged one reads as empty."""
+    return _read_index(index_path, key)[0] or {key: {}}
+
+
+def _index_for_update(
+    index_path: Path, key: str, from_disk: Callable[[Container[str]], dict],
+) -> tuple[dict, bool]:
+    """Return the index a pass adds to, and whether that pass may write it."""
+    # The client prunes its own folders, so a damaged index cannot be refilled
+    # from the source: from_disk lists what the archive itself holds and the
+    # index does not (S144-P-1358). The damaged bytes are kept beside the index
+    # first. An index that could not be read may be a good one that is only
+    # locked, so it is left alone and the pass still copies.
+    index, damaged = _read_index(index_path, key)
+    if index is not None:
+        _add_missing(index_path, index, key, from_disk(index[key]))
+        return index, True
+    index = {key: from_disk(())}
+    if damaged is None:
+        return index, False
+    try:
+        digest = hashlib.sha256(damaged).hexdigest()[:12]
+        kept = index_path.with_name(f"{index_path.name}.damaged-{digest}")
+        _atomic_write_bytes(kept, damaged)
+        _atomic_write_json(index_path, index)
+    except OSError as exc:
+        logger.warning("archive index %s left as it is, not rebuilt: %s",
+                       index_path, exc)
+        return index, False
+    logger.warning("archive index %s rebuilt from disk with %d entries; the damaged"
+                   " one is kept as %s", index_path, len(index[key]), kept.name)
+    return index, True
+
+
+def _add_missing(index_path: Path, index: dict, key: str, missing: dict) -> None:
+    """Add *missing* entries to a readable index and save it at once."""
+    # A pass that ended before its last write, or an index started again after a
+    # crash, leaves files with no entry (S144-P-1359). A pull then fetches such
+    # a replay again.
+    if not missing:
+        return
+    index[key].update(missing)
+    try:
+        _atomic_write_json(index_path, index)
+    except OSError as exc:
+        logger.warning("archive index %s lacks %d held files, not saved: %s",
+                       index_path, len(missing), exc)
+        return
+    logger.warning("archive index %s lacked %d files the archive holds; added",
+                   index_path, len(missing))
+
+
+def _files_in(folder: Path) -> list[Path]:
+    """List *folder*; one that is absent or cannot be listed reads as empty."""
+    try:
+        return sorted(folder.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        logger.warning("cannot list archive folder %s: %s", folder, exc)
+        return []
+
+
+def _held_size(entry: Path) -> int | None:
+    """Size of an archived file, or None when it is blank or unreadable."""
+    # A crash that tears the index can leave a blank replay beside it. Leaving
+    # that one out lets the pass copy it again.
+    try:
+        if not entry.is_file():
+            return None
+        with entry.open("rb") as fh:
+            head = fh.read(16)
+        size = entry.stat().st_size
+    except OSError as exc:
+        logger.warning("cannot read archived file %s: %s", entry.name, exc)
+        return None
+    return size if head.strip(b"\0") else None
+
+
+def _replays_on_disk(archive_dir: Path, known: Container[str]) -> dict:
+    """Index entries for the replays *archive_dir* holds and *known* lacks."""
+    # The name is checked first: a pass over a complete index opens no replay.
+    found: dict = {}
+    now = datetime.now(timezone.utc).isoformat()
+    for entry in _files_in(archive_dir):
+        match_id = match_id_from_name(entry.name)
+        if match_id is None or match_id in known or match_id in found:
+            continue
+        size = _held_size(entry)
+        if size is not None:
+            found[match_id] = {"file": entry.name, "size": size, "rebuilt_at": now}
+    return found
+
+
+def _clips_on_disk(clips_dir: Path, known: Container[str]) -> dict:
+    """Index entries for the highlight clips *clips_dir* holds and *known* lacks."""
+    found: dict = {}
+    now = datetime.now(timezone.utc).isoformat()
+    for entry in _files_in(clips_dir):
+        parsed = highlight_key_from_name(entry.name)
+        if parsed is None:
+            continue
+        match_id, patch, idx = parsed
+        clip_key = f"{match_id}_{idx}"
+        if clip_key in known or clip_key in found:
+            continue
+        size = _held_size(entry)
+        if size is not None:
+            found[clip_key] = {
+                "file": entry.name, "match_id": match_id, "patch": patch,
+                "clip_index": idx, "size": size, "rebuilt_at": now}
+    return found
 
 
 def _atomic_write_json(target: Path, payload: dict) -> None:
@@ -1027,9 +1152,9 @@ def archive_replays(source_dir, archive_dir, index_path=None) -> ArchiveResult:
         logger.debug("replays dir absent, nothing to archive: %s", source_dir)
         return res
 
-    index = _load_index(index_path)
+    index, may_write = _index_for_update(
+        index_path, "replays", lambda known: _replays_on_disk(archive_dir, known))
     known = index["replays"]
-    dirty = False
 
     for entry in sorted(source_dir.iterdir()):
         if not entry.is_file():
@@ -1058,10 +1183,9 @@ def archive_replays(source_dir, archive_dir, index_path=None) -> ArchiveResult:
             "size": size,
             "archived_at": datetime.now(timezone.utc).isoformat(),
         }
-        dirty = True
         res.copied.append(match_id)
         logger.info("archived replay %s (%d bytes)", match_id, size)
 
-    if dirty or not index_path.exists():
+    if may_write and (res.copied or not index_path.exists()):
         _atomic_write_json(index_path, index)
     return res

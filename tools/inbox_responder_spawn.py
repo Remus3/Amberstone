@@ -171,8 +171,8 @@ def _derive_exe(shim: str | Path | None) -> Optional[Path]:
 
 def _executor_cmd_from_loop_config() -> Optional[str]:
     try:
-        data = json.loads(Path(LOOP_CONFIG_PATH).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(Path(LOOP_CONFIG_PATH).read_bytes())
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -314,7 +314,9 @@ def parse_result(stdout: bytes | str) -> Optional[dict]:
     """
     try:
         body = json.loads(_as_text(stdout))
-    except ValueError:
+    except (ValueError, RecursionError):
+        # A too-deep reply must be a counted spawn failure: raised, it skipped
+        # the attempt cap and the same note was paid for again on every run.
         return None
     if not isinstance(body, dict):
         return None

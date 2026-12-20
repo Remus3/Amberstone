@@ -15,7 +15,7 @@ every file-object open in the tracked non-test ``.py`` and requires each to be o
 Measured over the git index (AST, alias-aware for ``open``): ``_MEASURED_TOTAL`` holds the number of
 file opens and ``_MEASURED_NOT_WITH`` the number that are not ``with`` items, and
 ``test_the_measured_counts_hold`` pins both. Each open that is not a ``with`` item is WITH_NAME,
-FINALLY (tools/det_coach_shadow_report.iter_jsonl) or a ``_NAMED`` row. The first measurement
+FINALLY (tools/shadow_jsonl.iter_jsonl) or a ``_NAMED`` row. The first measurement
 (2026-11-08, s156 lane landing) already saw the 2026-11-07 row, which converted
 tools/p3_ascii_sweep.py's ``tokenize.tokenize(path.open("rb").readline)`` to a ``with`` and closed
 the handle tools/lcu_push_watcher._open_shared stranded when the ``seek`` after the open raised.
@@ -58,8 +58,12 @@ _OPEN_MODULES = {"io", "codecs", "gzip", "bz2", "lzma", "tarfile"}
 _MODE = re.compile(r"^[rwaxbt+U]{1,4}$")
 
 # s185 C55 merge: +1 WITH (core/dashboard_origin.py status_file_origin, C56).
-_MEASURED_TOTAL = 235
-_MEASURED_NOT_WITH = 18
+# S144-P-1358: +1 WITH (core/rofl_archive.py, the blank-file check, now _held_size).
+# S144-P-1380: -13 WITH, nine core/*_shadow.py copies of the append gave way to core/jsonl_append.py.
+# S144-P-1378: -1 WITH, ops/loop/repo_review.py _say now appends through core/jsonl_append.py.
+# S144-P-1391: +1 WITH, scripts/data_pipeline.py _is_stored_image reads the first bytes of a stored icon.
+_MEASURED_TOTAL = 207  # s201 landing merge: re-measured on the merged tree (3 new `with` opens, not-with count unchanged)
+_MEASURED_NOT_WITH = 15
 
 _SINK = ("a process-lifetime --log-file sink for a one-shot CLI: it replaces sys.stdout and "
          "sys.stderr for the whole run and is released at interpreter exit, so no function "
@@ -78,10 +82,7 @@ _NAMED = {
     ("tools/lcu_push_watcher.py", "_open_shared"): (
         "returns the reader to main(), which closes it on midnight rollover and after the poll "
         "loop; a seek that fails after the open closes it here before returning None"),
-    ("tools/build_rank_baselines.py", "main"): _SINK,
-    ("tools/ladder_role_scout.py", "main"): _SINK,
-    ("tools/timeline_ingest.py", "main"): _SINK,
-    ("tools/replay_roster_pull.py", "_open_log_sink"): _SINK + "; main() holds the returned stream",
+    ("core/jsonl_append.py", "open_log_sink"): _SINK + "; the tool's main() holds the returned stream",
     ("tools/console_flash_detector.py", "__init__"): (
         "the _Stream class owns the handle; the detector's run closes the stream in a finally "
         "around _capture, so every exit path including a raise closes it (S144-P-356)"),

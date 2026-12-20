@@ -45,33 +45,16 @@ from collections import Counter
 from pathlib import Path
 from typing import Optional
 
+# tools/ is not a package: a bare CLI run has only tools/ on sys.path.
+try:
+    from tools.shadow_jsonl import load_jsonl
+except ImportError:  # pragma: no cover - the bare CLI path
+    from shadow_jsonl import load_jsonl
+
 _ROOT = Path(__file__).resolve().parent.parent
 _DATA = _ROOT / "data"
 DEFAULT_CHOICE_PATH = _DATA / "hz_choice_shadow.jsonl"
 DEFAULT_BUILD_PATH = _DATA / "hz_build_shadow.jsonl"
-
-
-def load_jsonl(path: Path) -> list[dict]:
-    """Read a jsonl file into a list of dicts (fail-soft to []).
-
-    A missing file or any unreadable / malformed LINE is skipped, never raised -
-    the same robustness the shadow writers themselves promise."""
-    out: list[dict] = []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            out.append(rec)
-    return out
 
 
 def _coverage_block(records: list[dict]) -> dict:
@@ -225,9 +208,9 @@ def classify_verdict(text) -> Optional[str]:
 # These are the two economy recall labels from
 # core/precomputed_laning_coach._RECALL_LABELS (recall_now -> "Recall now",
 # back_soon -> "Back soon"), normalized. Hardcoded (not imported) so this report
-# stays a stdlib-only standalone tool - a top-level "from core ..." import
-# breaks "python tools/hz_shadow_report.py" because tools/ is on sys.path, not
-# the repo root. If a third recall label is ever added to _RECALL_LABELS, mirror
+# stays a standalone tool (stdlib plus tools/shadow_jsonl.py) - a top-level
+# "from core ..." import breaks "python tools/hz_shadow_report.py" because
+# tools/ is on sys.path, not the repo root. If a third recall label is ever added to _RECALL_LABELS, mirror
 # it here. classify_verdict maps "Recall now" -> recall but MISSES "Back soon"
 # (it hits no _VERDICT_PHRASES keyword), so detection checks BOTH.
 _RECALL_DIRECTIVE_LABELS: frozenset = frozenset({"recall now", "back soon"})

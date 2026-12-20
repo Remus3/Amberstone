@@ -28,14 +28,19 @@ the dashboard/routes_spike_markers.py shape, /api/state is refused (a quiet
 stream) and time moves with Playwright's clock. Text-first: the hit count
 and the strip's painted cells. No pixels; no game, match or player id
 anywhere (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS, settle_answers
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _QUERY = "/?ui_mock=1&mode=sr#active-match"
+_ROUTE = "/api/spike-markers"
+_HOLD_MS = 1500
 
 # What the strip shows: "absent", "hidden" (no painted cells) or
 # "strip" (painted marker cells).
@@ -84,12 +89,13 @@ def _body():
 class _Page:
     """One Active Match page. verdicts lists the answers in ask order
     ("ok" | "fail" | "neterr" | "hang"); past the list every ask is
-    answered ok."""
+    answered ok. Every answer but a hung one is kept back hold_ms."""
 
-    def __init__(self, mock_server, pw_browser, verdicts):
+    def __init__(self, mock_server, pw_browser, verdicts, hold_ms=0):
         self.verdicts = tuple(verdicts)
+        self.hold_ms = hold_ms
         self.hits = 0
-        self.parked = []
+        self.parked = {}  # ordinal of the request -> its route
         self.errors: list[str] = []
         mock_server._store["data"] = {}
         self.ctx = pw_browser.new_context(
@@ -97,6 +103,7 @@ class _Page:
         page = self.page = self.ctx.new_page()
         page.clock.install()
         page.add_init_script(_WS_STUB)
+        page.add_init_script(WATCH_ANSWERS)
         page.on("pageerror", lambda err: self.errors.append(str(err)))
         # String-glob matchers, one call each (RM-1506).
         page.route("**/api/spike-markers*", self._answer)
@@ -109,19 +116,20 @@ class _Page:
             " === 'live'",
             timeout=10_000,
         )
-        for _ in range(150):
-            if self.hits >= 1:
-                break
-            page.wait_for_timeout(100)
-        page.wait_for_timeout(500)
+        page.wait_for_function(
+            "(part) => window.__rcAsked(part) >= 1", arg=_ROUTE,
+            timeout=15_000)
+        self.settle()
 
     def _answer(self, route, request):
         self.hits += 1
         n = self.hits
         verdict = self.verdicts[n - 1] if n <= len(self.verdicts) else "ok"
         if verdict == "hang":
-            self.parked.append(route)   # never fulfilled
+            self.parked[n - 1] = route   # never fulfilled
             return
+        if self.hold_ms:
+            self.page.wait_for_timeout(self.hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -133,23 +141,28 @@ class _Page:
         route.fulfill(status=200, content_type="application/json",
                       body=_body())
 
+    def settle(self, quiet_ms=100):
+        # Every answer but a hung one is in, and the page has taken it.
+        settle_answers(self.page, _ROUTE, self.parked, quiet_ms)
+
     def step(self, ms):
         # 1 s slices, so each timer's promise chain settles before the next
         # one is due.
         for _ in range(ms // 1000):
             self.page.clock.run_for(1000)
-            self.page.wait_for_timeout(20)
-        self.page.wait_for_timeout(500)
+            self.settle(quiet_ms=20)
+        self.settle()
 
     def rerender(self):
         self.page.evaluate(_RERENDER)
-        self.page.wait_for_timeout(300)
+        self.settle()
 
     def read(self):
         return self.hits, self.page.evaluate(_PAINT)
 
     def close(self):
         try:
+            self.page.unroute_all(behavior="ignoreErrors")
             self.page.close()
         finally:
             self.ctx.close()
@@ -157,7 +170,9 @@ class _Page:
 
 # ---- (a) / (b): a failed or hung first answer on a quiet page -------------
 
-_FIRST = ("fail", "neterr", "hang")
+_FIRST = ("fail", "neterr", "hang", "fail-held")
+_HOLDS = pytest.mark.parametrize("hold_ms", [0, _HOLD_MS],
+                                 ids=["at_once", "held"])
 
 
 @pytest.fixture(scope="module")
@@ -171,7 +186,9 @@ def _first(measured, mock_server, pw_browser, kind):
     if kind not in measured:
         pg = None
         try:
-            pg = _Page(mock_server, pw_browser, (kind,))
+            verdict, _, held = kind.partition("-")
+            pg = _Page(mock_server, pw_browser, (verdict,),
+                       hold_ms=_HOLD_MS if held else 0)
             reads = [pg.read()]
             for ms in (5_000, 30_000):
                 pg.step(ms)
@@ -206,8 +223,10 @@ def test_the_strip_asks_again_and_paints_on_a_quiet_page(
         f"with no state envelope: {reads}")
 
 
-def test_a_healthy_route_is_asked_once_and_paints(mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, ())
+@_HOLDS
+def test_a_healthy_route_is_asked_once_and_paints(
+        mock_server, pw_browser, hold_ms):
+    pg = _Page(mock_server, pw_browser, (), hold_ms)
     try:
         reads = [pg.read()]
         pg.step(25_000)
@@ -221,9 +240,10 @@ def test_a_healthy_route_is_asked_once_and_paints(mock_server, pw_browser):
 
 # ---- (c): a busy page re-asking a failed key ------------------------------
 
+@_HOLDS
 def test_renders_inside_the_back_off_do_not_re_ask_a_failed_key(
-        mock_server, pw_browser):
-    pg = _Page(mock_server, pw_browser, ("fail", "fail"))
+        mock_server, pw_browser, hold_ms):
+    pg = _Page(mock_server, pw_browser, ("fail", "fail"), hold_ms)
     try:
         for _ in range(5):           # five state envelopes inside 15 s
             pg.rerender()

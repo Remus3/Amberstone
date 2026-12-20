@@ -21,12 +21,21 @@ Flowing Water, Experimental Hexplate and Youmuu's Ghostblade. The widest is
 the ARAM "Sword of Blossoming Dawn" at 225.9 px in Segoe UI Bold.
 
 The NEXT row is the widget's whole job: a cut name is the one thing a
-player cannot read off the shop at a glance. The fix widens w-nextbuy to
+player cannot read off the shop at a glance. The fix widened w-nextbuy to
 330 px (the overlay's widen-to-fit law, as w-ovds 260 / w-objgauges 288),
 a 240 px value box. The rows stay nowrap + ellipsis, so a still longer name
-(the 22xxxx Arena and 66xxxx event variants are not in the set) degrades by
-truncating, never by wrapping. tests/test_overlay_default_layout_collision
-.py pins the box x 1010..1340 clear of every other default.
+degrades by truncating, never by wrapping.
+
+S144-U-1018 (cycle 949) closed two gaps. (1) The Arena shop was not in the
+set, and its "Crown of the Shattered Queen" (444644) was cut: 250.1 px in
+Segoe UI Bold against 240. The set is now every name the catalog sells on
+map 11, 12 or 30, and the widget is 350 px (a 260 px value box), grown to
+the left: x 990..1340, pinned clear of every other default by
+tests/test_overlay_default_layout_collision.py. (2) Since RM-2182 the
+harness registers its one-width stub font under the name "Segoe UI", so the
+"segoe-ui" case here measured the stub twice and the real face never. The
+"host" case now opens the page without the stub and checks that the face it
+reads has letters of different widths.
 """
 from __future__ import annotations
 
@@ -43,20 +52,16 @@ _ROW = "#am-next-buy .nb-item .nb-v"
 
 
 def _buyable_names() -> list[str]:
-    """Every item name a Summoner's Rift or ARAM game can buy, from the
-    DDragon catalog data/daemon_slayer/current.txt selects."""
+    """Every item name a Summoner's Rift (map 11), ARAM (12) or Arena (30)
+    game can buy, from the DDragon catalog data/daemon_slayer/current.txt
+    selects."""
     ver = (_ROOT / "data" / "daemon_slayer" / "current.txt").read_text(
         encoding="utf-8").strip()
     data = json.loads(
         (_ROOT / "data" / "daemon_slayer" / ver / "items.json").read_text(
             encoding="utf-8"))["data"]
     names = set()
-    for item_id, row in data.items():
-        # Base ids are four digits; 12xxxx are the ARAM variants. The 22xxxx
-        # (Arena), 32xxxx (SR quest variants, same names as base), 66xxxx
-        # (event) and 99xxxx ids are not a Rift or ARAM shop's.
-        if not (len(item_id) <= 4 or item_id.startswith("12")):
-            continue
+    for row in data.values():
         gold = row.get("gold") or {}
         maps = row.get("maps") or {}
         if not gold.get("purchasable") or not gold.get("total"):
@@ -65,7 +70,7 @@ def _buyable_names() -> list[str]:
             continue
         if row.get("requiredChampion") or row.get("requiredAlly"):
             continue
-        if not (maps.get("11") or maps.get("12")):
+        if not any(maps.get(m) for m in ("11", "12", "30")):
             continue
         names.add(row["name"])
     return sorted(names)
@@ -101,52 +106,74 @@ def test_the_ui_mock_next_item_shows_its_whole_name(
         f"NEXT row cut: scrollWidth {got['sw']} > clientWidth {got['cw']}")
 
 
-_FAMILIES = [
-    pytest.param("", id="page-font"),
-    pytest.param('"Segoe UI"', id="segoe-ui", marks=pytest.mark.skipif(
+_FACES = [
+    pytest.param("stub", id="stub"),
+    # The stub is registered as "Segoe UI" (_webfont_stub.py), so the real
+    # face is only read on a page opened without it.
+    pytest.param("host", id="host-segoe-ui", marks=pytest.mark.skipif(
         sys.platform != "win32",
-        reason="Segoe UI is the Windows fallback of the CSS stack")),
+        reason="Segoe UI, the first face of the CSS stack, ships with"
+               " Windows only")),
 ]
 
 
-@pytest.mark.parametrize("family", _FAMILIES)
-def test_every_rift_and_aram_item_name_fits_the_next_row(
-        mock_server, pw_browser, family):
+@pytest.mark.parametrize("mode", ["aram", "arena_live"])
+@pytest.mark.parametrize("face", _FACES)
+def test_every_buyable_item_name_fits_the_next_row(
+        mock_server, pw_browser, face, mode):
     names = _buyable_names()
-    # Premise: the catalog read found the shop, including the two widest
+    # Premise: the catalog read found the three shops, including the widest
     # names measured, so an empty or wrong read cannot pass.
-    assert len(names) > 150, len(names)
-    assert "Sword of Blossoming Dawn" in names
-    assert "Blade of The Ruined King" in names
+    assert len(names) > 200, len(names)
+    for known in ("Sword of Blossoming Dawn", "Blade of The Ruined King",
+                  "Crown of the Shattered Queen", "Shield of Molten Stone"):
+        assert known in names, known
+    browser = pw_browser._browser if face == "host" else pw_browser
     ctx, page, errors = _open_overlay(
-        pw_browser, mock_server, query="?ui_mock=1&mode=aram&overlay=1")
+        browser, mock_server, query=f"?ui_mock=1&mode={mode}&overlay=1")
     try:
-        _wait_row(page, "Blade of The Ruined King")
+        page.wait_for_function(
+            "(sel) => { const v = document.querySelector(sel);"
+            " return !!v && v.textContent.trim().length > 1; }",
+            arg=_ROW, timeout=10_000)
+        page.evaluate("document.fonts.ready.then(() => true)")
         # Each name is drawn in the real NEXT value cell, one at a time, in
         # the same synchronous pass, so no repaint can land in between.
-        cut = page.evaluate(
-            """([sel, names, fam]) => {
+        got = page.evaluate(
+            """([sel, names]) => {
               const v = document.querySelector(sel);
               const keep = v.textContent;
-              if (fam) v.style.fontFamily = fam;
-              const out = [];
+              const width = (t) => {
+                v.textContent = t;
+                const r = document.createRange();
+                r.selectNodeContents(v);
+                return r.getBoundingClientRect().width;
+              };
+              const thin = width('iiiiiiii');
+              const wide = width('MMMMMMMM');
+              const cut = [];
               for (const n of names) {
-                v.textContent = n;
-                if (v.scrollWidth > v.clientWidth) {
-                  out.push(n + ' ' + v.scrollWidth + '/' + v.clientWidth);
+                const w = width(n);
+                if (w > v.clientWidth) {
+                  cut.push(n + ' ' + w.toFixed(1) + '/' + v.clientWidth);
                 }
               }
               v.textContent = keep;
-              v.style.fontFamily = '';
-              return out;
-            }""", [_ROW, names, family])
+              return {cut, thin, wide};
+            }""", [_ROW, names])
     finally:
         ctx.close()
     assert not errors, errors[:3]
-    assert not cut, f"{len(cut)} item names cut in the NEXT row: {cut}"
+    # Anchor: the stub draws every letter one width, a real face does not.
+    if face == "host":
+        assert got["wide"] > 2 * got["thin"] > 0, got
+    else:
+        assert abs(got["wide"] - got["thin"]) < 0.5, got
+    assert not got["cut"], (
+        f"{len(got['cut'])} item names cut in the NEXT row: {got['cut']}")
 
 
-def test_next_buy_widget_is_330_px_at_its_default_spot(
+def test_next_buy_widget_is_350_px_at_its_default_spot(
         mock_server, pw_browser):
     ctx, page, errors = _open_overlay(
         pw_browser, mock_server, query="?ui_mock=1&mode=aram&overlay=1")
@@ -159,4 +186,4 @@ def test_next_buy_widget_is_330_px_at_its_default_spot(
     finally:
         ctx.close()
     assert not errors, errors[:3]
-    assert box == [1010, 330], box
+    assert box == [990, 350], box

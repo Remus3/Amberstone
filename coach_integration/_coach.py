@@ -240,7 +240,7 @@ class CoachIntegration:
                     ot = coach_state.get("objective_timers") or {}
                     v = 1 if any(
                         isinstance(t, (int, float)) and 0 <= float(t) < 90
-                        for obj, t in ot.items() if obj in ("dragon", "baron")
+                        for obj, t in ot.items() if obj in ("dragon", "baron", "elder")
                     ) else 0
                 parts.append(f"{k}={v}")
             return hashlib.sha1("|".join(parts).encode("utf-8"), usedforsecurity=False).hexdigest()
@@ -279,7 +279,7 @@ class CoachIntegration:
 
         # A None last timer is "no data" (RM-236(f)), read like an absent key.
         obj_trigger = False
-        for k in ("dragon", "baron"):
+        for k in ("dragon", "baron", "elder"):
             cur_t, last_t = _timer(state, k), _timer(last, k)
             if cur_t is not None and cur_t < 90 and (last_t is None or last_t >= 90):
                 obj_trigger = True
@@ -839,6 +839,7 @@ class CoachIntegration:
                     time.sleep(0.05)
                 else:
                     logger.error("Failed to write coaching_data.json: %s", e)
+                    self._last_sig = None  # S144-Q-542: not shown, so not "unchanged"
 
     def _read_artifact(self) -> object:
         """Return the parsed artifact, or the default dict when absent or undecodable.
@@ -860,6 +861,9 @@ class CoachIntegration:
             return self._default_data()
 
     def _write_status_field(self, status: str) -> None:
+        # S144-Q-542: the status replaces the advice on screen, so the state it
+        # was given for is coached again.
+        self._last_sig = None
         self._write_fields(f"Immediate: {status}", update_ts=False)
 
     def _default_data(self) -> dict:

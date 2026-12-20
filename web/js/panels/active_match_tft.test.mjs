@@ -19,7 +19,7 @@
 import test from "node:test";
 import assert from "node:assert";
 
-import { amLiveFallbackModel, amOrdinal, amStickyPhase } from "./active_match.js";
+import { amLiveFallbackModel, amOrdinal, amStickyPhase, amTftReconnectPhase } from "./active_match.js";
 import { tftHpBand, tftOverlayModel } from "../lib/overlay_tft.js";
 
 const TFT_COACH_LIVE = {
@@ -513,6 +513,26 @@ test("amStickyPhase never invents a live game from blanks alone", () => {
   const memo = {};
   assert.strictEqual(amStickyPhase(memo, "tft", ""), "");
   assert.strictEqual(amStickyPhase(memo, "client", "-"), "-");
+});
+
+// S144-U-1009: "Reconnect" is still the match. The server's tft_live block says
+// whether the TFT client is up; without it the operator is out of the game.
+test("a TFT Reconnect is the game only while the server sees the client", () => {
+  const up = { tft_live: { source: "tft_standalone", live_api: false, eog: false } };
+  const api = { tft_live: { source: "live_client", live_api: true, eog: false } };
+  for (const p of [up, api]) {
+    for (const m of ["tft", "TFT"]) assert.strictEqual(amTftReconnectPhase(m, "Reconnect", p), "InProgress");
+  }
+  const none = { tft_live: TFT_NONE_BLOCK };
+  for (const p of [none, {}, null, { tft_live: null }, { tft_live: [] }, { tft_live: "tft_standalone" }]) {
+    assert.strictEqual(amTftReconnectPhase("tft", "Reconnect", p), "Reconnect", JSON.stringify(p));
+  }
+  for (const m of ["sr", "client", "", null]) {
+    assert.strictEqual(amTftReconnectPhase(m, "Reconnect", up), "Reconnect", String(m));
+  }
+  for (const ph of ["InProgress", "EndOfGame", "None", "-", ""]) {
+    assert.strictEqual(amTftReconnectPhase("tft", ph, up), ph);
+  }
 });
 
 // RM-949: the strip HP cell carries the same band as the overlay vitals HP

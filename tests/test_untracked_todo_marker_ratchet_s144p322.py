@@ -6,9 +6,9 @@ tracked production .py (comments via tokenize, module / class / function
 docstrings via ast): six markers. Two carry a tracker already (a parenthesised
 tag, or a roadmap item number); one was bare in `core/post_game_score.py`
 (`TODO: retrain on N>=20 timelines`), which the gated-sync doc already tracks as
-G7-07, so the docstring now cites it; three are the DS engine's own
-`ability_dps.py` module-level TODO, which names its follow-up in prose and
-belongs to the DS lane, so it is a named baseline entry, not a fix here.
+G7-07, so the docstring now cites it; three were the DS engine's own
+`ability_dps.py` module-level TODO, a named baseline entry until S144-D-643
+removed it (the EHP scorer it waited for had shipped).
 
 A marker is "tracked" when its text carries a tracker token (`TRACKER`) or the
 marker is followed straight away by `(`. The baseline only shrinks: an entry
@@ -29,10 +29,8 @@ from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_ch
 MARKER = re.compile(r"(?<![A-Za-z_\-])(TODO|FIXME|HACK)(?![A-Za-z_\-])")
 TRACKER = re.compile(r"RM-\d+|\bS\d+-[A-Z]+-\d+|\bG\d+-\d+\b|\bitem \d+\b|\bROADMAP\b|\bBACKLOG\b")
 
-# DS-lane file: the module-level TODO names its follow-up in prose. Only shrinks.
-BASELINE = {
-    "agents/daemon_slayer/ability_dps.py": 3,
-}
+# Empty since S144-D-643. Only shrinks, so it stays empty.
+BASELINE: dict[str, int] = {}
 
 
 def _out_of_scope(rel: str) -> bool:

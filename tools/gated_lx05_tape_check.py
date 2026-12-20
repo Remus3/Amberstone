@@ -133,7 +133,7 @@ def fold_rows(rows: list, cat: Optional[lit.ItemCatalog] = None,
     for _ts, etype, _pid, raw_iid, team_id, raw in rows:
         try:
             meta = json.loads(raw or "{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             meta = {}
         meta = meta if isinstance(meta, dict) else {}
         c = inv.setdefault((meta.get("riot_id"), team_id), Counter())
@@ -288,7 +288,7 @@ def check(conn: sqlite3.Connection, match_id: str, cat: lit.ItemCatalog,
             continue
         try:
             comps = Counter(_int(c) for c in (json.loads(raw or "{}").get("components") or ()))
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             comps = Counter({None: 1})
         if not comps or comps - cat.recipe_closure(_int(iid) or 0):
             bad_combines.append(_int(iid))

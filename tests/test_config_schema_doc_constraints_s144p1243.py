@@ -43,7 +43,9 @@ def _as_constraints(spec: cv._ConfigSpec) -> dict:
     out: dict = {}
     for key, (low, high) in spec.field_ranges.items():
         bound = {}
-        if low is not None:
+        if isinstance(low, cv._Above):
+            bound["exclusiveMinimum"] = low.bound
+        elif low is not None:
             bound["minimum"] = low
         if high is not None:
             bound["maximum"] = high
@@ -71,7 +73,10 @@ def test_schema_doc_constraints_match_the_validator_ranges(rel: str) -> None:
 
 def test_the_destructive_knobs_are_documented_with_their_floor() -> None:
     """Positive content, so an empty-on-both-sides comparison cannot pass for a doc that lost them."""
-    assert _doc(cv._RC_CONFIG_SPEC)["field_constraints"] == {"backup_retention_count": {"minimum": 1}}
+    rc = _doc(cv._RC_CONFIG_SPEC)["field_constraints"]
+    assert rc.pop("backup_retention_count") == {"minimum": 1}
+    assert len(rc) == 7  # the supervisor / DevRuntime intervals (S144-T-3174)
+    assert all(bound == {"exclusiveMinimum": 0} for bound in rc.values())
     assert _doc(cv._SELF_MONITOR_SPEC)["field_constraints"] == {
         "incident_log_retention_days": {"minimum": 1}}
 

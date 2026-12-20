@@ -270,8 +270,14 @@ def test_flip_hint_holds_on_small_sample(tmp_path):
 
 
 def test_flip_hint_review_when_clears_floor(tmp_path):
-    # >= _MIN_SAMPLE rows all aligned -> alignment 100% -> REVIEW.
-    records = [_rec() for _ in range(rpt._MIN_SAMPLE)]
+    # >= _MIN_SAMPLE rows all aligned over TWO categories -> alignment 100%,
+    # above the 60% native-majority baseline -> REVIEW. (An all-dragon fixture
+    # is a constant predictor with no lift and now HOLDs, S144-T-2910.)
+    records = [_rec() for _ in range(30)] + [
+        _rec(line="Herald up: take it", native="Play herald next")
+        for _ in range(20)
+    ]
+    assert len(records) >= rpt._MIN_SAMPLE
     hint = rpt.build_report(_write(tmp_path, records))["flip_ready_hint"]
     assert hint.startswith("REVIEW")
 

@@ -138,6 +138,9 @@ class _NoPendingStore:
     def list_pending(self):
         return []
 
+    def answered_since(self, _id, _since):
+        return False
+
 
 class TestRateCapClock:
 

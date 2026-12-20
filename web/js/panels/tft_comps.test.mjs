@@ -487,6 +487,32 @@ test("mount: rows show badge, sample, carry, items, stages, traits", async () =>
   assert.strictEqual(untested.byClass("tcb-sample")[0].getAttribute("data-untested"), "1");
 });
 
+test("mount: a name and its comma are one span, and no item at all reads as words (S144-U-1020 / -1021)", async () => {
+  const p1 = payload();
+  const p2 = payload();
+  p2.book.comps[3].carry = p2.book.comps[0].carry;
+  p2.book.comps[0].carry = p1.book.comps[3].carry;
+  let body = p1;
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: () => ({ body }) }), "match");
+  await flush();
+  const row = (id) => m.sec.byClass("tcb-row").find((r) => r.dataset.compId === id);
+  const items = (id) => row(id).byClass("tcb-carry")[0].byClass("tcb-v")[1];
+  // [the item list is hidden, the note the eye reads]
+  const read = (id) => [items(id).byClass("tcb-items")[0].hidden === true,
+    items(id).byClass("tcb-items-note")[0].textContent];
+  const traits = row("op-coven").byClass("tcb-traits")[0].byClass("tcb-v")[0];
+  assert.deepStrictEqual(traits.byClass("tcb-seg").map((e) => e.textContent), ["Coven 4,", "Vanguard 2"]);
+  assert.deepStrictEqual(items("op-coven").byClass("tcb-seg").map((e) => e.textContent),
+    ["Rabadon's Deathcap,", "Blue Buff,", "Jeweled Gauntlet"]);
+  const none = [true, "No item data yet"], seen = [false, " (most seen on this carry)"];
+  assert.deepStrictEqual([read("op-coven"), read("s-9f8e7d6c5b")], [seen, none]);
+  // in place, both ways: items that arrive show, items that go read as words
+  body = p2;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.deepStrictEqual([read("op-coven"), read("s-9f8e7d6c5b")], [none, seen]);
+});
+
 test("mount: a sample line paints one span per part, the dash ending the part before it (S144-U-839)", async () => {
   const p1 = payload();
   const p2 = payload();

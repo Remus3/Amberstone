@@ -35,17 +35,21 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 # ONE cited source for SR epic spawn timings (the ``SR_*_S`` constants in core/event_callouts.py).
-# _last_kill_t is the same events-shape reader the served dynamic-ETA path
-# uses ({name, killer_team, down_at_s[, dragon_type]} rows from
-# dashboard/_liveclient.py) - importing it keeps the respawn anchor math
-# identical to the served callouts (same precedent as the private
+# _last_kill_t and the soul / Elder / clock readers are the ones the served
+# dynamic-ETA path uses ({name, killer_team, down_at_s[, dragon_type]} rows
+# from dashboard/_liveclient.py) - importing them keeps the respawn anchor
+# math identical to the served callouts (same precedent as the private
 # ``_sort_key as _callout_sort_key`` import in
 # dashboard/_deterministic_coaching.py).
 from core.event_callouts import (
+    _SOUL_SECURED_STACKS,
     SR_BARON_FIRST_S,
     SR_BARON_RESPAWN_S,
     SR_DRAGON_FIRST_S,
     SR_DRAGON_RESPAWN_S,
+    _after_clock,
+    _elemental_drake_counts,
+    _last_elder_kill_t,
     _last_kill_t,
 )
 from core.lead_projection import phase_for
@@ -189,16 +193,33 @@ def _fog_enemies(enemies: object) -> tuple:
     return tuple(out)
 
 
+def _drakes_are_over(objective_events: object) -> bool:
+    """Return True once the pit spawns Elder, so no elemental drake is coming."""
+    # Same rule as ``_dynamic_epic_callouts`` in core/event_callouts.py: any
+    # Elder take, or four elemental drakes for one side. A take whose killer
+    # resolves to no side is credited to neither, so an unattributed soul
+    # keeps the drake rather than hiding a real one.
+    return (_last_elder_kill_t(objective_events) is not None
+            or max(_elemental_drake_counts(objective_events).values())
+            >= _SOUL_SECURED_STACKS)
+
+
 def _next_spawn_eta(objective_events: object, game_time_s: float, *,
                     name: str, first_at: float, respawn: float,
                     elemental_only: bool = False) -> Optional[float]:
     """Seconds until the next spawn of ``name`` (same last-kill + respawn
     math as event_callouts._dynamic_epic_callouts / the decision detector).
-    Negative = the spawn time is already past. None on internal error
-    (logged once per throttle window) or a non-finite result."""
+    Negative = the spawn time is already past. None when no such spawn is
+    coming (``elemental_only`` after a Dragon Soul or an Elder take), when
+    the last take is stamped after the clock (the ETA is unknown), on
+    internal error (logged once per throttle window) or a non-finite result."""
     try:
+        if elemental_only and _drakes_are_over(objective_events):
+            return None
         last = _last_kill_t(objective_events, name=name,
                             elemental_only=elemental_only)
+        if last is not None and _after_clock(last, game_time_s):
+            return None
         base = first_at if last is None else last + respawn
         return _coerce_float(base - game_time_s)
     except Exception as exc:  # noqa: BLE001 - fail-soft contract

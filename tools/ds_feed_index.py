@@ -25,7 +25,8 @@ Modes:
     python tools/ds_feed_index.py --check    recompute + diff, exit 1 on any
                                              disagreement
 
-Read-only in --check. Exit 0 = in sync, exit 1 = drift, exit 2 = bad usage.
+Read-only in --check. Exit 0 = in sync, exit 1 = drift, exit 2 = bad usage
+or a current.txt that is not one patch name (nothing written).
 """
 
 from __future__ import annotations
@@ -246,9 +247,31 @@ KNOWN_STATIC_BODY: dict[str, tuple[str, str]] = {
 }
 
 
+# current.txt does not hold one patch directory name (S144-Q-490). Its own
+# type, so main() maps only this refusal to exit 2: a feed that fails to parse
+# (json.JSONDecodeError is a ValueError too) still raises.
+class _PointerError(ValueError):
+    pass
+
+
+def _require_patch_name(text: str) -> str:
+    # S144-Q-490: the pointer must be one patch directory name by the rule the
+    # index applies to the dirs it walks (SEMVER_DIR); anything else (empty,
+    # path-shaped, two names) is refused rather than stamped into the index as
+    # if it named a patch.
+    if not SEMVER_DIR.fullmatch(text):
+        msg = f"current.txt is not one patch name: {text!a:.40}"
+        raise _PointerError(msg)
+    return text
+
+
 def live_patch() -> str:
     """Default patch, resolved from current.txt. NEVER a literal."""
-    return _CURRENT_TXT.read_text(encoding="utf-8").strip()
+    # S144-Q-490: utf-8-sig, because a pointer saved with a BOM keeps U+FEFF
+    # through strip(): --check then reported the pointer as drifted against an
+    # index built from the same patch, and --write stamped the BOM into the
+    # tracked index.
+    return _require_patch_name(_CURRENT_TXT.read_text(encoding="utf-8-sig").strip())
 
 
 def semver_dirs(root: Path, retired: frozenset[str]) -> list[str]:
@@ -375,13 +398,24 @@ def _dump(index: dict) -> str:
     return json.dumps(index, indent=2, sort_keys=True) + "\n"
 
 
+def _fresh_index(mode: str) -> dict | str:
+    # The fresh index, or the reason the run exits 2: bad usage, or a pointer
+    # live_patch refused (nothing is written either way).
+    if mode not in ("--write", "--check"):
+        return f"usage: {Path(__file__).name} [--write|--check]"
+    try:
+        return build_index()
+    except _PointerError as exc:
+        return f"{exc} - nothing written"
+
+
 def main() -> int:
     mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
-    if mode not in ("--write", "--check"):
-        print(f"usage: {Path(__file__).name} [--write|--check]", file=sys.stderr)
+    fresh = _fresh_index(mode)
+    if isinstance(fresh, str):
+        print(fresh, file=sys.stderr)
         return 2
 
-    fresh = build_index()
     rows = sum(len(v) for v in fresh["dirs"].values())
 
     if mode == "--write":

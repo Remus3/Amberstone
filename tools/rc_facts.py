@@ -836,6 +836,14 @@ _FRACTION_TRIM_RE = re.compile(r"(\.\d{6})\d+")
 _NUMERIC_RE = re.compile(r"^-?\d+(\.\d+)?$")
 
 
+# A JSON integer can be past the float range; that reads as no number.
+def _as_float(value: float) -> float | None:
+    try:
+        return float(value)
+    except OverflowError:
+        return None
+
+
 def _parse_ts(value) -> float | None:
     """Epoch seconds from an ISO-8601 string, an epoch number, or None.
 
@@ -846,7 +854,7 @@ def _parse_ts(value) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        return _as_float(value)
     if not isinstance(value, str):
         return None
     s = value.strip()
@@ -932,7 +940,7 @@ def _artifact_timestamp(signal: ArtifactSignal, root: Path) -> tuple[float | Non
     if signal.kind == ARTIFACT_JSON_FIELD:
         try:
             data = json.loads(target.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             return None, f"{signal.path}: unreadable ({type(exc).__name__})"
         if not isinstance(data, dict):
             return None, f"{signal.path}: not a JSON object"
@@ -951,7 +959,7 @@ def _artifact_timestamp(signal: ArtifactSignal, root: Path) -> tuple[float | Non
                         continue
                     try:
                         rec = json.loads(line)
-                    except ValueError:
+                    except (ValueError, RecursionError):
                         continue  # one corrupt line must not blind the whole signal
                     if not isinstance(rec, dict):
                         continue
@@ -1455,11 +1463,11 @@ def read_launcher_status(root) -> tuple[dict | None, str | None]:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None, None
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8
         return None, type(exc).__name__
     try:
         doc = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         return None, type(exc).__name__
     if not isinstance(doc, dict):
         return None, "not a JSON object"
@@ -1603,6 +1611,14 @@ def rc_health_alive(health: dict, *, now: float, pid_alive=None,
     return True, ""
 
 
+# Raises on any fault, and on a document that is no JSON object.
+def _read_json_object(path: Path) -> dict:
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise TypeError(type(doc).__name__)
+    return doc
+
+
 def main(session: str | None = None) -> int:
     out = []
     out.append("# RC live state (rc_facts.py)\n")
@@ -1614,7 +1630,7 @@ def main(session: str | None = None) -> int:
     out.append("## Legion (this box; names in ops/local_hosts.json)\n")
     health = {}
     try:
-        health = json.loads(_HEALTH.read_text(encoding="utf-8"))
+        health = _read_json_object(_HEALTH)
     except Exception:  # noqa: BLE001
         anomalies.append("Legion: ops/runtime/health.json unreadable")
     pid = health.get("pid")
@@ -2212,22 +2228,28 @@ def _reported_path() -> Path:
     return _ROOT / "ops" / "runtime" / "sync_inbox_reported.json"
 
 
-def _load_reported() -> dict:
-    """The record, or {} for anything unreadable. Fail OPEN: an unreadable
-    record means nothing is subtracted, so the block prints again."""
+def _load_reported() -> dict[str, dict]:
+    """The record's rows by session id, or {} for anything unreadable. A row
+    that is no object is dropped. Fail OPEN: an unreadable record means nothing
+    is subtracted, so the block prints again."""
     try:
         data = json.loads(_reported_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
-    return data if isinstance(data, dict) else {}
+    sessions = data.get("sessions") if isinstance(data, dict) else None
+    if not isinstance(sessions, dict):
+        return {}
+    return {sid: row for sid, row in sessions.items() if isinstance(row, dict)}
+
+
+# The string keys of one record row; anything else in it is dropped.
+def _row_keys(row: dict | None) -> set[str]:
+    keys = row.get("keys") if row else None
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
 
 
 def _reported_keys(session: str | None) -> set[str]:
-    if not session:
-        return set()
-    row = (_load_reported().get("sessions") or {}).get(session)
-    keys = row.get("keys") if isinstance(row, dict) else None
-    return set(keys) if isinstance(keys, list) else set()
+    return _row_keys(_load_reported().get(session)) if session else set()
 
 
 def _save_reported(session: str, keys: set[str]) -> None:
@@ -2241,14 +2263,8 @@ def _save_reported(session: str, keys: set[str]) -> None:
     if time.monotonic() - _T0 > SESSIONSTART_RECORD_BUDGET_S:
         return
     try:
-        data = _load_reported()
-        sessions = data.get("sessions")
-        if not isinstance(sessions, dict):
-            sessions = {}
-        row = sessions.get(session)
-        old = row.get("keys") if isinstance(row, dict) else None
-        merged = set(old) if isinstance(old, list) else set()
-        merged |= set(keys)
+        sessions = _load_reported()
+        merged = _row_keys(sessions.get(session)) | set(keys)
         sessions[session] = {
             "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "keys": sorted(merged),
@@ -2256,7 +2272,7 @@ def _save_reported(session: str, keys: set[str]) -> None:
         if len(sessions) > _REPORTED_MAX_SIDS:
             # Stable on ties: sids written inside the same second evict in
             # insertion order, oldest first.
-            ordered = sorted(sessions.items(), key=lambda kv: str((kv[1] or {}).get("at") or ""))
+            ordered = sorted(sessions.items(), key=lambda kv: str(kv[1].get("at") or ""))
             for dead, _row in ordered[: len(sessions) - _REPORTED_MAX_SIDS]:
                 sessions.pop(dead, None)
         _atomic_write_bytes(
@@ -2586,8 +2602,24 @@ def _read_hook_payload_with_reason(stream=None) -> tuple[dict, str]:
         return {}, "error"
 
 
+def _ends_mid_line(p: Path) -> bool:
+    """Tell whether the log ends in a half-written line. False when it cannot be read."""
+    try:
+        with p.open("rb") as fh:
+            if not fh.seek(0, os.SEEK_END):
+                return False
+            fh.seek(-1, os.SEEK_END)
+            return fh.read(1) != b"\n"
+    except OSError:
+        return False
+
+
 def _append_atomic(p: Path, data: bytes) -> None:
     """Append `data` as one indivisible write, safe across PROCESSES.
+
+    A last line the disk cut short is ended first, by a newline in the SAME
+    write, or it would swallow this row (S144-P-1378). Two processes may both
+    end it; that leaves a blank line, which every reader skips.
 
     MEASURED, not assumed: the obvious implementation - os.open with O_APPEND
     then os.write - lost 20 of 64 concurrent appends on this box. Windows' CRT
@@ -2602,6 +2634,8 @@ def _append_atomic(p: Path, data: bytes) -> None:
     FILE_WRITE_DATA always appends atomically - so that is the handle used
     here. Non-Windows keeps the POSIX path, where O_APPEND already holds.
     """
+    if _ends_mid_line(p):
+        data = b"\n" + data
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes

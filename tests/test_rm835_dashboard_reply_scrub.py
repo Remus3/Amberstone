@@ -651,8 +651,9 @@ def test_the_supervisor_guard_flags_the_rm853_pre_fix_writer():
     ``fail(task.id, error=str(e))`` (supervisor.py:602 before 0a8d6b84a) is
     flagged on its own line, and only there."""
     src = (ROOT / "agents" / "supervisor.py").read_text(encoding="utf-8")
-    fixed = "self._scheduler.fail(task.id, error=TASK_FAILED_ERROR)"
+    fixed = "self._mark_task_failed(task.id)"
     assert src.count(fixed) == 1, "the RM-853 writer moved; re-anchor"
+    assert "self._scheduler.fail(task_id, error=TASK_FAILED_ERROR)" in src
     line = src[:src.index(fixed)].count("\n") + 1
     pre_fix = src.replace(fixed, "self._scheduler.fail(task.id, error=str(e))")
     assert _supervisor_reply_leaks(src) == []

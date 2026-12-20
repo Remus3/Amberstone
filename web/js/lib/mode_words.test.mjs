@@ -6,6 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert";
+import { readFileSync } from "node:fs";
 
 import { foldedModeWord, foldedQueueWord, lcuQueueId, FOLDED_QUEUE_WORDS } from "./mode_words.js";
 
@@ -144,4 +145,66 @@ test("a rotating queue's word is the word its in-game gameMode gives", () => {
   for (const w of Object.values(FOLDED_QUEUE_WORDS.aram)) {
     assert.ok(w === foldedModeWord("aram", "KIWI") || w === "PORO KING", w);
   }
+});
+
+// S144-T-2759: lcuQueueId reads a lobby as custom the way the server's
+// _preflip_mode_from_lcu does (dashboard/_state_builder.py: `not
+// lobby.get("is_custom")`, Python truthiness), so the two never disagree on
+// which lobby names the game. Before, only a literal `true` was custom.
+test("lcuQueueId treats every value Python reads as true as a custom lobby", () => {
+  for (const flag of [true, 1, -1, "true", "false", "0", [0], { a: 1 }, 0.5]) {
+    assert.strictEqual(lcuQueueId({ lobby: { queue_id: 900, is_custom: flag } }), null,
+      JSON.stringify(flag));
+  }
+  for (const flag of [false, 0, "", null, undefined, [], {}]) {
+    assert.strictEqual(lcuQueueId({ lobby: { queue_id: 900, is_custom: flag } }), 900,
+      JSON.stringify(flag));
+  }
+  // champ select still wins over a custom lobby beside it, as on the server
+  assert.strictEqual(lcuQueueId({ champ_select: { queue_id: 1020 },
+    lobby: { queue_id: 900, is_custom: 1 } }), 1020);
+});
+
+// S144-T-2760: the module builds FOLDED_QUEUE_WORDS from lib/queue_names.js
+// at import time. A queue it folds that QUEUE_NAMES does not name (or names
+// with a non-string) used to throw a TypeError at load, which fails every
+// importer, main.js included, and blanks the whole dashboard. It now leaves
+// that queue out, so the caller keeps its plain mode word.
+const _SRC = readFileSync(new URL("./mode_words.js", import.meta.url), "utf8");
+
+async function _importWithNames(names) {
+  const stub = "export const QUEUE_NAMES = " + JSON.stringify(names) + ";\n" +
+    "export function queueIdOf(v) { return typeof v === 'number' && v > 0 ? v : null; }\n";
+  const stubUrl = "data:text/javascript," + encodeURIComponent(stub);
+  const src = _SRC.replace('"./queue_names.js"', JSON.stringify(stubUrl));
+  assert.notStrictEqual(src, _SRC, "the queue_names import specifier moved");
+  return import("data:text/javascript," + encodeURIComponent(src));
+}
+
+test("a folded queue QUEUE_NAMES does not name never breaks the module load", async () => {
+  const names = {};
+  for (const q of [920, 1020, 1300, 1400, 1900, 2400, 2401, 2403, 2405, 2410, 2450]) {
+    names[q] = "Name " + q;
+  }
+  names[1400] = 7; // a non-string name
+  // 900 is absent
+  const m = await _importWithNames(names);
+  assert.strictEqual(m.foldedQueueWord("sr", 900), "");
+  assert.strictEqual(m.foldedQueueWord("brawl", 900), "");
+  assert.strictEqual(m.foldedQueueWord("sr", 1400), "");
+  assert.strictEqual(m.foldedQueueWord("sr", 1020), "NAME 1020");
+  assert.strictEqual(m.foldedQueueWord("aram", 2400), "NAME 2400");
+  assert.ok(!Object.prototype.hasOwnProperty.call(m.FOLDED_QUEUE_WORDS.sr, "900"));
+  assert.ok(Object.isFrozen(m.FOLDED_QUEUE_WORDS.sr));
+});
+
+test("the live table names every queue it folds", () => {
+  // the fail-soft above must never hide a real gap: the shipped QUEUE_NAMES
+  // names all of them
+  assert.deepStrictEqual(Object.keys(FOLDED_QUEUE_WORDS.sr).map(Number).sort((a, b) => a - b),
+    [900, 1020, 1400, 1900]);
+  assert.deepStrictEqual(Object.keys(FOLDED_QUEUE_WORDS.aram).map(Number).sort((a, b) => a - b),
+    [920, 2400, 2401, 2403, 2405, 2410, 2450]);
+  assert.deepStrictEqual(Object.keys(FOLDED_QUEUE_WORDS.brawl).map(Number).sort((a, b) => a - b),
+    [900, 1020, 1300, 1400, 1900]);
 });

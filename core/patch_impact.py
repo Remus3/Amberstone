@@ -8,12 +8,15 @@ actually play". Deterministic - ZERO Riot / Claude / network dependency, the
 Haiku-to-ZERO lane sibling of core.duration_winrate / core.session_hygiene /
 core.playstyle_labels.
 
-Never raises. A missing db, a missing snapshot, or an unreadable diff returns
-an ok payload with an empty champion list and a stated reason - the panel
-renders the "-" sentinel rather than an error. A wrong-shaped diff section
-contributes no changes instead of raising (S144-T-1094); a bad argument falls
-back to its default (S144-T-1096); an old / new patch that is not a snapshot
-name ("16.14.1") never reaches the diff tool or a path (S144-T-1097).
+Never raises. A missing or never-filled db, a missing snapshot, or an
+unreadable diff returns an ok payload with an empty champion list and a stated
+reason - the panel renders the "-" sentinel rather than an error. A db that
+exists but cannot be opened or queried is not a missing one: it returns ok
+False, source "unavailable" and error "open" or "query" (S144-T-3067). A
+wrong-shaped diff section contributes no changes instead of raising
+(S144-T-1094); a bad argument falls back to its default (S144-T-1096); an old
+/ new patch that is not a snapshot name ("16.14.1") never reaches the diff
+tool or a path (S144-T-1097).
 
 Results follow the RM-610 resolved-WR rule (core.resolved_wr.classify): a
 remake (shorter than MIN_DURATION_S, or an early surrender) is not a game; a
@@ -76,18 +79,21 @@ def _is_patch_name(name) -> bool:
 
 
 def _open_ro() -> Optional[sqlite3.Connection]:
-    """A read-only connection to the rewind db, or None (absent / unopenable).
+    """A read-only connection to the rewind db, or None when there is none.
 
-    The URI comes from Path.as_uri(), which percent-encodes '#', '?' and '%'
-    (S144-T-1092). The caller closes it (compute_patch_impact)."""
-    try:
-        if not _REWIND_DB.exists():
-            return None
-        uri = _REWIND_DB.resolve().as_uri() + "?mode=ro"
-        return sqlite3.connect(uri, uri=True)
-    except (sqlite3.Error, OSError, ValueError) as exc:
-        log.warning("patch_impact open: %s", exc)
+    A db that exists but cannot be opened raises sqlite3.Error / OSError /
+    ValueError, so the caller can tell the two apart. The URI comes from
+    Path.as_uri(), which percent-encodes '#', '?' and '%' (S144-T-1092). The
+    caller closes it (compute_patch_impact)."""
+    if not _REWIND_DB.exists():
         return None
+    uri = _REWIND_DB.resolve().as_uri() + "?mode=ro"
+    return sqlite3.connect(uri, uri=True)
+
+
+def _unavailable(error: str) -> dict:
+    # A fixed reason, never exception text (same shape as op_score_curve).
+    return {"ok": False, "source": "unavailable", "error": error}
 
 
 def _patch_sort_key(name: str) -> tuple:
@@ -173,8 +179,8 @@ def _played_champions(map_id: int, conn: sqlite3.Connection
     whose champion id is not a positive int is not a champion and is skipped.
 
     None (not an empty map) when the query fails - e.g. a present db file with
-    no `matches` table, or a closed connection - so the caller can state a
-    reason instead of passing the failure off as an empty corpus (P2-5).
+    no `matches` table, or a closed connection - so the caller can report
+    the failure instead of passing it off as an empty corpus (P2-5).
     """
     try:
         sql = ("SELECT m.tracked_champion_id, m.tracked_win"
@@ -206,6 +212,17 @@ def _played_champions(map_id: int, conn: sqlite3.Connection
     except sqlite3.Error as exc:
         log.warning("patch_impact query: %s", exc)
         return None
+
+
+# True only for a readable db that holds no `matches` table (a zero-byte or
+# never-filled file): no history yet, not a fault.
+def _has_no_matches_table(conn: sqlite3.Connection) -> bool:
+    try:
+        row = conn.execute("SELECT 1 FROM sqlite_master "
+                           "WHERE name = 'matches'").fetchone()
+    except sqlite3.Error:
+        return False
+    return row is None
 
 
 def _as_dict(value) -> dict:
@@ -340,8 +357,9 @@ def compute_patch_impact(mode: str = DEFAULT_MODE,
     ``old_patch`` / ``new_patch`` default to the two newest snapshots on disk;
     one that is not a snapshot name is refused before the diff runs.
     ``conn`` / ``diff_fn`` / ``patches`` / ``key_map`` are test-injection
-    seams. Never raises: any failure returns ok with ``champions: []`` and a
-    populated ``reason``.
+    seams. Never raises: no history yet or a failed diff returns ok with
+    ``champions: []`` and a populated ``reason``; a db that exists but cannot
+    be read returns ok False (S144-T-3067, see the module docstring).
 
     Per champion, ``games`` counts every played game (remakes excluded),
     ``wins`` / ``resolved`` only games with a known result, and ``winrate`` is
@@ -384,11 +402,18 @@ def compute_patch_impact(mode: str = DEFAULT_MODE,
     names = key_map if key_map is not None else champion_key_map(new_patch)
 
     own = conn is None
+    result, error = None, ""
     if own:
-        conn = _open_ro()
+        try:
+            conn = _open_ro()
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            log.warning("patch_impact open: %s", exc)
+            error = "open"
     try:
-        result = (_played_champions(MODE_MAPS[mode], conn)
-                  if conn is not None else None)
+        if conn is not None:
+            result = _played_champions(MODE_MAPS[mode], conn)
+            if result is None and not _has_no_matches_table(conn):
+                error = "query"
     finally:
         if own and conn is not None:
             try:
@@ -396,11 +421,11 @@ def compute_patch_impact(mode: str = DEFAULT_MODE,
             except sqlite3.Error:
                 pass
     if result is None:
-        # P2-5: the module contract promises a STATED reason for a missing or
-        # unreadable db; it used to fall through with reason None, so the
-        # panel told a fresh install "no champion has enough games yet".
-        return _empty(mode, old_patch, new_patch, top_n, min_games,
-                      "no readable match history yet")
+        # P2-5: no history yet is a STATED reason, so the panel never tells a
+        # fresh install "no champion has enough games yet".
+        return _unavailable(error) if error else _empty(
+            mode, old_patch, new_patch, top_n, min_games,
+            "no readable match history yet")
     per, unresolved = result
 
     total = sum(slot[0] for slot in per.values())

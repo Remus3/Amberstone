@@ -119,4 +119,4 @@ Read-only by --permission-mode plan, non-interactive by -p/--print, body on stdi
 
 Value key: `subagent_prompt`.
 
-RM-137 / CCR-146. Appended to every spawned subagent via the UNDOCUMENTED --append-subagent-system-prompt (absent from --help, accepted, propagation proven by canary + negative control on CLI 2.1.220). Must stay byte-equal to ops/loop/executor.SUBAGENT_STANDING_RULES; tests/test_subagent_prompt_flag.py asserts that and pins the CLI version. Kill switch: delete this key.
+RM-137 / CCR-146. Appended to every spawned subagent via the UNDOCUMENTED --append-subagent-system-prompt (absent from --help, accepted, propagation proven by canary + negative control on CLI 2.1.220). Must stay byte-equal to ops/loop/executor.SUBAGENT_STANDING_RULES; tests/test_subagent_prompt_flag.py asserts that. The proven CLI version is PINNED_CLI in ops/loop/subagent_cli.py (moved only by tools/repin_subagent_cli.py); the sdk executor logs a WARNING for a cycle that ran on another CLI (RM-2222). Kill switch: delete this key.

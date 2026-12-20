@@ -216,6 +216,17 @@ def _finite(value: object) -> Optional[float]:
     return coerced if math.isfinite(coerced) else None
 
 
+# The served clock is whole seconds (dashboard/_liveclient.py truncates
+# gameTime) while event times are fractional, so a fresh kill can read up to a
+# second ahead of it. Further ahead means the clock is missing (served as 0).
+_CLOCK_SLACK_S = 2.0
+
+
+def _after_clock(event_s: float, game_time_s: float) -> bool:
+    """Return True when an event is stamped after the clock, so no ETA is known."""
+    return event_s > game_time_s + _CLOCK_SLACK_S
+
+
 def _norm_mode(mode: object) -> str:
     """Lowercase a mode string; non-str -> empty (fail-soft)."""
     if not isinstance(mode, str):
@@ -226,7 +237,7 @@ def _norm_mode(mode: object) -> str:
 def milestone_line(tag: object) -> str:
     """Return the short human line for a milestone tag.
 
-    Accepts an objective tag (dragon/herald/baron/plates/elder), a
+    Accepts an objective tag (dragon/grubs/herald/baron/elder), a
     level-spike tag ("lvl6"/"lvl11"/"lvl16"), or an item-spike tag
     ("item1"/"item2"/"item3"). Unknown tag -> "" (never raises).
     """
@@ -283,6 +294,14 @@ def _last_kill_t(objective_events: object, *, name: str,
     return last
 
 
+def _respawn_rows(tag: str, anchor_s: float, delay_s: float,
+                  game_time_s: float) -> list[dict]:
+    """Build the ``tag`` row from a take, or [] when the take is after the clock."""
+    if _after_clock(anchor_s, game_time_s):
+        return []
+    return [_schedule_row(tag, anchor_s + delay_s, game_time_s)]
+
+
 def _schedule_row(tag: str, next_spawn: float, game_time_s: float) -> dict:
     """One objective row from an absolute next-spawn time: an upcoming ETA when
     the spawn is in the future, else an active 'UP now' row (eta_s <= 0)."""
@@ -302,10 +321,10 @@ def _dynamic_epic_callouts(objective_events: object,
     ``core.decision_detector._next_objective_spawn``) into the served path so a
     drake/baron ETA tracks the actual take instead of the static game-start
     cadence. A claimed tag is skipped by the static schedule. Claims:
-      - dragon: when Soul is already secured (>= 4 elemental drakes) the pit
-        spawns Elder, so the elemental-drake row is SUPPRESSED (claimed, no
-        row). Otherwise, when an elemental drake has been taken, the row keys
-        off that take (last elemental kill + 300s).
+      - dragon: when Soul is already secured (>= 4 elemental drakes for one
+        side, or any Elder take) the pit spawns Elder, so the elemental-drake
+        row is SUPPRESSED (claimed, no row). Otherwise, when an elemental drake
+        has been taken, the row keys off that take (last elemental kill + 300s).
       - baron: when a Baron has been taken, the row keys off it (last kill +
         360s) - which also gives Baron a real RESPAWN ETA the static one-shot
         schedule never had.
@@ -322,28 +341,30 @@ def _dynamic_epic_callouts(objective_events: object,
     last_elder = _last_elder_kill_t(objective_events)
     soul_t = _soul_secured_at(objective_events)
     if last_elder is not None:
-        rows.append(_schedule_row(
-            "elder", last_elder + _SR_ELDER_RESPAWN_S, game_time_s))
+        rows.extend(_respawn_rows(
+            "elder", last_elder, _SR_ELDER_RESPAWN_S, game_time_s))
     elif soul_t is not None:
-        rows.append(_schedule_row(
-            "elder", soul_t + _SR_ELDER_AFTER_SOUL_S, game_time_s))
+        rows.extend(_respawn_rows(
+            "elder", soul_t, _SR_ELDER_AFTER_SOUL_S, game_time_s))
 
     counts = _elemental_drake_counts(objective_events)
-    if max(counts.values()) >= _SOUL_SECURED_STACKS:
+    # An Elder take proves a soul even when unresolved killers leave both sided
+    # counts short of four.
+    if last_elder is not None or max(counts.values()) >= _SOUL_SECURED_STACKS:
         claimed.add("dragon")  # Soul locked; Elder pit, no elemental-drake row
     else:
         last_drake = _last_kill_t(objective_events, name="dragon",
                                   elemental_only=True)
         if last_drake is not None:
             claimed.add("dragon")
-            rows.append(_schedule_row(
-                "dragon", last_drake + SR_DRAGON_RESPAWN_S, game_time_s))
+            rows.extend(_respawn_rows(
+                "dragon", last_drake, SR_DRAGON_RESPAWN_S, game_time_s))
 
     last_baron = _last_kill_t(objective_events, name="baron")
     if last_baron is not None:
         claimed.add("baron")
-        rows.append(_schedule_row(
-            "baron", last_baron + SR_BARON_RESPAWN_S, game_time_s))
+        rows.extend(_respawn_rows(
+            "baron", last_baron, SR_BARON_RESPAWN_S, game_time_s))
 
     # RM-305: the Herald does not respawn; a take retires it for the game.
     if _last_kill_t(objective_events, name="herald") is not None:
@@ -369,9 +390,9 @@ def _objective_callouts(game_time_s: float,
     back to the static schedule. For cadence objectives (dragon) the static path
     returns the next spawn ETA, or an active callout (eta_s <= 0) within a short
     window after a spawn so a coach can say "drake UP now". One-shot objectives
-    return their single ETA, or active once reached; plates then drop after
-    the active window, while the epic monsters in _PERSISTENT_UNTIL_S
-    (herald/baron/elder) stay active until a take or their despawn (RM-305).
+    return their single ETA, or active once reached; the epic monsters in
+    _PERSISTENT_UNTIL_S (grubs/herald/baron/elder) stay active until a take or
+    their despawn (RM-305).
     """
     out, claimed = _dynamic_epic_callouts(objective_events, game_time_s)
     # Window (seconds) after a spawn during which we still surface it as
@@ -545,9 +566,9 @@ def recall_callout(
         return None
     if not isinstance(gold, (int, float)) or not isinstance(next_item_cost, (int, float)):
         return None
-    if next_item_cost <= 0:
-        return None
-    if gold < next_item_cost:
+    # NaN is False against every comparison, so test finiteness, not just order.
+    have, cost = _finite(gold), _finite(next_item_cost)
+    if have is None or cost is None or cost <= 0 or have < cost:
         return None
     return {
         "tag": _RECALL_KIND,
@@ -712,7 +733,7 @@ def inhibitor_callouts(inhib_events: object, game_time_s: float) -> list[dict]:
         if not isinstance(ev, dict):
             continue
         down_at = _finite(ev.get("down_at_s"))
-        if down_at is None:
+        if down_at is None or _after_clock(down_at, gt):
             continue
         eta = (down_at + _INHIB_RESPAWN_S) - gt
         if eta <= 0:
@@ -836,7 +857,7 @@ def epic_buff_callouts(objective_events: object, game_time_s: float) -> list[dic
         if side not in ("ally", "enemy"):
             continue  # the side IS the value; never render an unsided epic buff
         down_at = _finite(ev.get("down_at_s"))
-        if down_at is None:
+        if down_at is None or _after_clock(down_at, gt):
             continue
         remaining = (down_at + _EPIC_BUFF_S[kind]) - gt
         if remaining <= 0:
@@ -968,7 +989,7 @@ def _elemental_drake_counts(objective_events: object) -> dict:
         if not isinstance(ev, dict) or not _is_elemental_drake(ev):
             continue
         side = ev.get("killer_team")
-        if side in counts:
+        if isinstance(side, str) and side in counts:
             counts[side] += 1
     return counts
 
@@ -1011,7 +1032,7 @@ def _soul_secured_at(objective_events: object) -> Optional[float]:
             continue
         every.append(t)
         side = ev.get("killer_team")
-        if side in by_side:
+        if isinstance(side, str) and side in by_side:
             by_side[side].append(t)
         else:
             unresolved = True
@@ -1058,6 +1079,11 @@ def dragon_soul_callout(objective_events: object) -> Optional[dict]:
             line = tmpl.format(el=el) if el else tmpl.replace(" ({el})", "")
             return {"tag": f"soul_secured_{side}", "line": line,
                     "eta_s": None, "kind": "dragon_soul"}
+
+    # An Elder take proves a soul is already secured (by a side the unresolved
+    # killers hide), so no later drake can grant one: no point or race row.
+    if _last_elder_kill_t(objective_events) is not None:
+        return None
 
     # 2. Soul point - the force-or-deny inflection.
     for side in ("enemy", "ally"):  # enemy deny outranks ally force for the slot
@@ -1133,7 +1159,6 @@ def next_callouts(
             and boots are not a power spike. The caller classifies (see
             dashboard/_deterministic_coaching._owned_legendary_count); this
             module stays pure.
-        max_n: cap on returned list length.
         gold: current gold on-hand (for the recall-affordability callout).
         next_item_name: display name of the next item in the build order.
         next_item_cost: total gold cost of that next item. When gold, name and
@@ -1191,7 +1216,8 @@ def next_callouts(
     callouts: list[dict] = []
     if m in _OBJECTIVE_MODES:
         callouts.extend(_objective_callouts(gt, objective_events))
-        # Inhibitor respawn is SR-only (Howling Abyss has no inhibitors).
+        # Inhibitor respawn is served for SR only. Howling Abyss does have an
+        # inhibitor (see _SIEGE_MODES); its respawn time has no cited source.
         callouts.extend(inhibitor_callouts(inhib_events, gt))
         # Epic-buff (Baron/Elder) expiry countdowns - SR-only neutral objectives.
         callouts.extend(epic_buff_callouts(objective_events, gt))

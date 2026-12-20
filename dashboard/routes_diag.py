@@ -52,8 +52,10 @@ import logging
 import math
 from urllib.parse import parse_qs, unquote, urlparse
 
+from core.laning_cv_overrides import load_vision_state
 from core.loopback_http import open_local
-from dashboard._context import APP_DIR, read_json
+from core.relay_age import is_stale
+from dashboard._context import APP_DIR
 from dashboard._diagnostics import diagnostics_cached
 from dashboard._dispatch import equals, prefix
 
@@ -107,10 +109,20 @@ def _str_options(raw: object) -> list:
     return []
 
 
+# S144-T-3370: core/vision_tracker.py leaves its file behind when a game ends;
+# one this old is a past game's. Well past the 10 s stall cut in
+# web/js/panels/active_match.js: until then the page needs the document to say
+# "vision feed stalled at <clock>", which {} would replace.
+_VISION_PAST_GAME_S = 60.0
+
+# /api/ocr leaves its fields to the Live Client relay while it is this fresh.
+_RELAY_FRESH_S = 3.0
+
+
 def _serve_vision_state(h) -> None:
     # Fog-of-war state derived by core/vision_tracker from Live Client
-    # position freshness. Empty {} when no game running.
-    d = read_json("data/vision_state.json") or {}
+    # position freshness. {} when there is none or it is a past game's.
+    d = load_vision_state(max_age_s=_VISION_PAST_GAME_S)
     h._send(200, _json_bytes(d), "application/json")
 
 
@@ -230,8 +242,8 @@ def _serve_decisions_log(h) -> None:
                     continue
                 try:
                     e = json.loads(line)
-                except json.JSONDecodeError:
-                    continue  # tolerate a torn append
+                except (ValueError, RecursionError):
+                    continue  # torn append, too deep or too many digits (S144-P-1369)
                 if isinstance(e, dict) and e.get("id"):
                     entries.append(e)
         # `entries` is already newest-first - it was built from the tail back.
@@ -274,7 +286,7 @@ def _serve_ocr(h) -> None:
                             headers=_AUTH), timeout=1
             ) as r:
                 lc = json.loads(r.read())
-            if (time.time() - lc.get("ts", 0)) < 3:
+            if not is_stale(lc.get("ts"), _RELAY_FRESH_S):
                 drop = {"cs", "kda", "gold", "level", "hp", "mana",
                         "score_blue", "score_red", "timer"}
         except Exception as exc:  # noqa: BLE001

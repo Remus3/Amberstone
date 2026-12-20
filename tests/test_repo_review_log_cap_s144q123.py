@@ -98,6 +98,22 @@ def test_just_under_the_cap_does_not_rotate(rr, small_cap):
     assert rr.LOG.read_bytes().startswith(b"y" * 99)
 
 
+# S144-P-1378: a write cut short leaves half a line and no newline.
+def test_a_half_written_line_does_not_take_the_next_one(rr):
+    rr.LOG.write_bytes(b"2026-01-01T00:00:00 b01 ok in 3")
+    rr._say("next")
+    rr._say("after")
+    first, *rest = rr.LOG.read_bytes().split(b"\n")
+    assert first == b"2026-01-01T00:00:00 b01 ok in 3"
+    assert [ln.split(b" ", 1)[1] for ln in rest[:-1]] == [b"next", b"after"]
+    assert rest[-1] == b""
+
+
+def test_the_log_stays_ascii(rr):
+    rr._say("caf\u00e9 \ud800")
+    assert rr.LOG.read_bytes().endswith(b" caf? ?\n")
+
+
 def test_two_backups_kept_and_the_oldest_dropped(rr, small_cap):
     for gen in ("a", "b", "c", "d"):
         rr.LOG.write_bytes(gen.encode() * 120)
@@ -119,8 +135,9 @@ def test_refused_rotation_notes_it_and_keeps_the_line(rr, small_cap,
     monkeypatch.setattr(rr.log_rotation, "try_rotate", refuse)
     rr._say("kept")
     raw = rr.LOG.read_text(encoding="ascii")
-    assert raw.startswith("z" * 150)
-    tail = raw[150:].splitlines()
+    # The old bytes end without a newline, so they are ended first (S144-P-1378).
+    assert raw.startswith("z" * 150 + "\n")
+    tail = raw[151:].splitlines()
     assert len(tail) == 2
     assert "log rotation refused for repo_review.log" in tail[0]
     assert "PermissionError" in tail[0]
@@ -224,6 +241,8 @@ def test_loaded_by_absolute_path_the_cap_still_works(tmp_path):
         spec.loader.exec_module(mod)
         assert mod.log_rotation.__name__ != "core.log_rotation", \\
             mod.log_rotation.__name__
+        assert mod.jsonl_append.__name__ != "core.jsonl_append", \\
+            mod.jsonl_append.__name__
         assert "core" not in sys.modules, "repo root leaked onto sys.path"
         mod.LOG = Path({str(log)!r})
         mod.LOG_MAX_BYTES = 50
@@ -232,6 +251,9 @@ def test_loaded_by_absolute_path_the_cap_still_works(tmp_path):
         mod._say("by path")
         one = mod.LOG.with_name(mod.LOG.name + ".1")
         sys.stderr.write("ROTATED %s\\n" % (one.read_bytes() == b"o" * 60))
+        mod.LOG.write_bytes(b"half")
+        mod._say("by path")
+        sys.stderr.write("ENDED %s\\n" % mod.LOG.read_bytes().startswith(b"half\\n"))
     """)
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -241,4 +263,5 @@ def test_loaded_by_absolute_path_the_cap_still_works(tmp_path):
         check=False)
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "ROTATED True" in proc.stderr
+    assert "ENDED True" in proc.stderr
     assert log.read_text(encoding="ascii").endswith(" by path\n")

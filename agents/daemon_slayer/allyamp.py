@@ -20,11 +20,9 @@ Tahm Kench / Pyke / Sivir / Ivern / Zilean / Galio / Rakan / Bard); a low score
 carry, assassin, or solo duelist (Master Yi / Zed / Katarina / Darius / Vayne /
 most of the roster).
 
-Purely ADDITIVE: a new standalone scorer and a new ``/ally-amp`` route. It reads
-no existing scorer and is read by none, so every existing route is byte-identical
-(the opt-in is the new endpoint itself - inert until a caller invokes it, the
-section-5 "default inert" contract for a brand-new surface). Wiring it into a
-live teamfight / draft / peel-target coach surface is the separate Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/ally-amp`` route
+that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``dashboard/routes_peel_priority.py``.
 
 Like the sustain / zone-control axes (and unlike the full-roster threat-range /
 wave-clear / objective-damage axes), this axis is deliberately SPARSE: a champion
@@ -59,7 +57,8 @@ W HEAL, ...). The complementary PROTECTED-ALLY view - the flat survivability
 is the distinct DSP7 lift: ``_passive_ally_grant_overrides.ally_flat_hp_grant``
 (the THIRD ally-grant EHP mode, fed into ``ehp.compute_ehp(external_flat_hp=)``).
 This scorer measures the buff a champion SENDS; that seam measures the EHP an
-ally RECEIVES. Both default-OFF / inert until a Phase-D consumer reads them.
+ally RECEIVES. ``external_flat_hp`` defaults to 0.0 and is fed only by
+``dsp_live_consumers.ally_protected_ehp`` (the ``/ally-protected-ehp`` route).
 """
 
 from __future__ import annotations

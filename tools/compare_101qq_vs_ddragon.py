@@ -9,14 +9,15 @@ consumer `core/smoothed_rates_101qq.py` loads.
 
 Trust boundary: the capture, the DDragon cache (index and champion.json)
 and the override file are all untrusted. A wrong-shaped file reads as
-absent and a junk entry or id is skipped, never a raise; `--out` refuses
-to replace the id map when nothing aligned (exit 1, prior map kept).
+absent and a junk entry or id is skipped, never a raise; an override file
+that exists but cannot be used is named on stderr. `--out` refuses to
+replace the id map when nothing aligned (exit 1, prior map kept).
 
 Override hook: an optional `data/external/101qq_hero_id_map.json` file
 of the same shape (overlaid LAST) lets the operator hand-correct
 mismatches without re-running the comparison.
 
-STDLIB-ONLY at import time: argparse / json / pathlib / sys. The `--out`
+Standard library plus tools/hand_saved_text.py at import time. The `--out`
 writer imports core.polled_json lazily (RM-258). ASCII-clean.
 
 Usage:
@@ -30,6 +31,11 @@ import json
 import re
 import sys
 from pathlib import Path
+
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DDRAGON_CACHE_ROOT = _REPO_ROOT / "data" / "meta_build" / "ddragon"
@@ -116,7 +122,21 @@ def _clean_override(raw: object) -> dict:
 
 def load_override() -> dict:
     """Operator's hand-corrections layered last. Schema: {tencent_id: ddragon_name}."""
-    return _clean_override(_read_json(_OPERATOR_OVERRIDE))
+    # A person edits this file, so an ignored one is named: silence would read
+    # as "the correction did not help". Only an absent file is normal.
+    try:
+        raw = json.loads(read_hand_saved(_OPERATOR_OVERRIDE))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as exc:
+        problem = str(exc)
+    else:
+        if isinstance(raw, dict):
+            return _clean_override(raw)
+        problem = "not a JSON object"
+    sys.stderr.write("WARNING: override file ignored: "
+                     f"{_OPERATOR_OVERRIDE.name}: {problem}\n")
+    return {}
 
 
 def unwrap_envelope(payload: object) -> object:
@@ -197,7 +217,7 @@ def main(argv: list | None = None) -> int:
         print(f"ERROR: JSON file not found: {json_path}", file=sys.stderr)
         return 1
     try:
-        raw_payload = json.loads(json_path.read_text(encoding="utf-8-sig"))
+        raw_payload = json.loads(read_hand_saved(json_path))
     except (OSError, ValueError, RecursionError) as exc:
         print(f"ERROR: could not parse JSON: {exc}", file=sys.stderr)
         return 1

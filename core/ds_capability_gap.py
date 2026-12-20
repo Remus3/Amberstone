@@ -8,8 +8,9 @@ demand, and emits one prioritized coaching verdict.
 
 This generalizes the proven single-axis ``core.ds_antitank_hint`` pattern into
 the "which capability is my comp missing" synthesis the DS scorers were built
-toward but no surface yet produces (the ``Phase-D consumer`` the scorer
-docstrings defer - see antitank.py / threatrange.py / cc_output.py).
+toward. Called by ``dashboard/routes_state.py``: the ``/api/ds-preview``
+``capability_gap`` field (``RC_CAPGAP_SURFACE``, default ON) and a shadow log
+(``RC_CAPGAP_SHADOW``, default OFF).
 
 Design - a registry of gap DETECTORS. Each detector reads one capability axis,
 pairing the operator's own score on that axis against an enemy-demand signal,
@@ -26,10 +27,9 @@ the demand, so "more enemies forcing the issue" ranks higher). Detectors gate on
 the scorers' own calibrated thresholds / boolean identity flags, so NO new
 per-axis threshold needs calibrating here. Adding an axis = append a detector.
 
-No engine math change, no ENGINE_VERSION bump, no served-path edit: this module
-is inert until a caller wires it (the section-5 "default inert" contract). Every
-public path is deterministic and never raises (an Exception from one detector
-skips that axis and is logged at WARNING once per detector and class).
+No engine math change and no ENGINE_VERSION bump. Every public path is
+deterministic and never raises (an Exception from one detector skips that axis
+and is logged at WARNING once per detector and class).
 
 Champion names may be Live Client display names ("Kog'Maw", "Jarvan IV"): they
 are bridged to DDragon ids through ``core.archetype_picks.canonical_champion_id``

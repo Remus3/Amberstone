@@ -18,15 +18,15 @@ import json
 from tests.snapshot_panels.conftest import _WS_STUB
 
 # vision weight 0 (override) and obj_participation component absent; the
-# other three axes are graded: kda 3.0/(2*1.5)=100, cs 1.2/(2*1.2)=50,
-# dpm 2.0/(2*1.0)=100 -> COMBAT 100, INCOME 50.
+# other three axes are graded: kda 3.0/(2*1.5)=100, cs 0.96/(2*1.2)=40,
+# dpm 2.0/(2*1.0)=100 -> COMBAT 100, INCOME 40.
 _RUBRIC = {
     "ok": True,
     "match_id": "NA1_TEST",
     "role": "BOTTOM",
     "total_score": 61.0,
     "percentile_grade": "B",
-    "components": {"kda": 3.0, "cs_per_min": 1.2, "vision": 0.0, "dpm": 2.0},
+    "components": {"kda": 3.0, "cs_per_min": 0.96, "vision": 0.0, "dpm": 2.0},
     "weights_used": {
         "kda": 1.5, "cs_per_min": 1.2, "obj_participation": 0.8,
         "vision_score": 0.0, "damage_per_min": 1.0,
@@ -90,7 +90,7 @@ def test_ungraded_axes_read_dash_not_zero(mock_server, pw_browser):
 
 def test_graded_axes_keep_their_numbers(mock_server, pw_browser):
     bars, _tags, errors = _render(mock_server, pw_browser, _RUBRIC)
-    assert bars["income"]["value"] == "50"
+    assert bars["income"]["value"] == "40"
     assert bars["combat"]["value"] == "100"
     for key in ("income", "combat"):
         assert bars[key]["ungraded"] is None

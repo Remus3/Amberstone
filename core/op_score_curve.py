@@ -82,7 +82,10 @@ MIN_GAMES_N = 5           # below this a minute's average is untrustworthy -> No
 
 
 def _open_ro() -> Optional[sqlite3.Connection]:
-    """A read-only handle to the local rewind db, or None.
+    """A read-only handle to the local rewind db, or None when there is none.
+
+    A db that exists but cannot be opened raises sqlite3.Error / OSError, so
+    the caller can tell the two apart.
 
     The URI comes from ``Path.as_uri()``, never an f-string over the raw path:
     a '#' (URI fragment) or '%' in the checkout path would otherwise open a
@@ -91,12 +94,13 @@ def _open_ro() -> Optional[sqlite3.Connection]:
     """
     if not _REWIND_DB.exists():
         return None
-    try:
-        return sqlite3.connect(_REWIND_DB.resolve().as_uri() + "?mode=ro",
-                               uri=True)
-    except sqlite3.Error as exc:
-        log.warning("op_score_curve open: %s", exc)
-        return None
+    return sqlite3.connect(_REWIND_DB.resolve().as_uri() + "?mode=ro",
+                           uri=True)
+
+
+def _unavailable(error: str) -> dict:
+    # A fixed reason, never exception text (same shape as perf_curve).
+    return {"ok": False, "source": "unavailable", "error": error}
 
 
 # SQLite binds a signed 64-bit INTEGER; a larger Python int raises
@@ -233,9 +237,11 @@ def compute_op_score_curve(mode: str = DEFAULT_MODE,
     normalization baseline, not in ``n_games``. A frame whose timestamp is
     unusable (NULL, text, BLOB, non-finite) or whose stat is unusable (see
     _frame_stats) is skipped, so every number in the payload is finite
-    (strict JSON). Never raises - an unavailable db or empty corpus returns
-    an ok payload with minutes == []. See the module docstring for the
-    exact, fully transparent composite formula.
+    (strict JSON). Never raises. An absent db or empty corpus returns an ok
+    payload with minutes == []. A db that exists but cannot be opened or
+    queried is not an empty corpus: it returns ok False, source "unavailable"
+    and error "open" or "query" (S144-T-3065). See the module docstring for
+    the exact, fully transparent composite formula.
     """
     if not isinstance(mode, str) or mode not in MODE_MAPS:
         mode = DEFAULT_MODE
@@ -249,7 +255,11 @@ def compute_op_score_curve(mode: str = DEFAULT_MODE,
 
     own = conn is None
     if own and matchable:
-        conn = _open_ro()
+        try:
+            conn = _open_ro()
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("op_score_curve open: %s", exc)
+            return _unavailable("open")
 
     rows: list = []
     if conn is not None and matchable:
@@ -276,7 +286,7 @@ def compute_op_score_curve(mode: str = DEFAULT_MODE,
             rows = conn.execute(sql, params).fetchall()
         except sqlite3.Error as exc:
             log.warning("op_score_curve query: %s", exc)
-            rows = []
+            return _unavailable("query")
         finally:
             if own:
                 try:

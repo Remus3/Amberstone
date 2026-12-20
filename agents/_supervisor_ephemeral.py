@@ -604,7 +604,7 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
     result: Any
     try:
         result = json.loads(stdout)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # too deep or too many digits too (S144-P-1369)
         result = {"raw_stdout": stdout.strip()}
 
     append_agent_log(

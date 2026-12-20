@@ -101,6 +101,9 @@ _SCHED_FAIL = re.compile(
     r"^(?:rewind_live_writer: \d+ staged Timers pending \(cap\); not staging another"
     r"|rewind_live_writer schedule error: .*"
     r"|rewind live-writer trigger error: .*)$")
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
 GAME_ENDED = "Game ended"
 TFT_SKIP = "TFT game end: League rewind live-writer skipped"
 INGESTED_OK = "ok"
@@ -134,7 +137,7 @@ def _events(logs_dir: Path, since: float | None) -> list[dict[str, Any]]:
                                       int(ss), 0, 0, -1)) + int(ms or 0) / 1000.0
                 except (OverflowError, ValueError):
                     continue
-                if since is not None and ts < since:
+                if not _in_window(ts) or (since is not None and ts < since):
                     continue
                 ev["ts"] = ts
                 out.append((ts, rank, lineno, ev))
@@ -423,8 +426,12 @@ def _num(x: Any) -> float | None:
     return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 
+def _in_window(ts: float) -> bool:
+    return 0 <= ts < _EPOCH_MAX_S
+
+
 def _iso(ts: float | None) -> str | None:
-    if ts is None:
+    if ts is None or not _in_window(ts):
         return None
     try:
         return datetime.fromtimestamp(ts).isoformat(timespec="seconds")
@@ -432,13 +439,22 @@ def _iso(ts: float | None) -> str | None:
         return None
 
 
+_SINCE_RANGE = "outside 1970-01-01 .. 3000-01-01"
+
+
 def _parse_since(text: str | None) -> float | None:
     if not text:
         return None
     try:
-        return float(text)
+        ts = float(text)
     except ValueError:
-        return datetime.fromisoformat(text).timestamp()
+        try:
+            ts = datetime.fromisoformat(text).timestamp()
+        except (OverflowError, OSError) as exc:  # Windows; main catches ValueError
+            raise ValueError(_SINCE_RANGE) from exc
+    if not _in_window(ts):
+        raise ValueError(_SINCE_RANGE)
+    return ts
 
 
 def render(rep: dict[str, Any]) -> str:

@@ -39,7 +39,8 @@ pixel 1 px into the ring band at each edge midpoint is the ring colour
 edge under the footer (an outer ring the computed read passes); the section
 lifts over it with z-index (a flex item of body, no position change).
 Positive controls: an injected scroller with no ring, one in
-the UA ring, and one with no name are flagged; the same scroller named and
+the near-black ring Chromium drew before S144-U-1049 made the page dark (its
+own ring is light now), and one with no name are flagged; the same scroller named and
 drawing the theme's inset --focus-ring passes.
 
 Named limits: as u762 (a ring drawn on an ancestor or descendant is not
@@ -277,12 +278,13 @@ _PROBE = (
 
 @pytest.mark.parametrize(("css", "named", "want"), [
     ("#u885-probe:focus-visible{outline:none}", True, "ringless"),
-    ("", True, "faint"),
+    ("#u885-probe:focus-visible{outline:1px solid rgb(16,16,16)}", True,
+     "faint"),
     ("#u885-probe:focus-visible{outline:none;"
      "box-shadow:inset var(--focus-ring)}", False, "unnamed"),
     ("#u885-probe:focus-visible{outline:none;"
      "box-shadow:inset var(--focus-ring)}", True, None),
-], ids=["no-ring", "ua-ring", "no-name", "named-theme-ring"])
+], ids=["no-ring", "faint-ring", "no-name", "named-theme-ring"])
 def test_reader_flags_an_unnamed_or_ringless_scroll_stop(
         css, named, want, mock_server, pw_browser):
     ctx, page = _open(pw_browser, mock_server, "/?ui_mock=1#settings")

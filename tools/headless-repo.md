@@ -281,6 +281,9 @@ own single-thread edits. Tier-0 cosmetic edits are exempt; nothing else is.
 - **Agreement between two agents is not evidence** (`feedback_row_agreement_is_not_evidence`). Two agents can share one wrong premise - a panel of eleven plus an
   adversarial judge once produced a fully-cited FALSE retraction because every one checked whether the code said what was claimed and none checked whether the probe
   asked the same question as the filing.
+- **Run the census / ratchet tests your change can move, before the commit.** `python tools/census_pins_for.py --base HEAD`, run before the commit, prints them
+  (stage a NEW file first, the censuses walk the git index). A search for the file name is not enough: a census names only files that already have a finding, so a file's FIRST finding
+  of a rule trips one that never named it. Two cycles of this lane left the EM101 and TRY003 censuses red that way (S144-P-1340).
 - **"Tests still pass" is not adjudication.** For any guard this lane adds or changes, mutation-test it: delete the guard, confirm RED, restore. A guard on a
   non-default call path is UNTESTED even when every test is green (`feedback_guard_on_nondefault_call_path_is_untested`).
 - **Never trust a subagent's test counts, green-CI claim or file existence without an independent probe** - they have cited non-existent test files and used broken

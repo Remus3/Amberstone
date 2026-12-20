@@ -14,15 +14,21 @@ RIOT'S, not ours. `core/riot_api.py` mirrors it exactly. The 2000:10 method
 limit never binds. So this job is inherently slow (~50 calls/min) and is meant
 to run in the background; it is not tunable by editing our limiter.
 
-Writes `data/ladder_role_mains.json`.
+Writes `data/ladder_role_mains.json`, with two exceptions (S144-Q-551). A run in
+which more accounts or more matches failed than arrived leaves a stored list
+with more players alone, and a run that found no player leaves any stored
+player alone. Both lists are counted as stored: after `--top`, over all tiers.
 
 EXIT CODES (RM-510, same contract as tools/timeline_ingest.py):
     0   clean.
-    75  EX_TEMPFAIL - the role file WAS written, but at least one ids or match
-        call stayed rate limited after every retry and none failed hard; the
-        file is thinner than it should be, re-run later.
-    1   a ladder call failed (file left untouched) or an ids / match call
-        failed hard (None WITHOUT a throttle). Hard wins over tempfail.
+    75  EX_TEMPFAIL - at least one ids or match call stayed rate limited after
+        every retry and none failed hard; the role file is thinner than it
+        should be, or was left untouched (see above), re-run later.
+    1   a ladder call failed or the ladders hold no player, as in the first
+        days of a season (file left untouched both times), or an ids / match
+        call failed hard (None WITHOUT a throttle), or no call failed and the
+        run still found no player to replace the stored ones. Hard wins over
+        tempfail.
 """
 from __future__ import annotations
 
@@ -38,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core import polled_json                                  # noqa: E402
 from core import riot_api                                     # noqa: E402
+from core.jsonl_append import open_log_sink                   # noqa: E402
 from core.riot_retry import fetch_unthrottled                 # noqa: E402
 from core.replay_roster import ROLES                           # noqa: E402
 
@@ -113,6 +120,32 @@ def _recent_ranked_ids(puuid: str, count: int):
     return _paced("match_v5_ids", url)
 
 
+def _player_count(blob: object) -> int:
+    """Distinct players tools/timeline_ingest.py can use from a role list."""
+    roles = blob.get("roles") if isinstance(blob, dict) else None
+    lists = roles.values() if isinstance(roles, dict) else ()
+    ids = [row.get("riot_id") for rows in lists if isinstance(rows, list)
+           for row in rows if isinstance(row, dict)]
+    return len({i.lower() for i in ids if isinstance(i, str) and "#" in i})
+
+
+def _stored_players(dest: Path) -> int:
+    """Players in the stored list; 0 when there is none or it cannot be read."""
+    try:
+        return _player_count(json.loads(dest.read_text(encoding="utf-8-sig")))
+    except (OSError, ValueError, RecursionError):
+        return 0
+
+
+def _keep_reason(found: int, stored: int, *, mostly_failed: bool) -> str:
+    """Why the stored list must stay, or an empty string."""
+    if stored and not found:
+        return "no player has a main role in this run"
+    if mostly_failed and stored > found:
+        return "most calls failed"
+    return ""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Top N per role among NA ladder players who main it.")
@@ -129,9 +162,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     if args.log_file:
-        sink = Path(args.log_file)
-        sink.parent.mkdir(parents=True, exist_ok=True)
-        stream = sink.open("a", encoding="utf-8", newline="\n", buffering=1)
+        stream = open_log_sink(Path(args.log_file))
         sys.stdout = stream
         sys.stderr = stream
         logging.basicConfig(level=logging.INFO, stream=stream,
@@ -152,6 +183,13 @@ def main(argv=None) -> int:
         entries.extend(rows)
     lp = {e["puuid"]: int(e.get("leaguePoints") or 0) for e in entries}
     print(f"accounts: {len(lp)}", flush=True)
+    if not lp:
+        # S144-R-240: an empty ladder is a good answer, but five empty roles
+        # must not replace the stored list. Not EX_TEMPFAIL: it stays empty
+        # until the season has filled it.
+        print(f"ABORT {args.tiers}: no players on the ladder - "
+              f"{args.out} left untouched", flush=True)
+        return 1
 
     # Phase 1: collect match ids per account (1 call each).
     per_account = {}
@@ -237,10 +275,18 @@ def main(argv=None) -> int:
     out["match_failures"] = match_failures
 
     dest = Path(args.out)
-    # RM-258: per-writer scratch, fsync and a bounded WinError 5 retry, since
-    # tools/timeline_ingest.py --source ladder reads this file; LF bytes.
-    polled_json.atomic_write_text(dest, json.dumps(out, indent=2))
-    print(f"wrote {dest}  elapsed={time.time() - t0:.0f}s", flush=True)
+    found, stored = _player_count(out), _stored_players(dest)
+    reason = _keep_reason(found, stored, mostly_failed=(
+        len(dropped) > len(per_account)
+        or match_failures > len(wanted) - match_failures))
+    if reason:
+        print(f"KEPT {dest}: {reason} ({found} players found, {stored} stored) "
+              f"- left untouched", flush=True)
+    else:
+        # RM-258: per-writer scratch, fsync and a bounded WinError 5 retry, since
+        # tools/timeline_ingest.py --source ladder reads this file; LF bytes.
+        polled_json.atomic_write_text(dest, json.dumps(out, indent=2))
+        print(f"wrote {dest}  elapsed={time.time() - t0:.0f}s", flush=True)
 
     # RM-510: a written file is not a clean run. Ids failures live in
     # _failures (keyed with ':rate_limited' when throttled); match failures
@@ -254,7 +300,7 @@ def main(argv=None) -> int:
         print(f"EXIT {EX_TEMPFAIL}: rate limited ids={ids_rate_limited} "
               f"matches={match_rate_limited} - re-run later", flush=True)
         return EX_TEMPFAIL
-    return 0
+    return 1 if reason else 0
 
 
 if __name__ == "__main__":

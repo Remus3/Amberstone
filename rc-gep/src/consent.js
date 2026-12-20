@@ -23,8 +23,10 @@
 // one), so a new process always runs the check again.
 //
 // Failure policy: the gate NEVER throws. A missing API (plain Electron dev
-// mode) or a thrown / rejected call resolves the gate as "no ads" for this
-// launch, logged once, so an ad can never load ahead of the first layer.
+// mode), a thrown / rejected call, or an answer that is not a real boolean
+// resolves the gate as "no ads" for this launch, logged once, so an ad can
+// never load ahead of the first layer. A logger that throws, or an error that
+// cannot be turned into text, does not break that promise (S144-T-2754/2755).
 //
 // ASCII only. No em/en dashes, no smart quotes.
 
@@ -47,8 +49,39 @@ const APP_NAME = "Amberstone";
 
 const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
 
+// Text for a caught value, never throwing: an object with no prototype (or a
+// throwing toString / message getter) would make String() throw inside the
+// catch and turn the "never throws" gate into a rejection.
 function errMessage(err) {
-  return (err && err.message) || String(err);
+  try {
+    const msg = err && err.message;
+    if (typeof msg === "string" && msg) return msg;
+    return String(err);
+  } catch (_e) {
+    return "(unprintable error)";
+  }
+}
+
+// Call one logger level, never throwing: a broken log sink must not decide
+// the consent outcome.
+function safeLog(logger, level, line) {
+  try {
+    const fn = logger && logger[level];
+    if (typeof fn === "function") fn.call(logger, line);
+  } catch (_e) {
+    // Nothing else to report it to.
+  }
+}
+
+// The CMP calls are documented Promise<boolean>. Anything else (undefined, a
+// string "true", an object) is an API fault, not an answer: before
+// S144-T-2754 a non-boolean read as "not required" / "already answered" and
+// allowed ads with no first layer.
+function requireBoolean(value, call) {
+  if (typeof value !== "boolean") {
+    throw new TypeError(call + " answered a non-boolean (" + typeof value + ")");
+  }
+  return value;
 }
 
 // True only when every call the launch check needs is present.
@@ -72,27 +105,28 @@ function usableParent(getParent) {
 // The launch check, in the documented order. Returns a plain result object;
 // never throws. adsAllowed is true only when the CMP is not required, the user
 // already answered, or the first layer was shown and resolved.
-export async function runLaunchConsentCheck(api, opts = {}) {
-  const logger = opts.logger || silentLogger;
+export async function runLaunchConsentCheck(api, opts) {
+  const o = opts || {};
+  const logger = o.logger || silentLogger;
   if (!hasLaunchCheckApi(api)) {
     return { status: CONSENT_STATUS.API_MISSING, adsAllowed: false, required: null, firstLayerShown: false };
   }
   try {
-    const required = (await api.isCMPRequired()) === true;
+    const required = requireBoolean(await api.isCMPRequired(), "isCMPRequired");
     if (!required) {
       return { status: CONSENT_STATUS.NOT_REQUIRED, adsAllowed: true, required: false, firstLayerShown: false };
     }
-    const show = (await api.shouldShowCMPFirstLayer()) === true;
+    const show = requireBoolean(await api.shouldShowCMPFirstLayer(), "shouldShowCMPFirstLayer");
     if (!show) {
       return { status: CONSENT_STATUS.ALREADY_ANSWERED, adsAllowed: true, required: true, firstLayerShown: false };
     }
     const options = { appName: APP_NAME };
-    const parent = usableParent(opts.getParent);
+    const parent = usableParent(o.getParent);
     if (parent) options.parent = parent;
     await api.openCMPFirstLayerWindow(options);
     return { status: CONSENT_STATUS.FIRST_LAYER_SHOWN, adsAllowed: true, required: true, firstLayerShown: true };
   } catch (err) {
-    logger.warn("CMP launch check failed; ads stay off this launch: " + errMessage(err));
+    safeLog(logger, "warn", "CMP launch check failed; ads stay off this launch: " + errMessage(err));
     return { status: CONSENT_STATUS.ERROR, adsAllowed: false, required: null, firstLayerShown: false };
   }
 }
@@ -104,10 +138,11 @@ export async function runLaunchConsentCheck(api, opts = {}) {
 //   ensureConsentBeforeAds(fn)  the ONLY way to initialise ads: awaits the
 //                               gate, then calls fn() only if adsAllowed.
 //   openManage()                opens the ad-privacy settings window.
-export function createConsentGate(deps = {}) {
-  const api = deps.api || null;
-  const logger = deps.logger || silentLogger;
-  const getParent = deps.getParent;
+export function createConsentGate(deps) {
+  const d = deps || {};
+  const api = d.api || null;
+  const logger = d.logger || silentLogger;
+  const getParent = d.getParent;
   let promise = null;
   let settled = null;
   let missingLogged = false;
@@ -115,7 +150,7 @@ export function createConsentGate(deps = {}) {
   const logMissingOnce = () => {
     if (missingLogged) return;
     missingLogged = true;
-    logger.info("Overwolf CMP API not present (plain Electron dev mode?): no ads this launch");
+    safeLog(logger, "info", "Overwolf CMP API not present (plain Electron dev mode?): no ads this launch");
   };
 
   const start = () => {
@@ -148,7 +183,7 @@ export function createConsentGate(deps = {}) {
       await api.openAdPrivacySettingsWindow(options);
       return { ok: true };
     } catch (err) {
-      logger.warn("openAdPrivacySettingsWindow failed: " + errMessage(err));
+      safeLog(logger, "warn", "openAdPrivacySettingsWindow failed: " + errMessage(err));
       return { ok: false, reason: "cmp-open-failed" };
     }
   };
@@ -172,16 +207,29 @@ export function ensureConsentBeforeAds(gate, initAds) {
 
 // Main-process IPC for the renderer's privacy setting. Only the desktop
 // window's own webContents is answered. deps: { ipcMain, gate, window?, logger? }.
+// With no window every sender is answered (tests, a windowless run). Trust
+// fails CLOSED (S144-T-2756): a call with no event, or one arriving after the
+// window was destroyed (Electron throws on reading a destroyed window's
+// webContents), is dropped as untrusted instead of answered or thrown.
 export function wireConsentIpc(deps) {
   const ipcMain = deps.ipcMain;
   const gate = deps.gate;
   const win = deps.window || null;
   const logger = deps.logger || silentLogger;
-  const trusted = (event) => !win || !event || event.sender === win.webContents;
+  const trusted = (event) => {
+    if (!event) return false;
+    if (!win) return true;
+    try {
+      if (typeof win.isDestroyed === "function" && win.isDestroyed()) return false;
+      return event.sender === win.webContents;
+    } catch (_e) {
+      return false;
+    }
+  };
 
   const onOpenAdPrivacy = async (event) => {
     if (!trusted(event)) {
-      logger.warn("ad-privacy request from an unknown sender was dropped");
+      safeLog(logger, "warn", "ad-privacy request from an unknown sender was dropped");
       return { ok: false, reason: "untrusted-sender" };
     }
     return gate.openManage();

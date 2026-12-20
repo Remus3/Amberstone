@@ -203,24 +203,29 @@ def test_default_path_index_is_populated(real_default_index):
     assert index.get("provenance")
 
 
+# One AD and one AP champion, no frontline. An empty roster is an unknown comp and
+# claims nothing (S144-T-3152), so the end-to-end checks use real champions.
+_TEAM = ["Ashe", "Lux"]
+
+
 def test_real_snapshot_yields_non_sentinel_cues(real_default_index):
     """Unmocked end-to-end: the tracked corpus produces real reason strings.
 
-    Inputs are DERIVED from the snapshot on disk. An empty enemy list resolves
-    to whatever shape ``compute_factors([])`` implies, so the cells for that
+    Inputs are DERIVED from the snapshot on disk. ``_TEAM`` resolves
+    to whatever shape ``compute_factors`` implies, so the cells for that
     shape are selected off disk and their timing bucket is turned back into a
     ``game_time_s`` inside the band. The assertion mirrors
     the sentinel filter in ``shadow_log_aram_coach``, which DROPS
     ``CUE_SENTINEL`` - so a sentinel-only result is the same zero coverage as an
     absent file.
     """
-    empty_shape = shape_from_factors(compute_factors([]))
+    team_shape = shape_from_factors(compute_factors(_TEAM))
     cells = [
         c for c in (_raw().get("cells") or [])
-        if isinstance(c, dict) and c.get("shape") == empty_shape
+        if isinstance(c, dict) and c.get("shape") == team_shape
         and isinstance(c.get("name"), str) and c.get("name")
     ]
-    assert cells, f"snapshot carries no {empty_shape} cells to drive the check"
+    assert cells, f"snapshot carries no {team_shape} cells to drive the check"
 
     bands = {label: (lo, hi) for label, lo, hi in DEFAULT_TIMING_BUCKETS}
     by_timing: dict[str, list[str]] = {}
@@ -235,12 +240,12 @@ def test_real_snapshot_yields_non_sentinel_cues(real_default_index):
         lo, hi = bands[timing]
         game_time_s = float(lo) + 1.0 if hi is None else (float(lo) + float(hi)) / 2.0
         cues = ctx.item_interaction_cues(
-            [], game_time_s, sorted(set(names)), game_mode="ARAM"
+            _TEAM, game_time_s, sorted(set(names)), game_mode="ARAM"
         )
         assert cues, f"no cues at all for timing={timing}"
         real = {k: v for k, v in cues.items() if v != ctx.CUE_SENTINEL}
         assert real, (
-            f"every cue for timing={timing} shape={empty_shape} was the "
+            f"every cue for timing={timing} shape={team_shape} was the "
             f"sentinel {ctx.CUE_SENTINEL!r}; that is zero deterministic "
             "item_build_reasons coverage"
         )
@@ -261,11 +266,11 @@ def test_deterministic_item_build_reasons_are_non_empty_from_tracked_corpus(
     """
     from core.aram_deterministic_coach import build_block
 
-    empty_shape = shape_from_factors(compute_factors([]))
+    team_shape = shape_from_factors(compute_factors(_TEAM))
     bands = {label: (lo, hi) for label, lo, hi in DEFAULT_TIMING_BUCKETS}
     names_by_timing: dict[str, list[str]] = {}
     for cell in (_raw().get("cells") or []):
-        if not isinstance(cell, dict) or cell.get("shape") != empty_shape:
+        if not isinstance(cell, dict) or cell.get("shape") != team_shape:
             continue
         timing, name = cell.get("timing"), cell.get("name")
         if timing in bands and isinstance(name, str) and name:
@@ -278,7 +283,7 @@ def test_deterministic_item_build_reasons_are_non_empty_from_tracked_corpus(
     build_order = sorted(set(names_by_timing[timing]))
 
     raw_cues = ctx.item_interaction_cues(
-        [], game_time_s, build_order, game_mode="ARAM"
+        _TEAM, game_time_s, build_order, game_mode="ARAM"
     )
     cue_reasons = {
         str(k): v for k, v in (raw_cues or {}).items()

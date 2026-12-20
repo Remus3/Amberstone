@@ -134,6 +134,9 @@ def _patch_artifact(coach, status: str) -> None:
         current = coach._blank_artifact_data()
     current["immediate"] = f"Immediate: {status}"
     atomic_write_text(out_path, json.dumps(current, indent=2))
+    # S144-Q-543: the status replaced the advice on screen, so the state it was
+    # given for is no longer "already coached" (ARAM / Arena same-state skip).
+    coach._state_dbnc_sig = None
 
 
 def _degrade(coach, exc: BaseException, mode_name: str, write_status_fn_name: str) -> None:

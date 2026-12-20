@@ -161,6 +161,7 @@ _CENSUS = {
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/rewind_catchup.py": 1,
     "scripts/tft_patch_delta.py": 1,
+    "scripts/validate_build_data.py": 1,
     "tft/assets/icon_cache.py": 1,
     "tft/cv/profile.py": 7,
     "tft/rounds/store.py": 6,
@@ -174,6 +175,7 @@ _CENSUS = {
     "tools/build_third_party_notices.py": 5,
     "tools/bytecode_hygiene.py": 3,
     "tools/ci_impact_selector.py": 1,
+    "tools/cost_health_watchdog.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 17,
     "tools/daemon_slayer_cdragon_spell_extract.py": 1,
     "tools/daemon_slayer_extract.py": 7,
@@ -249,9 +251,9 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 29,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 168, "SystemExit": 47, "RuntimeError": 22, "InputError": 21, "_FallbackError": 16,
+_TOP_EXCEPTIONS = {"ValueError": 169, "SystemExit": 47, "RuntimeError": 22, "InputError": 21, "_FallbackError": 16,
                    "TypeError": 17}
-_DISTINCT_EXCEPTIONS = 74
+_DISTINCT_EXCEPTIONS = 75
 _MULTI_LINE_STRINGS = 23
 _ATTRIBUTE_CALLEES = 6
 
@@ -320,12 +322,13 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 506
-    assert len(_CENSUS) == 185
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 91
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 508
+    assert len(_CENSUS) == 187
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 93
     assert max(_CENSUS.values()) == 29
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 64
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 195
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 65
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 196
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 45
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 88
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 91
@@ -362,7 +365,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
             names[func.id] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 506
+    assert sum(names.values()) == 508
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

@@ -60,8 +60,8 @@ def test_detail_head_includes_wl():
     """Both detail-head writers (session click + filter-clear restore)
     append the session W-L after the games count."""
     js = _js()
-    heads = re.findall(r"head\.textContent = `MATCHES[^`]*`", js)
-    assert heads, "detail-head template writers not found"
+    heads = re.findall(r"wholeWordsHtml\(`MATCHES[^`]*`", js)
+    assert len(heads) == 3, "detail-head template writers not found"
     for h in heads:
         assert "_sessionWL" in h or "wlLabel" in h, (
             f"detail head writer missing the W-L rollup: {h}"

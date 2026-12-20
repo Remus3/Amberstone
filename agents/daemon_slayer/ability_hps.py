@@ -24,7 +24,7 @@ machinery ``ability_dps`` uses for damage:
   ``1 / cooldown`` fallback gated by mana uptime
 * ARAM ``aramHealing`` / ``aramShielding`` mode multipliers (reused from
   ``hps._aram_heal_shield_modifiers`` so the heal and shield halves stay
-  independent - 24 champs carry split values at 16.10.1+)
+  independent - 23 of 173 champions carry split values at 16.24.1)
 
 This is a PURELY ADDITIVE scorer: it introduces no change to the existing
 DPS / EHP / ability-DPS / HPS-item rankers. ``compute_hps`` (``hps.py``)

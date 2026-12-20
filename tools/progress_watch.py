@@ -99,7 +99,7 @@ import re
 import stat
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -180,6 +180,16 @@ def parse_updated(value) -> float | None:
         return None
 
 
+def _date_only(value: object) -> bool:
+    """Tell whether an 'updated' names a day and no time of day (RM-2198)."""
+    # It parses as local midnight, which says nothing about when it was written.
+    try:
+        date.fromisoformat(str(value).strip())
+    except ValueError:
+        return False
+    return True
+
+
 def _eta(value) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -190,16 +200,17 @@ def _eta(value) -> int | None:
 
 # ---------------------------------------------------------------- classify
 
-def classify(doc: dict, now: float) -> dict:
+def classify(doc: dict, now: float, mtime: float) -> dict:
     """Verdict for one parsed progress document. Raises ValueError with the
-    reason when the document is not a usable progress record."""
+    reason when the document is not a usable progress record. mtime is the
+    file's own, the age of a row whose 'updated' is a bare date (RM-2198)."""
     status = doc.get("status")
     if status not in STATUSES:
         raise ValueError(f"status {status!r} not in {STATUSES}")
     out = {"status": status, "pct": doc.get("pct"), "step": str(doc.get("step") or ""),
            "updated": doc.get("updated"), "age_s": None, "eta_s": doc.get("eta_s"),
            "eta_used": None, "eta_floored": False, "ratio": None}
-    ts = parse_updated(doc.get("updated"))
+    ts = mtime if _date_only(doc.get("updated")) else parse_updated(doc.get("updated"))
     if ts is not None:
         out["age_s"] = max(0.0, now - ts)     # a future stamp reads as fresh
     if status not in LIVE_STATUSES:
@@ -242,8 +253,9 @@ def scan(progress_dir: Path, now: float) -> tuple[list, list, int, str]:
             doc = json.loads(p.read_bytes().decode("utf-8-sig"))
             if not isinstance(doc, dict):
                 raise ValueError(f"top level is {type(doc).__name__}, not an object")
-            row = classify(doc, now)
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            row = classify(doc, now, mtime_ns / 1e9)
+        # RecursionError: a too-deeply nested file (S144-P-1294); never RuntimeError.
+        except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
             reason = f"{type(exc).__name__}: {exc}"[:200]
         if reason is not None:
             malformed.append({"file": p.name, "reason": reason})
@@ -252,6 +264,8 @@ def scan(progress_dir: Path, now: float) -> tuple[list, list, int, str]:
             continue
         row["task"] = stem
         row["stamp"] = str(row["updated"])
+        if _date_only(row["updated"]):      # the same text all day: add the write
+            row["stamp"] += f" mtime:{mtime_ns}"
         tasks.append(row)
     return tasks, malformed, len(files), ("empty" if not files else "ok")
 
@@ -268,7 +282,7 @@ def _load_state(path: Path) -> tuple[dict | None, bool]:
         if isinstance(doc, dict) and doc.get("schema") == STATE_SCHEMA \
                 and isinstance(doc.get("tasks"), dict):
             return doc, False
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):   # too deep = reset (S144-P-1294)
         pass
     return None, True
 
@@ -743,7 +757,8 @@ def reap(*, progress_dir=PROGRESS_DIR, root=None, now=None, apply=False, recycle
             st = os.lstat(p)                # BEFORE the read (see _unchanged)
             raw = p.read_bytes()
             doc = json.loads(raw.decode("utf-8-sig"))
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
+        # RecursionError: a too-deeply nested row is held (S144-P-1294).
+        except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
             held(name, f"unreadable ({type(exc).__name__})")
             continue
         sig, mtime = (st.st_mtime_ns, st.st_size), st.st_mtime
@@ -751,7 +766,7 @@ def reap(*, progress_dir=PROGRESS_DIR, root=None, now=None, apply=False, recycle
             held(name, "no ownership marker (its task field is not the file stem)")
             continue
         try:
-            row = classify(doc, now)
+            row = classify(doc, now, mtime)
         except ValueError as exc:
             held(name, f"not a progress record ({exc})")
             continue

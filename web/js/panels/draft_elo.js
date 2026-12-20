@@ -19,6 +19,12 @@
 // Field consensus per the multi-agent research wave is that persistent
 // sidebars clutter at 1920x1080.
 //
+// S144-T-3012..3016 (true-audit): the chip paints only what the answer says.
+// No readable win rate is the empty shell, never a made-up 50%; a malformed
+// contribution row is dropped alone and cannot write markup; a delta that
+// rounds to nothing is a plain 0; an unreadable count is "-"; only ok: true
+// is an answer, and one stamped in the future is asked again.
+//
 // Discipline: pure render, sig-dedup gate, ASCII only.
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
@@ -49,8 +55,9 @@ export function fetchDraftElo(allyIds, enemyIds, queue, onLand) {
   if (!Array.isArray(allyIds) || allyIds.length !== 5) return;
   if (!Array.isArray(enemyIds) || enemyIds.length !== 5) return;
   const key = _cacheKey(allyIds, enemyIds, queue);
-  const fresh = _DE_CACHE[key] && _DE_TS[key]
-                && (Date.now() - _DE_TS[key]) < _DE_TTL_MS;
+  // A negative age is a stamp from before the wall clock stepped back.
+  const age = Date.now() - _DE_TS[key];
+  const fresh = !!_DE_CACHE[key] && age >= 0 && age < _DE_TTL_MS;
   if (fresh || _DE_GUARD.busy(key)) return;
   const qs = new URLSearchParams({
     ally:     allyIds.join(","),
@@ -60,7 +67,7 @@ export function fetchDraftElo(allyIds, enemyIds, queue, onLand) {
   if (queue) qs.set("queue", String(queue));
   const land = () => { if (typeof onLand === "function") onLand(); };
   _DE_GUARD.get(key, "/api/draft-elo?" + qs.toString(),
-    (data) => !!data.ok,
+    (data) => data.ok === true,
     (data) => {
       _DE_CACHE[key] = data;
       _DE_TS[key] = Date.now();
@@ -83,6 +90,27 @@ function _signature(state, band, sBand, html) {
   return [state, band || "", sBand || "", html].join("|");
 }
 
+// Payload readers. _finite: a finite number or numeric text, else null.
+// _count: a whole number >= 0, else null. _signed: rounded with its sign, a
+// plain "0" when it rounds to nothing, "-" when there is no number.
+function _finite(v) {
+  if (typeof v === "string" && v.trim() !== "") v = Number(v);
+  return (typeof v === "number" && Number.isFinite(v)) ? v : null;
+}
+
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0 && Number.isInteger(x)) ? x : null;
+}
+
+function _signed(v) {
+  if (v === null) return "-";
+  const r = Math.round(v);
+  return (r > 0 ? "+" : "") + r;
+}
+
+const _dash = (n) => (n === null ? "-" : String(n));
+
 function _wrBand(wr) {
   // Three-tier color band: red <0.42, amber 0.42..0.58, green >0.58
   // (mirrors the personal_vs threat band thresholds for visual
@@ -93,7 +121,8 @@ function _wrBand(wr) {
 }
 
 function _sampleBand(minSolo, minPair) {
-  // Low confidence if any solo champ has <10 games OR any pair has 0.
+  // Low confidence if any solo champ has <10 games OR any pair has <5, or
+  // either count is unknown (null compares as 0).
   if (minSolo < 10) return "low";
   if (minPair < 5)  return "low";
   if (minSolo < 30) return "mid";
@@ -131,46 +160,53 @@ function _attr(v) {
     .replace(/>/g, "&gt;");
 }
 
+const _KIND_LABEL = new Map([
+  ["ally-pair", "ALLY"], ["enemy-pair", "ENEMY"], ["matchup", "VS"],
+]);
+
 // One contribution row in the hover overlay. ``c`` is the
-// Contribution dict from /api/draft-elo (kind, a, b, delta, n). The
-// signed delta sign drives the +/-arrow + color class:
-//   delta > 0  -> helps ally (green up-arrow)
-//   delta < 0  -> hurts ally (red down-arrow)
-// abs(delta) is shown to the user, rounded to integer rating points.
+// Contribution dict from /api/draft-elo (kind, a, b, delta, n). The sign
+// of the delta, rounded to integer rating points, drives the color class:
+//   > 0  -> helps ally (green)
+//   < 0  -> hurts ally (red)
+//   0    -> neither, the chip's own text color
+// "" when the row has no kind, no two champion ids or no delta.
 function _contribRow(c, slugLookup, ver, nameLookup) {
-  const delta = +c.delta || 0;
-  const n = c.n | 0;
-  const sign = delta >= 0 ? "+" : "-";
-  const cls = delta >= 0 ? "de-contrib-up" : "de-contrib-down";
-  const kindLabel = {
-    "ally-pair":  "ALLY",
-    "enemy-pair": "ENEMY",
-    "matchup":    "VS",
-  }[c.kind] || c.kind;
+  if (!c || typeof c.kind !== "string") return "";
+  const a = _count(c.a);
+  const b = _count(c.b);
+  const delta = _finite(c.delta);
+  if (!a || !b || delta === null) return "";
+  const n = _dash(_count(c.n));
+  const pts = Math.round(delta);
+  const cls = pts === 0 ? "" : (pts > 0 ? " de-contrib-up" : " de-contrib-down");
+  const kind = _attr(c.kind);
+  const kindLabel = _KIND_LABEL.get(c.kind) || kind;
   const nameOf = (typeof nameLookup === "function")
                  ? nameLookup : _defaultNameLookup;
   const portrait = (cid) => {
     const slug = slugLookup(cid);
     if (!slug) return `<span class="de-portrait-fallback">${cid}</span>`;
     const alt = _attr(nameOf(slug) || slug);
-    return `<img class="de-portrait" src="/data/ddragon/${ver}/img/champion/${slug}.png" alt="${alt}" onerror="this.style.display='none'">`;
+    return `<img class="de-portrait" src="/data/ddragon/${_attr(ver)}/img/champion/${_attr(slug)}.png" alt="${alt}" onerror="this.style.display='none'">`;
   };
-  const portA = portrait(c.a);
-  const portB = portrait(c.b);
+  const portA = portrait(a);
+  const portB = portrait(b);
   return (
-    `<div class="de-contrib-row" data-kind="${c.kind}">`
+    `<div class="de-contrib-row" data-kind="${kind}">`
     + `<span class="de-contrib-kind">${kindLabel}</span>`
     + portA + portB
-    + `<span class="de-contrib-delta ${cls}">${sign}${Math.round(Math.abs(delta))}</span>`
-    + `<span class="de-contrib-n" title="${n} games">n=${n}</span>`
+    + `<span class="de-contrib-delta${cls}">${_signed(delta)}</span>`
+    + `<span class="de-contrib-n" title="${n} game${n === 1 ? "" : "s"}">n=${n}</span>`
     + `</div>`
   );
 }
 
 function _renderOverlay(contribs, slugLookup, ver, nameLookup) {
-  if (!Array.isArray(contribs) || contribs.length === 0) return "";
+  if (!Array.isArray(contribs)) return "";
   const rows = contribs.map(
     (c) => _contribRow(c, slugLookup, ver, nameLookup)).join("");
+  if (!rows) return "";
   return (
     `<div class="draft-elo-contributions" data-de-contrib-state="ready">`
     + `<div class="de-contrib-head">TOP CONTRIBUTIONS</div>`
@@ -192,24 +228,29 @@ export function renderDraftElo(parentEl, payload, opts) {
     return true;
   };
 
-  if (!payload || !payload.ok) {
+  // No readable win rate is no answer: the empty shell, not an even draft.
+  const wr = (payload && payload.ok === true)
+    ? _finite(payload.predicted_wr) : null;
+  if (wr === null || wr < 0 || wr > 1) {
     const emptyHtml = '<div class="de-empty"></div>';
     if (!fresh(_signature("empty", "", "", emptyHtml))) return;
     parentEl.dataset.deState = "empty";
+    delete parentEl.dataset.deBand;
+    delete parentEl.dataset.deSampleBand;
     parentEl.innerHTML = emptyHtml;
     return;
   }
 
-  const wr = +payload.predicted_wr || 0.5;
-  const score = +payload.team_score || 0;
   const sample = payload.sample || {};
-  const minSolo = sample.min_solo | 0;
-  const minPair = sample.min_pair | 0;
+  const minSolo = _count(sample.min_solo);
+  const minPair = _count(sample.min_pair);
   const band = _wrBand(wr);
   const sBand = _sampleBand(minSolo, minPair);
 
   const pct = Math.round(wr * 100);
-  const scoreStr = (score >= 0 ? "+" : "") + Math.round(score);
+  const scoreStr = _signed(_finite(payload.team_score));
+  const solo = _dash(minSolo);
+  const pair = _dash(minPair);
 
   // Test/inject hooks: lets headless fixtures bypass the imported CHAMPS
   // index without monkey-patching it.
@@ -221,7 +262,7 @@ export function renderDraftElo(parentEl, payload, opts) {
   const ver = versionLookup();
 
   const overlayHtml = _renderOverlay(
-    payload.top_contributions || [],
+    payload.top_contributions,
     slugLookup,
     ver,
     nameLookup,
@@ -231,8 +272,8 @@ export function renderDraftElo(parentEl, payload, opts) {
     + `<span class="de-wr de-band-${band}">${pct}%</span>`
     + `<span class="de-score">${scoreStr}</span>`
     + `<span class="de-sample de-sample-${sBand}" `
-    + `title="solo min ${minSolo}, pair min ${minPair} - confidence ${sBand}">`
-    + `n=${minSolo}/${minPair}</span>`
+    + `title="solo min ${solo}, pair min ${pair} - confidence ${sBand}">`
+    + `n=${solo}/${pair}</span>`
     + overlayHtml
   );
   if (!fresh(_signature("ready", band, sBand, html))) return;

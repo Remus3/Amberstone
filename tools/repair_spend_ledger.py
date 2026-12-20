@@ -146,6 +146,21 @@ def _atomic_write_json(target: Path, doc: dict) -> None:
         target, json.dumps(doc, indent=1).encode("utf-8"))
 
 
+def _read_json(path: Path) -> object:
+    """Return the parsed file; every reader here reports a ValueError.
+
+    Raises:
+        ValueError: it is not UTF-8 JSON, or is nested too deep to parse
+            (S144-P-1353).
+
+    """
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except RecursionError as exc:
+        msg = "nested too deep to read"
+        raise ValueError(msg) from exc
+
+
 def classify_bucket(purpose: str, bucket, usd_per_call) -> str:
     """`pure` (all synthetic), `mixed` (undecomposable), or `clean`.
 
@@ -286,7 +301,11 @@ def _is_synthetic_match_record(rec) -> bool:
     for entry in by_gate.values():
         if not isinstance(entry, dict):
             return False
-        if _micros(entry.get("usd", 0.0)) != 0 or int(entry.get("tokens", 0) or 0) != 0:
+        try:
+            spent = _micros(entry.get("usd", 0.0)) or int(entry.get("tokens", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            spent = True  # not a number, so not the leak's all-zero record
+        if spent:
             return False
     return True
 
@@ -308,7 +327,7 @@ def repair_match_sidecars(spend_dir: Path, dry_run: bool = True) -> dict:
     open_path = spend_dir / "_match_open.json"
     if open_path.is_file():
         try:
-            doc = json.loads(open_path.read_text(encoding="utf-8"))
+            doc = _read_json(open_path)
         except (OSError, ValueError) as exc:
             out["errors"].append("_match_open.json: unreadable: " + str(exc))
             doc = None
@@ -322,7 +341,7 @@ def repair_match_sidecars(spend_dir: Path, dry_run: bool = True) -> dict:
     recent_path = spend_dir / "recent_matches.json"
     if recent_path.is_file():
         try:
-            doc = json.loads(recent_path.read_text(encoding="utf-8"))
+            doc = _read_json(recent_path)
         except (OSError, ValueError) as exc:
             out["errors"].append("recent_matches.json: unreadable: " + str(exc))
             return out
@@ -335,6 +354,37 @@ def repair_match_sidecars(spend_dir: Path, dry_run: bool = True) -> dict:
                 doc["matches"] = kept
                 _atomic_write_json(recent_path, doc)
     return out
+
+
+def _repaired_day(path: Path, prices: tuple) -> tuple:
+    """Return (doc, calls before, micro-USD before, repair_doc report).
+
+    Reads every number before anything is written or counted, so a damaged
+    day costs its own file only and the later days are still repaired
+    (S144-P-1353).
+
+    The text of either error is the report's error line.
+
+    Raises:
+        TypeError: the file is not a JSON object.
+        ValueError: the file cannot be read or holds a bad number.
+
+    """
+    try:
+        doc = _read_json(path)
+    except (OSError, ValueError) as exc:
+        msg = "unreadable: " + str(exc)
+        raise ValueError(msg) from exc
+    if not isinstance(doc, dict):
+        msg = "not a JSON object"
+        raise TypeError(msg)
+    try:
+        before_calls = int(doc.get("calls", 0) or 0)
+        before_usd = _micros(doc.get("total_usd", 0.0))
+        return doc, before_calls, before_usd, repair_doc(doc, prices)
+    except (TypeError, ValueError, OverflowError) as exc:
+        msg = "bad number: " + str(exc)
+        raise ValueError(msg) from exc
 
 
 def repair_dir(spend_dir: Path, dry_run: bool = True) -> dict:
@@ -369,17 +419,10 @@ def repair_dir(spend_dir: Path, dry_run: bool = True) -> dict:
         # read-modify-write holds it too.
         with _ledger_lock(spend_dir, dry_run):
             try:
-                doc = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                report["errors"].append(path.name + ": unreadable: " + str(exc))
+                doc, before_calls, before_usd, res = _repaired_day(path, prices)
+            except (TypeError, ValueError) as exc:
+                report["errors"].append(path.name + ": " + str(exc))
                 continue
-            if not isinstance(doc, dict):
-                report["errors"].append(path.name + ": not a JSON object")
-                continue
-
-            before_calls = int(doc.get("calls", 0) or 0)
-            before_usd = _micros(doc.get("total_usd", 0.0))
-            res = repair_doc(doc, prices)
             if res["mixed"]:
                 report["mixed_buckets"].append(
                     {"file": path.name, "purposes": res["mixed"]})

@@ -324,6 +324,62 @@ def test_effort_measure_cli_reports_the_trial_lanes(tmp_path):
     assert json.loads(r.stdout)["ds"]["during"]["runs"] == 1
 
 
+def _linked_trees(tmp_path: Path) -> tuple[Path, Path]:
+    """A fake main checkout and a linked worktree whose .git FILE points back at it."""
+    main, linked = tmp_path / "main", tmp_path / "linked"
+    (main / ".git" / "worktrees" / "w").mkdir(parents=True)
+    linked.mkdir()
+    (linked / ".git").write_bytes(f"gitdir: {main.as_posix()}/.git/worktrees/w\n".encode())
+    return main, linked
+
+
+@pytest.mark.parametrize("run_from", ["linked", "main"])
+def test_the_cli_default_root_is_the_main_checkout(tmp_path, monkeypatch, capsys, run_from):
+    """S144-R-131: the gitignored ledgers live only in the main checkout."""
+    main, linked = _linked_trees(tmp_path)
+    _write_tree(main, [_row(), _row(note="inbox")], {})
+    monkeypatch.setattr(RL, "_ROOT", {"linked": linked, "main": main}[run_from])
+    assert RL.main(["runs"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out) == {"all": 2, "lane": 1, "non_lane": 1} and err == ""
+
+
+def test_an_explicit_root_is_taken_as_given(tmp_path, capsys):
+    main, linked = _linked_trees(tmp_path)
+    _write_tree(main, [_row(), _row()], {})
+    _write_tree(linked, [_row()], {})
+    assert RL.main(["runs", "--root", str(linked)]) == 0
+    assert json.loads(capsys.readouterr().out)["all"] == 1
+
+
+@pytest.mark.parametrize(("what", "rel"), [
+    ("runs", RL.USAGE_REL), ("daily", RL.USAGE_REL), ("week", RL.USAGE_REL),
+    ("measure", RL.USAGE_REL), ("effort-measure", RL.USAGE_REL),
+    ("read-daily", RL.STATUS_REL)])
+def test_the_cli_names_its_missing_input_on_stderr(tmp_path, capsys, what, rel):
+    """The JSON on stdout and rc 0 stay: an empty tree is a valid state."""
+    assert RL.main([what, "--root", str(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    json.loads(out)
+    assert err == f"lane_run_ledger: no input file at {tmp_path / rel}\n"
+
+
+def test_the_script_run_by_path_resolves_the_main_checkout(tmp_path):
+    """By path only ops/loop is on sys.path, so core must still be found. The script runs
+    from a copy inside the fake worktree, never against the real ledgers."""
+    main, linked = _linked_trees(tmp_path)
+    _write_tree(main, [_row()], {})
+    for rel in ("ops/loop/lane_run_ledger.py", "core/polled_json.py", "core/claude_project.py"):
+        (linked / rel).parent.mkdir(parents=True, exist_ok=True)
+        (linked / rel).write_bytes((REPO_ROOT / rel).read_bytes())
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    r = subprocess.run([sys.executable, str(linked / "ops/loop/lane_run_ledger.py"), "runs"],
+                       cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["all"] == 1 and r.stderr == ""
+
+
 def _runner_text():
     return (REPO_ROOT / "ops" / "loop" / "run_lane.ps1").read_text(encoding="utf-8")
 

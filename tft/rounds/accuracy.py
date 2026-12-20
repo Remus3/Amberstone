@@ -214,14 +214,31 @@ def final_accuracy(doc: Optional[dict], *, srcs=GRADED_SRCS, min_conf: float = 0
     return rows
 
 
-def write_final_accuracy(store, match_id, *, extractor_version: str = "", srcs=GRADED_SRCS,
-                         min_conf: float = 0.0, computed_at: Optional[float] = None) -> list:
+# Whether the document already holds all these rows, same values, under version.
+def _already_stored(doc: dict, rows: list, version: str) -> bool:
+    stored = {r.get("field"): (r.get("n"), r.get("correct"), r.get("coverage"))
+              for r in _dicts(doc.get("accuracy")) if (r.get("extractor_version") or "") == version}
+    return all(stored.get(r["field"]) == (r["n"], r["correct"], r["coverage"]) for r in rows)
+
+
+def write_final_accuracy(store, match_id, *, extractor_version: str | None = None,
+                         srcs=GRADED_SRCS, min_conf: float = 0.0,
+                         computed_at: Optional[float] = None, only_if_changed: bool = False) -> list:
     """Compute the rows for one stored match and write them (store.put_accuracy,
-    enqueued; flush to wait). Returns the rows written ([] when nothing to
-    grade, or when the store refused them - put_accuracy returned False)."""
-    rows = final_accuracy(store.get_match(match_id), srcs=srcs, min_conf=min_conf)
+    enqueued; flush to wait). extractor_version defaults to the match row's
+    own. Returns the rows written ([] when nothing to grade, when the store
+    refused them - put_accuracy returned False - or, with only_if_changed,
+    when the store already holds them). A failed read raises StoreReadError."""
+    doc = store.get_match(match_id, strict=True)
+    rows = final_accuracy(doc, srcs=srcs, min_conf=min_conf)
+    if not rows:
+        return []
+    if extractor_version is None:
+        extractor_version = doc["match"].get("extractor_version") or ""
+    if only_if_changed and _already_stored(doc, rows, extractor_version):
+        return []
     stamp = time.time() if computed_at is None else computed_at
     rows = [dict(r, extractor_version=extractor_version or None, computed_at=stamp) for r in rows]
-    if rows and not store.put_accuracy(match_id, rows):
+    if not store.put_accuracy(match_id, rows):
         return []
     return [dict(r, extractor_version=extractor_version) for r in rows]

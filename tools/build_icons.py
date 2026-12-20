@@ -23,7 +23,13 @@ that venv's python, and exits 2 when the venv is absent too.
 
 Determinism: no timestamps, no system fonts (the SVGs hold no text), PNGs re-encoded by
 Pillow with fixed settings, ICO bytes assembled here with struct. Two runs give identical
-bytes (tests/test_build_icons_s185.py). Every file is written atomically (tmp + replace).
+bytes (tests/test_build_icons_s185.py). Every file is written atomically (tmp + replace),
+and every byte is rendered BEFORE the first write, so a failed render leaves the previous
+icon set whole instead of a new icon.ico beside stale PNGs (S144-T-2874).
+
+Exit codes: 0 built; 2 no rasteriser (resvg_py + Pillow absent and no tools venv);
+3 build failed (a source SVG unreadable or not ASCII, a render error, or the venv re-exec
+child could not be launched or timed out) - one stderr line, nothing written.
 
 Usage: python tools/build_icons.py [--out-root DIR]
 """
@@ -57,6 +63,7 @@ SMALL_MAX = 24  # sizes at or below this come from the hand-tuned small variant
 VENV_NAME = "icon_venv"
 REEXEC_ENV = "RC_BUILD_ICONS_REEXEC"
 EXIT_NO_RASTERISER = 2
+EXIT_BUILD_FAILED = 3
 ICO_PNG_SIZE = 256  # ICO keeps this frame PNG-compressed; 0 encodes it in an ICONDIRENTRY
 RENDER_TIMEOUT_S = 600  # the re-exec renders every frame; a hung child must not hang the caller
 
@@ -120,8 +127,21 @@ def png_to_dib(png: bytes) -> bytes:
     return header + xor + mask
 
 
+def _check_frames(frames: dict[int, bytes]) -> None:
+    # ValueError on an empty set or a size outside 1..256 (S144-T-2877): an ICONDIRENTRY
+    # stores a dimension in one byte with 0 meaning 256, so a larger frame is mislabelled.
+    if not frames:
+        msg = "ICO needs at least one frame"
+        raise ValueError(msg)
+    bad = sorted(s for s in frames if not 1 <= s <= ICO_PNG_SIZE)
+    if bad:
+        msg = f"ICO frame sizes must be 1..{ICO_PNG_SIZE}, got {bad}"
+        raise ValueError(msg)
+
+
 def build_ico(frames: dict[int, bytes]) -> bytes:
     """Assemble an ICO from {size: png bytes}; 256 stays PNG, the rest become DIBs."""
+    _check_frames(frames)
     sizes = sorted(frames)
     images = [frames[s] if s >= ICO_PNG_SIZE else png_to_dib(frames[s]) for s in sizes]
     out = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
@@ -142,9 +162,27 @@ def atomic_write(path: Path, data: bytes) -> None:
     _load("core.polled_json").atomic_write_bytes(path, data)
 
 
+class SourceError(Exception):
+    """A source SVG is missing, unreadable or not ASCII."""
+
+
+def _read_source(rel: Path) -> bytes:
+    # The bytes of the repo-relative SVG `rel`; SourceError when absent or not ASCII (S144-T-2875).
+    try:
+        raw = (REPO / rel).read_bytes()
+        raw.decode("ascii")
+    except (OSError, UnicodeDecodeError) as exc:
+        msg = f"source {rel.as_posix()} unreadable: {type(exc).__name__}"
+        raise SourceError(msg) from exc
+    return raw
+
+
 def build(out_root: Path) -> list[Path]:
     """Render every output under `out_root`; return the written paths."""
-    svgs = {p: (REPO / p).read_text(encoding="ascii") for p in (MASTER_SVG, SMALL_SVG)}
+    # Every output's bytes exist before the first write, so a render error or a
+    # SourceError writes nothing and the previous icon set stays whole (S144-T-2874).
+    raw = {p: _read_source(p) for p in (MASTER_SVG, SMALL_SVG)}
+    svgs = {p: data.decode("ascii") for p, data in raw.items()}
     cache: dict[int, bytes] = {}
 
     def png(size: int) -> bytes:
@@ -152,19 +190,12 @@ def build(out_root: Path) -> list[Path]:
             cache[size] = render_png(svgs[source_for(size)], size)
         return cache[size]
 
-    written = []
-    ico = out_root / ICO_PATH
-    atomic_write(ico, build_ico({s: png(s) for s in ICO_SIZES}))
-    written.append(ico)
-    for size in PNG_SIZES:
-        dest = out_root / PNG_DIR / f"amberstone-{size}.png"
-        atomic_write(dest, png(size))
-        written.append(dest)
-    small = (REPO / SMALL_SVG).read_bytes()
-    for fav in FAVICONS:
-        atomic_write(out_root / fav, small)
-        written.append(out_root / fav)
-    return written
+    plan = [(out_root / ICO_PATH, build_ico({s: png(s) for s in ICO_SIZES}))]
+    plan += [(out_root / PNG_DIR / f"amberstone-{size}.png", png(size)) for size in PNG_SIZES]
+    plan += [(out_root / fav, raw[SMALL_SVG]) for fav in FAVICONS]
+    for dest, data in plan:
+        atomic_write(dest, data)
+    return [dest for dest, _ in plan]
 
 
 def _have_rasteriser() -> bool:
@@ -174,7 +205,7 @@ def _have_rasteriser() -> bool:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point; returns the process exit code."""
     args_in = sys.argv[1:] if argv is None else argv
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "Build the Amberstone app icon set.").splitlines()[0])
     ap.add_argument("--out-root", type=Path, default=REPO, help="output root (default: repo root)")
     args = ap.parse_args(args_in)
     if not _have_rasteriser():
@@ -187,10 +218,22 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"build_icons: resvg_py + Pillow not importable and no {VENV_NAME} venv{why}\n")
             return EXIT_NO_RASTERISER
         env = dict(os.environ, **{REEXEC_ENV: "1"})
-        return subprocess.run([str(py), str(Path(__file__).resolve()), *args_in],  # noqa: S603 - fixed argv
-                              env=env, check=False, timeout=RENDER_TIMEOUT_S,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
-    for path in build(args.out_root.resolve()):
+        try:
+            return subprocess.run([str(py), str(Path(__file__).resolve()), *args_in],  # noqa: S603 - fixed argv
+                                  env=env, check=False, timeout=RENDER_TIMEOUT_S,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+        except subprocess.TimeoutExpired:
+            sys.stderr.write(f"build_icons: {VENV_NAME} re-exec timed out after {RENDER_TIMEOUT_S}s\n")
+            return EXIT_BUILD_FAILED
+        except OSError as exc:
+            sys.stderr.write(f"build_icons: {VENV_NAME} re-exec could not start: {type(exc).__name__}\n")
+            return EXIT_BUILD_FAILED
+    try:
+        written = build(args.out_root.resolve())
+    except (SourceError, ValueError) as exc:
+        sys.stderr.write(f"build_icons: {exc}; nothing written\n")
+        return EXIT_BUILD_FAILED
+    for path in written:
         sys.stdout.write(f"{path}\n")
     return 0
 

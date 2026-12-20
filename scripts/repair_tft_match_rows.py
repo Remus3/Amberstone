@@ -43,7 +43,7 @@ Safety:
     still: the root is only ever READ (no open of the live file, so no -shm
     or -wal byte changes either). --dry-run is the default.
   * --apply refuses while a TFT game runs (TFTClient-Win64-Shipping.exe, or
-    health.json has_game / tft_mode); while RC itself runs (health.json pid
+    health.json has_game / tft_mode while its RC runs); while RC itself runs (health.json pid
     alive) unless --allow-rc-running - stop RC first by quitting the app (its
     service host stops the supervisor; no task restarts it); unless --expect-quarantine equals the measured count; on
     unusable store inputs; and when a QA game has no store record.
@@ -165,7 +165,11 @@ def live_game_reason(root: Path) -> str:
         return f"process table unreadable: {exc}"
     h = _health(root)
     if h.get("has_game") or h.get("tft_mode"):
-        return "health.json reports a game in progress"
+        # Nothing clears the flags when RC stops, so an RC quit mid-game leaves
+        # them True: they count only while the RC that wrote them may still run.
+        rc = rc_running_reason(root)
+        if rc:
+            return f"health.json reports a game in progress and {rc}"
     return ""
 
 

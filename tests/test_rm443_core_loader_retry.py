@@ -181,6 +181,9 @@ class Site:
     is_good: Callable[[Any], bool]
     is_fallback: Callable[[Any], bool]
     is_uncached: Callable[[], bool]
+    # s144 true-audit: this loader re-reads an EDITED file. A bad edit then
+    # costs one more read and still serves the cached success.
+    sees_edits: bool = False
 
 
 def _point_attr(module, attr, name="data.json"):
@@ -327,7 +330,8 @@ SITES = [
     Site("vision_tesseract._regions", vt._log.name, _point_vt, vt._regions,
          json.dumps({"_base": [1920, 1080], "gold": [1, 2, 3, 4]}),
          lambda r: r.get("gold") == [1, 2, 3, 4],
-         lambda r: r == vt._DEFAULT_REGIONS, _none(vt, "_REGIONS_CACHE")),
+         lambda r: r == vt._DEFAULT_REGIONS, _none(vt, "_REGIONS_CACHE"),
+         sees_edits=True),
     Site("minimap_districts.load_grid", "rc.minimap_districts",
          _point_md, lambda: md.load_grid("sr"),
          _SR_GRID_TEXT,
@@ -496,8 +500,9 @@ def test_successful_load_is_cached(site, tmp_path, monkeypatch, clock, reads):
 
     target.write_text(_BAD, encoding="utf-8")  # a cached success ignores disk
     clock.advance(_PAST_BACKOFF)
-    assert site.is_good(site.call())
-    assert reads.get(str(target), 0) == 1
+    for _ in range(2):  # the second call is inside a sees_edits site's backoff
+        assert site.is_good(site.call())
+    assert reads.get(str(target), 0) == (2 if site.sees_edits else 1)
 
 
 @pytest.mark.parametrize("site", SITES, ids=_IDS)

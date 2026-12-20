@@ -172,17 +172,29 @@ _INVOCATION_LOG = "hook_invocations.jsonl"
 _DIGEST12_RE = re.compile(r"\[([0-9a-fA-F]{12})\]\s*$")
 
 
+# utf-8-sig: a hand-saved (BOM) config is read, not dropped. A file nested past
+# the recursion limit reads as unreadable instead of raising: this runs at import
+# (DEFAULT_REPOS), so a raise here failed the --ping hook on every prompt
+# (S144-P-1286).
+def _read_repo_config() -> dict:
+    """Return the host config as a dict; {} when absent, unreadable or not an object."""
+    try:
+        blob = json.loads(_repo_config().read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return blob if isinstance(blob, dict) else {}
+
+
 def _load_repo_roots() -> tuple[str, ...]:
     roots: list[str] = [_SELF_REPO]
     raw = os.environ.get("RC_MOON_SYNC_REPOS")
     if raw:
         extra = [p.strip() for p in raw.split(os.pathsep) if p.strip()]
     else:
-        try:
-            blob = json.loads(_repo_config().read_text(encoding="utf-8"))
-            extra = [str(p) for p in (blob.get("repos") or []) if str(p).strip()]
-        except (OSError, ValueError, AttributeError):
-            extra = []
+        listed = _read_repo_config().get("repos")
+        if not isinstance(listed, list):
+            listed = []
+        extra = [p for p in listed if isinstance(p, str) and p.strip()]
     for p in extra:
         if p not in roots:
             roots.append(p)
@@ -202,12 +214,7 @@ def _load_participants() -> dict[str, str]:
     it so nothing rendered has to name a path. This repo maps to RC unless the
     config says otherwise.
     """
-    raw: object = {}
-    try:
-        blob = json.loads(_repo_config().read_text(encoding="utf-8"))
-        raw = blob.get("participants") or {}
-    except (OSError, ValueError, AttributeError):
-        raw = {}
+    raw = _read_repo_config().get("participants")
     mapping: dict[str, str] = {}
     if isinstance(raw, dict):
         for code, path in raw.items():
@@ -273,7 +280,7 @@ def _iso(epoch: float) -> str:
 def _parse_iso(text: str) -> float | None:
     try:
         return datetime.fromisoformat(str(text).strip()).timestamp()
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError, OSError):
         return None
 
 
@@ -380,6 +387,19 @@ def _ping_path(root: str) -> Path:
     return Path(root).joinpath(*_RUNTIME_REL) / _PING_NAME
 
 
+def _stamp_epoch(value: object) -> float:
+    """Return a stored prompt stamp as an epoch; 0.0 when it is not a usable number."""
+    if not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        stamp = float(value)
+    except OverflowError:
+        return 0.0
+    return stamp if math.isfinite(stamp) else 0.0
+
+
+# Both stamp readers run in the loop OUTSIDE its per-poll guard, so a raise here
+# ends the poller. RecursionError is a file nested too deep (S144-P-1343).
 def _legacy_prompt_epoch() -> float:
     """The pre-move shared activity.json. READ ONLY.
 
@@ -389,19 +409,18 @@ def _legacy_prompt_epoch() -> float:
     p = _state_dir_path() / "activity.json"
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
-        stamps = [v for v in (d.get("repos") or {}).values() if isinstance(v, (int, float))]
-    except (OSError, ValueError, AttributeError):
+        stamps = [_stamp_epoch(v) for v in (d.get("repos") or {}).values()]
+    except (OSError, ValueError, AttributeError, RecursionError):
         return 0.0
-    return float(max(stamps)) if stamps else 0.0
+    return max(stamps, default=0.0)
 
 
 def _self_prompt_epoch(self_root: str) -> float:
     try:
         d = json.loads(_ping_path(self_root).read_text(encoding="utf-8"))
-        stamp = d.get("stamp")
-    except (OSError, ValueError, AttributeError):
+        return _stamp_epoch(d.get("stamp"))
+    except (OSError, ValueError, AttributeError, RecursionError):
         return 0.0
-    return float(stamp) if isinstance(stamp, (int, float)) else 0.0
 
 
 def last_prompt_epoch(self_root: str | None = None) -> float:
@@ -494,7 +513,7 @@ def _newest_prompt_invocation(self_root: str) -> float | None:
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(rec, dict):
             continue
@@ -564,12 +583,36 @@ def ping(repo: str) -> int:
     return 0
 
 
+# The store's entries that are lists of names. A store that is no object is a
+# TypeError, which both callers already read as "unreadable".
+def _vet_seen(repos: object) -> dict[str, list[str]]:
+    if not isinstance(repos, dict):
+        raise TypeError
+    return {
+        root: keys for root, keys in repos.items()
+        if isinstance(keys, list) and all(isinstance(k, str) for k in keys)
+    }
+
+
+# What is dropped here is a fresh baseline for the next scan, which then rewrites
+# the store whole. Passing a damaged value on would write it back and fault every
+# later poll the same way (S144-P-1343). A dropped entry is a dropped window of
+# news, so it is logged; an absent store is a fresh install.
 def _load_seen() -> dict[str, list[str]]:
+    """Return the poller's seen set, without anything damaged in it."""
     p = _state_dir_path() / "poller_seen.json"
     try:
-        return json.loads(p.read_text(encoding="utf-8")).get("repos", {})
-    except (OSError, ValueError, AttributeError):
+        repos = json.loads(p.read_text(encoding="utf-8"))["repos"]
+        seen = _vet_seen(repos)
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+        _log_line(f"SEEN STORE unreadable ({_exc_label(exc)}); all repos re-baselined")
+        return {}
+    damaged = len(repos) - len(seen)
+    if damaged:
+        _log_line(f"SEEN STORE entries damaged: {damaged}; each re-baselined")
+    return seen
 
 
 def _save_seen(seen: dict[str, list[str]]) -> None:
@@ -692,10 +735,10 @@ def _boot_rebaseline(
         updated = _parse_iso(blob["updated"])
         if updated is None:
             raise ValueError("unparseable updated stamp")
-        seen = blob.get("repos") or {}
+        seen = _vet_seen(blob["repos"])
     except FileNotFoundError:
         return None  # a fresh install is a legitimate silent baseline
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         _save_seen({})
         return f"baseline reset at boot; persisted seen unreadable ({_exc_label(exc)}); would have reported: UNMEASURED"
 
@@ -776,7 +819,7 @@ def _read_findings() -> tuple[list[dict], str | None]:
             raise TypeError("findings is not a list")
     except FileNotFoundError:
         return [], None
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         return [], _exc_label(exc)
     return [r for r in rows if isinstance(r, dict)], None
 
@@ -1238,7 +1281,7 @@ def status_report(
 
     status_md = state / "status.md"
     try:
-        text = status_md.read_text(encoding="utf-8")
+        text = status_md.read_text(encoding="utf-8", errors="replace")
     except OSError:
         text = None
 
@@ -1275,7 +1318,7 @@ def status_report(
         epoch = _parse_iso(stamp)
         age = int(now - epoch) if epoch else -1
         out.append(f"seen store: updated {stamp} (age {age}s, {seen_p.stat().st_size} B)")
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         out.append("seen store: UNMEASURED")
 
     if unmapped:

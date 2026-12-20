@@ -208,6 +208,10 @@ RUN_RECORD_VERSION = 1
 RUN_RANGE_MAX = 16
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.credential_patterns import decode_bytes  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # KNOWN OPEN HITS.
@@ -694,6 +698,15 @@ def _malformed_fault(source: str, problems: Sequence[str], lead: str) -> SweepCo
     return SweepConfig(mode=MODE_FAULT, source=source, detail=detail, malformed=tuple(problems))
 
 
+def _read_config_blob(config_path: Path) -> object:
+    """Parse the per-host config, tolerating one UTF-8 BOM (S144-P-1287)."""
+    # A hand-edited file saved by Notepad or PowerShell 5.1 carries a BOM; the
+    # poller and the reciprocity check already read it, so strict utf-8 here
+    # refused every push on a well-formed config. Callers keep failing closed:
+    # OSError, ValueError and RecursionError (a too-deep file) are FAULT.
+    return json.loads(config_path.read_text(encoding="utf-8-sig"))
+
+
 def _override_coded_parts(base: Path):
     """The per-host file's sweep-only coded keys, for the env path (RM-799).
 
@@ -717,8 +730,8 @@ def _override_coded_parts(base: Path):
         return {}, {}, [], None
     lead = "RC_MOON_SYNC_REPOS is set, and the per-host config beside it"
     try:
-        blob = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        blob = _read_config_blob(config_path)
+    except (OSError, ValueError, RecursionError) as exc:
         return {}, {}, [], SweepConfig(
             mode=MODE_FAULT,
             source=str(config_path),
@@ -807,8 +820,8 @@ def load_config(
         )
 
     try:
-        blob = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        blob = _read_config_blob(config_path)
+    except (OSError, ValueError, RecursionError) as exc:
         return SweepConfig(
             mode=MODE_FAULT,
             source=str(config_path),
@@ -1780,12 +1793,25 @@ def _git(
     env: Optional[dict] = None,
     timeout: Optional[float] = None,
 ) -> str:
+    out = _git_bytes(root, args, stdin_text, env, timeout)
+    return out.decode("utf-8", errors="replace")
+
+
+def _git_bytes(
+    root: Path,
+    args: Sequence[str],
+    stdin_text: str = "",
+    env: dict | None = None,
+    timeout: float | None = None,
+) -> bytes:
     try:
         # RM-830: core.quotepath off, so a non-ASCII PATH / DIFF-ADDED name
         # reaches the scan as itself, not C-quoted (an allowlist match on the
-        # quoted text failed closed). Output is decoded UTF-8 below.
+        # quoted text failed closed). --no-replace-objects: a push sends the
+        # ORIGINAL object, never the one refs/replace shows in its place.
         proc = subprocess.run(
-            ["git", "-C", str(root), "-c", "core.quotepath=false", *args],
+            ["git", "--no-replace-objects", "-C", str(root),
+             "-c", "core.quotepath=false", *args],
             input=stdin_text.encode("utf-8") if stdin_text else None,
             capture_output=True,
             check=False,
@@ -1802,7 +1828,7 @@ def _git(
             "git " + " ".join(args[:2]) + f" exited {proc.returncode}: "
             + proc.stderr.decode("utf-8", errors="replace")[:200]
         )
-    return proc.stdout.decode("utf-8", errors="replace")
+    return proc.stdout
 
 
 # S144-P-302: the two short ancestry questions below are bounded. A git that
@@ -1859,16 +1885,15 @@ class Blob:
 
 def collect_push_blobs(root: Path, ref_lines: Sequence[str], remote_name: str, stats: ScanStats):
     """Three sources, because a content diff alone misses two of them."""
-    shas: list = []
+    seen: dict = {}
     for spec in resolve_push_ranges(root, ref_lines, remote_name):
         feed = stdin_revs(spec.args)
         if feed is not None:
             out = _git(root, ["rev-list", "--stdin"], feed)
         else:
             out = _git(root, ["rev-list", *spec.args])
-        for sha in out.split():
-            if sha not in shas:
-                shas.append(sha)
+        seen.update(dict.fromkeys(out.split()))
+    shas = list(seen)
     stats.commits = len(shas)
     if not shas:
         return []
@@ -1876,11 +1901,12 @@ def collect_push_blobs(root: Path, ref_lines: Sequence[str], remote_name: str, s
     blobs: list = []
     stdin_text = "\n".join(shas) + "\n"
 
-    # (3) COMMIT MESSAGES - published permanently, present in no diff.
+    # (3) COMMIT MESSAGES - published permanently, present in no diff. Split on
+    # NUL, the one byte a commit message cannot hold.
     msg_out = _git(
-        root, ["log", "--no-walk", "--stdin", "--no-patch", "--format=%x01%H%x02%B"], stdin_text
+        root, ["log", "--no-walk", "--stdin", "--no-patch", "-z", "--format=%H%x02%B"], stdin_text
     )
-    for chunk in msg_out.split("\x01"):
+    for chunk in msg_out.split("\0"):
         if not chunk.strip():
             continue
         sha, _, body = chunk.partition("\x02")
@@ -1892,91 +1918,156 @@ def collect_push_blobs(root: Path, ref_lines: Sequence[str], remote_name: str, s
     # iteration: `git log --name-status -p` prints the name-status list and
     # SUPPRESSES the patch entirely. The combined form reports "0 file(s)" over
     # a real multi-commit push and reads exactly like a clean diff.
-    name_out = _git(
-        root,
-        [
-            "log", "--no-walk", "--stdin", "--format=%x01%H",
-            "--diff-filter=ACMR", "--find-renames", "--name-status",
-        ],
-        stdin_text,
-    )
-    patch_out = _git(
-        root,
-        [
-            "log", "--no-walk", "--stdin", "--format=%x01%H", "--unified=0",
-            "--diff-filter=ACMR", "--find-renames", "-p",
-        ],
-        stdin_text,
-    )
-    blobs.extend(_parse_diff(name_out, stats))
-    blobs.extend(_parse_diff(patch_out, stats))
+    log = ["log", "--no-walk", "--stdin", "--format=%x01%H", *_SHOW_ALL]
+    name_out = _git(root, [*log, "--name-status"], stdin_text)
+    patch_out = _git(root, [*log, "--unified=0", "-p"], stdin_text)
+    blobs.extend(_parse_names(name_out, stats))
+    blobs.extend(_parse_diff(patch_out, stats, lambda index: _binary_added(root, index, stats)))
     return blobs
 
 
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+# S144-T-3276. Each option keeps published text from being hidden, whatever the
+# user's git config says:
+#   -c              a merge commit's own content, in no parent's diff
+#   --root          log.showRoot=false prints no diff for a root commit
+#   the d filter    everything but a deletion; ACMR dropped a type change
+#   --no-textconv   a diff driver's command output instead of the content
+#   --no-color      color.ui=always puts an escape code in front of the `+`
+_SHOW_ALL = (
+    "-c", "--root", "--diff-filter=d", "--find-renames", "--no-textconv",
+    "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+)
+
+# `@@ -1 +1,2 @@`; a merge has one `@` more and one `-` range more per parent.
+_HUNK = re.compile(r"^(@@+) (?:-\S+ )+\+(\d+)")
 
 
-def _parse_diff(out: str, stats: ScanStats):
+def _parse_names(out: str, stats: ScanStats) -> list:
+    """Read `--name-status` records; a rename publishes a new path and no content."""
+    # Split on LF only, here and in `_parse_diff`. `splitlines` also breaks at
+    # a form feed, a lone CR and U+2028, and the rest of such a line was lost.
     blobs: list = []
-    cur_path = ""
-    cur_status = "M"
-    pending: list = []
-    next_line = 1
+    for raw in out.split("\n"):
+        if raw.startswith("\x01"):
+            continue
+        status, *names = raw.split("\t")
+        for name in names:
+            if name.strip():
+                stats.paths += 1
+                blobs.append(Blob("PATH", name.strip(), status, name.strip()))
+    return blobs
 
-    def flush():
-        nonlocal pending
-        if pending and cur_path:
-            text = "\n".join(t for _, t in pending)
-            blobs.append(Blob("DIFF-ADDED", cur_path, cur_status, text, pending[0][0]))
-        pending = []
 
-    for raw in out.splitlines():
+def _parse_diff(
+    out: str,
+    stats: ScanStats,
+    read_binary: Callable[[str], list | None] | None = None,
+) -> list:
+    """Read the added lines of a `-p --unified=0` log, one Blob per run of lines.
+
+    ``read_binary`` takes the `<old>..<new>` of a file git printed no lines for
+    and returns its added ``(line number, text)`` pairs, or None when the file
+    really is binary.
+    """
+    blobs: list = []
+    added: list = []
+    path = index = ""
+    in_header = False
+    parents = 1
+    line_no = 1
+
+    def flush() -> None:
+        for start, text in _line_runs(added):
+            blobs.append(Blob("DIFF-ADDED", path, "M", text, start))
+        added.clear()
+
+    for raw in out.split("\n"):
+        hunk = _HUNK.match(raw)
         if raw.startswith("\x01"):
             flush()
-            cur_path = ""
-            continue
-        if raw and raw[0] in "AMCDTUX" and "\t" in raw:
-            # name-status record; renames publish a NEW PATH with no content.
-            bits = raw.split("\t")
-            status = bits[0]
-            for p in bits[1:]:
-                if p.strip():
-                    stats.paths += 1
-                    blobs.append(Blob("PATH", p.strip(), status, p.strip()))
-            continue
-        if raw.startswith("R") and "\t" in raw:
-            bits = raw.split("\t")
-            for p in bits[1:]:
-                if p.strip():
-                    stats.paths += 1
-                    blobs.append(Blob("PATH", p.strip(), bits[0], p.strip()))
-            continue
-        if raw.startswith("diff --git "):
+            in_header = True
+        elif raw.startswith("diff --"):
             flush()
-            tail = raw[len("diff --git ") :]
-            cur_path = tail.split(" b/", 1)[-1] if " b/" in tail else tail
-            cur_status = "M"
+            # `diff --git a/p b/p`, or `diff --combined p` for a merge.
+            tail = raw.split(" ", 2)[-1]
+            path = tail.split(" b/", 1)[-1]
+            index, in_header = "", True
             stats.files += 1
-            continue
-        if raw.startswith(("Binary files ", "GIT binary patch")):
-            stats.binary_blobs += 1
-            continue
-        m = _HUNK.match(raw)
-        if m:
-            flush()
-            next_line = int(m.group(1))
-            continue
-        if raw.startswith(("+++", "---")):
-            continue
-        if raw.startswith("+"):
-            body = raw[1:]
-            if body.startswith("version https://git-lfs.github.com/spec/"):
-                stats.lfs_pointers += 1
-            pending.append((next_line, body))
-            next_line += 1
-            continue
+        elif hunk:
+            in_header = False
+            parents, line_no = len(hunk.group(1)) - 1, int(hunk.group(2))
+        elif in_header:
+            # `+++ ` is a header only here: an added line starting `++ ` prints
+            # the same way inside a hunk.
+            if raw.startswith("index "):
+                index = raw.split(" ")[1]
+            elif raw.startswith("Binary files "):
+                lines = read_binary(index) if read_binary else None
+                if lines is None:
+                    stats.binary_blobs += 1
+                added.extend(lines or ())
+        elif raw and "-" not in raw[:parents] and raw[0] in "+ ":
+            if raw.startswith("+" * parents):
+                body = raw[parents:].removesuffix("\r")
+                if body.startswith("version https://git-lfs.github.com/spec/"):
+                    stats.lfs_pointers += 1
+                added.append((line_no, body))
+            line_no += 1
     flush()
     return blobs
+
+
+def _line_runs(numbered: Iterable) -> list:
+    """Join consecutively numbered lines: ``[(first line number, text)]``."""
+    runs: list = []
+    for number, line in numbered:
+        if runs and number == runs[-1][0] + len(runs[-1][1]):
+            runs[-1][1].append(line)
+        else:
+            runs.append((number, [line]))
+    return [(start, "\n".join(lines)) for start, lines in runs]
+
+
+def _binary_added(root: Path, index: str, stats: ScanStats) -> list | None:
+    """Return the added lines of a file git calls binary, or None if it is.
+
+    ``index`` is `<old>..<new>`, with one comma-separated old blob per parent
+    for a merge. A line is added when no old blob has it.
+    """
+    old, _, new = index.partition("..")
+    raw = _git_bytes(root, ["cat-file", "blob", new])
+    text = _text_of(raw)
+    if text is None:
+        stats.unscanned_bytes += len(raw)
+        return None
+    known: set = set()
+    for sha in old.split(","):
+        if not _ZERO.match(sha):
+            known.update(_text_lines(_text_of(_git_bytes(root, ["cat-file", "blob", sha])) or ""))
+    return [(n, line) for n, line in enumerate(_text_lines(text), 1) if line not in known]
+
+
+def _text_lines(text: str) -> list:
+    return [line.removesuffix("\r") for line in text.split("\n")]
+
+
+_HEAD_CHARS = 8192  # how much of a file is searched for a NUL
+_JUNK = re.compile("[\0-\x08\x0e-\x1f" + _REPLACEMENT + "]")
+
+
+def _text_of(raw: bytes) -> str | None:
+    """Decode UTF-8 or UTF-16 bytes; None when they are not text.
+
+    A NUL alone does not make a file binary: one stray NUL in a note hid the
+    whole note. It is binary when over a tenth of it is also junk, sampled
+    over its whole length: an image can open with kilobytes of plain text.
+    """
+    text = decode_bytes(raw)
+    if "\0" in text[:_HEAD_CHARS]:
+        sample = text[::len(text) // _HEAD_CHARS + 1]
+        if 10 * len(_JUNK.findall(sample)) > len(sample):
+            return None
+    return text
 
 
 def _tree_blob_stream(root: Path, rels: Sequence[str], stats: ScanStats):
@@ -1996,12 +2087,12 @@ def _tree_blob_stream(root: Path, rels: Sequence[str], stats: ScanStats):
         except OSError:
             stats.unscanned_bytes += 0
             continue
-        if b"\0" in raw[:8192]:
+        text = _text_of(raw)
+        if text is None:
             stats.binary_blobs += 1
             stats.unscanned_bytes += len(raw)
             yield Blob("PATH", rel, "T", rel)
             continue
-        text = raw.decode("utf-8", errors="replace")
         del raw
         stats.decode_failures += text.count(_REPLACEMENT)
         if text.startswith("version https://git-lfs.github.com/spec/"):
@@ -2509,7 +2600,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.scan_file:
                 target = Path(args.scan_file)
                 raw = target.read_bytes()
-                text = raw.decode("utf-8", errors="replace")
+                text = decode_bytes(raw)
                 stats.decode_failures += text.count(_REPLACEMENT)
                 stats.files = 1
                 stats.diff_nonempty = bool(raw)

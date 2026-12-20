@@ -36,12 +36,26 @@
 // (ccConditionalChains), and the badge, the tint and the verdict all come
 // from the two chain values the rows paint, so the chip never says
 // "AT RISK" over "You out-chain them".
+//
+// S144-T-2979..2981 (true-audit): the fetch runs through the shared guarded
+// GET (web/js/lib/guarded_fetch.js), as ds_skill_order.js does.
+//   - a failure asked nobody to render again, and champ select renders only
+//     when its draft signature changes, so one failed answer after the last
+//     pick hid the chip for the rest of the draft; a busy draft re-asked on
+//     every render; a request that never answered held its rosters for the
+//     page life. A failed roster pair now backs off, then asks for one more
+//     render, at most 3 times in a row, and a hung request is given up on;
+//   - any 200 body was cached as an answer for the TTL, so a junk one hid a
+//     good chip or painted "Neither team has conditional CC chains". Only
+//     two readable chain values or the route's no_champions verdict count;
+//   - an answer stamped after now (the clock stepped back) stayed fresh
+//     until the clock caught up. It no longer counts as fresh.
 
 import { CHAMPS } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _CCP_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _CCP_INFLIGHT = Object.create(null);
+const _CCP_GUARD = createGuardedFetch();    // in-flight, back-off, retry
 const _CCP_TS = Object.create(null);
 // element -> last painted signature (S144-U-428: keyed on the element, not
 // its id).
@@ -71,6 +85,8 @@ export function resolveChampNames(numericIds) {
   return out;
 }
 
+// Fetch + memoize. onLand (optional) fires when an answer lands, and once
+// after a failure's back-off so the caller's render asks again.
 export function fetchCcConditionalPressure(allyNames, enemyNames, mode, onLand) {
   // Need at least one champ on EACH side - otherwise the comparison
   // is meaningless. Mirrors the cc_blended_ehp_threat gate.
@@ -78,26 +94,22 @@ export function fetchCcConditionalPressure(allyNames, enemyNames, mode, onLand) 
   if (!Array.isArray(enemyNames) || enemyNames.length < 1) return;
   const safeMode = (mode || "ARAM").toUpperCase();
   const key = _cacheKey(allyNames, enemyNames, safeMode);
-  const fresh = _CCP_CACHE[key] && _CCP_TS[key]
-                && (Date.now() - _CCP_TS[key]) < _CCP_TTL_MS;
-  if (fresh || _CCP_INFLIGHT[key]) return;
-  _CCP_INFLIGHT[key] = true;
+  const age = Date.now() - _CCP_TS[key];     // NaN when never answered
+  if (age >= 0 && age < _CCP_TTL_MS) return;
   const qs = new URLSearchParams({
     ally:  allyNames.join(","),
     enemy: enemyNames.join(","),
     mode:  safeMode,
   });
-  fetch("/api/cc-conditional-pressure?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _CCP_INFLIGHT[key] = false;
-      if (data) {
-        _CCP_CACHE[key] = data;
-        _CCP_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _CCP_INFLIGHT[key] = false; });
+  const land = () => { if (typeof onLand === "function") onLand(); };
+  _CCP_GUARD.get(key, "/api/cc-conditional-pressure?" + qs.toString(),
+    _isAnswer,
+    (data) => {
+      _CCP_CACHE[key] = data;
+      _CCP_TS[key] = Date.now();
+      land();
+    },
+    land);
 }
 
 export function getCachedCcConditionalPressure(allyNames, enemyNames, mode) {
@@ -131,27 +143,32 @@ function _num(v) {
   return (_isNum(v) && v > 0) ? v : 0;
 }
 
-// The two conditional chain values the chip paints, in seconds: the team
-// totals (seconds one team can chain on one target if its setup lands),
-// or, when the route sends no total at all, the per-champion averages.
-// The basis is chosen once for BOTH sides, so the two rows never compare
-// a total against an average. Exported so the TEAM ANALYSIS header verdict
-// in champ_select.js reads the same two numbers the chip shows.
-// null when the payload is not an ok response.
-export function ccConditionalChains(payload) {
-  if (!_isOk(payload)) return null;
+// The payload's two raw conditional chain values: the team totals (seconds
+// one team can chain on one target if its setup lands), or, when the route
+// sends no total at all, the per-champion averages. The basis is chosen once
+// for BOTH sides, so the two rows never compare a total against an average.
+function _rawChains(payload) {
   const totals = _isNum(payload.ally_total_cc_seconds)
               || _isNum(payload.enemy_total_cc_seconds);
-  if (totals) {
-    return {
-      ally: _num(payload.ally_total_cc_seconds),
-      enemy: _num(payload.enemy_total_cc_seconds),
-    };
-  }
-  return {
-    ally: _num(payload.ally_conditional_cc_s),
-    enemy: _num(payload.enemy_conditional_cc_s),
-  };
+  return totals
+    ? [payload.ally_total_cc_seconds, payload.enemy_total_cc_seconds]
+    : [payload.ally_conditional_cc_s, payload.enemy_conditional_cc_s];
+}
+
+// The two chain values the chip paints, in seconds. Exported so the TEAM
+// ANALYSIS header verdict in champ_select.js reads the same two numbers the
+// chip shows. null when the payload is not an ok response.
+export function ccConditionalChains(payload) {
+  if (!_isOk(payload)) return null;
+  const [ally, enemy] = _rawChains(payload);
+  return { ally: _num(ally), enemy: _num(enemy) };
+}
+
+// A body the route means: both painted chain values are real numbers >= 0,
+// or its verdict that no champion was named. Anything else is a failure.
+function _isAnswer(data) {
+  if (_isOk(data)) return _rawChains(data).every((v) => _isNum(v) && v >= 0);
+  return data.ok === false && data.reason === "no_champions";
 }
 
 // S144-U-428: the badge, the tint and the verdict all come from the two
@@ -265,11 +282,12 @@ export function renderCcConditionalPressure(blockEl, payload) {
   );
 }
 
-// Reset helper for tests (clears in-memory cache + sig stamps).
+// Reset helper for tests (clears the cache, the back-off, the open requests
+// and the sig stamps).
 export function _resetCcConditionalPressure() {
-  for (const k of Object.keys(_CCP_CACHE))    delete _CCP_CACHE[k];
-  for (const k of Object.keys(_CCP_INFLIGHT)) delete _CCP_INFLIGHT[k];
-  for (const k of Object.keys(_CCP_TS))       delete _CCP_TS[k];
+  _CCP_GUARD.reset();
+  for (const k of Object.keys(_CCP_CACHE)) delete _CCP_CACHE[k];
+  for (const k of Object.keys(_CCP_TS))    delete _CCP_TS[k];
   _CCP_SIG = new WeakMap();
 }
 

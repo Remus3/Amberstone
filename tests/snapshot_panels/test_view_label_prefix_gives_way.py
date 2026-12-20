@@ -32,6 +32,11 @@ Pre-Game Lobby, Post Game Review and SR Active Match:
   pair fits, both are shown whole, in order, on one line (nothing moved);
 - the label stays one line and the trigger keeps its height everywhere;
 - with a manual pick (no prefix) the name keeps the whole label.
+
+S144-U-1065: at 540 px and under the label has its own line under the brand,
+258 px wide at 320, so all four pairs now fit there too. The one pair that
+still drops its prefix at 320 (the archive view) is pinned by
+test_view_name_whole_when_narrow_s144u1065.py.
 """
 import pytest
 
@@ -139,7 +144,7 @@ def test_prefix_gives_way_before_the_name(mock_server, pw_browser, vp, view):
     st = _probe(pw_browser, mock_server, vp, view)
     label = f"{view} {vp}"
     assert st["text"] == _PREFIX + _VIEWS[view], f"{label}: text changed: {st}"
-    assert st["labelW"] < 200, f"anchor: {label}: the label is not cut down: {st}"
+    assert st["labelW"] < 290, f"anchor: {label}: the label is not cut down: {st}"
     assert st["preShown"] in (0, st["preLen"]), (
         f"{label}: the AUTO prefix is cut part way: {st}")
     if st["nameCut"]:

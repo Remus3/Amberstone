@@ -223,8 +223,8 @@ def load_roster(path=None) -> list:
     as a corpus that quietly never grows. Every rejection is a ValueError
     (a non-JSON file raises json.JSONDecodeError, itself a ValueError): a
     wrong shape - a list at the top level, `players` not a list, a row that
-    is not an object - and an account listed twice (Riot IDs compare
-    case-insensitively). One entry per ACCOUNT is the documented shape; a
+    is not an object - JSON nested too deep to parse, and an account listed
+    twice (Riot IDs compare case-insensitively). One entry per ACCOUNT is the documented shape; a
     duplicate is pulled twice per run, and under two roles the same games
     land in two role directories and are counted twice by every corpus-wide
     statistic.
@@ -234,7 +234,11 @@ def load_roster(path=None) -> list:
     "Unexpected UTF-8 BOM".
     """
     src = Path(path) if path else default_roster_path()
-    blob = json.loads(src.read_text(encoding="utf-8-sig"))
+    try:
+        blob = json.loads(src.read_text(encoding="utf-8-sig"))
+    except RecursionError as exc:
+        msg = f"roster {src} is nested too deep to read"
+        raise _RosterError(msg) from exc
     if not isinstance(blob, dict):
         raise _RosterError(
             f"roster {src} must be a JSON object, got {type(blob).__name__}")

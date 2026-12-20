@@ -189,9 +189,8 @@
 
 /* R30 page-3 design review: autopsy takeaway headline. The single most
  * actionable quick_review signal, lifted above the hero so the PGR answers
- * "what do I change next game?" at a glance instead of burying it in the
- * AI Analysis tab. data-kind tints the left accent: warn (a fix to make)
- * or good (a strength to keep). Hidden until _setTakeaway populates it. */
+ * "what do I change next game?" at a glance. data-kind tints the left
+ * accent: warn (a fix to make) or good (a strength to keep). */
 .lm-takeaway {
   display: flex;
   align-items: baseline;
@@ -203,6 +202,7 @@
   border-radius: var(--panel-radius-sm);
 }
 .lm-takeaway[hidden] { display: none; }
+.lm-takeaway[aria-busy] * { color: var(--dim); }
 .lm-takeaway[data-kind="good"] { border-left-color: var(--good); }
 .lm-takeaway-label {
   font-size: var(--fs-xs);
@@ -475,13 +475,17 @@
   border-color: var(--good);
   background: var(--good-soft);
 }
-.lm-hero-result[data-result="win"]::before { content: "\25B2 "; }
+.lm-hero-result[data-result="win"]::before {
+  content: "\25B2 "; content: "\25B2 " / "";
+}
 .lm-hero-result[data-result="loss"] {
   color: var(--bad);
   border-color: var(--bad);
   background: var(--bad-soft);
 }
-.lm-hero-result[data-result="loss"]::before { content: "\25BC "; }
+.lm-hero-result[data-result="loss"]::before {
+  content: "\25BC "; content: "\25BC " / "";
+}
 .lm-hero-result[data-result="neutral"] {
   color: var(--text-dim);
 }
@@ -517,6 +521,14 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  /* S144-U-957: the font's content area is taller than the 1.12 line
+   * box, so the clip edge cut the bottoms of g / y / p (3 px rows of
+   * "Gragas", "Jayce", "Willump"). The padding moves the clip edge under
+   * the last line's descenders; the equal negative margin gives the
+   * length back, so the hero row keeps its size.
+   * Pin: tests/snapshot_panels/test_pgr_hero_champ_descenders_s144u957.py. */
+  padding-bottom: 0.15em;
+  margin-bottom: -0.15em;
 }
 /* S144-U-344: the pointer and the hover underline belong to a name that
  * opens History (last_match.js _setChampLink arms role=button) - never the
@@ -1427,7 +1439,9 @@
   color: var(--good);
   border-color: var(--good);
 }
-.lm-tc-group-result[data-result="win"]::before { content: "\25B2 "; }
+.lm-tc-group-result[data-result="win"]::before {
+  content: "\25B2 "; content: "\25B2 " / "";
+}
 /* S144-U-206: the DEFEAT word took bare --bad, 4.44:1 arcane and 4.48
  * moonlit on --surface. Text takes the RM-1550 red-text lift (70 percent
  * toward --text in oklab); the frame keeps bare --bad. */
@@ -1435,7 +1449,9 @@
   color: color-mix(in oklab, var(--bad) 70%, var(--text));
   border-color: var(--bad);
 }
-.lm-tc-group-result[data-result="loss"]::before { content: "\25BC "; }
+.lm-tc-group-result[data-result="loss"]::before {
+  content: "\25BC "; content: "\25BC " / "";
+}
 
 .lm-tc-list {
   list-style: none;
@@ -1494,8 +1510,8 @@
 }
 /* s220: per-player score / MVP-SVP cell (left of level). MVP = best on
  * the winning side (gold, ties to the S-grade hue); SVP = best on the
- * losing side (accent); everyone else shows their lobby rank
- * (#1..#10) muted. Underlying score + factors are in the hover tip.
+ * losing side (accent); everyone else shows their team rank
+ * (#2..#N) muted. Underlying score + factors are in the hover tip.
  * s220 PGR S3: the cell now stacks the MVP/SVP/#rank badge over the
  * 0-100 numeric score so each row carries its score directly. */
 .lm-tc-score {
@@ -1836,11 +1852,15 @@
 }
 .lm-tc-team-label:not(:first-child) { margin-top: 6px; }
 .lm-tc-team-label[data-result="win"] { color: var(--good); }
-.lm-tc-team-label[data-result="win"]::before { content: "\25B2 "; }
+.lm-tc-team-label[data-result="win"]::before {
+  content: "\25B2 "; content: "\25B2 " / "Win ";
+}
 .lm-tc-team-label[data-result="loss"] {
   color: color-mix(in oklab, var(--bad) 70%, var(--text));
 }
-.lm-tc-team-label[data-result="loss"]::before { content: "\25BC "; }
+.lm-tc-team-label[data-result="loss"]::before {
+  content: "\25BC "; content: "\25BC " / "Loss ";
+}
 
 /* -- Quick Review - 3 columns -------------------------------------- */
 .lm-qr-cols {
@@ -1960,6 +1980,7 @@
 }
 .lm-empty::before {
   content: "\2756";
+  content: "\2756" / "";
   font-size: var(--fs-xl);
   line-height: 1;
   color: var(--accent);

@@ -45,7 +45,9 @@ import traceback
 from typing import Callable, Optional
 
 # core.port_handoff is stdlib-only by design (its own docstring: import it
-# before a server's heavy imports), so it is imported unguarded.
+# before a server's heavy imports), so it is imported unguarded. So is
+# core.jsonl_append, which holds one small append helper.
+from core.jsonl_append import append_lines
 from core.port_handoff import (  # noqa: E402
     LIVE,
     POLL_S,
@@ -109,6 +111,7 @@ def _write_log_line(target: Path, line: str) -> bool:
     """
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
+        append_lines(target, "")  # ends a half-written last line first
         with target.open("a", encoding="utf-8", errors="backslashreplace",
                          newline="\n") as f:
             f.write(line)

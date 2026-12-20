@@ -65,6 +65,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.gated_frame_readback import main_checkout  # noqa: E402
+from tools.hand_saved_text import read_hand_saved
 
 ROUTE = "/api/duo-synergy"
 MOCK_URL = "/data/ui_mock/duo_synergy.json"
@@ -195,9 +196,9 @@ def main(argv: list[str] | None = None) -> int:
         if not re.fullmatch(r"\d{2}:\d{2}:\d{2}", hhmmss):
             ap.error(f"bad time {hhmmss!r}: want HH:MM:SS")
     try:
-        state = json.loads(a.state.read_text(encoding="utf-8"))
+        state = json.loads(read_hand_saved(a.state))
         sr_ids = sr_queue_ids(a.main_js.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"lobby  NO_RESULT  cannot read input: {type(exc).__name__}")
         return 1
     want, why = expected_query(state, sr_ids)

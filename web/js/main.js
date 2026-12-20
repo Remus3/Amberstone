@@ -13,10 +13,10 @@
 //   Next             ~8s refresh                  -> ~16s / ~48s.
 //   Item Build:      event-driven                 -> 90s / 5min.
 
-import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk } from './lib/helpers.js';
+import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk, wholeWordsHtml } from './lib/helpers.js';
 import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW, VIEW_NAV_EVENT } from './lib/state.js';
-import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell } from './lib/items_index.js';
-import { makeStreamGate } from './lib/idempotent_render.js';
+import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell, champDisplayName } from './lib/items_index.js';
+import { makeStreamGate, rawPushSuperseded } from './lib/idempotent_render.js';
 import { applyTheme, resolveBootTheme } from './lib/theme.js';
 import {
   armScrollAway, dismissStrandedLayers, layerOpened, modalClosing,
@@ -44,7 +44,7 @@ import { handleChampSelect, renderChampSelectView, csMockFixtureUrl } from './pa
 import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
 import { renderScreenRead } from './panels/screen_read.js';
-import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amGameClockSeconds } from './panels/active_match.js';
+import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amHeldGameClockSeconds, amForgetHeldGameClock } from './panels/active_match.js';
 import { wirePillSpeech } from './lib/header_pill_say.js';
 import { renderAramBalance } from './panels/aram_balance.js';
 // HZ-D1 Phase 4: overlay-only DS fight-model pane. Piggybacks every
@@ -104,6 +104,7 @@ import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
+import { noteLiveFeed, liveFeedBlock, liveMatchPhase, holdTftRound } from './lib/live_directive_gate.js';
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -573,19 +574,30 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         brawl: "brawl", tft: null, client: null,
       };
       const mode = modeMap[modeTag] || null;
+      // S144-U-1041: the button and its footer text are hidden on every view,
+      // so the toast says the run started and how it ended. The bound covers
+      // the body read and sits past the route's own 30 s.
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 35000);
+      let said = "Analyze Now gave no result";
+      _sayInToast("Analyze Now is running", false);
       try {
         const body = mode ? { mode } : {};
         const resp = await fetch("/api/analyze", {
           method: "POST",
+          signal: ctl.signal,
           headers: { "Content-Type": "application/json", ...(localStorage.getItem("rc_dash_token") ? {"X-RC-Token": localStorage.getItem("rc_dash_token")} : {}) },
           body: JSON.stringify(body),
-        });
-        releaseBody(resp); if (resp.ok) {  // RM-2174: the reply is never read
+        }).then(releaseUnlessOk);  // RM-2174
+        if (resp.ok) {
           refreshEnv();  // surface last_run_ago
+          said = _analyzeOutcome(await resp.json()) || said;
         }
       } catch (_e) {
         // non-fatal; env poll will catch up
       } finally {
+        clearTimeout(timer);
+        _sayInToast(said, true);
         setTimeout(() => { ANLZ.btn.disabled = false; }, 1500);
       }
     });
@@ -927,6 +939,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         || targetView === "active-match"  // s209: in-game (was loading->active)
         || targetView === "last-match";  // game InProgress fallback
   }
+  // S144-U-1000: the state payload onState last drove the header with, so
+  // a view change can repaint the header at once (see applyView).
+  let _hdrLastPayload = null;
   function applyView(viewId) {
     if (!VIEW_IDS.includes(viewId)) viewId = "home";
     if (viewId === _VIEW.current) {
@@ -951,9 +966,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // focus is dropped next. Guard:
     // tests/snapshot_panels/test_view_change_closes_layers.py.
     try { dismissStrandedLayers(); } catch (_) {}
+    _hideKeybindsList();
     _viewDropStrandedFocus();
+    // S144-U-1043: in a very short window the page scrolls, not the view
+    // (base.css), so a new view would open part-way down.
+    if (window.scrollY > 0) window.scrollTo(0, 0);
     _viewUpdateTitleLabel(viewId);
     _viewUpdateMenuActive(viewId);
+    // S144-U-1000: renderHeader gates the clock / CS / WIN% pills and the
+    // tab title on the view, but ran only on a state tick, so a view change
+    // kept the old view's header until the next one (out of a game the SSE
+    // stream is quiet and the poll is about 4 s; the s144u931 cycle
+    // measured a blank clock 3 s after a return to Active Match). The
+    // header is repainted here from the last payload it drew; its writes
+    // are change-only (S144-U-983..999), so a repaint of the same words is
+    // no mutation. Guard: tests/snapshot_panels/
+    // test_header_on_view_change_s144u1000.py.
+    try { if (_hdrLastPayload) renderHeader(_hdrLastPayload); } catch (_) {}
     // Lazy-fetch view content (wire-once + fetch on first activate)
     if (viewId === "lobby")       { _lobbyViewWireOnce(); _lobbyViewRefresh(); }
     // Home: re-fetch on activation so a #home nav repaints the panel. The
@@ -1418,6 +1447,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     setTimeout(() => burst.remove(), 1600);
   }
 
+  // S144-U-983: the header pills write words and classes only on change (a
+  // same-value write is still a mutation every tick; classList.toggle with a
+  // force argument is a no-op when the class is already where it should be).
+  const _putText = (n, w) => { w = String(w); if (n.textContent !== w) n.textContent = w; };
+  const _putClass = (n, c) => { if (n.className !== c) n.className = c; };
+  // S144-U-985: what the #self-spells pair last drew (see renderHeader).
+  let _selfSpellsSig = null;
+
   function renderHeader(p) {
     // In lobby / matchmaking / champ-select / aftergame (state.mode === "client")
     // there's no live game; in-game pills (CS/KDA/level/gold/vision/ult/game-time)
@@ -1445,40 +1482,66 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       ];
       for (const id of inGamePills) {
         const e = el(id);
-        if (e) e.classList.add("hidden");
+        if (e) e.classList.toggle("hidden", true);
       }
-      if (gameTime) gameTime.textContent = "";
+      if (gameTime) _putText(gameTime, "");
+      // S144-U-1004: between games the held live clock is forgotten, so the
+      // next game's first clock-less tick never shows the last game's time.
+      if (state.mode === "client") amForgetHeldGameClock();
+      // S144-U-999: this return skipped the title line at the end, so off
+      // Active Match the tab kept its last in-game words ("RC . Jinx . SR .
+      // 5:30") while the clock moved on and the header beside it showed no
+      // clock. The tab now reads setMode's mode baseline here, written only
+      // when its words change. Guard: tests/snapshot_panels/
+      // test_tab_title_off_active_match_s144u999.py.
+      const _offTitle = "RC \u00b7 " + (state.mode || "client").toUpperCase();
+      if (document.title !== _offTitle) document.title = _offTitle;
       return;
     }
     // S144-U-726: the live feed's clock first (the overlay's source), the
     // coach's seconds second - a TFT coach row's game_time_s is its last
     // advice write and read 17:54 beside the game's 18:06. One order with
     // the Active Match subtitle (active_match.js amGameClockSeconds).
-    const _gts = amGameClockSeconds(p, state.latest && state.latest.liveclient);
+    // S144-U-991: the words are kept in _clock so the tab title below names
+    // the same clock as the pill.
+    // S144-U-1004: held per mode, so a tick whose live summary is empty (a
+    // relay stall) never runs the clock back to the coach's last write.
+    const _gts = amHeldGameClockSeconds(p, state.latest && state.latest.liveclient, state.mode);
+    let _clock = null;
     if (_gts !== null) {
-      gameTime.textContent = _fmtMMSS(_gts);
+      _clock = _fmtMMSS(_gts);
     } else if (p.game_time != null) {
-      gameTime.textContent = safe(p.game_time);
+      _clock = safe(p.game_time);
     } else if (typeof p.game_time_s === "number") {
-      gameTime.textContent = _fmtMMSS(p.game_time_s);  // non-finite: "-"
+      _clock = _fmtMMSS(p.game_time_s);  // non-finite: "-"
     }
+    // S144-U-1003: the off-view branch above blanks the pill and adds
+    // .hidden; back on Active Match the pill is the clock or its static "-"
+    // placeholder (a live TFT row has no clock and read as an empty box
+    // until a reload), and the shown pill drops .hidden (a no-op toggle
+    // when absent, so no mutation). Guard: tests/snapshot_panels/
+    // test_header_clock_pill_on_return_s144u1003.py.
+    const _gtPill = el("game-time");
+    if (_gtPill) _gtPill.classList.toggle("hidden", false);
+    if (_clock !== null) _putText(gameTime, _clock);
+    else if (gameTime && gameTime.textContent === "") _putText(gameTime, "-");
     const lvlPill = el("lvl-pill"), lvlVal = el("lvl-val");
     const visPill = el("vis-pill"), visVal = el("vis-val");
     if (lvlPill && lvlVal) {
       if (typeof p.level === "number") {
-        lvlVal.textContent = p.level;
-        lvlPill.classList.remove("hidden");
+        _putText(lvlVal, p.level);
+        lvlPill.classList.toggle("hidden", false);
         // Power-spike highlight at 6, 11, 16 (classic caster/tank spikes).
         // RM-2164: never in a distributed build (Overwolf bars power-spike alerts).
         lvlPill.classList.toggle("spike", !isDistribution()
           && (p.level === 6 || p.level === 11 || p.level === 16));
-      } else lvlPill.classList.add("hidden");
+      } else lvlPill.classList.toggle("hidden", true);
     }
     if (visPill && visVal) {
       if (typeof p.vision_score === "number") {
-        visVal.textContent = p.vision_score;
-        visPill.classList.remove("hidden");
-      } else visPill.classList.add("hidden");
+        _putText(visVal, p.vision_score);
+        visPill.classList.toggle("hidden", false);
+      } else visPill.classList.toggle("hidden", true);
     }
     // RM-2164: the own-ult cooldown pill is deleted (no producer ever fed it,
     // and an ultimate timer is the forbidden class).
@@ -1486,30 +1549,29 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (csPill && csVal) {
       if (typeof p.cs === "number" || typeof p.minions_killed === "number") {
         const cs = Math.round(p.cs ?? p.minions_killed);
-        csVal.textContent = cs;
-        csPill.classList.remove("hidden");
+        // S144-U-983: one write of the final words (the bare count used to
+        // be written first and replaced by the CS/m words in every tick).
+        let csText = String(cs);
+        csPill.classList.toggle("hidden", false);
         // CS/m suffix when we have a game clock. ~7-8 CS/m is solid mid-game.
         if (typeof p.game_time_s === "number" && p.game_time_s > 60) {
           const cspm = (cs / (p.game_time_s / 60));
-          csVal.textContent = cs + " \u00b7 " + cspm.toFixed(1) + "/m";
+          csText = cs + " \u00b7 " + cspm.toFixed(1) + "/m";
           // Color-code by benchmark.
-          csPill.className = "cs-pill cs-" + (
+          _putClass(csPill, "cs-pill cs-" + (
             cspm >= 8 ? "excellent" :
             cspm >= 6 ? "good" :
             cspm >= 4 ? "fair" : "low"
-          );
+          ));
         }
-      } else csPill.classList.add("hidden");
+        _putText(csVal, csText);
+      } else csPill.classList.toggle("hidden", true);
     }
     // Mode-sensitive visibility: KDA/CS are hidden in TFT (no individual
     // K/D/A + creep score in that mode).
     const isTft = state.mode === "tft";
-    if (isTft) {
-      kdaEl.classList.add("hidden");
-      if (csPill) csPill.classList.add("hidden");
-    } else {
-      kdaEl.classList.remove("hidden");
-    }
+    kdaEl.classList.toggle("hidden", isTft);
+    if (isTft && csPill) csPill.classList.toggle("hidden", true);
     let kdaRatioClass = "";
     if (p.kda != null) {
       // KDA pill shows only the raw x/y/z. Ratio is still computed for
@@ -1538,10 +1600,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (evt) kdaEl.classList.add("kda-evt-" + evt);
         if (evt) showKdaBurst(evt);
       }
-      kdaEl.textContent = newText;
-      // Apply KDA ratio band class.
-      kdaEl.classList.remove("kda-carry", "kda-even", "kda-struggle");
-      if (kdaRatioClass) kdaEl.classList.add(kdaRatioClass);
+      _putText(kdaEl, newText);
+      // Apply KDA ratio band class (S144-U-983: toggles, so a kept band is not re-written).
+      for (const c of ["kda-carry", "kda-even", "kda-struggle"]) kdaEl.classList.toggle(c, c === kdaRatioClass);
     }
     // Live win probability pill - hidden if state doesn't provide it.
     // S144-U-702: only a finite 0..100 value is a win probability (the
@@ -1555,20 +1616,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const wp = p.win_pct;
       if (typeof wp === "number" && Number.isFinite(wp) && wp >= 0 && wp <= 100) {
         const v = Math.round(wp);
-        winVal.textContent = v + "%";
-        winPill.classList.remove("hidden");
+        _putText(winVal, v + "%");
         // AUDIT 2026-04-28 (proposal 3.5): 5-band gradient instead of 4
         // so a 26% loss reads visibly different from a 12% loss.
-        winPill.className = "win-pill win-" + (
+        // S144-U-983: the band className also drops .hidden (no separate remove).
+        _putClass(winPill, "win-pill win-" + (
           v >= 70 ? "strong" :   // green
           v >= 55 ? "lead"   :   // lime
           v >= 45 ? "even"   :   // amber
           v >= 30 ? "behind" :   // orange
                     "losing"      // red
-        );
+        ));
       } else {
-        winVal.textContent = "-";
-        winPill.className = "win-pill hidden";
+        _putText(winVal, "-");
+        _putClass(winPill, "win-pill hidden");
       }
     }
 
@@ -1589,12 +1650,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // but every coach tick was still creating + destroying spell cells
     // that never rendered. Cheap getComputedStyle check on a stable
     // element is fine here (we don't iterate it).
-    if (selfSpellsEl && getComputedStyle(selfSpellsEl).display !== "none") {
+    // S144-U-985: when shown, the pair is rebuilt only when what it draws
+    // changes (champion, spell names, resolved icon, DDragon version). The
+    // per-tick innerHTML rebuild re-fetched both icons every tick
+    // (Cache-Control no-store) and threw away the cooldown ticker's
+    // .on-cd / .cd-label / title paint (map_state.js _tickSpellCooldowns)
+    // until its next 1 s pass, so a spell on cooldown blinked to ready.
+    const selfSpellsShown = !!selfSpellsEl && getComputedStyle(selfSpellsEl).display !== "none";
+    // classList.remove rewrites the class attribute even when the class is
+    // absent, so it runs only when .hidden is really there.
+    if (selfSpellsShown && selfSpellsEl.classList.contains("hidden")) {
       selfSpellsEl.classList.remove("hidden");
+    }
+    const selfSpellsSig = !selfSpellsShown ? null
+      : (selfSpellsData && selfSpellsData.length)
+        ? JSON.stringify([p.champion, (ITEMS && ITEMS.version) || DDRAGON_FALLBACK_VERSION,
+          selfSpellsData.slice(0, 2).map(s => {
+            const sname = typeof s === "string" ? s : (s && s.spell);
+            const spell = _resolveSpell(sname);
+            return [sname, spell ? spell.img : "", spell ? spell.name : ""];
+          })])
+        : "placeholder";
+    if (selfSpellsShown && _selfSpellsSig !== selfSpellsSig) {
+      _selfSpellsSig = selfSpellsSig;
       selfSpellsEl.innerHTML = "";
       if (selfSpellsData && selfSpellsData.length) {
         selfSpellsData.slice(0, 2).forEach(s => {
-          const sname = typeof s === "string" ? s : s.spell;
+          const sname = typeof s === "string" ? s : (s && s.spell);
           const spell = _resolveSpell(sname);
           const cell = document.createElement("span");
           cell.className = "self-spell";
@@ -1626,13 +1708,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
     }
     // Dynamic page title - mode + champion, falls back to mode-only.
+    // S144-U-991: the clock is the header pill's own words (_clock above);
+    // the title used to read the coach's raw p.game_time string, so an SR or
+    // Arena coach (game_time_s only) left the tab with no clock and an ARAM
+    // row named the coach's last write beside a newer live clock. It is
+    // written only when its words change: each document.title assignment
+    // replaces the <title> text node even when the words are the same.
     const modeTag = (state.mode || "").toUpperCase();
-    const gt = p.game_time || "";
     const parts = ["RC"];
     if (p.champion) parts.push(p.champion);
     if (modeTag) parts.push(modeTag);
-    if (gt) parts.push(gt);
-    document.title = parts.join(" \u00b7 ");
+    if (_clock && _clock !== "-") parts.push(_clock);
+    const _title = parts.join(" \u00b7 ");
+    if (document.title !== _title) document.title = _title;
   }
 
   // Round 45: champion-pill fallback. When live-client isn't populating
@@ -1642,19 +1730,41 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   let championPillState = { name: null, source: null };
 
 
+  // S144-U-986: the pill is written only when what it draws changes.
+  // renderHeader calls this on every /api/state tick and the fallback
+  // poller every 15 s; each call used to rebuild the portrait <img> and
+  // name <span> and re-set class and title, so the portrait was a new
+  // request every tick under Cache-Control no-store (an <img> loads even
+  // while the pill is display:none). _champPillSig is the drawn content
+  // (name, resolved id, DDragon version); class and title are change-only.
+  let _champPillSig = null;
+  function _putChampPillLook(cls, title) {
+    if (champPill.className !== cls) champPill.className = cls;
+    if (champPill.title !== title) champPill.title = title;
+  }
   function setChampionPill(name, source) {
     if (!champPill) return;
     if (!name) {
-      champPill.textContent = "-";
-      champPill.className = "champion-pill stale";
-      champPill.title = "champion - none identified";
+      if (champPill.firstElementChild || champPill.textContent !== "-") {
+        champPill.textContent = "-";
+      }
+      _putChampPillLook("champion-pill stale", "champion - none identified");
       championPillState = { name: null, source: null };
+      _champPillSig = null;
       return;
     }
     // Don't downgrade a live read to a fallback.
     if (championPillState.source === "live" && source !== "live"
         && championPillState.name === name) return;
     const cid = _resolveChampId(name);
+    const sig = JSON.stringify([name, cid || "", cid ? CHAMPS.version : ""]);
+    if (sig === _champPillSig && champPill.querySelector(".champ-name")) {
+      _putChampPillLook("champion-pill" + (source === "live" ? "" : " fallback"),
+                        `champion - via ${source}`);
+      championPillState = { name, source };
+      return;
+    }
+    _champPillSig = sig;
     champPill.innerHTML = "";
     if (cid) {
       const img = document.createElement("img");
@@ -1676,8 +1786,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .replace(/[''`]/g, "")
       .trim();
     champPill.appendChild(label);
-    champPill.className = "champion-pill" + (source === "live" ? "" : " fallback");
-    champPill.title = `champion - via ${source}`;
+    _putChampPillLook("champion-pill" + (source === "live" ? "" : " fallback"),
+                      `champion - via ${source}`);
     championPillState = { name, source };
   }
   // S144-U-653: the ask below is bounded and latched. It used to be a bare
@@ -1701,10 +1811,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
   function markChampionFallbackUnavailable() {
     if (!champPill || _championPillIsLive()) return;
-    champPill.title = championPillState.name
+    const title = championPillState.name
       ? `champion - via ${championPillState.source} - last known, ` +
         "fallback unavailable - retrying"
       : "champion fallback unavailable - retrying";
+    if (champPill.title !== title) champPill.title = title;
   }
   async function refreshChampionFallback() {
     // Only fetch if we don't already have a live-driven champion name,
@@ -1755,6 +1866,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function onState(env) {
     const p = env.payload || {};
     state.latest[env.mode] = p;
+    noteLiveFeed(state.latest);  // S144-U-1005: before any renderer asks the B4 gate
 
     // Record the /api/state mode_key + when we saw it. mode_key is the
     // canonical preflip/in-game resolver (build_state.resolve_mode_key +
@@ -1791,6 +1903,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
 
+    _hdrLastPayload = p;  // S144-U-1000
     renderHeader(p);
     renderRightNow(p);
     renderCoachChoices(state.latest || p);
@@ -1818,16 +1931,21 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         renderActiveMatch({}, { mode: "", lcuPhase: "", liveclient: null });
       }
     } else {
+      // S144-U-1006: the panels draw from the held block, so one empty tick
+      // never blinks them.
+      const lcRaw = (state.latest && state.latest.liveclient) || null;
+      const lcNow = liveFeedBlock(state.latest);
       renderActiveMatch(p, {
         mode: state.mode,
-        lcuPhase: (state.latest && state.latest.lcu && state.latest.lcu.phase) || "",
+        lcuPhase: liveMatchPhase(state.latest),  // S144-U-1007: a blank phase mid-game is a blink
         // S144-U-899: the queue id names a folded game between games.
         queueId: lcuQueueId(state.latest && state.latest.lcu),
         // UX-2 (2026-05-20): thread the raw liveclient block so the
         // active_match build pane can render per-enemy threat donuts
         // sourced from /api/damage-mix. Null-safe; renderActiveMatch
         // skips the THREATS strip when liveclient is missing/empty.
-        liveclient: (state.latest && state.latest.liveclient) || null,
+        liveclient: lcNow,
+        feedHeld: lcNow !== lcRaw,
       });
       // ARAM balance-adjustment grid (aram_balance.js): renders Riot's
       // per-champion ARAM modifiers for self + ally + enemy. Self-gated
@@ -1835,7 +1953,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // operator's champion slug; liveclient carries the roster.
       renderAramBalance(p, {
         mode: state.mode,
-        liveclient: (state.latest && state.latest.liveclient) || null,
+        liveclient: lcNow,
       });
       // HZ-D1 Phase 4: overlay-only DS fight-model pane. Live envelope
       // p carries champion/level/items; mode is the rc mode string.
@@ -1849,7 +1967,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // ultimate power-spike cue were REMOVED here. Riot's third-party rules ban
       // tracking enemy summoner-spell cooldowns and any notification that a power
       // spike has hit. Do not reinstate either; see docs/OVERLAY_COMPLIANCE_PLAN.md.
-      renderStatsPanel((state.latest && state.latest.liveclient) || null, { mode: state.mode });
+      renderStatsPanel(lcNow, { mode: state.mode });
       // RC Overlay Doctrine w-mmrect (ZOI foundation): the settings-driven
       // minimap outline box rides the same overlay-gated dispatch off the
       // top-level minimap_rect (game.cfg-derived). Null-safe; hides off the
@@ -1861,18 +1979,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       renderMinimapZoi((state.latest && state.latest.zoi) || null);
       // QA4: objective respawn chips off the same liveclient block
       // (lc.objective_events + lc.game_time_s). Null-safe; hides when no respawn.
-      renderObjectiveChips((state.latest && state.latest.liveclient) || null);
+      renderObjectiveChips(lcNow);
       // OQ16: peripheral objective gauge cluster rides the same overlay-gated
       // dispatch off mode_key + the liveclient block. Null-safe; hides
       // entirely outside a live SR game.
       renderObjectiveGauges({
         mode: state.mode,
-        liveclient: (state.latest && state.latest.liveclient) || null,
+        liveclient: lcNow,
       });
       // NEXT BUY: gold-to-next-DS-item + the free trinket upgrade nudge, off
       // the same liveclient block (gold + sr_items + owned_items +
       // game_time_s). Null-safe; hides outside a live game with a build path.
-      renderNextBuy({ liveclient: (state.latest && state.latest.liveclient) || null });
+      renderNextBuy({ liveclient: lcNow });
     }
     // s164: re-fire champ-select view on every state envelope when it's
     // active. lcu envelopes are one-shot from FakeSocket, so a render
@@ -1929,6 +2047,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
 
   // -- Staleness sweep -------------------------------------------------
+  // S144-U-978: the sweep runs every 500 ms but a label's words change at
+  // most once a second, so every write is made only when it changes
+  // something. A textContent or className set with the same value still
+  // swaps the text node / queues a class record for every observer on the
+  // page (the overlay field's among them, S144-U-977), and classList.remove
+  // followed by add() of the class just removed flipped a stale panel's
+  // class away and back twice a second. classList.toggle(name, force) runs
+  // no update when the class is already where force puts it.
+  function _setStalenessLabel(elm, text, cls) {
+    if (elm.textContent !== text) elm.textContent = text;
+    if (elm.className !== cls) elm.className = cls;
+  }
   function applyStaleness() {
     const now = Date.now() / 1000;
     for (const [panelKey, elm, rootElm] of [
@@ -1938,20 +2068,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // NEXT panel's rows are retired.
     ]) {
       const touched = state.lastTouch[panelKey];
-      if (!touched) {
-        elm.textContent = "-";
-        elm.className = "staleness";
-        rootElm.classList.remove("stale", "severe");
-        continue;
+      let klass = "";
+      let text = "-";
+      if (touched) {
+        const age = Math.round(now - touched);
+        const c = CADENCE[panelKey];
+        klass = "fresh";
+        if (age >= c.severe) klass = "severe";
+        else if (age >= c.stale) klass = "stale";
+        text = age + "s";
       }
-      const age = Math.round(now - touched);
-      const c = CADENCE[panelKey];
-      let klass = "fresh";
-      rootElm.classList.remove("stale", "severe");
-      if (age >= c.severe) { klass = "severe"; rootElm.classList.add("severe"); }
-      else if (age >= c.stale) { klass = "stale"; rootElm.classList.add("stale"); }
-      elm.textContent = age + "s";
-      elm.className = "staleness " + klass;
+      rootElm.classList.toggle("stale", klass === "stale");
+      rootElm.classList.toggle("severe", klass === "severe");
+      _setStalenessLabel(elm, text, klass ? "staleness " + klass : "staleness");
     }
   }
   setInterval(applyStaleness, 500);
@@ -2057,7 +2186,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     if (adaptPanel) adaptPanel.classList.remove("adapt-empty");
-    AD.status.textContent = `${data.games_played} games`;
+    AD.status.textContent = `${data.games_played} game${data.games_played === 1 ? "" : "s"}`;
     AD.champ.textContent = `${data.champion}  (${data.mode})`;
     AD.baseline.textContent = `${(data.win_rate * 100).toFixed(1)}%  ${data.wins}W-${data.losses}L`;
     // Trend arrow: recent vs baseline WR - glance read for hot/cold streak.
@@ -2235,14 +2364,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           .then((r) => (r && r.ok ? r.json() : releaseBody(r)));
     promise
       .then((d) => {
-        if (!d) return;
+        if (!d) return _sessionTrendGiveUp();
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
         // S144-U-463: dashboard/builders.py `_agg_session` sends the labels
         // and KDA as text, games as an integer, avg_kda as a number and the
         // grade / mode tallies as an object of name -> integer count. Junk
         // paints what a missing value paints, and a non-number avg_kda no
         // longer throws out of the render (the rows below never ran).
-        set("session-window", _textOf(d.window_label) || "-");
+        { const w = el("session-window"); if (w) w.innerHTML = wholeWordsHtml(_textOf(d.window_label) || "-"); }
         set("session-games",
           (Number.isInteger(d.games) && d.games >= 0) ? String(d.games) : "0");
         set("session-time", _playedLabel(d.time_played_s | 0));
@@ -2308,7 +2437,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
               `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
               `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
-              `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
+              `<span class="dim hmr-time">${wholeWordsHtml(_textOf(m.timestamp))}</span>`;
             // HIST1: clicking a Session match row opens its detached
             // historical PGR (keyed on the row timestamp; S144-U-462: only
             // an honest-text timestamp arms the link).
@@ -2320,14 +2449,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         // R30 page-4: tilt/fatigue trend from the same matches (grade order).
         _renderSessionTrend(d.matches || [], d.time_played_s | 0);
       })
-      .catch(() => {});
+      .catch(_sessionTrendGiveUp);
+  }
+  // S144-U-1099: a first answer that fails gives the trend's kept room back; a
+  // trend already on the page stays.
+  function _sessionTrendGiveUp() {
+    const wrap = document.getElementById("session-trend");
+    if (wrap && wrap.hasAttribute("aria-busy")) { wrap.hidden = true; wrap.removeAttribute("aria-busy"); }
   }
 
   // R30 page-4 design review: session tilt/fatigue trend. gemini's job for
   // the Session view is tracking daily tilt + fatigue + cumulative limits;
   // this derives a chronological grade trajectory (oldest->newest) from the
-  // matches already in hand and reads it as cooling off / heating up /
-  // steady - fatigue-flagged when a long session is also declining. No
+  // matches already in hand and reads it as cooling off / fresh dip / heating
+  // up / steady - fatigue-flagged when a long session is also declining. No
   // backend call; pure presentation over /api/session/summary data.
   const _GRADE_RANK = { S: 5, A: 4, B: 3, C: 2, D: 1, F: 0 };
   function _gradeLetter(g) {
@@ -2346,6 +2481,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const textEl = document.getElementById("session-trend-text");
     const strip = document.getElementById("session-trend-strip");
     if (!wrap || !labelEl || !textEl || !strip) return;
+    wrap.removeAttribute("aria-busy");
     // matches arrive newest-first; chronological = oldest-first.
     const chrono = (Array.isArray(matches) ? matches.slice().reverse() : []);
     const graded = chrono
@@ -2366,10 +2502,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const lastRank = ranks[ranks.length - 1];
     const minRank = Math.min(...ranks);
     const lastGrade = graded[graded.length - 1].g;
-    // Declining: the later half drops a grade, OR the most recent game is the
-    // session's single worst and sits below the early average (a fresh dip).
-    const declining = (lateAvg - earlyAvg <= -0.75) ||
-      (graded.length >= 3 && lastRank === minRank && lastRank < earlyAvg);
+    // Sliding: the later half drops a grade. A fresh dip (S144-U-1076): only the
+    // last game is at the session low, and it sits below the early average.
+    const sliding = lateAvg - earlyAvg <= -0.75;
+    const declining = sliding || (graded.length >= 3 && lastRank === minRank && lastRank < earlyAvg);
     const improving = !declining && (lateAvg - earlyAvg >= 0.75);
     const longSession = (timePlayedS | 0) >= 9000;   // 2.5h+
     let kind, label, text;
@@ -2378,10 +2514,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (longSession) {
         label = "Fatigue check";
         const hrs = Math.floor((timePlayedS | 0) / 3600);
-        text = `${hrs}h+ in and your grades are sliding (last game ${lastGrade}) - a break may reset the tilt.`;
+        text = `${hrs}h+ in and ${sliding ? `your grades are sliding (last game ${lastGrade})` : `your last game (${lastGrade}) is your session low`} - a break may reset the tilt.`;
       } else {
-        label = "Cooling off";
-        text = `Recent games are grading below your session start (last game ${lastGrade}).`;
+        label = sliding ? "Cooling off" : "Fresh dip";
+        text = sliding ? `Recent games are grading below your session start (last game ${lastGrade}).` : `Your last game (${lastGrade}) is your session low.`;
       }
     } else if (improving) {
       kind = "good";
@@ -2390,7 +2526,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     } else {
       kind = "neutral";
       label = "Steady";
-      text = `Holding around ${lastGrade} across ${graded.length} games - no tilt signal.`;
+      text = `Averaging around ${"FDCBAS"[Math.round(_avg(ranks))]} across ${graded.length} games - no tilt signal.`;
     }
     labelEl.textContent = label;
     textEl.textContent = text;
@@ -2468,6 +2604,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       r.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
+  // S144-U-1029: the index in `sessions` of the session `was`, or -1. A
+  // session is the same one while its first or its last game is: a new game
+  // moves last_at, and the edge of a scope cuts started_at. Its date names it
+  // only when a row carries neither, because one day can hold two sessions.
+  // Guard: tests/snapshot_panels/test_history_shows_the_session_you_picked_s144u1029.py.
+  function _historyFindSession(sessions, was) {
+    if (!was) return -1;
+    const first = _textOf(was.started_at), last = _textOf(was.last_at), date = _textOf(was.date);
+    return sessions.findIndex((s) => (first || last)
+      ? !!((first && _textOf(s.started_at) === first) || (last && _textOf(s.last_at) === last))
+      : !!date && _textOf(s.date) === date);
+  }
   // S144-U-211: a History fetch that fails (an HTTP error, a rejected
   // fetch, a body that is not JSON, a reply with no sessions array) says
   // the sessions did not load. An HTTP error used to return without
@@ -2506,36 +2654,121 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     set("history-detail-head", "SELECT A SESSION");
     set("history-filter-count", "");
   }
+  // S144-U-1032: a link into History, stored by the control that opened it: a
+  // Home card names a match by its timestamp, the Tonight's Pick and Post Game
+  // Review names a champion. It stays stored until its answer is painted, so a
+  // fetch that fails can look again; picking a scope by hand drops it.
+  const _HISTORY_LINK_TS = "rc-history-focus-ts", _HISTORY_LINK_CHAMP = "rc-history-focus-champion";
+  // A champion as one key, so the store's "Miss Fortune" answers "MissFortune".
+  const _historyChampKey = (v) => champDisplayName(_textOf(v)).toLowerCase().replace(/[^a-z0-9]/g, "");
+  // The link pending: its kind, whether a match is one it names, and the line
+  // to show when no scope holds one. Null when there is none.
+  function _historyPendingLink() {
+    let ts = "", champ = "";
+    try {
+      ts = _textOf(sessionStorage.getItem(_HISTORY_LINK_TS));
+      champ = _textOf(sessionStorage.getItem(_HISTORY_LINK_CHAMP));
+    } catch (_) {}
+    if (ts) {
+      return { ts, champ: "", names: (m) => _textOf(m.timestamp) === ts, none: "that match is not in History" };
+    }
+    if (!champ) return null;
+    const key = _historyChampKey(champ);
+    return { ts: "", champ: champDisplayName(champ), names: (m) => _historyChampKey(m.champion) === key,
+      none: `no ${champDisplayName(champ)} match in History` };
+  }
+  function _historyDropLink() {
+    try {
+      sessionStorage.removeItem(_HISTORY_LINK_TS);
+      sessionStorage.removeItem(_HISTORY_LINK_CHAMP);
+    } catch (_) {}
+  }
+  // The newest session holding a match the link names, or -1.
+  const _historyLinkedSession = (sessions, link) =>
+    sessions.findIndex((s) => (s.matches || []).some(link.names));
+  // The scope in force, for the fetch and for the tabs (S144-U-815:
+  // aria-pressed moves with .active, so it reaches assistive tech as a state).
+  function _historySetScope(scope) {
+    _HISTORY.scope = scope;
+    document.querySelectorAll("#history-scope-tabs .view-tab").forEach((x) => {
+      const on = x.dataset.scope === scope;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  // One scope's reply, or null when it did not load.
+  function _historyFetchScope(scope) {
+    return (_historyIsMock()
+      ? _historyMockLoad().then((p) => _historyMockSliceForScope(p, scope))
+      : fetch("/api/history?scope=" + encodeURIComponent(scope), { cache: "no-store" })
+          .then((r) => (r && r.ok ? r.json() : releaseBody(r))))
+      .catch(() => null);
+  }
+  // S144-U-1032: {scope, d} to paint. With a link pending it is the first scope
+  // that holds what the link names: the one in force, then the narrowest. When
+  // none does it is the scope in force. A scope that does not load ends the
+  // search (d is null), since the match may be in it. Guard:
+  // tests/snapshot_panels/test_history_link_finds_its_scope_s144u1032.py.
+  async function _historyFindScope(link, seq) {
+    const here = _HISTORY.scope;
+    const first = await _historyFetchScope(here);
+    if (!link) return { scope: here, d: first };
+    let scope = here, d = first;
+    for (const next of ["14d", "season", "prior_season", "all"].filter((x) => x !== here).concat("")) {
+      if (seq !== _HISTORY.fetchSeq || !d || !Array.isArray(d.sessions)) return { scope: here, d: null };
+      if (_historyLinkedSession(d.sessions, link) >= 0) return { scope, d };
+      if (next) { scope = next; d = await _historyFetchScope(next); }
+    }
+    return { scope: here, d: first };
+  }
+  // S144-U-1091: while the cards hold another scope than the one in force they
+  // only keep its room (home.css, aria-busy), so the old sessions never stand
+  // under the new tab. `painted` is the scope a reply just put on the page, or
+  // null when it did not load; no argument asks at a fetch. Guard:
+  // tests/snapshot_panels/test_history_scope_waits_for_its_sessions_s144u1091.py.
+  function _historyMarkWaiting(painted) {
+    if (painted !== undefined) _HISTORY.painted = painted;
+    const grid = document.querySelector("#view-history .history-grid");
+    if (!grid) return;
+    grid.ariaBusy = painted === undefined && _HISTORY.painted !== undefined
+      && _HISTORY.painted !== _HISTORY.scope ? "true" : null;
+  }
   function _historyFetchAndRender() {
     // S144-U-211: only the newest request paints. A scope picked before
     // the previous reply landed used to let the older reply replace the
     // newer scope's sessions under the newer scope's tab.
     const seq = (_HISTORY.fetchSeq = (_HISTORY.fetchSeq || 0) + 1);
-    const promise = _historyIsMock()
-      ? _historyMockLoad().then((p) => _historyMockSliceForScope(p, _HISTORY.scope))
-      : fetch("/api/history?scope=" + encodeURIComponent(_HISTORY.scope), { cache: "no-store" })
-          .then((r) => (r && r.ok ? r.json() : releaseBody(r)));
-    // A rejected fetch reads as null here, so only a FETCH failure paints
-    // the did-not-load line; a throw while painting is swallowed below, as
-    // before, and never replaces sessions already painted.
-    promise
-      .catch(() => null)
-      .then((d) => {
+    const link = _historyPendingLink();
+    _historyMarkWaiting();
+    // A scope that did not load reads as null here, so only a FETCH failure
+    // paints the did-not-load line; a throw while painting is swallowed below,
+    // as before, and never replaces sessions already painted.
+    _historyFindScope(link, seq)
+      .then(({ scope, d }) => {
         if (seq !== _HISTORY.fetchSeq) return;
-        if (!d || !Array.isArray(d.sessions)) { _historyFetchFailed(); return; }
+        const loaded = !!d && Array.isArray(d.sessions);
+        _historyMarkWaiting(loaded ? scope : null);
+        if (!loaded) { _historyFetchFailed(); return; }
+        if (scope !== _HISTORY.scope) _historySetScope(scope);
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
         set("history-session-count", (d.sessions || []).length + " session" + ((d.sessions||[]).length===1?"":"s"));
         const ul = document.getElementById("history-session-list");
+        // S144-U-1029: the pick follows its session, not its place in the
+        // list. A scope without that session has no pick.
+        const old = _HISTORY._sessions || [];
+        const kept = _HISTORY.selectedSession == null ? -1
+          : _historyFindSession(d.sessions, old[_HISTORY.selectedSession]);
+        _HISTORY.selectedSession = kept < 0 ? null : kept;
         if (ul) {
           // S144-U-342: a reply landing while keyboard focus is on a
           // session row (a scope picked, then Tab into the list before the
-          // reply) would throw focus to <body> with the rebuild. Capture a
-          // stable key - the session date, else the position - and re-focus
-          // the rebuilt row; focus outside the list is never taken.
+          // reply) would throw focus to <body> with the rebuild. Re-focus
+          // the rebuilt row of the same session, else the row at its place;
+          // focus outside the list is never taken.
           const ae = document.activeElement;
           const refocus = (ae && ae.parentElement && ae.parentElement.parentElement === ul
             && ae.classList.contains("history-session-row"))
-            ? { date: ae.dataset.sessionDate || "", idx: ae.dataset.sessionIdx }
+            ? Number(ae.dataset.sessionIdx) || 0
             : null;
           ul.innerHTML = "";
           (d.sessions || []).forEach((s, idx) => {
@@ -2556,7 +2789,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             // matches - the span is simply omitted, no 0W-0L noise).
             const wl = _sessionWL(s);
             const played = _historySessionPlayed(s);
-            li.innerHTML = `<span style="flex:1">${escapeHtml(s.date)}</span>` +
+            li.innerHTML = `<span style="flex:1">${wholeWordsHtml(s.date)}</span>` +
               (wl.label
                 ? `<span class="hs-wl"><b class="hs-w">${wl.wins}W</b>-<b class="hs-l">${wl.losses}L</b></span>`
                 : "") +
@@ -2581,7 +2814,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               _historyRenderMatches(s);
               const head = document.getElementById("history-detail-head");
               const wlLabel = _sessionWL(s).label;
-              if (head) head.textContent = `MATCHES \u00b7 ${s.date} \u00b7 ${s.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
+              if (head) head.innerHTML = `<span>${wholeWordsHtml(`MATCHES \u00b7 ${s.date} \u00b7 ${s.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`)}</span>`;
             };
             li.addEventListener("click", pick);
             li.addEventListener("keydown", (e) => {
@@ -2594,10 +2827,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           // The session the MATCHES card goes on showing (_historyApplyFilters
           // re-renders the kept selectedSession) stays the pressed row.
           _historyMarkSessionRow(ul, _HISTORY.selectedSession);
-          if (refocus) {
-            const rows = Array.from(ul.querySelectorAll(".history-session-row"));
-            const back = rows.find((r) => refocus.date && r.dataset.sessionDate === refocus.date)
-              || rows[Math.min(Number(refocus.idx) || 0, rows.length - 1)];
+          if (refocus !== null) {
+            const rows = ul.querySelectorAll(".history-session-row");
+            const back = rows[_historyFindSession(d.sessions, old[refocus])]
+              || rows[Math.min(refocus, rows.length - 1)];
             if (back) { try { back.focus({ preventScroll: true }); } catch (_) {} }
           }
         }
@@ -2620,80 +2853,46 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _historyPopulateFilterOptions();
         _historyApplyFilters();
 
-        // s218 v7: deep-link focus by champion (clicked from Tonight's
-        // Pick on Home). Find the most recent session containing the
-        // champion, auto-select it, highlight all matching match rows.
-        let focusChamp = null;
-        try { focusChamp = sessionStorage.getItem("rc-history-focus-champion"); } catch (_) {}
-        if (focusChamp && ul) {
-          try { sessionStorage.removeItem("rc-history-focus-champion"); } catch (_) {}
-          const sessions = d.sessions || [];
-          const champLower = String(focusChamp).toLowerCase();
-          let targetIdx = sessions.findIndex(s =>
-            (s.matches || []).some(m => String(m.champion || "").toLowerCase() === champLower)
-          );
-          if (targetIdx < 0 && sessions.length > 0) targetIdx = 0;
-          if (targetIdx >= 0) {
-            const session = sessions[targetIdx];
-            _HISTORY.selectedSession = targetIdx;
-            _historyMarkSessionRow(ul, targetIdx);
-            _historyRenderMatches(session);
-            const head = document.getElementById("history-detail-head");
-            const wlLabel = _sessionWL(session).label;
-            if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""} \u00b7 ${focusChamp}`;
-            requestAnimationFrame(() => {
-              const matchUl = document.getElementById("history-match-list");
-              if (!matchUl) return;
-              const rows = matchUl.querySelectorAll(".history-match-row");
-              let firstMatch = null;
-              rows.forEach(row => {
-                const champText = row.querySelector("span:nth-child(2)");
-                const t = champText ? champText.textContent : "";
-                if (t.toLowerCase().includes(champLower)) {
-                  row.classList.add("is-focused");
-                  if (!firstMatch) firstMatch = row;
-                  setTimeout(() => row.classList.remove("is-focused"), 3500);
-                }
-              });
-              if (firstMatch) firstMatch.scrollIntoView({ behavior: "smooth", block: "center" });
-            });
+        // s218 v6 / v7: open what the link names. Pick the session that holds
+        // it, then scroll to and briefly highlight its rows: the one match of a
+        // Home card, every match on a linked champion. S144-U-1031: a session is
+        // found by its matches, never by its date, which is its first game's.
+        if (link && ul) {
+          _historyDropLink();
+          const matchUl = document.getElementById("history-match-list");
+          const head = document.getElementById("history-detail-head");
+          const targetIdx = _historyLinkedSession(_HISTORY._sessions, link);
+          _HISTORY.selectedSession = targetIdx < 0 ? null : targetIdx;
+          _historyMarkSessionRow(ul, _HISTORY.selectedSession);
+          if (targetIdx < 0) {
+            // S144-U-1032: no scope holds it. Another session would read as the
+            // one asked for, so the card says it is not there.
+            const li = document.createElement("li");
+            li.className = "home-empty";
+            li.textContent = link.none;
+            if (matchUl) matchUl.replaceChildren(li);
+            if (head) head.textContent = "MATCHES";
+            set("history-filter-count", "");
+            return;
           }
-        }
-        // s218 v6: deep-link focus from Recent 5 click on Home. The
-        // pending timestamp is "YYYY-MM-DD HH:MM:SS". Find the session
-        // whose date prefix matches, auto-select it, then scroll +
-        // highlight the matching match row briefly.
-        let focusTs = null;
-        try { focusTs = sessionStorage.getItem("rc-history-focus-ts"); } catch (_) {}
-        if (focusTs && ul) {
-          try { sessionStorage.removeItem("rc-history-focus-ts"); } catch (_) {}
-          const dateStr = String(focusTs).split(" ")[0];
-          const sessions = d.sessions || [];
-          let targetIdx = sessions.findIndex(s => s.date === dateStr);
-          if (targetIdx < 0 && sessions.length > 0) targetIdx = 0; // fallback: latest
-          if (targetIdx >= 0) {
-            const session = sessions[targetIdx];
-            _HISTORY.selectedSession = targetIdx;
-            _historyMarkSessionRow(ul, targetIdx);
-            _historyRenderMatches(session);
-            const head = document.getElementById("history-detail-head");
-            const wlLabel = _sessionWL(session).label;
-            if (head) head.textContent = `MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
-            requestAnimationFrame(() => {
-              const matchUl = document.getElementById("history-match-list");
-              if (!matchUl) return;
-              const matchRow = matchUl.querySelector(`[data-match-ts="${CSS.escape(focusTs)}"]`);
-              if (matchRow) {
-                matchRow.classList.add("is-focused");
-                // S144-U-311: hand keyboard focus to the deep-linked row
-                // (role=button, tabindex=0), so a card opened from the
-                // keyboard lands on its match, not on <body>.
-                try { matchRow.focus({ preventScroll: true }); } catch (_) {}
-                matchRow.scrollIntoView({ behavior: "smooth", block: "center" });
-                setTimeout(() => matchRow.classList.remove("is-focused"), 3500);
-              }
+          const session = _HISTORY._sessions[targetIdx];
+          _historyRenderMatches(session);
+          const wlLabel = _sessionWL(session).label;
+          if (head) head.innerHTML = `<span>${wholeWordsHtml(`MATCHES \u00b7 ${session.date} \u00b7 ${session.games}g${wlLabel ? " \u00b7 " + wlLabel : ""}${link.champ ? " \u00b7 " + link.champ : ""}`)}</span>`;
+          const rows = matchUl ? Array.from(matchUl.querySelectorAll(".history-match-row"))
+            .filter((_, i) => link.names(session.matches[i])) : [];
+          requestAnimationFrame(() => {
+            rows.forEach((row) => {
+              row.classList.add("is-focused");
+              setTimeout(() => row.classList.remove("is-focused"), 3500);
             });
-          }
+            if (!rows.length) return;
+            // S144-U-311: hand keyboard focus to the deep-linked row
+            // (role=button, tabindex=0), so a card opened from the keyboard
+            // lands on its match, not on <body>.
+            if (link.ts) { try { rows[0].focus({ preventScroll: true }); } catch (_) {} }
+            rows[0].scrollIntoView({ behavior: "smooth", block: "center" });
+          });
         }
       })
       .catch(() => {});
@@ -2770,7 +2969,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(_matchRowModeWord(m) || "?")}</span>` +
       badge +
       `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
-      `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
+      `<span class="dim hmr-time">${wholeWordsHtml(_textOf(m.timestamp))}</span>`;
     // HIST1: clicking a History match row opens its detached historical
     // PGR (keyed on the row timestamp; S144-U-462: only an honest-text
     // timestamp arms the link).
@@ -2884,7 +3083,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     set("history-season-fav", s.favorite || "-");
     set("history-season-wr", s.win_rate != null ? Number(s.win_rate).toFixed(1) + "%" : "-");
     const head = document.getElementById("history-season-head");
-    if (head) head.textContent = isFiltered ? (label || "FILTERED STATS") : "ALL GAMES";
+    if (!head) return;
+    head.textContent = isFiltered ? (label || "FILTERED STATS") : "ALL GAMES";
+    head.closest(".history-card").toggleAttribute("data-filtered", !!isFiltered);
   }
   // session's matches (or the click-a-session placeholder).
   function _historyApplyFilters() {
@@ -2908,13 +3109,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (sIdx != null && sessions[sIdx]) {
         _historyRenderMatches(sessions[sIdx]);
         const wlLabel = _sessionWL(sessions[sIdx]).label;
-        if (head) head.textContent = `MATCHES \u00b7 ${sessions[sIdx].date} \u00b7 ${sessions[sIdx].games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`;
+        if (head) head.innerHTML = `<span>${wholeWordsHtml(`MATCHES \u00b7 ${sessions[sIdx].date} \u00b7 ${sessions[sIdx].games}g${wlLabel ? " \u00b7 " + wlLabel : ""}`)}</span>`;
       } else {
         // R30 page-5: advertise that the filters above query GLOBALLY across
         // every match in the scope, not only within a clicked session.
+        // S144-U-1030: a scope with no games has nothing to filter or select.
         const n = (_HISTORY.allMatches || []).length;
-        ul.innerHTML = `<li class="home-empty">Filter across all ${n} matches above, or click a session for its detail.</li>`;
-        if (head) head.textContent = "SELECT A SESSION";
+        const which = n === 1 ? "the 1 match" : `across all ${n} matches`;
+        ul.innerHTML = n
+          ? `<li class="home-empty">Filter ${which} above, or click a session for its detail.</li>`
+          : '<li class="home-empty">no matches in scope</li>';
+        if (head) head.textContent = n ? "SELECT A SESSION" : "MATCHES";
       }
       return;
     }
@@ -2936,8 +3141,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
 
     ul.innerHTML = "";
     subset.forEach((m) => { ul.appendChild(_historyMatchRowEl(m)); });
-    if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no matches match these filters</li>';
-    if (head) head.textContent = `FILTERED \u00b7 ${subset.length} matches`;
+    if (!ul.children.length) {
+      ul.innerHTML = `<li class="home-empty">${_HISTORY.allMatches.length
+        ? "no matches match these filters" : "no matches in scope"}</li>`;
+    }
+    if (head) head.textContent = `FILTERED \u00b7 ${subset.length} match${subset.length === 1 ? "" : "es"}`;
     if (cnt) cnt.textContent = `${subset.length} match${subset.length === 1 ? "" : "es"}`;
     // R30 page-5: turn the filter into matchup analysis - SEASON STATS now
     // reflects the filtered subset (games / win-rate / avg-KDA / most-played),
@@ -2949,17 +3157,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _historyWireOnce() {
     if (_HISTORY._wired) return;
     _HISTORY._wired = true;
-    // S144-U-815: aria-pressed moves with .active, so the scope in force
-    // reaches assistive tech as a state, not four identical buttons (the
-    // S144-U-346 pattern of the filter toggles below).
+    // S144-U-1032: a scope picked by hand wins over a link still looking.
     document.querySelectorAll("#history-scope-tabs .view-tab").forEach((b) => {
       b.addEventListener("click", () => {
-        document.querySelectorAll("#history-scope-tabs .view-tab")
-          .forEach((x) => {
-            x.classList.toggle("active", x === b);
-            x.setAttribute("aria-pressed", x === b ? "true" : "false");
-          });
-        _HISTORY.scope = b.dataset.scope;
+        _historyDropLink();
+        _historySetScope(b.dataset.scope);
         _historyFetchAndRender();
       });
     });
@@ -3233,7 +3435,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     if (!champ && !uiMockOn) {
-      list.innerHTML = '<li class="home-empty">pick a champion above \u2191</li>';
+      // S144-U-965: the arrow is aria-hidden (read as words only), inside
+      // one sentence span so the .home-empty column flex box keeps it on
+      // the sentence's line. Mirrors the static row in web/index.html.
+      list.innerHTML = '<li class="home-empty"><span>pick a champion above'
+        + '<span class="ub-pick-arrow" aria-hidden="true"> \u2191</span></span></li>';
       if (lbl) lbl.textContent = "No champion selected";
       if (cnt) cnt.textContent = "-";
       if (hint) hint.textContent = "Pick a champion to view their saved builds.";
@@ -4070,13 +4276,103 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             || cards[Math.min(Math.max(snap.pos, 0), cards.length - 1)];
     try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
   }
+  // S144-U-987: the 20 s summary tick re-sent the same rows, and every
+  // render rebuilt every card: a new champion portrait and item icon request
+  // per card per tick (the dashboard answers no-store). The cards are
+  // rebuilt only when what they draw changes: the shown rows, the DDragon
+  // version and each row's resolved portrait id (the champions index can
+  // land after the first paint); item names are set in place on
+  // rc:items-ready (S144-U-547). Any other writer of the list (the
+  // did-not-load line) replaces its first child, which re-arms the rebuild.
+  // A sig that cannot be taken rebuilds.
+  // Guard: tests/snapshot_panels/test_home_portraits_write_once_s144u987.py.
+  function _homeRecentSig(shown) {
+    const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+    try {
+      return JSON.stringify([ver, shown,
+        shown.map((m) => _resolveChampId(_textOf(m && m.champion)) || "")]);
+    } catch (_) { return null; }
+  }
+  // S144-U-989: a Home paint that ran before the champions index landed drew
+  // raw-name portrait URLs ("Kai'Sa.png", "Renata%20Glasc.png"; both 404, so
+  // onerror hid them) until the next 20 s tick. On rc:champs-ready (and
+  // rc:champ-aliases-ready) the RECENT portraits, the item icons when the
+  // DDragon version moved, and the Tonight's Pick portrait are re-pointed IN
+  // PLACE: no card rebuild, so a focused card keeps its focus, and the sig is
+  // re-taken so the next tick does not rebuild either.
+  // S144-U-988: a portrait whose src changes is shown again (an earlier
+  // failed load hid it, and nothing reset that); a new src that fails hides
+  // it again through its own onerror.
+  // Guard: tests/snapshot_panels/test_home_portraits_index_late_s144u989.py.
+  function _homeVer() {
+    return (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+  }
+  function _homePortraitSrc(champT, ver) {
+    const cid = _resolveChampId(champT) || encodeURIComponent(champT);
+    return `/data/ddragon/${ver}/img/champion/${cid}.png`;
+  }
+  function _homeSetPortrait(img, src) {
+    if (img.getAttribute("src") === src) return;
+    img.style.visibility = "";
+    img.src = src;
+  }
+  // S144-U-997: the hero motif (#home-hero-bg) is written through here only,
+  // so it is written only when its file changes, an empty src clears it, and
+  // the champion it names is kept on the node for the late-index re-point.
+  // Guard: tests/snapshot_panels/test_home_hero_motif_write_once_s144u997.py.
+  function _homeSetMotif(bg, champT, src) {
+    bg.__rcChamp = champT;
+    if (bg.__rcMotifSrc === src) return;
+    bg.__rcMotifSrc = src;
+    bg.style.backgroundImage = src ? `url("${src}")` : "";
+  }
+  function _homeRepaintPortraits() {
+    const ver = _homeVer();
+    const ul = document.getElementById("home-recent-list");
+    if (ul && ul.firstChild && ul.__rcRecentFirst === ul.firstChild
+        && Array.isArray(ul.__rcRecentShown)) {
+      ul.querySelectorAll("img.home-recent-img").forEach((img) => {
+        if (typeof img.__rcChamp === "string") {
+          _homeSetPortrait(img, _homePortraitSrc(img.__rcChamp, ver));
+        }
+      });
+      if (ul.__rcRecentVer !== ver) {
+        ul.querySelectorAll(".home-recent-item-icon[data-item-id]").forEach((ii) => {
+          delete ii.dataset.cdnRetry;
+          _homeSetPortrait(ii, `/data/ddragon/${ver}/img/item/${ii.dataset.itemId}.png`);
+        });
+        ul.__rcRecentVer = ver;
+      }
+      ul.__rcRecentSig = _homeRecentSig(ul.__rcRecentShown);
+    }
+    const pick = document.getElementById("home-coach-pick-img");
+    if (pick && typeof pick.__rcChamp === "string" && pick.__rcChamp) {
+      _homeSetPortrait(pick, _homePortraitSrc(pick.__rcChamp, ver));
+    }
+    const motif = document.getElementById("home-hero-bg");
+    if (motif && typeof motif.__rcChamp === "string" && motif.__rcChamp) {
+      _homeSetMotif(motif, motif.__rcChamp, _homePortraitSrc(motif.__rcChamp, ver));
+    }
+  }
+  document.addEventListener("rc:champs-ready", _homeRepaintPortraits);
+  document.addEventListener("rc:champ-aliases-ready", _homeRepaintPortraits);
   function _homeRenderRecent(rows) {
     const ul = document.getElementById("home-recent-list");
     if (!ul) return;
+    const shown = Array.isArray(rows) ? rows.slice(0, 3) : [];
+    const sig = _homeRecentSig(shown);
+    if (sig !== null && ul.firstChild && ul.__rcRecentSig === sig
+        && ul.__rcRecentFirst === ul.firstChild) return;
+    ul.__rcRecentSig = null;
+    ul.__rcRecentShown = null;
     const focusSnap = _homeRecentFocusSnap(ul);
     ul.innerHTML = "";
     if (!rows || !rows.length) {
       ul.innerHTML = '<div class="home-empty">no matches yet</div>';
+      ul.__rcRecentSig = sig;
+      ul.__rcRecentShown = shown;
+      ul.__rcRecentVer = _homeVer();
+      ul.__rcRecentFirst = ul.firstChild;
       return;
     }
     // V1 redesign 2026-04-29: render each match as a visual card with a
@@ -4147,13 +4443,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // so display names like "Kai'Sa" / "Wukong" / "Renata Glasc" map to
       // their DDragon file ids ("Kaisa" / "MonkeyKing" / "Renata") instead
       // of trying to load a 404'ing URL-encoded version of the raw name.
-      const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+      const ver = _homeVer();
       const img = document.createElement("img");
       img.className = "home-recent-img";
       img.alt = "";
       img.loading = "lazy";
-      const cid = _resolveChampId(champT) || encodeURIComponent(champT);
-      img.src = `/data/ddragon/${ver}/img/champion/${cid}.png`;
+      img.__rcChamp = champT;  // S144-U-989 in-place re-point
+      img.src = _homePortraitSrc(champT, ver);
       img.onerror = () => { img.style.visibility = "hidden"; };
       const main = document.createElement("div");
       main.className = "home-recent-main";
@@ -4244,6 +4540,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       ul.appendChild(card);
     }
     _homeRecentFocusRestore(ul, focusSnap);
+    ul.__rcRecentSig = sig;
+    ul.__rcRecentShown = shown;
+    ul.__rcRecentVer = _homeVer();
+    ul.__rcRecentFirst = ul.firstChild;
   }
   function _homeRenderWeek(rows) {
     // V2 redesign 2026-04-29: replace bullet list with horizontal bar
@@ -4252,15 +4552,28 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // most" comparison across the top champs.
     const host = document.getElementById("home-week-list");
     if (!host) return;
-    host.innerHTML = "";
-    if (!rows || !rows.length) {
-      host.innerHTML = '<div class="home-empty">no games this week</div>';
-      return;
-    }
     // Round 2: top 3 (operator ruling, matches RECENT 3) - backend
     // already [:3]s; clamp guards stale/mock payloads, and maxGames
     // scales the bars over the shown set only.
-    const shown = rows.slice(0, 3);
+    const shown = Array.isArray(rows) ? rows.slice(0, 3) : [];
+    // S144-U-990: the Home tick re-paints from the same rows every 20 s.
+    // The chart is rebuilt only when the shown rows change; a reading
+    // position inside it survives a still tick. Any other writer of the
+    // list (the did-not-load line) replaces its first child, which re-arms
+    // the rebuild. A sig that cannot be taken rebuilds.
+    // Guard: tests/snapshot_panels/test_home_week_write_once_s144u990.py.
+    let sig = null;
+    try { sig = JSON.stringify(shown); } catch (_) { sig = null; }
+    if (sig !== null && host.firstChild && host.__rcWeekSig === sig
+        && host.__rcWeekFirst === host.firstChild) return;
+    host.__rcWeekSig = null;
+    host.innerHTML = "";
+    if (!shown.length) {
+      host.innerHTML = '<div class="home-empty">no games this week</div>';
+      host.__rcWeekSig = sig;
+      host.__rcWeekFirst = host.firstChild;
+      return;
+    }
     const maxGames = Math.max(1, ...shown.map(r => r.games || 0));
     for (const r of shown) {
       const row = document.createElement("div");
@@ -4315,6 +4628,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       row.append(name, games, kda, cs, grade);
       host.appendChild(row);
     }
+    host.__rcWeekSig = sig;
+    host.__rcWeekFirst = host.firstChild;
   }
   // R30: recent-form momentum verdict for the idle home headline - the
   // DIRECTION read home was missing (the old fallback was a decorative
@@ -4368,7 +4683,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // HOME_QA FE1: the greeting line (#home-hero-time) was removed - it read
     // as filler above the useful sub-line; the sub-line (games today +
     // streak) is the identity read now.
-    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    // S144-U-994: the sub-line and headline words and the headline's
+    // direction class are written only when they change (_putText); a
+    // same-value write threw the text node away every 20 s Home tick.
+    const set = (id, val) => { const el = document.getElementById(id); if (el) _putText(el, val); };
     const games = (t && t.games) || 0;
     const avg = t && t.avg_kda;
 
@@ -4407,26 +4725,29 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // still read .textContent / .get_attribute("class")).
     const headline = document.getElementById("home-hero-headline");
     if (headline) {
-      headline.classList.remove("up", "down", "flat");
+      let dir = "";
       if (games === 0) {
         // R30: idle landing -> a recent-form momentum verdict (the DIRECTION
         // read) instead of the decorative "Ready when you are" greeting.
         const verdict = _homeMomentumVerdict();
-        headline.textContent = verdict.text;
-        headline.classList.add(verdict.dir);
+        _putText(headline, verdict.text);
+        dir = verdict.dir;
       } else if (games >= 3) {
         const avgStr = avg != null ? avg.toFixed(2) : "-";
-        headline.textContent = `${games} game${games===1?"":"s"} \u00b7 ${avgStr} avg KDA`;
+        _putText(headline, `${games} game${games===1?"":"s"} \u00b7 ${avgStr} avg KDA`);
         // s218 v7: always .flat. The prior absolute-threshold classifier
         // (>=2.5 up / <1.5 down) had no comparison baseline - a single
         // 1.27-KDA day rendered as "down/red" even though there was
         // nothing to compare against. Real up/down should wait until
         // a yesterday/avg-of-last-N baseline is wired.
-        headline.classList.add("flat");
+        dir = "flat";
       } else {
         // 1-2 games today: too small to headline - hide it.
-        headline.textContent = "";
+        _putText(headline, "");
       }
+      // Exactly one direction class (none on a 1-2 game day); toggle with a
+      // force argument is a no-op when the class is already right.
+      for (const c of ["up", "down", "flat"]) headline.classList.toggle(c, c === dir);
     }
 
     // Chips. R30: home-hero-kda is NO LONGER set from today's KDA here - it
@@ -4473,17 +4794,15 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // attribute is authored in index.html and no longer un-set here); the
     // textContent/dataset population below keeps running unchanged
     // (visual-only hide, feedback_field_remove_visual_only).
-    if (!rank || !rank.ranked) {
-      box.dataset.tier = "";
-      if (tierEl) tierEl.textContent = (rank && rank.display) || "Unranked";
-      if (wrEl) wrEl.textContent = "";
-      return;
-    }
-    box.dataset.tier = String(rank.tier || "").toLowerCase();
-    if (tierEl) tierEl.textContent = rank.display || "Unranked";
+    // S144-U-994: data-tier and both spans are written only when they
+    // change; a same-value write is still a mutation every 20 s Home tick.
+    const ranked = !!(rank && rank.ranked);
+    const tier = ranked ? String(rank.tier || "").toLowerCase() : "";
+    if (box.dataset.tier !== tier) box.dataset.tier = tier;
+    if (tierEl) _putText(tierEl, (rank && rank.display) || "Unranked");
     if (wrEl) {
-      wrEl.textContent =
-        (rank.win_rate_pct != null) ? `${rank.win_rate_pct}% WR` : "";
+      _putText(wrEl,
+        (ranked && rank.win_rate_pct != null) ? `${rank.win_rate_pct}% WR` : "");
     }
   }
   // LIFT 3: paint the last-20 W/L pip strip + recent-form WR below the
@@ -4498,16 +4817,31 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _homeRenderWlStrip(last20) {
     const box = document.getElementById("home-hero-rank-wl");
     if (!box) return;
+    // S144-U-992: the Home tick re-paints from the same payload every 20 s.
+    // The strip's class, hidden state and nodes are written only when they
+    // differ from what is drawn, so a reading position on the form line
+    // survives a still tick. Nodes put there by anything else (the first
+    // child is not the one drawn) are painted over on the next call.
+    // Guard: tests/snapshot_panels/test_home_wl_strip_write_once_s144u992.py.
+    const paint = (html, reserved, hidden) => {
+      if (box.classList.contains("is-reserved") !== reserved) {
+        box.classList.toggle("is-reserved", reserved);
+      }
+      if (box.__rcWlHtml !== html || box.__rcWlFirst !== box.firstChild) {
+        box.__rcWlHtml = null;
+        box.innerHTML = html;
+        box.__rcWlHtml = html;
+        box.__rcWlFirst = box.firstChild;
+      }
+      if (box.hidden !== hidden) box.hidden = hidden;
+    };
     const results = (last20 && Array.isArray(last20.results))
       ? last20.results : [];
     if (!results.length) {
-      const filtered = (_HOME.modeTab && _HOME.modeTab !== "ALL");
-      box.classList.toggle("is-reserved", filtered);
-      box.hidden = !filtered;
-      box.innerHTML = "";
+      const filtered = !!(_HOME.modeTab && _HOME.modeTab !== "ALL");
+      paint("", filtered, !filtered);
       return;
     }
-    box.classList.remove("is-reserved");
     const pips = results.slice(0, 20).map((r) => {
       const win = r === "W";
       const cls = win ? "home-wl-pip is-win" : "home-wl-pip is-loss";
@@ -4521,10 +4855,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // Operator ruling (HOME mode-tabs slice, 2026-07-04): the "L20" tag is
     // trimmed - "last 20" is inferred from the 20-pip strip itself.
     const form = `${wins}-${losses} (${wr}%)`;
-    box.innerHTML =
-      `<span class="home-wl-pips">${pips}</span>`
-      + `<span class="home-wl-form tabular-nums">${form}</span>`;
-    box.hidden = false;
+    paint(`<span class="home-wl-pips">${pips}</span>`
+      + `<span class="home-wl-form tabular-nums">${form}</span>`, false, false);
   }
   // Task 6 (spec 7.1): Home player-snapshot adapter. Fetches the
   // rewind_history.db-pure model (Task 4, dashboard/routes_player_snapshot.py)
@@ -4540,19 +4872,52 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // from the LCU envelope) - they stay null; the card's own "-" sentinel
   // covers that with no reflow (feedback_no_reflow_on_data_absence).
   // ALL has no single mode to request - the card hides entirely there.
+  // S144-U-998: each call stamps a generation and only the newest call's
+  // reply (or failure) paints. A tab pick and the 20 s poll each fire one
+  // request, so an SR reply landing after an ARAM pick's reply used to
+  // paint SR's model (or its "coaching paused" failure card) under the
+  // ARAM tab. The ALL tab bumps the generation too, so a reply still in
+  // flight never writes into the hidden card that the next mode tab shows.
+  // Guard: tests/snapshot_panels/test_home_snapshot_stale_reply_s144u998.py.
+  // S144-U-1001: a tab pick waits two round trips (the summary, then this
+  // snapshot) before the card repaints, and the card used to keep the
+  // previous mode's model all that time - SR's dial under the ARAM tab, SR's
+  // card under ALL until the ALL summary landed, ARAM's old card un-hidden
+  // by a pick of SR after ALL. _homeSnapshotForTab runs at the pick itself
+  // (and again from _renderHomeSnapshot): it supersedes any reply in flight,
+  // hides the card at once on ALL, and paints the card's own empty
+  // "loading..." state (reserved height, no reflow) when the mode the card
+  // shows (_HOME.snapMode) is not the picked one. A same-mode refetch (the
+  // 20 s poll, a re-click of the active tab) keeps its painted card.
+  // Guard: tests/snapshot_panels/test_home_snapshot_mode_switch_s144u1001.py.
+  function _homeSnapshotForTab(mode, el) {
+    const gen = (_HOME.snapGen = (_HOME.snapGen || 0) + 1);
+    if (!el) return gen;
+    if (mode === "ALL") {
+      el.hidden = true;
+      return gen;
+    }
+    el.hidden = false;
+    if (_HOME.snapMode !== mode) {
+      _HOME.snapMode = null;
+      renderPlayerSnapshot(el, {
+        empty: true, dial: { label: "loading..." },
+        confidence: "insufficient", sample_n: 0,
+      });
+    }
+    return gen;
+  }
   function _renderHomeSnapshot(mode, rank) {
     const el = document.getElementById("home-snapshot-card");
     if (!el) return;
-    if (mode === "ALL") {
-      el.hidden = true;
-      return;
-    }
-    el.hidden = false;
+    const gen = _homeSnapshotForTab(mode, el);
+    if (mode === "ALL") return;
     const apiMode = mode.toLowerCase();
     fetch("/api/player-snapshot?mode=" + encodeURIComponent(apiMode)
           + "&hours=24", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((model) => {
+        if (gen !== _HOME.snapGen) return;
         if (!model) {
           model = { empty: true, dial: { label: "coaching paused - retrying" },
                     confidence: "insufficient", sample_n: 0 };
@@ -4561,9 +4926,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           model.header.rank_tier = rank.display || model.header.rank_tier;
           model.header.rank_lp = (rank.lp != null) ? rank.lp : model.header.rank_lp;
         }
+        _HOME.snapMode = mode;
         renderPlayerSnapshot(el, model);
       })
       .catch(() => {
+        if (gen !== _HOME.snapGen) return;
+        _HOME.snapMode = mode;
         renderPlayerSnapshot(el, {
           empty: true, dial: { label: "coaching paused - retrying" },
           confidence: "insufficient", sample_n: 0,
@@ -4612,11 +4980,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     paint("home-recent-list", "matches did not load - retrying");
     paint("home-week-list", "week did not load - retrying");
     const bg = document.getElementById("home-hero-bg");
-    if (bg) bg.style.backgroundImage = "";
+    if (bg) _homeSetMotif(bg, "", "");
     _homeRenderCoach(null);
     // The snapshot card is its own fetch; re-aim it at the active tab so a
     // failed tab switch never leaves the previous tab's card (rank unknown).
     _renderHomeSnapshot(_HOME.modeTab, null);
+  }
+  // S144-U-1093: a tab pick asks for its summary, and until the answer lands
+  // the hero, the pick and the two lists only keep the room of the tab before
+  // (home.css, aria-busy), so its games never stand under the new tab. Set at
+  // a pick only: the 20 s refresh and the retry of a failed tab hide nothing.
+  // Guard: tests/snapshot_panels/test_home_tab_waits_for_its_summary_s144u1093.py.
+  function _homeMarkWaiting(on) {
+    document.querySelectorAll("#home-hero, #home-combo, #home-overlay .home-body")
+      .forEach((el) => { el.ariaBusy = on ? "true" : null; });
   }
   function _homeFetchAndRender() {
     if (_HOME.fetching) return;
@@ -4646,6 +5023,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .then((data) => {
         if (gen !== _HOME.gen) return;  // superseded - never paint stale data
         _HOME.fetching = false;
+        _homeMarkWaiting(false);
         if (!data || !Array.isArray(data.recent)) { _homeFetchFailed(); return; }
         _HOME.lastFetchAt = Date.now();
         _HOME.paintedTab = tab;
@@ -4666,9 +5044,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _homeUpdateHeroMotif(data);
         _homeRenderTrends(data.trends || {});
         _homeRenderCoach(data.tonight_pick);
-        // Task 6: snapshot card, hooked at the end of the SAME .then that
-        // _homeApplyModeTab's refetch drives, so this covers initial load
-        // AND every mode-tab switch without a separate tab handler.
+        // S144-U-1096: ALL with no games means no mode has any (home.css).
+        if (tab === "ALL" || data.recent.length) document.querySelector("#home-overlay .home-body").toggleAttribute("data-none", !data.recent.length);
+        // Task 6: snapshot card; this covers the load and every tab switch.
         _renderHomeSnapshot(_HOME.modeTab, data.rank || null);
       })
       .catch(() => { if (gen === _HOME.gen) _HOME.fetching = false; });
@@ -4693,6 +5071,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     });
     const overlay = document.getElementById("home-overlay");
     if (overlay) overlay.dataset.modeTab = tab;
+    // S144-U-1001: reset the snapshot card at the pick, not two replies on.
+    _homeSnapshotForTab(tab, document.getElementById("home-snapshot-card"));
+    if (_HOME.paintedTab !== undefined) _homeMarkWaiting(_HOME.paintedTab !== tab);  // S144-U-1095: the pick is authored waiting
     _HOME.fetching = false;
     _HOME.lastFetchAt = 0;
     _homeFetchAndRender();
@@ -4718,34 +5099,54 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // data). Previously the KDA chip alone was driven by today's KDA
       // (_homeRenderToday); on an idle day that read "0/0/0" next to a
       // populated CS - a mixed-timeframe row that looked broken.
+      // S144-U-993: the Home tick re-paints from the same payload every 20 s.
+      // The chip value and its sparkline are written only when they differ
+      // from what is drawn, so a reading position on the value survives a
+      // still tick. A series with no value reads "-" (the chip's own
+      // sentinel), never the last number drawn. Sparkline nodes put there
+      // by anything else (first or last child not the ones drawn) are drawn
+      // over on the next call.
+      // Guard: tests/snapshot_panels/test_home_trend_chips_write_once_s144u993.py.
       const latest = [...points].reverse().find(p => p && p.value != null);
-      if (latest != null) {
-        const valId = metric === "cs_per_min" ? "home-hero-cs"
-                    : metric === "kda" ? "home-hero-kda" : null;
-        if (valId) {
-          const valEl = document.getElementById(valId);
-          if (valEl) valEl.textContent = latest.value.toFixed(1);
+      const valId = metric === "cs_per_min" ? "home-hero-cs"
+                  : metric === "kda" ? "home-hero-kda" : null;
+      const valEl = valId ? document.getElementById(valId) : null;
+      const valText = latest != null ? latest.value.toFixed(1) : "-";
+      if (valEl && valEl.textContent !== valText) valEl.textContent = valText;
+      const draw = (nodes) => {
+        const key = nodes.map((n) => n.join("|")).join(";");
+        if (svg.__rcSparkKey === key && svg.__rcSparkFirst === svg.firstChild
+            && svg.__rcSparkLast === svg.lastChild) return;
+        svg.__rcSparkKey = null;
+        svg.innerHTML = "";
+        const NS = "http://www.w3.org/2000/svg";
+        for (const [tag, ...attrs] of nodes) {
+          const el = document.createElementNS(NS, tag);
+          for (let i = 0; i < attrs.length; i += 2) el.setAttribute(attrs[i], attrs[i + 1]);
+          svg.appendChild(el);
         }
-      }
-      // Build SVG path. Skip if all null.
-      svg.innerHTML = "";
+        svg.__rcSparkKey = key;
+        svg.__rcSparkFirst = svg.firstChild;
+        svg.__rcSparkLast = svg.lastChild;
+      };
+      // Build SVG path. Skip if fewer than two values.
       const vals = points.map(p => (p && p.value != null) ? p.value : null);
       const realVals = vals.filter(v => v != null);
-      if (realVals.length < 2) continue;
+      if (realVals.length < 2) { draw([]); continue; }
       const minV = Math.min(...realVals);
       const maxV = Math.max(...realVals);
       const span = (maxV - minV) || 1;
       const W = 60, H = 18;
-      const xs = points.map((_, i) => (i / (points.length - 1)) * W);
+      const xs = points.map((_, i) => 2 + (i / (points.length - 1)) * (W - 4));
       const ys = vals.map(v => v == null ? null : H - ((v - minV) / span) * (H - 4) - 2);
-      // Polyline path skipping nulls
-      let d = "";
-      let started = false;
+      // Polyline path skipping nulls. S144-U-1075: a day with no game on
+      // either side is a 3 px dash (a lone "M" paints nothing).
+      let d = "", started = false;
       for (let i = 0; i < points.length; i++) {
         if (ys[i] == null) { started = false; continue; }
-        d += (started ? " L" : " M") + xs[i].toFixed(1) + " " + ys[i].toFixed(1);
-        started = true;
-      }
+        const y = ys[i].toFixed(1), lone = ys[i - 1] == null && ys[i + 1] == null;
+        d += lone ? ` M${(xs[i] - 1.5).toFixed(1)} ${y} L${(xs[i] + 1.5).toFixed(1)} ${y}`
+          : (started ? " L" : " M") + xs[i].toFixed(1) + " " + y; started = true; }
       // Area path (fill under curve)
       let area = "";
       started = false;
@@ -4759,25 +5160,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         else area += " L" + xs[i].toFixed(1) + " " + ys[i].toFixed(1);
       }
       if (started) area += " L" + xs[points.length - 1].toFixed(1) + " " + H + " Z";
-      // Append SVG nodes (createElementNS so they render)
-      const NS = "http://www.w3.org/2000/svg";
-      const a = document.createElementNS(NS, "path");
-      a.setAttribute("class", "spark-area"); a.setAttribute("d", area);
-      svg.appendChild(a);
-      const l = document.createElementNS(NS, "path");
-      l.setAttribute("class", "spark-line"); l.setAttribute("d", d);
-      svg.appendChild(l);
-      // Highlight last data point
+      // SVG nodes (createElementNS so they render): area, line, then the
+      // last data point highlighted.
+      const nodes = [
+        ["path", "class", "spark-area", "d", area],
+        ["path", "class", "spark-line", "d", d],
+      ];
       const lastIdx = ys.findLastIndex ? ys.findLastIndex(v => v != null)
                                         : (function(){ for (let j = ys.length-1; j>=0; j--) if (ys[j]!=null) return j; return -1; })();
       if (lastIdx >= 0) {
-        const dot = document.createElementNS(NS, "circle");
-        dot.setAttribute("class", "spark-dot");
-        dot.setAttribute("cx", xs[lastIdx].toFixed(1));
-        dot.setAttribute("cy", ys[lastIdx].toFixed(1));
-        dot.setAttribute("r", "2");
-        svg.appendChild(dot);
+        nodes.push(["circle", "class", "spark-dot",
+          "cx", xs[lastIdx].toFixed(1), "cy", ys[lastIdx].toFixed(1), "r", "2"]);
       }
+      draw(nodes);
     }
   }
   // V3 (suggestion #1): Tonight's Pick card. Lives inside #home-combo.
@@ -4793,21 +5188,29 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // the modes as a list of names; the card shows only for an honest
     // champion, and every other read keeps honest text only.
     const pickChamp = pick ? _textOf(pick.champion) : "";
+    // S144-U-995: every word, attribute and hidden flag on the card is
+    // written only when it changes (_putText); a same-value write threw the
+    // text node away every 20 s Home tick (14 writes over two still ticks).
     if (pickChamp) {
-      pickCard.hidden = false;
+      if (pickCard.hidden) pickCard.hidden = false;
       const img = document.getElementById("home-coach-pick-img");
       const champ = document.getElementById("home-coach-pick-champ");
       const reason = document.getElementById("home-coach-pick-reason");
       if (img) {
-        const pickCid = _resolveChampId(pickChamp) || encodeURIComponent(pickChamp);
-        img.src = `/data/ddragon/${ver}/img/champion/${pickCid}.png`;
-        img.alt = pickChamp;
+        // S144-U-987: re-assigning the same src re-ran the image load (a
+        // new portrait request every 20 s tick, no-store), so src and alt
+        // are written only when they change. S144-U-988: a changed src is
+        // shown again after an earlier failed load hid it.
+        img.__rcChamp = pickChamp;  // S144-U-989 in-place re-point
+        _homeSetPortrait(img, _homePortraitSrc(pickChamp, ver));
+        if (img.alt !== pickChamp) img.alt = pickChamp;
         img.onerror = () => { img.style.visibility = "hidden"; };
       }
       if (champ) {
-        champ.textContent = pickChamp;
-        champ.dataset.champion = pickChamp;
-        champ.setAttribute("aria-label", `${pickChamp}, open in History`);
+        _putText(champ, pickChamp);
+        if (champ.dataset.champion !== pickChamp) champ.dataset.champion = pickChamp;
+        const champLabel = `${pickChamp}, open in History`;
+        if (champ.getAttribute("aria-label") !== champLabel) champ.setAttribute("aria-label", champLabel);
         // s218 v7: clicking the champion name jumps to History filtered
         // by this champion. RM-1545: the name is a <button>, wired ONCE
         // and reading the champion off data-champion, so the 20 s Home
@@ -4833,9 +5236,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const modeStr = (Array.isArray(pick.modes) ? pick.modes : [])
           .map(_textOf).filter(Boolean).join("/");
         const gradeT = _gradeKey(pick.grade) !== "-" ? _textOf(pick.grade) : "";
-        reason.textContent = [
+        _putText(reason, [
           _textOf(pick.reason), modeStr, gradeT ? `best ${gradeT}` : "",
-        ].filter(Boolean).join(" \u00B7 ") || "-";
+        ].filter(Boolean).join(" \u00B7 ") || "-");
       }
       // item 281: Good/Bad/Ugly tips wired from the this_week aggregate
       // (_home_pick_tips). The backend returns "" for a tip it suppressed
@@ -4852,25 +5255,28 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const tip = _textOf(val);
         const has = !!tip && tip !== "-";
         const row = el.closest(".home-pick-tip-row");
-        if (row) row.hidden = false;
-        el.textContent = has ? tip : "-";
+        if (row && row.hidden) row.hidden = false;
+        _putText(el, has ? tip : "-");
         el.classList.toggle("is-empty", !has);
       };
       setTip("home-pick-good", pick.tips && pick.tips.good);
       setTip("home-pick-bad", pick.tips && pick.tips.bad);
       setTip("home-pick-ugly", pick.tips && pick.tips.ugly);
-    } else {
+    } else if (!pickCard.hidden) {
       pickCard.hidden = true;
     }
     // HOME_QA A8: #home-combo now wraps ONLY the pick card, so it shows iff
     // the pick is present (the old trends-visibility inference referenced a
     // #home-trends.hidden property that was never set).
-    combo.hidden = pickCard.hidden;
+    if (combo.hidden !== pickCard.hidden) combo.hidden = pickCard.hidden;
   }
   // Champion motif on the hero bg. Picks the most-played champion from
   // this_week (or the most-recent match as a fallback) and sets the
   // local DDragon icon as the hero background. Local-only - no CDN
-  // round-trip; falls back silently if no champion data is available.
+  // round-trip. S144-U-997: a payload with no champion (a mode tab with
+  // no games) clears the motif; it used to return early and keep the
+  // previous payload's champion beside a RECENT list reading "no matches
+  // yet". Written only when its file changes (_homeSetMotif).
   function _homeUpdateHeroMotif(data) {
     const bg = document.getElementById("home-hero-bg");
     if (!bg) return;
@@ -4881,11 +5287,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const r = (data && data.recent) || [];
       if (r.length && r[0]) champ = _textOf(r[0].champion);
     }
-    if (!champ) return;
-    const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
-    const motifCid = _resolveChampId(champ) || encodeURIComponent(champ);
-    bg.style.backgroundImage =
-      `url("/data/ddragon/${ver}/img/champion/${motifCid}.png")`;
+    if (!champ) { _homeSetMotif(bg, "", ""); return; }
+    _homeSetMotif(bg, champ, _homePortraitSrc(champ, _homeVer()));
   }
   function renderHomePanel(lcu) {
     const overlay = document.getElementById("home-overlay");
@@ -5142,6 +5545,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     lastLcuPartyType: null,      // s209: track external LCU changes vs operator clicks
     autoAccept:    false,    // s162 v2: Auto Accept default off
     mainsTab:      null,     // s162 v4: "you" | "party" | null (auto from party_size)
+    mainsFirstAt:  0,        // S144-U-1107: first render that found no champion index (clock ms)
     duo:           null,     // RM-881 (b): lobby duo-synergy controller (_lvDuoCtl)
     findHoldUntil: 0,        // RM-1139: Find Match double-fire hold (clock ms)
     findHoldSeq:   0,        // RM-1139: only the click that set the hold clears it
@@ -5170,6 +5574,63 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       '<path d="M216 32H88a8 8 0 0 0-8 8v40H40a8 8 0 0 0-8 8v128a8 8 0 0 0 8 8h128a8 8 0 0 0 8-8v-40h40a8 8 0 0 0 8-8V40a8 8 0 0 0-8-8ZM160 208H48V96h112Zm48-48h-32V88a8 8 0 0 0-8-8H96V48h112Z"/>' +
     '</svg>'
   );
+  // S144-U-955: a Lobby copy button reads "copied" only once the clipboard
+  // took the text. writeText returns a promise; the three copy handlers
+  // (YOUR MAINS, PARTY MAINS, the PARTY row username) marked is-copied on
+  // the next line, so a refused write (page not focused, permission denied,
+  // no clipboard API) still read as copied and its rejection went
+  // unhandled. A refused write now marks is-copy-failed for the same time.
+  // Guard: tests/snapshot_panels/test_lobby_copy_buttons_tell_the_truth_s144u955.py.
+  const _LV_COPY_MARK_MS = 1200;
+  // S144-U-956: the outcome was colour only, so a screen reader heard
+  // nothing after the click. The one polite status line in the Lobby view
+  // (#lv-copy-say, outside the lists the repaint rebuilds) says it in the
+  // button's own words: "Copy summary of X" -> "Copied summary of X." or
+  // "Not copied: summary of X. Try again." The line is emptied first and
+  // written on the next task, so the same outcome twice is two changes
+  // (the S144-U-766 coach-chip pattern). Guard:
+  // tests/snapshot_panels/test_lobby_copy_outcome_is_said_s144u956.py.
+  let _lvCopySaySeq = 0;
+  const _lvCopySay = (btn, ok) => {
+    const say = document.getElementById("lv-copy-say");
+    if (!say) return;
+    const name = String(btn.getAttribute("aria-label") || "").trim();
+    const subject = name.replace(/^copy\s*/i, "");
+    const msg = ok
+      ? (subject ? `Copied ${subject}.` : "Copied.")
+      : (subject ? `Not copied: ${subject}. Try again.` : "Not copied. Try again.");
+    const seq = ++_lvCopySaySeq;
+    say.textContent = "";
+    setTimeout(() => {
+      if (seq === _lvCopySaySeq) say.textContent = msg;
+    }, 50);
+  };
+  const _lvCopyText = (btn, text) => {
+    const mark = (cls) => {
+      clearTimeout(btn._lvCopyTimer);
+      btn.classList.remove("is-copied", "is-copy-failed");
+      btn.classList.add(cls);
+      btn._lvCopyTimer = setTimeout(() => btn.classList.remove(cls), _LV_COPY_MARK_MS);
+      _lvCopySay(btn, cls === "is-copied");
+    };
+    let write;
+    try {
+      write = Promise.resolve(navigator.clipboard.writeText(String(text)));
+    } catch (err) {
+      write = Promise.reject(err);
+    }
+    write.then(() => mark("is-copied"), () => mark("is-copy-failed"));
+  };
+  // S144-U-955: a MAINS copy button's accessible name says whose line it
+  // copies ("Copy summary of Vayne" on YOUR MAINS, "Copy summary of Brawler
+  // on Lee Sin" on PARTY MAINS); every row used to be a bare "Copy". The
+  // same rule S144-U-352 gave the PARTY row actions.
+  const _lvCopyName = (player, champ) => {
+    const who = String(player || "").trim();
+    const what = String(champ || "").trim();
+    const subject = [who && who !== "-" ? who : "", what].filter(Boolean).join(" on ");
+    return subject ? `Copy summary of ${subject}` : "Copy summary";
+  };
   // S144-U-194: a MAINS RECENT KDA ("24/14/20") may break after a slash.
   // UAX 14 keeps a number/slash/number run unbreakable, so at a 320 px
   // window an 8-character monospace KDA (72.5 px) ran 11 px past its
@@ -5437,9 +5898,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
 
   function _fmtMasteryPoints(pts) {
     const n = pts | 0;
-    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + " M points";
+    // From 999,500 up the K form would round to "1000 K".
+    if (n >= 999500) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + " M points";
     if (n >= 1000)    return Math.round(n / 1000) + " K points";
-    return n + " points";
+    return n + (n === 1 ? " point" : " points");
   }
   function _fmtK(n) {
     const v = n | 0;
@@ -5520,7 +5982,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // ("Lee Sin", "Master Yi", "Miss Fortune"). The CHAMPS-ready event
     // listener (wired below) re-fires this renderer once the index
     // lands; the 2s state envelope also retries by default.
-    if (!CHAMPS.ready) return;
+    // S144-U-1107: until then the card reads "loading..." in the room of its
+    // rows, for 15 s at most.
+    if (!CHAMPS.ready) {
+      if (!_LV.mainsFirstAt) _LV.mainsFirstAt = Date.now();
+      _renderMainChamps(null, Date.now() - _LV.mainsFirstAt > 15000);
+      return;
+    }
     const lcu = (state.latest && state.latest.lcu) || {};
     const tab = _mainsTabState();
     // Tab visual state. S144-U-775: the selected tab is also the one Tab
@@ -5650,8 +6118,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (!total) {
       return '<span class="lv-mc-games">-</span>';
     }
+    const said = total + (total === 1 ? ' Game' : ' Games');
     if (!modes) {
-      return '<span class="lv-mc-games">' + total + ' Games</span>';
+      return '<span class="lv-mc-games">' + said + '</span>';
     }
     const cell = (g, w) => {
       const games = g | 0;
@@ -5681,7 +6150,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // Encode HTML for the data-tt-html attribute. The tooltip renderer
     // uses innerHTML when this attr is set; keep the markup self-contained.
     const safeTip = tip.replace(/"/g, "&quot;");
-    return '<span class="lv-mc-games" data-tt-html="' + safeTip + '">' + total + ' Games</span>';
+    return '<span class="lv-mc-games" data-tt-html="' + safeTip + '">' + said + '</span>';
   }
   // s162 v10: 5-tier KP% color bands. Numbers reflect what aggregator B /
   // aggregator A / aggregator D consensus on what's a "carry-engaged" vs
@@ -5726,14 +6195,32 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       '</span>'
     );
   }
+  // S144-U-1107: a list that has no rows to show holds their room. The line
+  // is laid over hidden rows (header.css .lv-due).
+  function _lvDueHtml(says) {
+    return '<li class="home-empty lv-due">' + says + '</li>';
+  }
+  function _mcDueRowHtml() {
+    return '<li class="lv-mc-row is-placeholder">' +
+      '<span class="lv-mc-champ"><span class="lv-mc-icon"></span>' +
+        '<span class="lv-mc-copy-due"></span></span>' +
+      '<span class="lv-mc-recent">' + _lvResultHtml("") +
+        '<span class="lv-mc-kda">-</span></span>' +
+      _mcOverallHtml({}) + _mcFormHtml({}) + '</li>';
+  }
   function _renderMainChamps(mc, failed) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
     if (!mc || !Array.isArray(mc.champions) || !mc.champions.length) {
-      delete list.dataset.mcSig;
-      list.innerHTML = failed
-        ? '<li class="home-empty">Main champions unavailable.</li>'
-        : '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
+      // S144-U-1107: the line stands over four hidden rows, the count the
+      // answer draws, so the cards keep their place when it lands. No list
+      // yet is "loading...", never "you have none".
+      const says = failed ? "Main champions unavailable."
+        : (mc ? "no main champions yet" : "loading...");
+      const emptySig = "empty:" + says;
+      if (list.dataset.mcSig === emptySig) return;
+      list.dataset.mcSig = emptySig;
+      list.innerHTML = _mcDueRowHtml().repeat(4) + _lvDueHtml(says);
       return;
     }
     const champs = mc.champions.slice(0, 4);
@@ -5771,7 +6258,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               'onerror="this.style.display=\'none\'" />' +
           '</span>' +
           '<button type="button" class="lv-mc-copy" data-copy-rank="' + rank + '" ' +
-                  'title="Copy summary for League chat" aria-label="Copy">' + _LV_ICON_COPY + '</button>' +
+                  'title="Copy summary for League chat" ' +
+                  'aria-label="' + escapeHtml(_lvCopyName("", c.name)) + '">' + _LV_ICON_COPY + '</button>' +
         '</span>' +
         '<span class="lv-mc-recent">' +
           _lvResultHtml(result) +
@@ -5795,12 +6283,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const wr = (games > 0) ? Math.round((wins / games) * 100) : null;
         // E11: self copy string drops the (absent) mastery term.
         // "Summoner - Champion - ## Games All-Time - ##% WR"
-        const txt = `${selfName || "-"} - ${c.name} - ${games} Games All-Time${wr != null ? " - " + wr + "% WR" : ""}`;
-        try {
-          navigator.clipboard.writeText(txt);
-          btn.classList.add("is-copied");
-          setTimeout(() => btn.classList.remove("is-copied"), 1200);
-        } catch (_) { /* ignore - older browsers without clipboard API */ }
+        const said = `${games} ${games === 1 ? "Game" : "Games"}`;
+        const txt = `${selfName || "-"} - ${c.name} - ${said} All-Time${wr != null ? " - " + wr + "% WR" : ""}`;
+        _lvCopyText(btn, txt);
       });
     });
   }
@@ -6072,7 +6557,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // RM-326: the empty state is static, so re-writing it every 2s is
       // pure churn. Stamp it with a sentinel signature and skip.
       if (ul.dataset.lvPartySig !== "empty") {
-        ul.innerHTML = '<li class="home-empty">no members visible - LCU agent needs to forward lcu.lobby.members[]</li>';
+        ul.innerHTML = '<li class="home-empty">no party members to show yet</li>';
         ul.dataset.lvPartySig = "empty";
       }
       return;
@@ -6319,11 +6804,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const action = btn.dataset.action;
         const ign = btn.dataset.ign;
         if (action === "copy") {
-          try {
-            navigator.clipboard.writeText(ign);
-            btn.classList.add("is-copied");
-            setTimeout(() => btn.classList.remove("is-copied"), 1200);
-          } catch (_) { /* ignore */ }
+          _lvCopyText(btn, ign);
           return;
         }
         if (action === "promote") {
@@ -6406,7 +6887,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(c.name || "")}" onerror="this.style.display='none'" />` +
             '</span>' +
             `<button type="button" class="lv-mc-copy" data-copy-rank="${rank}" ` +
-                    'title="Copy summary for League chat" aria-label="Copy">' + _LV_ICON_COPY + '</button>' +
+                    'title="Copy summary for League chat" ' +
+                    `aria-label="${escapeHtml(_lvCopyName(playerName, c.name))}">` + _LV_ICON_COPY + '</button>' +
           '</span>' +
           '<span class="lv-mc-party-id">' +
             `<span class="lv-mc-summoner-name">${escapeHtml(playerName)}</span>` +
@@ -6428,11 +6910,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           e.stopPropagation();
           const points = _fmtMasteryPoints(c.mastery_points);
           const txt = `${playerName || "-"} - ${c.name} - Mastery ${c.mastery_level || "?"} : ${points}`;
-          try {
-            navigator.clipboard.writeText(txt);
-            copyBtn.classList.add("is-copied");
-            setTimeout(() => copyBtn.classList.remove("is-copied"), 1200);
-          } catch (_) { /* ignore */ }
+          _lvCopyText(copyBtn, txt);
         });
       } else {
         // No data -> dashed placeholder (E11: 4-cell PARTY structure).
@@ -6442,7 +6920,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           '<span class="lv-mc-champ">' +
             '<span class="lv-mc-icon"></span>' +
             `<button type="button" class="lv-mc-copy" data-copy-rank="${rank}" ` +
-                    'title="Copy summary for League chat" aria-label="Copy" disabled>' + _LV_ICON_COPY + '</button>' +
+                    'title="Copy summary for League chat" aria-label="Copy summary" disabled>' + _LV_ICON_COPY + '</button>' +
           '</span>' +
           '<span class="lv-mc-party-id">' +
             '<span class="lv-mc-summoner-name">-</span>' +
@@ -7162,8 +7640,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // on Chrome cache-clear, drifts when hitting Legion under different
   // hostnames/IPs) to server-side at /api/top8 on Legion. The cache
   // hydrates from /api/top8 on first call; subsequent reads are sync
-  // off the cache so the existing render path stays untouched. Saves
-  // POST async to /api/top8 and update the cache optimistically.
+  // off the cache so the existing render path stays untouched. A change
+  // shows at once and is sent by _top8Persist.
   const TOP8_KEY = "rc-top8-list";
   const TOP8_MAX = 8;
   // s170 wipe: riot_ids that came from sim fixtures.
@@ -7179,7 +7657,15 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   ]);
   // In-memory cache hydrated from /api/top8. Starts uninitialized so
   // the first _top8Load() triggers a fetch + re-render once landed.
-  const _TOP8 = { cache: null, hydrating: false, hydrateP: null };
+  // S144-U-1108: cache stays null until an answer with a list in it lands;
+  // failedAt is the clock ms of a read that brought none (0 = none failed).
+  // POST /api/top8 replaces the whole list, so a list that was not read must
+  // never pass for an empty one.
+  // S144-U-1112: saving = a save is out; unsent = the list changed while it
+  // was; saveFailed = the newest list is not on the server yet.
+  const _TOP8 = { cache: null, hydrating: false, hydrateP: null, failedAt: 0,
+                  saving: false, unsent: false, saveFailed: false, retry: 0 };
+  const _TOP8_RETRY_MS = 15 * 1000;
   // S144-U-798 (b): the ?ui_mock=1 page's Top 8 is lobby.json "top8", in
   // the row shape /api/top8 serves. A page-local copy: reorder / tag / add /
   // remove edit it in place, and _top8Save never sends it to /api/top8 or
@@ -7207,10 +7693,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     _TOP8.hydrating = true;
-    _TOP8.hydrateP = fetch("/api/top8", { cache: "no-store" })
+    _TOP8.hydrateP = fetch("/api/top8", { cache: "no-store",
+                                          signal: AbortSignal.timeout(10000) })
       .then((r) => r.ok ? r.json() : releaseBody(r))
       .then((data) => {
-        let entries = (data && Array.isArray(data.entries)) ? data.entries : [];
+        if (!data || !Array.isArray(data.entries)) throw new Error("no Top 8 list");
+        let entries = data.entries;
+        let migrated = false;
         // Migration: if server is empty but localStorage has entries
         // from a pre-s171 dashboard session, push them up so the
         // operator doesn't lose their Top 8 across the upgrade.
@@ -7224,34 +7713,52 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                   const rid = e && (e.riot_id || e.summoner_name);
                   return !(rid && _TOP8_FAKE_RIOT_IDS.has(rid));
                 });
-                if (entries.length) _top8Persist(entries);  // fire-and-forget
+                migrated = entries.length > 0;
               }
             }
           } catch (_) {}
         }
         _TOP8.cache = entries;
         _TOP8.hydrating = false;
+        _TOP8.failedAt = 0;
+        if (migrated) _top8Persist();
         return entries;
       })
       .catch(() => {
-        _TOP8.cache = [];   // server unreachable - render empty rather than loop
+        // Asked again by the next refresh after _TOP8_RETRY_MS, or by an add.
+        _TOP8.failedAt = Date.now();
         _TOP8.hydrating = false;
-        return [];
+        return null;
       });
     if (onReady) _TOP8.hydrateP.then(onReady);
   }
-  function _top8Persist(list) {
-    return fetch("/api/top8", {
-      method: "POST", cache: "no-store",
+  // S144-U-1112: send the page's list. One save at a time, so an older list
+  // is never written last, and an answer to an older list replaces nothing. A
+  // save that fails is sent again after _TOP8_RETRY_MS, or with the next change.
+  function _top8Persist() {
+    clearTimeout(_TOP8.retry);
+    _TOP8.unsent = _TOP8.saving;
+    if (_TOP8.saving) return;
+    _TOP8.saving = true;
+    fetch("/api/top8", {
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(10000),
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ entries: list }),
+      body: JSON.stringify({ entries: _TOP8.cache }),
     })
       .then((r) => r.ok ? r.json() : releaseBody(r))
       .then((data) => {
-        if (data && Array.isArray(data.entries)) _TOP8.cache = data.entries;
-        return data;
+        if (!data || !Array.isArray(data.entries)) throw new Error("Top 8 not saved");
+        if (!_TOP8.unsent) _TOP8.cache = data.entries;
+        return false;
       })
-      .catch(() => null);
+      .catch(() => true)
+      .then((failed) => {
+        _TOP8.saving = false;
+        _TOP8.saveFailed = failed;
+        if (_TOP8.unsent) _top8Persist();
+        else if (failed) _TOP8.retry = setTimeout(_top8Persist, _TOP8_RETRY_MS);
+        _renderTop8();
+      });
   }
   function _top8Load() {
     // s162 v5: sim fixtures can pre-populate via lcu.top8 - fixture
@@ -7264,7 +7771,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // _renderTop8 tick land the real list (caller fires render again
     // when the promise resolves).
     if (_TOP8.cache == null) {
-      _top8Hydrate(() => { try { _renderTop8(); } catch (_) {} });
+      if (!_TOP8.hydrating
+          && (!_TOP8.failedAt || Date.now() - _TOP8.failedAt >= _TOP8_RETRY_MS)) {
+        _top8Hydrate(() => { try { _renderTop8(); } catch (_) {} });
+      }
       return [];
     }
     return _TOP8.cache;
@@ -7273,7 +7783,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // S144-U-798 (b): the mock list was edited in place; it goes nowhere.
     if (_top8IsMockList(list)) return;
     _TOP8.cache = Array.isArray(list) ? list : [];
-    _top8Persist(_TOP8.cache);
+    _top8Persist();
     // s171 backup: also write the localStorage copy so a temporarily
     // dead /api/top8 (RC restart, etc.) still has a fallback the next
     // time the server is up + migrate-on-empty re-pushes.
@@ -7331,10 +7841,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     }
     if (btn && !btn.disabled) { try { btn.focus(); } catch (_) {} }
   }
+  // S144-U-1107: true while there is no Top 8 list to show yet.
+  function _top8Waiting() {
+    const lcu = (state.latest && state.latest.lcu) || {};
+    if (Array.isArray(lcu.top8)) return false;
+    if (_lobbyIsMock() && (_TOP8_MOCK.list || !_lobbyMockSettled)) {
+      return !_TOP8_MOCK.list;
+    }
+    return _TOP8.cache == null;
+  }
   function _renderTop8() {
     const list = _top8Load();
+    const waiting = _top8Waiting();
     const ul = document.getElementById("lv-top8-list");
     if (!ul) return;
+    const saveState = document.getElementById("lv-top8-save-state");
+    const saveSays = _TOP8.saveFailed ? "not saved yet" : "";
+    if (saveState.textContent !== saveSays) saveState.textContent = saveSays;
     // s162 v5: which Top 8 entries are currently in the party?
     // S144-U-798 (b): through _lobbyResolveLcu, so the ?ui_mock=1 page
     // matches the Top 8 against the party it paints (lobby.json).
@@ -7350,7 +7873,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // Skipping the rebuild also skips _wireTop8Actions below, which is
     // load-bearing: re-wiring surviving nodes would stack a duplicate
     // click listener on every button on every 2s tick.
-    const _t8Sig = _top8Sig(list, partyKeys);
+    const says = !waiting ? ""
+      : (_TOP8.failedAt ? "My Top 8 unavailable right now." : "loading...");
+    const _t8Sig = says + _top8Sig(list, partyKeys);
     if (ul.dataset.lvTop8Sig === _t8Sig) return;
     ul.dataset.lvTop8Sig = _t8Sig;
     const _t8Focus = _lvFocusToken(ul);
@@ -7437,6 +7962,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
       ul.appendChild(li);
     }
+    if (says) ul.insertAdjacentHTML("beforeend", _lvDueHtml(says));
     _wireTop8Actions();
     // RM-326: carry focus across the rebuild. A reorder overrides this
     // immediately afterwards via _top8FocusAction (RM-327), because the
@@ -7520,10 +8046,24 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const input = document.getElementById("lv-top8-search-input");
     const addBtn = document.getElementById("lv-top8-search-add");
     if (!input || !addBtn) return;
+    let addWaits = false;
     function tryAdd() {
       const raw = (input.value || "").trim();
       if (!raw) return;
       const list = _top8Load();
+      if (_top8Waiting()) {
+        // S144-U-1108: a save replaces the whole list, so the add waits for
+        // the saved one to be read.
+        if (addWaits || (_lobbyIsMock() && !_lobbyMockSettled)) return;
+        addWaits = true;
+        _top8Hydrate(() => {
+          addWaits = false;
+          _renderTop8();
+          if (_TOP8.cache != null) { tryAdd(); return; }
+          window.alert(`Your Top 8 could not be read, so ${raw} was not added. Try again.`);
+        });
+        return;
+      }
       // Reject duplicates by riot_id / summoner_name
       const exists = list.some((e) => (e.riot_id || e.summoner_name) === raw);
       if (exists) {
@@ -8096,13 +8636,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     ws.onmessage = (evt) => {
       let env;
       try { env = JSON.parse(evt.data); } catch (e) { return; }
+      // S144-U-1011: a raw coach file never draws over a fresh /api/state row.
+      // Not a frame either, so it cannot hold the HTTP fallback off.
+      if (env.type === "state" && rawPushSuperseded(state)) return _pulseStatus();
       state.frames += 1;
       frameCountEl.textContent = state.frames + " frames";
       if (env.type === "heartbeat") {
-        // 12hr AM/PM clock (user 2026-04-29). Wider than 24h compact
-        // but matches the rest of the wall-clock displays in the app.
-        // S144-U-758: only the clock is written; the heart stays in the
-        // markup and _hbSpeak names the link for a screen reader.
+        // 12hr AM/PM clock (user 2026-04-29), as on every wall clock in the app.
+        // S144-U-758: only the clock is written; _hbSpeak names the link.
         const hbT = new Date((env.t || Date.now()/1000) * 1000);
         _hbBeat(_to12(hbT));
         hbEl.classList.remove("hb-pulse");
@@ -8113,9 +8654,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (env.type === "health") { _pulseStatus(); return onHealth(env); }
       if (env.type === "state")  { _pulseStatus(); return onState(env); }
       // s162: lcu envelope - drives the lobby view + champ-select overlay.
-      // Live operation gets lcu via the SSE/HTTP /api/state.lcu path
-      // (handleChampSelect is called there). Sim mode delivers it through
-      // the WS path so a fixture can preview the lobby/champ-select flow.
+      // Live operation gets lcu via the SSE/HTTP /api/state.lcu path; sim
+      // mode delivers it here so a fixture can preview the flow.
       if (env.type === "lcu")    { _pulseStatus(); return handleLcuEnvelope(env.payload); }
       // Unknown envelope - log raw.
       logLine("ws", JSON.stringify(env).slice(0, 200));
@@ -8491,8 +9031,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // RM-1322: a held key is one press. Each single-shot shortcut below (a
     // reload, a kickoff, a toggle) skips its ACTION on an autorepeat; the
     // branches that call preventDefault still call it. The autorepeat Escape
-    // never gets here unconsumed (escape_layers.js); Ctrl+K and the keybind
-    // toast are safe to repeat.
+    // never gets here unconsumed (escape_layers.js); Ctrl+K is safe to
+    // repeat.
     // Shift+R resets saved preferences (_resetSavedPrefs: zen, header
     // lock, dev mock-data flag) + reloads. The zoom key
     // was retired in UI scale v2 (2026-05-23); body { zoom } is gone
@@ -8507,7 +9047,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       _resetSavedPrefs();
       return;
     }
-    // A triggers the ANALYZE NOW footer button - quick kickoff.
+    // A triggers the ANALYZE NOW footer button - quick kickoff. The button is
+    // hidden; the toast says what the run did (S144-U-1041).
     if ((e.key === "a" || e.key === "A") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (_letterShortcutsYield(e.target)) return;
       const btn = el("analyze-now");
@@ -8576,38 +9117,90 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         input.focus(); input.select(); e.preventDefault();
       }
     }
-    // "?" or "H" shows a brief keybind hint toast.
+    // "?" or "H" opens the shortcuts list, and closes it again.
     if ((e.key === "?" || e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (_letterShortcutsYield(e.target)) return;
-      showKeybindsToast();
+      if (e.repeat) return;
+      if (_keybindsListShown()) _hideKeybindsList();
+      else showKeybindsToast();
     }
   });
-  function showKeybindsToast() {
+  // S144-U-1039: an empty status region from boot (the overlay shell makes it
+  // on the first press), filled while shown and emptied after the fade, so a
+  // screen reader hears it once and never finds it left behind.
+  function _keybindsToast() {
     let toast = document.getElementById("keybinds-toast");
     if (!toast) {
       toast = document.createElement("div");
       toast.id = "keybinds-toast";
       toast.className = "keybinds-toast";
-      toast.innerHTML = `
-        <b>Keybinds</b>
-        <div><kbd>Esc</kbd> close modal / dismiss toast</div>
-        <div data-key="ctrl-k"><kbd>Ctrl</kbd>+<kbd>K</kbd> focus prompt</div>
-        <div><kbd>F</kbd> toggle fullscreen</div>
-        <div><kbd>A</kbd> run Analyze Now</div>
-        <div><kbd>Shift</kbd>+<kbd>R</kbd> reset saved prefs</div>
-        <div><kbd>Z</kbd> toggle Zen (hide side panels)</div>
-        <div><kbd>1</kbd>-<kbd>9</kbd> switch sim fixture (dev mode only)</div>
-        <div><kbd>\u2190</kbd> <kbd>\u2192</kbd> cycle sim fixture (dev mode)</div>
-        <div><kbd>?</kbd> or <kbd>H</kbd> show this</div>
-      `;
+      toast.setAttribute("role", "status");
       document.body.appendChild(toast);
     }
-    // RM-1421: list Ctrl+K only while it has a prompt to focus.
-    const ctrlK = toast.querySelector('[data-key="ctrl-k"]');
-    if (ctrlK) ctrlK.hidden = !_promptRendered();
+    return toast;
+  }
+  if (document.body.dataset.shell !== "overlay") _keybindsToast();
+  function showKeybindsToast() {
+    const toast = _keybindsToast();
+    // Only keys that act: Ctrl+K while it has a prompt to focus (RM-1421),
+    // Z while the grid it rearranges is rendered.
+    const grid = document.querySelector(".coaching-grid");
+    const zen = !!grid && grid.getClientRects().length > 0;
+    toast.innerHTML = `
+      <b>Keybinds</b>
+      <div><kbd>Esc</kbd> close menu or pop-up</div>
+      <div data-key="ctrl-k"${_promptRendered() ? "" : " hidden"}><kbd>Ctrl</kbd>+<kbd>K</kbd> focus prompt</div>
+      <div><kbd>F</kbd> toggle fullscreen</div>
+      <div><kbd>A</kbd> run Analyze Now</div>
+      <div><kbd>Shift</kbd>+<kbd>R</kbd> reset saved prefs</div>
+      <div data-key="zen"${zen ? "" : " hidden"}><kbd>Z</kbd> toggle Zen (hide side panels)</div>
+      <div><kbd>?</kbd> or <kbd>H</kbd> show or hide this</div>
+    `;
+    _showToast(toast, 15000);
+  }
+  // S144-U-1042: the list stays 15 s, and ? / H, Escape or a view change (its
+  // rows are the old view's) closes it sooner. None of them closes plain words.
+  function _keybindsListShown() {
+    const toast = document.getElementById("keybinds-toast");
+    return !!toast && toast.classList.contains("show") && !!toast.firstElementChild;
+  }
+  function _hideKeybindsList() {
+    if (_keybindsListShown()) _hideToast(_keybindsToast());
+  }
+  registerEscapeLayer({
+    name: "shortcuts-list",
+    el: () => document.getElementById("keybinds-toast"),
+    isOpen: _keybindsListShown,
+    close: _hideKeybindsList,
+  });
+  // Plain words in the same toast, so it never covers the shortcuts list or is
+  // covered by it. Without `fades` they stay until the next words, and come
+  // back when a list opened over them closes.
+  function _sayInToast(words, fades) {
+    const toast = _keybindsToast();
+    toast._stays = fades ? "" : words;
+    toast.textContent = words;
+    _showToast(toast, fades ? 3500 : 0);
+  }
+  // POST /api/analyze answers one mode's summary, or {per_mode: {...}} where a
+  // mode may carry `error`, or `skipped` (it has no store). "" = nothing ran.
+  function _analyzeOutcome(reply) {
+    const runs = Object.values((reply && reply.per_mode) || [reply]);
+    if (!runs.some((r) => r && !r.error && !r.skipped)) return "";
+    return runs.some((r) => !r || r.error)
+      ? "Analyze Now is done, but not for every mode" : "Analyze Now is done";
+  }
+  // Up for `ms`; 0 = until something else is said.
+  function _showToast(toast, ms) {
     toast.classList.add("show");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => toast.classList.remove("show"), 3500);
+    if (ms) toast._t = setTimeout(() => _hideToast(toast), ms);
+  }
+  function _hideToast(toast) {
+    if (toast._stays) { _sayInToast(toast._stays, false); return; }
+    clearTimeout(toast._t);
+    toast.classList.remove("show");
+    toast._t = setTimeout(() => { toast.textContent = ""; }, 250);
   }
 
   // -- Auto-hide cursor after idle ---------------------------------
@@ -8713,10 +9306,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           onHealth({ type: "health", source: "health-http", payload: hp });
         }
         if (stResp.ok) {
-          const st = await stResp.json();
+          const st = holdTftRound(await stResp.json());  // S144-U-1010: a TFT LCU blink
+          state.lastStateHttpTs = Date.now();  // S144-U-1011
           const fileMode = st.mode_key || "client";
-          // The "coach" sub-object is the state envelope's payload -
-          // contains action, immediate, kda, augments, item_build, etc.
+          // The "coach" sub-object is the state envelope's payload.
           const coachPayload = st.coach || st;
           // 2026-05-25 item 201 fix: stamp the top-level /api/state
           // siblings into state.latest BEFORE onState() so renderActiveMatch
@@ -8790,7 +9383,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       } catch (_) { return; }
       es.onmessage = (ev) => {
         try {
-          const st = JSON.parse(ev.data);
+          const st = holdTftRound(JSON.parse(ev.data));  // S144-U-1010
           if (!st) return;
           state.lastSseTs = Date.now();
           if (!sseGate.changed(ev.data)) return;  // identical heartbeat/dupe
@@ -8844,7 +9437,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const init = ctl ? { cache: "no-store", signal: ctl.signal }
                        : { cache: "no-store" };
       const r = await fetch("/api/state", init).then(releaseUnlessOk);  // RM-2174
-      return r.ok ? await r.json() : null;
+      return r.ok ? holdTftRound(await r.json()) : null;  // S144-U-1010
     } finally {
       if (timer !== null) clearTimeout(timer);
     }
@@ -9443,6 +10036,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const MARGIN = 6;        // viewport-edge breathing room
     const OFFSET = 6;        // gap between cursor and tip (small -> "just beneath cursor")
     let cursorX = 0, cursorY = 0;
+    let plainWords = null;   // S144-U-1046: the tip's unwrapped words
     const TT_SEL = "[title], [data-tt], [data-tt-html]";
 
     // S144-U-851: a hover lifts the native title (so the browser's own
@@ -9527,7 +10121,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               const t = el.getAttribute("title") ||
                         el.getAttribute("data-tt") || "";
               if (t) {
-                tip.textContent = wrapSixWords(t);
+                setWords(t);
                 requestAnimationFrame(place);
               }
             }
@@ -9553,7 +10147,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           !el.hasAttribute("data-tt-html")) {
         const t = el.getAttribute("data-tt") || "";
         if (t) {
-          tip.textContent = wrapSixWords(t);
+          setWords(t);
           requestAnimationFrame(place);
         } else {
           hide();
@@ -9628,6 +10222,42 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     function wrapSixWords(text) {
       return wrapTooltipText(text);
     }
+    function setWords(text) {
+      plainWords = text;
+      tip.textContent = wrapSixWords(text);
+    }
+    // S144-U-1046: the small form, for a focus tip with no room at full
+    // size. Its rows fill the window's width instead of breaking at six
+    // words (.app-tooltip.compact in base.css).
+    function setCompact(on) {
+      if (tip.classList.contains("compact") === on) return;
+      tip.classList.toggle("compact", on);
+      if (plainWords !== null) {
+        tip.textContent = on ? plainWords : wrapSixWords(plainWords);
+      }
+    }
+    // The box a focus tip stays clear of: the control with the tip words
+    // and, when it sits in a label, the label's own words (they name it).
+    function anchorBox(el) {
+      const r = el.getBoundingClientRect();
+      const box = { left: r.left, top: r.top, bottom: r.bottom };
+      const label = el.closest("label");
+      for (const n of label && label !== el ? label.children : []) {
+        const c = n.getBoundingClientRect();
+        if (!c.height) continue;
+        box.top = Math.min(box.top, c.top);
+        box.bottom = Math.max(box.bottom, c.bottom);
+      }
+      return box;
+    }
+    // The top for a focus tip `h` high: under the control, else above it,
+    // else null. It is never painted over the control it describes.
+    function clearTop(ar, h) {
+      const below = ar.bottom + OFFSET;
+      if (below + h <= window.innerHeight - MARGIN) return below;
+      const above = ar.top - OFFSET - h;
+      return above >= MARGIN ? above : null;
+    }
     // Placement (2026-04-24 rewrite): tooltip always sits immediately
     // below-right of the cursor, with viewport-edge clamping that pulls
     // it back inside if the natural position would clip. Previous build
@@ -9641,7 +10271,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     function place() {
       if (byFocus && !(activeEl && activeEl.isConnected)) { hide(); return; }
       tip.style.left = "-9999px"; tip.style.top = "-9999px";
-      const tr = tip.getBoundingClientRect();
+      setCompact(false);
+      let tr = tip.getBoundingClientRect();
+      // S144-U-849: a focus tip sits under its control's left edge, or
+      // above it when the viewport has no room below. S144-U-1046: with
+      // room on neither side it takes the small form, and with no room for
+      // that either it is not painted (a later scroll may make room).
+      let ar = null, clear = null;
+      if (byFocus) {
+        ar = anchorBox(activeEl);
+        clear = clearTop(ar, tr.height);
+        if (clear === null) {
+          setCompact(true);
+          tr = tip.getBoundingClientRect();
+          clear = clearTop(ar, tr.height);
+        }
+      }
+      tip.style.visibility = byFocus && clear === null ? "hidden" : "";
       const trW = tr.width;
       const trH = tr.height;
       const vw  = window.innerWidth;
@@ -9650,14 +10296,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       let left = cursorX + OFFSET;
       let top  = cursorY + OFFSET;
       if (byFocus) {
-        // S144-U-849: under the focused control's left edge; above it
-        // when the viewport has no room below.
-        const ar = activeEl.getBoundingClientRect();
         left = ar.left;
-        top  = ar.bottom + OFFSET;
-        if (top + trH > vh - MARGIN && ar.top - OFFSET - trH >= MARGIN) {
-          top = ar.top - OFFSET - trH;
-        }
+        if (clear !== null) top = clear;
       }
       // Edge clamp: if the natural position runs off the right or bottom,
       // pull back inside the viewport. Reading order is preserved (still
@@ -9687,9 +10327,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       byFocus = !!focus;
       watchTitle(el);  // S144-U-856: a new title re-reads the shown tip
       if (html) {
+        plainWords = null;
         renderTooltipHtml(tip, html);
       } else {
-        tip.textContent = wrapSixWords(text);
+        setWords(text);
       }
       tip.classList.add("show");
       requestAnimationFrame(place);
@@ -9782,6 +10423,47 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, 80);
     });
+    // S144-U-1046: words held in data-tt (or on an ancestor) are drawn for
+    // the eye only: a screen reader never got them, and a tip with no room
+    // is not drawn at all. Put them on the focused control, as its
+    // aria-description, while it has focus. A control with a title or a
+    // description of its own is left alone.
+    let described = null;    // { el, src }: src holds the words
+    const reworded = (typeof MutationObserver === "function")
+      ? new MutationObserver(() => { if (described) sayWords(); })
+      : null;
+    function sayWords() {
+      const { el, src } = described;
+      let t = src.getAttribute("title") || src.getAttribute("data-tt") || "";
+      if (src.getAttribute("data-tt-html")) {
+        // Rich markup: the words show() has just drawn, one space between
+        // its blocks. (innerText is empty while the tip is not painted.)
+        const bits = [];
+        const walk = document.createTreeWalker(tip, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) bits.push(walk.currentNode.data);
+        t = bits.join(" ");
+      }
+      const words = t.split(/\s+/).filter(Boolean).join(" ");
+      if (words) el.setAttribute("aria-description", words);
+      else el.removeAttribute("aria-description");
+    }
+    function undescribe() {
+      if (!described) return;
+      if (reworded) reworded.disconnect();
+      described.el.removeAttribute("aria-description");
+      described = null;
+    }
+    function describe(el, src) {
+      undescribe();
+      if (el.getAttribute("title") || el.hasAttribute("aria-description") ||
+          el.hasAttribute("aria-describedby")) return;
+      described = { el, src };
+      sayWords();
+      if (reworded && !src.getAttribute("data-tt-html")) {
+        reworded.observe(src, { attributes: true, attributeFilter: ["title", "data-tt"] });
+      }
+    }
+    document.addEventListener("focusout", undescribe);
     // S144-U-849: keyboard focus. Only a :focus-visible focus shows the
     // tip, so a mouse click that focuses a control adds no second one.
     document.addEventListener("focusin", e => {
@@ -9791,7 +10473,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (!el) return;
       // S144-U-876: a Tab onto a control with no words lets the last
       // focus tip go (the focusout hide stays armed).
-      if (show(el, true)) clearTimeout(hideTimer);
+      if (show(el, true)) {
+        clearTimeout(hideTimer);
+        describe(t, el);
+      }
     });
     document.addEventListener("focusout", () => {
       if (!byFocus) return;

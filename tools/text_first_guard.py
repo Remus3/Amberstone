@@ -28,6 +28,8 @@ without RC's dashboard overrides the hint and the flag through the environment:
                          Reverses if: a host adopting the guard needs its flag
                          outside `ops/runtime/` (name that host's directory,
                          never the whole repo root again).
+                         The deny reason names the flag repo-relative, never
+                         the raw value (S144-T-2824).
 On a host where the two MCP readers are not installed the settings matcher
 never fires, so the hook is a no-op by construction. An interpreter that
 never starts is reported by the shell tail on the hook line in
@@ -94,9 +96,28 @@ def flag_set() -> bool:
         return False
 
 
+def flag_name() -> str:
+    """The escape flag as the repo-relative POSIX path the reason names.
+
+    Never the raw TEXT_FIRST_FLAG text (S144-T-2824): an absolute override
+    would put a machine path into the model's context and a `..` spelling
+    would be echoed un-normalised. An accepted override is strictly inside
+    FLAG_DIR, so it is named as FLAG_DIR plus its path below that directory.
+    """
+    override = _override()
+    if override is None:
+        return FLAG_REL
+    try:
+        below = override.relative_to((ROOT / FLAG_DIR).resolve())
+    except (OSError, ValueError, RuntimeError):
+        return FLAG_REL
+    return f"{FLAG_DIR}/{below.as_posix()}"
+
+
 def reason() -> str:
-    hint = os.environ.get(ENV_STATE_HINT, STATE_HINT).strip()
-    flag = os.environ.get(ENV_FLAG, "").strip() if _override() else FLAG_REL
+    # A hint's own trailing full stops are dropped: the clause adds one (S144-T-2825).
+    hint = os.environ.get(ENV_STATE_HINT, STATE_HINT).strip().rstrip(".").strip()
+    flag = flag_name()
     parts = [
         "Text-first (CLAUDE.md R1-R2): do not read text/state off the screen.",
         "File content -> Read/Grep.",

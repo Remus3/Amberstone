@@ -78,7 +78,7 @@ _CENSUS = {
     "tools/build_order_coverage.py": 2,
     "tools/build_portable.py": 3,
     "tools/build_rank_baselines.py": 1,
-    "tools/champ_select_shadow_report.py": 4,
+    "tools/champ_select_shadow_report.py": 3,
     "tools/ci_watchdog.py": 2,
     "tools/credential_patterns.py": 2,
     "tools/ds_allyamp_build.py": 1,
@@ -193,11 +193,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 171
+    assert sum(_CENSUS.values()) == 170
     assert len(_CENSUS) == 72
     assert max(_CENSUS.values()) == 11
     assert _CENSUS["ops/audit/lolmath_ds_sweep/gen_md.py"] == 11
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 112
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 111
     assert len([rel for rel in _CENSUS if rel.startswith("tools/")]) == 50
     assert not [rel for rel in _CENSUS if rel in _FROZEN]
 
@@ -215,9 +215,9 @@ def test_every_site_is_a_multiline_literal_run_in_a_list_or_tuple():
         parents[type(parent).__name__] += 1
         kinds[type(node).__name__] += 1
         checked += 1
-    assert checked == 171
-    assert dict(parents) == {"List": 117, "Tuple": 54}, f"the parent split moved: {dict(parents)}"
-    assert dict(kinds) == {"JoinedStr": 119, "Constant": 52}, f"the node-kind split moved: {dict(kinds)}"
+    assert checked == 170
+    assert dict(parents) == {"List": 117, "Tuple": 53}, f"the parent split moved: {dict(parents)}"
+    assert dict(kinds) == {"JoinedStr": 119, "Constant": 51}, f"the node-kind split moved: {dict(kinds)}"
 
 
 def test_probe_is_live():

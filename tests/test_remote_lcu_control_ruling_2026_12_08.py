@@ -153,7 +153,7 @@ def test_distribution_refuses_an_unknown_verb_the_same_way(dist, upstream):
 def test_own_box_lcu_cmd_still_forwards(upstream):
     sent = _post("/api/lcu-cmd", {"cmd": "accept_ready"})
     assert sent[-1][0] == 200
-    assert upstream == ["http://127.0.0.1:8889/lcu-cmd"]
+    assert upstream == [{"cmd": "accept_ready"}]
 
 
 @pytest.mark.parametrize(("path", "payload"), [

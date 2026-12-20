@@ -24,22 +24,27 @@ On a commit it inspects ONLY staged content of staged files (diff-filter ACM):
      (#13): one reading, two populations (edit-time advisory on the written
      text; commit-time blocking on net-new lines).
 
+One check is not about commits (RM-2090): on the Claude Bash channel a command
+that would run a .py file as a SHELL script is refused (tools/bare_py_command.py).
+
 Exit 2 (block) with a terse stderr report on any violation; exit 0 otherwise.
 
 FAILURE MODES (#10, as RULED 2026-10-22 in the C1b-3 S4 rework). The ruff run
 is guarded (timeout, spawn error) and every entry point runs under
-safe_main(), which splits by CHANNEL:
+safe_main(), which splits by CHANNEL. A staged-diff git call that times out,
+cannot start or exits non-zero is such a fault too, never "nothing staged":
   * Claude PreToolUse (stdin is the hook JSON): FAIL-OPEN. A crash, a missing
-    rule module or a ruff timeout exits 0 with ONE line of PreToolUse
-    additionalContext naming the cause. A crash exit there was never blocking
-    anyway, and the git hook below still gates the same commit.
+    rule module, a failed git call or a ruff timeout exits 0 with ONE line of
+    PreToolUse additionalContext naming the cause. A crash exit there was never
+    blocking anyway, and the git hook below still gates the same commit. After a
+    failed git call the commit message is still checked, and a glyph in it blocks.
   * git pre-commit (stdin is the text "git commit"), commit-msg
     (--message-file) and CI's --scan-files: FAIL-CLOSED. Any unexpected
-    exception, a missing or unimportable tools/ascii_rule.py, or a ruff
-    timeout / spawn error exits non-zero with ONE stderr line naming the cause
-    (exception TYPE only - its text can carry staged content). These are the
-    AUTHORITATIVE floor (CLAUDE.md), and a MAIN note lifts no safety floor
-    (FLEET-COMMON item 6), so they never degrade to a pass.
+    exception, a missing or unimportable tools/ascii_rule.py, a failed git
+    call, or a ruff timeout / spawn error exits non-zero with ONE stderr line
+    naming the cause (exception TYPE only - its text can carry staged content).
+    These are the AUTHORITATIVE floor (CLAUDE.md), and a MAIN note lifts no
+    safety floor (FLEET-COMMON item 6), so they never degrade to a pass.
   * compile() raising MemoryError / RecursionError (a source nested too deep)
     is a FINDING on every channel, never a crash.
   * stdin that cannot be read (no handle, OSError, ValueError) is a fault
@@ -56,7 +61,8 @@ Reverses if: MAIN or the operator rules in writing that the git-hook gate may
 fail open.
 
 Every RC-specific list sits in ONE marked REPO CONFIG block below (#10);
-the logic is repo-agnostic. Dependency: tools/ascii_rule.py beside this file.
+the logic is repo-agnostic. Dependencies beside this file: tools/ascii_rule.py,
+and tools/bare_py_command.py on the Claude channel only.
 """
 
 from __future__ import annotations
@@ -68,6 +74,7 @@ import pathlib
 import re
 import subprocess
 import sys
+from time import monotonic as _monotonic
 
 # Hooks run under windowless pythonw.exe; a console-subsystem child (git /
 # `py` launcher + ruff) would otherwise get a fresh console allocated - an
@@ -120,8 +127,13 @@ _CANONICAL_PY = (
     / "Programs" / "Python" / "Python314" / "python.exe"
 ).as_posix()
 
-# The ruff run in main(). Under the 60 s PreToolUse timeout in settings.json.
+# The whole ruff run, all batches together. Under the 60 s PreToolUse timeout in
+# settings.json.
 RUFF_TIMEOUT_S = 45
+# RM-2088: longest command line one ruff call may carry. Windows refuses one over
+# 32767 characters (1120 staged files did that), and `python -m ruff` starts
+# ruff.exe by its own, longer path, so this leaves room.
+RUFF_ARGV_CHARS = 24000
 
 # Advisory non-atomic-write check: SCOPE. Rationale in the slice-D section
 # further down. Production surfaces a poller can be reading mid-write:
@@ -215,15 +227,37 @@ _CHILD_TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
 _GIT = ["git", "-c", "core.quotepath=false"]
 
 
+class GitError(RuntimeError):
+    """A git call gave no answer. The text is content-free, safe to print."""
+
+    def __init__(self, verb: str, cause: str) -> None:
+        """Name the git verb and what went wrong, never git's own stderr."""
+        super().__init__(f"git {verb} failed: {cause}")
+
+
 def _git(args: list[str], root: str | None) -> str:
+    """Return git's stdout; a call that fails raises GitError, never reads as empty."""
+    # S144-Q-530: "" for a failure read as "nothing staged", so the gate passed
+    # the commit unchecked.
     try:
         out = subprocess.run(
             [*_GIT, *args], cwd=root or None, capture_output=True, **_CHILD_TEXT,
             timeout=20, creationflags=_NO_WINDOW, check=False,
         )
-        return out.stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise GitError(args[0], type(exc).__name__) from exc
+    if out.returncode:
+        raise GitError(args[0], f"exit code {out.returncode}")
+    return out.stdout
+
+
+def _toplevel() -> str:
+    """Return the repo root git names for the cwd, or the cwd when it names none."""
+    cwd = str(pathlib.Path.cwd())
+    try:
+        return _git(["rev-parse", "--show-toplevel"], cwd).strip() or cwd
+    except GitError:
+        return cwd  # a cwd outside a repository still fails at the staged diff
 
 
 _DASH_C = re.compile(r"git\s+-C\s+(\"([^\"]+)\"|'([^']+)'|(\S+))")
@@ -298,6 +332,19 @@ def _staged_new_paths(root: str) -> list[str]:
             paths.append(toks[i + width])
         i += width + 1
     return paths
+
+
+def _staged(root: str, *, claude: bool) -> tuple[dict[str, dict], list[str], list[str]]:
+    """Return (staged added lines, path-length violations, Claude-channel notes)."""
+    try:
+        return _staged_added(root), _path_length_hits(_staged_new_paths(root)), []
+    except GitError as exc:
+        if not claude:
+            raise  # safe_main refuses the commit
+        # The commit message is still checked, so a glyph there still blocks.
+        note = (f"{exc}; the staged files were not checked here (the git "
+                "pre-commit hook checks them)")
+        return {}, [], [note]
 
 
 def _path_length_hits(paths: list[str]) -> list[str]:
@@ -414,6 +461,62 @@ def _resolve_ruff() -> list[str] | None:
         if probe.returncode == 0 and (probe.stdout or "").strip().startswith("ruff"):
             return list(cmd)
     return None
+
+
+def _ruff_batches(head: list[str], pyfiles: list[str]) -> list[list[str]]:
+    """Cut `pyfiles`, in order, so `head` plus each batch fits RUFF_ARGV_CHARS."""
+    # A path too long for the budget goes out alone, never dropped.
+    base = len(subprocess.list2cmdline(head))
+    batches: list[list[str]] = []
+    used = 0
+    for path in pyfiles:
+        cost = 1 + len(subprocess.list2cmdline([path]))
+        if not batches or base + used + cost > RUFF_ARGV_CHARS:
+            batches.append([])
+            used = 0
+        batches[-1].append(path)
+        used += cost
+    return batches
+
+
+def _run_ruff(ruff: list[str], pyfiles: list[str], root: str) -> tuple[list[dict], str]:
+    """Return (findings of every batch, fault note or "")."""
+    # A timeout or a spawn error ends the run; findings already read are kept.
+    # --no-cache (#11): ruff runs with cwd=root beside ruff.toml and used to
+    # leave .ruff_cache/ in the repo root.
+    head = [*ruff, "check", "--no-cache", "--output-format=json"]
+    findings: list[dict] = []
+    unreadable: list[str] = []
+    deadline = _monotonic() + RUFF_TIMEOUT_S
+    fault = ""
+    for batch in _ruff_batches(head, pyfiles):
+        try:
+            proc = subprocess.run(
+                [*head, *batch],
+                cwd=root,
+                capture_output=True,
+                **_CHILD_TEXT,
+                timeout=max(deadline - _monotonic(), 0),
+                creationflags=_NO_WINDOW,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            fault = (f"ruff timed out / not runnable ({type(exc).__name__}) - fix or "
+                     "rerun; the net-new ruff half could not run")
+            break
+        try:
+            findings.extend(json.loads(proc.stdout) if (proc.stdout or "").strip() else [])
+        except ValueError:
+            unreadable.append((proc.stderr or "").strip()[:400])
+    if unreadable:
+        # ruff answered --version but could not lint (bad config, crash).
+        # Same rule as a missing ruff: pass, but never in silence.
+        sys.stderr.write(
+            "precommit_gate WARNING: ruff produced no parseable JSON - the "
+            "net-new ruff half did NOT run on "
+            f"{len(unreadable)} batch(es) of files.\n  {unreadable[0]}\n"
+        )
+    return findings, fault
 
 
 def _check_message_file(path: str) -> int:
@@ -634,21 +737,32 @@ def _read_stdin() -> str:
     return data or ""
 
 
-def _parse_stdin(raw: str) -> tuple[str, bool]:
-    """(command, from_claude). Claude PreToolUse sends a JSON object; the git
-    pre-commit hook pipes the plain text "git commit"."""
+def _parse_stdin(raw: str) -> tuple[str, bool, object]:
+    """(command, from_claude, tool name). Claude PreToolUse sends a JSON object;
+    the git pre-commit hook pipes the plain text "git commit"."""
     # PowerShell 5.1 pipes prepend a UTF-8 BOM; json.loads rejects it and the
     # raw-string fallback then never regex-matches -> silent pass. Strip it.
     raw = (raw or "").lstrip(chr(0xFEFF)).strip()
     try:
         obj = json.loads(raw)
     except ValueError:
-        return raw, False
+        return raw, False, None
     if not isinstance(obj, dict):
-        return raw, False
+        return raw, False, None
     tool_input = obj.get("tool_input")
     command = tool_input.get("command", "") if isinstance(tool_input, dict) else ""
-    return (command if isinstance(command, str) else ""), True
+    return (command if isinstance(command, str) else ""), True, obj.get("tool_name")
+
+
+def _blocks_bare_py(command: str) -> bool:
+    """RM-2090: refuse a Bash call that runs a .py file as a shell script."""
+    if ".py" not in command.lower():
+        return False  # nothing to scan, and no import on most calls
+    import bare_py_command  # beside this file; a git hook never needs it
+    paths = bare_py_command.bare_py_paths(command)
+    if paths:
+        sys.stderr.write(bare_py_command.refusal(paths))
+    return bool(paths)
 
 
 def _claude_context(text: str) -> None:
@@ -674,7 +788,10 @@ def _dispatch(args: list[str], state: dict) -> int:
         _ascii_rule()
         return _check_scan_files(args[2:])
 
-    command, state["from_claude"] = _parse_stdin(_read_stdin())
+    command, state["from_claude"], tool = _parse_stdin(_read_stdin())
+    # Bash only: PowerShell never reads a .py file as shell text.
+    if tool == "Bash" and _blocks_bare_py(command):
+        return 2
     if not _is_commit(command):
         return 0
     # Loaded up front, so even a commit with no added lines (a pure delete)
@@ -690,15 +807,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _gate_commit(command: str, claude: bool) -> int:
-    advisories: list[str] = []
-    root = (
-        _root_from_command(command)
-        or _git(["rev-parse", "--show-toplevel"], str(pathlib.Path.cwd())).strip()
-        or str(pathlib.Path.cwd())
-    )
-    staged = _staged_added(root)
-    # 0. RM-422: new tracked paths over the Windows clone cap.
-    violations: list[str] = _path_length_hits(_staged_new_paths(root))
+    root = _root_from_command(command) or _toplevel()
+    # 0. RM-422: violations starts with the new tracked paths over the clone cap.
+    staged, violations, advisories = _staged(root, claude=claude)
 
     # 1. banned glyphs on added lines
     for path, info in staged.items():
@@ -749,43 +860,16 @@ def _gate_commit(command: str, claude: bool) -> int:
             + "\n  Install it (python -m pip install ruff) or CI is your only "
             "lint gate.\n"
         )
-    proc = None
     if pyfiles and ruff is not None:
-        # --no-cache (#11): ruff runs with cwd=root beside ruff.toml and used
-        # to leave .ruff_cache/ in the repo root. The call is guarded (#10): a
-        # hung or vanished ruff never crashes the gate. On the git channels it
-        # BLOCKS (a found ruff that cannot finish is not a pass); on the Claude
-        # channel it is one line of context, and the git hook re-runs it.
-        try:
-            proc = subprocess.run(
-                [*ruff, "check", "--no-cache", "--output-format=json", *pyfiles],
-                cwd=root,
-                capture_output=True,
-                **_CHILD_TEXT,
-                timeout=RUFF_TIMEOUT_S,
-                creationflags=_NO_WINDOW,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            note = (f"ruff timed out / not runnable ({type(exc).__name__}) - fix or "
-                    "rerun; the net-new ruff half could not run")
-            if claude:
-                advisories.append(note + " (the git pre-commit hook re-runs it)")
-            else:
-                violations.append("  " + note)
-    if proc is not None:
-        try:
-            findings = json.loads(proc.stdout) if (proc.stdout or "").strip() else []
-        except ValueError:
-            # ruff answered --version but could not lint (bad config, crash).
-            # Same rule as above: pass, but never in silence.
-            findings = []
-            sys.stderr.write(
-                "precommit_gate WARNING: ruff produced no parseable JSON - the "
-                "net-new ruff half did NOT run.\n  "
-                + (proc.stderr or "").strip()[:400]
-                + "\n"
-            )
+        # The run is guarded (#10): a hung or vanished ruff never crashes the
+        # gate. On the git channels it BLOCKS (a found ruff that cannot finish is
+        # not a pass); on the Claude channel it is one line of context, and the
+        # git hook re-runs it.
+        findings, fault = _run_ruff(ruff, pyfiles, root)
+        if fault and claude:
+            advisories.append(fault + " (the git pre-commit hook re-runs it)")
+        elif fault:
+            violations.append("  " + fault)
         for f in findings:
             fn = (f.get("filename") or "").replace("\\", "/")
             rel = fn[len(root.replace("\\", "/")) + 1 :] if fn.startswith(root.replace("\\", "/")) else fn
@@ -818,8 +902,8 @@ def safe_main(argv: list[str] | None = None) -> int:
     pre-commit, commit-msg, CI --scan-files, and a fault before the channel
     is known - FAILS CLOSED: exit 1 (which any git hook treats as a refusal,
     and which Claude PreToolUse treats as non-blocking) with ONE stderr line.
-    Only the exception TYPE (or RuleUnavailable's fixed sentence) is printed:
-    exception text can carry staged content.
+    Only the exception TYPE (or the fixed sentence of RuleUnavailable and
+    GitError) is printed: exception text can carry staged content.
     """
     args = list(sys.argv if argv is None else argv)
     # The channel flag is keyed from_claude, never by the bare CLI name: this
@@ -841,7 +925,8 @@ def safe_main(argv: list[str] | None = None) -> int:
             pass
         return 1
     except Exception as exc:  # noqa: BLE001 - the channel decides below
-        reason = exc.reason if isinstance(exc, RuleUnavailable) else type(exc).__name__
+        fixed_text = isinstance(exc, (RuleUnavailable, GitError))
+        reason = str(exc) if fixed_text else type(exc).__name__
         if state["from_claude"]:
             _claude_context(
                 f"precommit_gate could not run ({reason}); this PreToolUse hook did "

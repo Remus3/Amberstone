@@ -31,12 +31,12 @@ Measured at local main eb90635d5: `_create_table("t", (("a", "TEXT"), ("id",
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 
 import pytest
 
 from core import queue_modes
 from tft.rounds import schema as rs
+from tests._tracked_db import tracked_db
 
 # sha256 of "\n".join(MIGRATIONS[1]), ASCII. Schema v1 is APPLIED (TFT-01,
 # 14645d926): every tft_rounds.db on disk was created from exactly these bytes.
@@ -46,7 +46,7 @@ V1_DDL_SHA256 = "774d07ce410a73b6b2b5ff9aef7d823588f1ff8fedda2fa5814b397d86b34f7
 
 
 def _mem_db(stmts):
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     for s in stmts:
         conn.execute(s)
     return conn

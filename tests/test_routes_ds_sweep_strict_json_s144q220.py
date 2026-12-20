@@ -77,7 +77,8 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(rt, "_compute", _fake)
     # A module-local clock, never a process-wide stdlib fake: elapsed_ms is 0.
-    monkeypatch.setattr(rt, "time", types.SimpleNamespace(time=lambda: 1000.0))
+    monkeypatch.setattr(rt, "time", types.SimpleNamespace(
+        monotonic=lambda: 1000.0))
     yield seen, box
     rt._reset_caches()
 

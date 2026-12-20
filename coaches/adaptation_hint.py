@@ -1,9 +1,13 @@
 """Coach-facing read API for Agent 4's adaptation aggregates.
 
-Opt-in helper - existing coaches stay unchanged unless they explicitly
-import this module. That preserves the "coach Python is propose-and-
-queue" charter rule: wiring this into ``_base_coach.py`` or any
-mode-specific coach is a future proposal, not this round's work.
+Opt-in helper: a coach reads it only when it imports this module.
+Three mode coaches do, each behind ``RC_COACH_ADAPTATION=1`` and inside
+a try/except that leaves the prompt's hint slot empty on any error:
+``coaches/aram_coach.py``, ``coaches/arena_coach.py`` and
+``coaches/brawl_coach.py`` call ``format_hint_line``. The supervisor's
+HTTP API (``agents/_supervisor_http.py``) reads the card, leaderboard,
+trend, session, temporal and digest views. ``_base_coach.py`` does not
+import it.
 
 Typical use:
 
@@ -36,8 +40,32 @@ and the ``DB_DIR`` monkeypatch contract in the test suite (``_db``
 resolves the directory off this module at call time) - keeps working
 unchanged. Function bodies were extracted byte-verbatim; the
 test_adaptation_hint + test_round* suites are the equivalence proof.
+
+Running the CLI (S144-T-2822): ``python -m coaches.adaptation_hint``
+from the repo root, or ``python coaches/adaptation_hint.py`` from
+anywhere. A script run puts ``coaches/`` rather than the repo root on
+``sys.path``, so the package imports below failed with
+``ModuleNotFoundError: No module named 'coaches'``; the block under the
+``__future__`` import now swaps that entry for the repo root and re-runs
+this file as the ``coaches.adaptation_hint`` module, which is exactly
+what ``-m`` does. An import (``__package__`` set) never enters it.
 """
 from __future__ import annotations
+
+if __name__ == "__main__" and not __package__:
+    import os as _os
+    import runpy as _runpy
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    _here = _os.path.normcase(str(_Path(__file__).resolve().parent))
+    _sys.path[:] = [
+        p for p in _sys.path
+        if _os.path.normcase(str(_Path(p or _os.curdir).resolve())) != _here
+    ]
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+    _runpy.run_module("coaches.adaptation_hint", run_name="__main__", alter_sys=True)
+    raise SystemExit(0)
 
 from coaches._adaptation_common import (
     DB_DIR,
@@ -79,6 +107,10 @@ from coaches.adaptation_hint_temporal import (
     duration_analysis,
     time_of_day_analysis,
 )
+
+# The public name of the ``since`` parser, for a reader outside the split
+# modules (dashboard/_phase3_local.py, RM-2177).
+parse_since = _parse_since
 
 if __name__ == "__main__":
     raise SystemExit(main())

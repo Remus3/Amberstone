@@ -46,6 +46,9 @@ core.build_order_precompute, is a deliberate re-export (tests/test_build_order_v
 re-export spelling ``SEED_CHAMPIONS as SEED_CHAMPIONS`` that F401 honours, so the file moves from
 _BASELINE to FIXED with the import and its consumer both intact.
 
+S144-D-651 clears agents/daemon_slayer/cc_pressure.py (get_total_conditional_cc_seconds,
+imported and never called; the one test that patched it by name no longer does).
+
 The rest are in the shrinking _BASELINE (rel path -> count): frozen files, files
 another lane branch changed, the DS engine (lane ds), deliberate facades
 (``coaches/adaptation_hint.py`` re-exports its split modules, ``effects.py`` its
@@ -80,6 +83,7 @@ FIXED = (
     "agents/agent1_lead/scheduler.py",
     "agents/agent2_backend/pipeline/orchestrator.py",
     "agents/agent2_backend/migration_rewind.py",
+    "agents/daemon_slayer/cc_pressure.py",
     "agents/supervisor.py",
     "coach_integration/_coach.py",
     "coaches/_adaptation_common.py",
@@ -140,12 +144,11 @@ _BASELINE = {
     "agents/daemon_slayer/ability_dps.py": 10,
     "agents/daemon_slayer/beam.py": 1,
     "agents/daemon_slayer/burst.py": 2,
-    "agents/daemon_slayer/cc_pressure.py": 1,
     "agents/daemon_slayer/effects.py": 9,
     "agents/daemon_slayer/scenario_matrix.py": 1,
     "agents/daemon_slayer/server.py": 1,
     "app/_game_lifecycle.py": 2,
-    "coaches/adaptation_hint.py": 33,
+    "coaches/adaptation_hint.py": 32,
     "core/log_setup.py": 2,
     "web_dashboard.py": 18,
 }

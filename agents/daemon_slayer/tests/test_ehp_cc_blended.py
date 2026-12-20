@@ -1,8 +1,6 @@
 """ENGINE 1.33.0 (2026-05-22) - EHP-vs-CC blended scorer.
 
-Second engine math consumer of ``compute_cc_pressure`` (the first was
-the coach-prompt-side ``core/enemy_cc_threat_context.py`` per CLAUDE.md
-item 136 Slice B). Closes item 136 carry (a) by consuming the registry
+Closes item 136 carry (a): ``compute_ehp`` reads ``compute_cc_pressure``
 INSIDE the engine math layer.
 
 ``compute_ehp(..., enemy_champions=())`` gains an iterable kwarg of

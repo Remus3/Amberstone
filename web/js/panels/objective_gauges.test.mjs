@@ -297,6 +297,13 @@ test("dialHtml: states render UP / '-' / M:SS with the state attribute", () => {
   assert.ok(up.includes(">UP<"));
   const none = dialHtml({ key: "elder", label: "ELDER", state: "none", etaS: 0, frac: 0 });
   assert.ok(none.includes(">-<"));
+  // S144-U-1064: no timer, no arc (a zero-length one paints a dot).
+  assert.ok(none.includes("og-track") && !none.includes("og-arc"));
+  const junk = dialHtml({ key: "baron", label: "BARON", state: "eta", etaS: 1e9, frac: 0 });
+  assert.ok(junk.includes(">-<") && !junk.includes("og-arc"));
+  const start = dialHtml({ key: "drake", label: "DRAKE", state: "eta", etaS: 300, frac: 0 });
+  assert.ok(start.includes(">5:00<") && start.includes("og-arc"));
+  assert.ok(up.includes('stroke-dasharray="226.2 226.19"'));
   const eta = dialHtml({ key: "baron", label: "BARON", state: "eta", etaS: 192, frac: 0.5 });
   assert.ok(eta.includes(">3:12<"));
   assert.ok(eta.includes('stroke-dasharray="113.1 226.19"'));

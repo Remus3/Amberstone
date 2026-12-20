@@ -70,8 +70,8 @@ USAGE (from the repo root or a worktree; RC must be up; start past the load scre
     python tools/gated_g314_tower_input.py            (one sample, graded)
 Exit 0 = tower PASS and writer PASS, 1 = NO_GAME / INCOMPLETE / NO_RESULT /
 HELD_100, 2 = writer FAIL, 3 = REFUSED (a usage error, an --interval that is
-not finite or outside 0..MAX_INTERVAL_S, or a missing or unreadable --grade
-file), always before any sampling (S144-T-2440).
+not finite or outside 0..MAX_INTERVAL_S, or a --grade file that is missing,
+unreadable or holds no sample line), always before any sampling (S144-T-2440).
 """
 from __future__ import annotations
 
@@ -93,6 +93,7 @@ if str(_ROOT) not in sys.path:
 
 from core.loopback_http import open_local
 from tools.gated_frame_readback import main_checkout, resolve_token  # noqa: E402
+from tools.hand_saved_text import read_hand_saved
 
 DASH_BASE = "https://127.0.0.1:8888"
 RELAY_BASE = "http://127.0.0.1:8889"  # plain HTTP and token-gated, never https
@@ -402,7 +403,7 @@ def render(result: dict) -> str:
 
 def load_samples(path: Path) -> list[dict]:
     out = []
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw_line in read_hand_saved(path, errors="replace").splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -412,6 +413,9 @@ def load_samples(path: Path) -> list[dict]:
             continue
         if isinstance(rec, dict):
             out.append(rec)
+    if not out:  # S144-P-1315: a file nothing was read from is not "no game"
+        msg = "no sample line could be read from the file"
+        raise ValueError(msg)
     return out
 
 
@@ -449,8 +453,9 @@ def main(argv: list[str] | None = None) -> int:
             return REFUSED
         try:
             samples = load_samples(a.grade)
-        except OSError:
-            sys.stderr.write("REFUSED: the sample file is unreadable\n")
+        except (OSError, ValueError) as exc:  # never print an OSError: it holds the path
+            why = exc if isinstance(exc, ValueError) else "the sample file is unreadable"
+            sys.stderr.write(f"REFUSED: {why}\n")
             return REFUSED
         out = sys.stdout
     else:

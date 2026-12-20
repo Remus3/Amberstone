@@ -77,8 +77,10 @@ Fail-soft contract (mirrors ``combo.py`` + the burst walker): no champion /
 empty sequence / burst failure yields an empty ``hits`` tuple with a note
 rather than raising.
 
-This is an ADDITIVE substrate - NOT wired into any live scorer and NOT an
-ENGINE_VERSION bump.
+This is an ADDITIVE substrate: no ``/rank*`` scorer reads it. Read in process by
+``agents/daemon_slayer/fight_report.py``, ``agents/daemon_slayer/matchup.py``,
+``agents/daemon_slayer/scenario_matrix.py`` and
+``core/laning_scenario_precompute.py``.
 """
 
 from __future__ import annotations

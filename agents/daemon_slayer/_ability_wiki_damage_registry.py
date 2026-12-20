@@ -22,16 +22,16 @@ Locke ``baseline_burst 0.0`` against Zed's ``807.3862433862435``; a
 Zaahen 0.0) with the lowest non-zero at Aphelios 259.5.
 
 WHY A REGISTRY AND NOT A PIPELINE FIX. The upstream ``leveling`` payload is
-not on disk anywhere:
+not on disk for either champion (re-measured at 16.24.1):
 
 * ``champion_abilities.json`` (Meraki bulk) has no Locke / Zaahen key at all.
-* ``cdragon_ability_ratios.json`` and ``cdragon_spell_stats.json`` cover 9 and
-  13 champions respectively - neither includes them.
-* ``wiki_ability_stats.json`` (232815 B, 1046 abilities) carries NO ``leveling``
-  key for ANY champion: ``tools/daemon_slayer_wiki_ability_extract.py`` fetches
-  the page then keeps only geometry / cooldown / CC params and discards
-  ``leveling``. Promoting it is a schema lift on that extractor plus a
-  re-extract, which is a separate slice.
+* ``cdragon_ability_ratios.json`` and ``cdragon_spell_stats.json`` cover 171
+  champions each - neither includes them.
+* ``wiki_ability_stats.json`` carries raw ``leveling`` text for 680 of its 1046
+  abilities (RM-95b B2), but none of them belongs to Locke or Zaahen: by default
+  ``tools/daemon_slayer_wiki_ability_extract.py`` takes its champions from
+  ``champion_abilities.json``, and only its ``--full-roster`` flag reaches these
+  two. Nor is that text typed: no engine module parses it into damage blocks.
 
 So the numbers have to be authored, in code, from the wiki - exactly the
 ``_ability_base_overrides`` (A-03 / RM-81) and ``_passive_damage_overrides``

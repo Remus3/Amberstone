@@ -137,6 +137,69 @@ def test_it_fetches_a_commit_that_landed_on_the_remote(tmp_path, capsys):
     assert "ai-or-bot-author" in capsys.readouterr().out
 
 
+@pytest.fixture
+def remote_and_clone(tmp_path):
+    """(origin, clone) with one clean commit, already scanned clean."""
+    origin = tmp_path / "origin"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+    _commit(origin, "base.txt", "chore: base")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+    _git(clone, "config", "--local", "fleet.operatorIdent", f"{_OP[0]} <{_OP[1]}>")
+    assert bmc.main([], root=clone) == 0
+    return origin, clone
+
+
+# S144-Q-531: git resolves refs/tags/<name> and refs/heads/<name> before
+# refs/remotes/<name>, so a short `origin/main` or `main` could name another
+# commit and the scan would call the wrong tip clean.
+
+@pytest.mark.parametrize(("where", "shadow"), [
+    ("clone", ("tag", "origin/main")),
+    ("clone", ("branch", "origin/main")),
+    ("origin", ("tag", "main")),
+])
+@pytest.mark.parametrize("argv", [[], ["--ref", "origin/main"], ["--all"],
+                                  ["--ref", "refs/remotes/origin/main"]])
+def test_a_same_named_ref_does_not_hide_a_bad_remote_commit(
+        remote_and_clone, capsys, where, shadow, argv):
+    origin, clone = remote_and_clone
+    base = _git(origin, "rev-parse", "HEAD").strip()
+    _git(clone if where == "clone" else origin, *shadow, base)
+    _commit(origin, "merged.txt", "Merge pull request #19", author=_BOT, committer=_WEB)
+    assert bmc.main(argv, root=clone) == 1
+    assert "ai-or-bot-author" in capsys.readouterr().out
+    assert _state(clone)["clean_through"] == base
+
+
+def test_init_records_the_branch_tip_not_a_same_named_tag(remote_and_clone):
+    origin, clone = remote_and_clone
+    _git(clone, "tag", "origin/main")
+    tip = _commit(origin, "next.txt", "feat: operator work")
+    assert bmc.main(["--init"], root=clone) == 0
+    assert _state(clone)["clean_through"] == tip
+
+
+def test_a_local_branch_is_read_past_a_same_named_tag(repo):
+    _git(repo, "tag", "main")
+    _commit(repo, "bump.txt", "chore(deps): bump x", author=_BOT, committer=_WEB)
+    assert _run(repo) == 1
+
+
+def test_a_tag_alone_never_stands_in_for_the_remote_branch(repo, capsys):
+    _git(repo, "tag", "origin/main")
+    assert bmc.main(["--no-fetch"], root=repo) == 2
+    assert "cannot resolve origin/main" in capsys.readouterr().out
+    assert not (repo / bmc.STATE_REL).exists()
+
+
+def test_head_a_hash_and_a_full_local_name_work_as_the_ref(repo):
+    tip = _commit(repo, "a.txt", "feat: operator work")
+    for ref in ("HEAD", tip, "refs/heads/main"):
+        assert bmc.main(["--ref", ref], root=repo) == 0
+        assert _state(repo)["clean_through"] == tip
+
+
 def test_no_operator_set_fails_closed(tmp_path):
     r = tmp_path / "bare-config"
     subprocess.run(["git", "init", "-q", "-b", "main", str(r)], check=True)

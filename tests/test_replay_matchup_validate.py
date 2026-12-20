@@ -52,7 +52,7 @@ def _make_db(path: Path, matches, participants, frames, events=None) -> None:
     conn = sqlite3.connect(str(path))
     conn.execute(
         "CREATE TABLE matches (match_id TEXT, game_mode TEXT, has_timeline INTEGER, "
-        "game_creation_ts INTEGER)"
+        "game_creation_ts INTEGER, queue_id INTEGER DEFAULT 420)"
     )
     conn.execute(
         "CREATE TABLE participants (match_id TEXT, participant_id INTEGER, team_id INTEGER, "
@@ -66,7 +66,7 @@ def _make_db(path: Path, matches, participants, frames, events=None) -> None:
         "CREATE TABLE timeline_events (match_id TEXT, event_type TEXT, killer_id INTEGER, "
         "victim_id INTEGER, assisting_ids_json TEXT)"
     )
-    conn.executemany("INSERT INTO matches VALUES (?,?,?,?)", matches)
+    conn.executemany("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES (?,?,?,?)", matches)
     conn.executemany("INSERT INTO participants VALUES (?,?,?,?,?)", participants)
     conn.executemany("INSERT INTO timeline_frames VALUES (?,?,?,?)", frames)
     if events:
@@ -423,6 +423,160 @@ def test_run_trade_validation_no_duel_pairs_excluded(tmp_path):
     solo = report["levels_solo"][0]
     assert solo["n_decisive"] == 0
     assert solo["excluded"]["no_duel"] == 1
+
+
+# --------------------------------------------- S144-R-135: Match-V5 champion casing
+class _Roster:
+    """A snapshot stand-in: only the champion roster is read."""
+
+    champions = {"Fiddlesticks": {}, "Annie": {}, "Garen": {}, "Darius": {}}
+
+
+def _roster_swing(snapshot, a, b, **_k):
+    """Raise on a name outside the roster, as compute_matchup does."""
+    for name in (a, b):
+        if name not in _Roster.champions:
+            raise KeyError(f"Unknown champion id: {name!r}")
+    return _FakeResult(net_swing=0.30)
+
+
+def _casing_db(tmp_path, *, unknown):
+    db = tmp_path / "t.db"
+    lanes = {"TOP": ("Garen", 4000, "Darius", 3000), "JUNGLE": ("Annie", 3000, "FiddleSticks", 4000)}
+    if unknown:
+        lanes["MIDDLE"] = ("Annie", 4000, "Notachamp", 3000)
+    parts, frames = _full_match("M1", lanes)
+    # JUNGLE pids are 2 and 7, MIDDLE pids are 3 and 8.
+    events = [("M1", "CHAMPION_KILL", 2, 7, "[]"), ("M1", "CHAMPION_KILL", 3, 8, "[]")]
+    _make_db(db, [("M1", "CLASSIC", 1, 1000)], parts, frames, events)
+    return db
+
+
+def test_lane_pairs_carry_the_ddragon_id_for_a_match_v5_spelling(tmp_path):
+    conn = sqlite3.connect(str(_casing_db(tmp_path, unknown=True)))
+    pairs = {p.lane: p for p in rv.extract_lane_pairs(conn, "M1", gold_frame_min=10)}
+    conn.close()
+    assert pairs["JUNGLE"].champ_b == "Fiddlesticks"
+    assert pairs["MIDDLE"].champ_b == "Notachamp"  # unknown name kept as it was read
+
+
+def test_a_side_spelling_is_resolved_too(tmp_path):
+    db = tmp_path / "t.db"
+    parts, frames = _full_match("M1", {"JUNGLE": ("FiddleSticks", 4000, "Annie", 3000)})
+    _make_db(db, [("M1", "CLASSIC", 1, 1000)], parts, frames)
+    conn = sqlite3.connect(str(db))
+    (pair,) = rv.extract_lane_pairs(conn, "M1", gold_frame_min=10)
+    conn.close()
+    assert (pair.champ_a, pair.champ_b) == ("Fiddlesticks", "Annie")
+
+
+def test_gold_gate_scores_fiddlesticks_and_names_what_it_cannot(tmp_path):
+    report = rv.run_validation(
+        db_path=_casing_db(tmp_path, unknown=True), levels=[6, 9], limit=0,
+        gold_frame_min=10, snapshot=_Roster(), matchup_fn=_roster_swing,
+    )
+    for lv in report["levels"]:
+        assert lv["n_decisive"] == 2
+        assert lv["per_role"]["JUNGLE"]["n"] == 1
+        assert lv["excluded"]["engine_none"] == 1
+        # Only the name the roster lacks, never its known opponent.
+        assert lv["excluded"]["engine_none_names"] == {"Notachamp": 1}
+
+
+def test_trade_gate_scores_fiddlesticks_and_names_what_it_cannot(tmp_path):
+    report = rv.run_trade_validation(
+        db_path=_casing_db(tmp_path, unknown=True), levels=[6], limit=0,
+        gold_frame_min=10, snapshot=_Roster(), matchup_fn=_roster_swing,
+    )
+    for key in ("levels_solo", "levels_any"):
+        (lv,) = report[key]
+        assert lv["per_role"]["JUNGLE"]["n"] == 1
+        assert lv["excluded"]["engine_none"] == 1
+        assert lv["excluded"]["engine_none_names"] == {"Notachamp": 1}
+
+
+def test_engine_none_names_is_empty_when_every_pair_scores(tmp_path):
+    report = rv.run_validation(
+        db_path=_casing_db(tmp_path, unknown=False), levels=[6], limit=0,
+        gold_frame_min=10, snapshot=_Roster(), matchup_fn=_roster_swing,
+    )
+    excluded = report["levels"][0]["excluded"]
+    assert excluded["engine_none"] == 0
+    assert excluded["engine_none_names"] == {}
+
+
+def test_engine_none_names_both_laners_when_neither_name_is_to_blame(tmp_path):
+    report = rv.run_validation(
+        db_path=_casing_db(tmp_path, unknown=False), levels=[6], limit=0,
+        gold_frame_min=10, snapshot=_Roster(), matchup_fn=lambda *_a, **_k: None,
+    )
+    excluded = report["levels"][0]["excluded"]
+    assert excluded["engine_none"] == 2
+    assert excluded["engine_none_names"] == {"Annie": 1, "Darius": 1, "Fiddlesticks": 1, "Garen": 1}
+
+
+def test_engine_none_names_adds_up_across_pairs_without_a_roster(tmp_path):
+    report = rv.run_validation(
+        db_path=_casing_db(tmp_path, unknown=True), levels=[6], limit=0,
+        gold_frame_min=10, snapshot=None, matchup_fn=lambda *_a, **_k: None,
+    )
+    names = report["levels"][0]["excluded"]["engine_none_names"]
+    assert names == {"Annie": 2, "Darius": 1, "Fiddlesticks": 1, "Garen": 1, "Notachamp": 1}
+    assert list(names) == sorted(names)
+
+
+# ------------------------------------- S144-R-134: only real, long enough SR lanes
+def _set_queue(db, match_id, queue):
+    conn = sqlite3.connect(str(db))
+    conn.execute("UPDATE matches SET queue_id = ? WHERE match_id = ?", (queue, match_id))
+    conn.commit()
+    conn.close()
+
+
+def _short_and_full_db(tmp_path, last_frame_ms):
+    """SHORT's last frame is at ``last_frame_ms``; FULL reaches minute 10."""
+    db = tmp_path / "t.db"
+    lanes = {"TOP": ("Garen", 4000, "Darius", 3000)}
+    parts, frames = _full_match("FULL", lanes)
+    s_parts, s_frames = _full_match("SHORT", lanes)
+    s_frames = [(m, min(ts, last_frame_ms), pid, gold) for m, ts, pid, gold in s_frames if ts]
+    events = [(m, "CHAMPION_KILL", 1, 6, "[]") for m in ("FULL", "SHORT")]
+    _make_db(db, [("FULL", "CLASSIC", 1, 2), ("SHORT", "CLASSIC", 1, 1)],
+             parts + s_parts, frames + s_frames, events)
+    return db
+
+
+def _both_gates(db):
+    kwargs = {"db_path": db, "levels": [6], "limit": 0, "gold_frame_min": 10,
+              "snapshot": None, "matchup_fn": _stub_swing(0.30)}
+    gold, trade = rv.run_validation(**kwargs), rv.run_trade_validation(**kwargs)
+    return (gold, gold["levels"][0]), (trade, trade["levels_solo"][0])
+
+
+def test_a_match_that_ended_early_is_not_scored(tmp_path):
+    for report, level in _both_gates(_short_and_full_db(tmp_path, 60_000)):
+        assert level["n_decisive"] == 1
+        assert report["matches_selected"] == 2
+        assert (report["matches_skipped"], report["matches_skipped_short"]) == (1, 1)
+
+
+def test_a_last_frame_within_a_minute_still_scores(tmp_path):
+    for report, level in _both_gates(_short_and_full_db(tmp_path, 540_000)):
+        assert level["n_decisive"] == 2
+        assert (report["matches_skipped"], report["matches_skipped_short"]) == (0, 0)
+
+
+def test_only_pvp_rift_queues_are_selected(tmp_path):
+    db = _short_and_full_db(tmp_path, 600_000)
+    _set_queue(db, "SHORT", 830)  # Co-op vs AI
+    conn = sqlite3.connect(str(db))
+    assert rv.select_sr_match_ids(conn, 0) == ["FULL"]
+    assert rv.select_sr_match_ids(conn, 0, queues=(830,)) == ["SHORT"]
+    assert rv.select_sr_match_ids(conn, 0, queues=()) == []
+    conn.close()
+    for report, level in _both_gates(db):
+        assert report["queues"] == [400, 420, 430, 440, 490, 700]
+        assert (report["matches_selected"], level["n_decisive"]) == (1, 1)
 
 
 # ----------------------------------------------------------------------- ascii guard

@@ -36,7 +36,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core import operator_notify, polled_json  # noqa: E402 - needs the repo root on sys.path
+from core import jsonl_append, operator_notify, polled_json  # noqa: E402 - needs the repo root on sys.path
 
 _REPORT = _ROOT / "ops" / "audit" / "ds_perm_swarm" / "report"
 _DS = _ROOT / "agents" / "daemon_slayer"
@@ -298,9 +298,9 @@ def _emit(champ: str, mode: str, preset: str, verdict: dict, enemies: list[str])
     # verdict write that fails is reported, never fatal to the poll loop.
     try:
         polled_json.atomic_write_text(_VERDICT_MD, "\n".join(lines) + "\n")
-        with _VERDICT_JSONL.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps({"champ": champ, "mode": mode, "preset": preset,
-                                 "enemies": enemies, "verdict": verdict}) + "\n")
+        jsonl_append.append_lines(_VERDICT_JSONL, json.dumps(
+            {"champ": champ, "mode": mode, "preset": preset,
+             "enemies": enemies, "verdict": verdict}) + "\n")
     except OSError as exc:
         print(f"[watcher] verdict file write failed: {exc!r}", file=sys.stderr)
     # Y-02: one notify path (escaped toast, jsonl floor); never raises.

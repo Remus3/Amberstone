@@ -22,7 +22,7 @@ Tencent CDN is geo-fenced; blind fetching from Legion would fail and
 the URL is unknown until the operator captures it. The script is
 operator-runnable on Legion after capture.
 
-STDLIB-ONLY: argparse / json / pathlib / sqlite3 / re / sys. Zero new
+Standard library plus tools/hand_saved_text.py. Zero new
 dependencies. ASCII-clean per CLAUDE.md hard rule.
 
 Usage:
@@ -45,6 +45,11 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
+
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DDRAGON_CACHE_ROOT = _REPO_ROOT / "data" / "meta_build" / "ddragon"
@@ -118,10 +123,11 @@ def analyze_url(url: str) -> dict:
 
 
 def load_json(path: Path) -> object:
-    """Read + parse a captured JSON file. Tolerant of UTF-8 BOM + JSONP
+    """Read + parse a captured JSON file. Tolerant of a BOM (UTF-8
+    or UTF-16, the PowerShell 5.1 ``>`` form) and of a JSONP
     wrapper (Tencent CDNs occasionally serve `varName=({...});` or
     `var name = ({...});` or bare `name({...});`)."""
-    raw = path.read_text(encoding="utf-8-sig")
+    raw = read_hand_saved(path)
     raw = raw.strip()
     # JSONP unwrap: locate the first `{` or `[` and the matching trailing
     # `}` or `]`, ignore everything outside (var prefix, function name,
@@ -402,7 +408,7 @@ def main(argv: list | None = None) -> int:
 
     try:
         raw_payload = load_json(json_path)
-    except (json.JSONDecodeError, OSError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"ERROR: could not parse JSON: {exc}", file=sys.stderr)
         return 1
 

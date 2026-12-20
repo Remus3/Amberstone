@@ -33,7 +33,7 @@ function escText(v) {
     .replace(/>/g, "&gt;");
 }
 
-const MOUNT = { innerHTML: "", hidden: true };
+const MOUNT = { innerHTML: "", hidden: true, removeAttribute() {} };
 
 globalThis.document = {
   createElement: () => {

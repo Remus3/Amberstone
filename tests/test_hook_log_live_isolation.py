@@ -46,6 +46,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
 
 import tools.inbox_responder_runner as runner  # noqa: E402
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 from tools import rc_facts  # noqa: E402
 
 _PY = sys.executable
@@ -114,7 +115,7 @@ def test_real_cli_under_pytest_writes_its_row_to_the_redirect_not_the_live_log()
     proc = subprocess.Popen([_PY, str(_ROOT / "tools" / "rc_facts.py"), "--inbox-only"],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, creationflags=_NO_WINDOW)
-    proc.communicate(input=b"", timeout=60)
+    proc.communicate(input=b"", timeout=fleet_test_guard.budget(60))
     assert proc.returncode == 0
     mine = [r for r in _rows(redirect) if r.get("pid") == proc.pid]
     assert len(mine) == 1, f"expected one row for pid {proc.pid} in {redirect}"

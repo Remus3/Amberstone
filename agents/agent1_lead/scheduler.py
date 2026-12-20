@@ -25,6 +25,8 @@ import heapq
 import itertools
 import json
 import logging
+import math
+import reprlib
 import threading
 import time
 import uuid
@@ -80,6 +82,38 @@ _RECONCILE_TIMEOUT_REASON = "timeout-no-terminal-event"
 # long-abandoned limbo envelopes are dead-lettered.
 _GATE_LIMBO_STALE_SEC = 7 * 86400.0   # 7 days
 _GATE_LIMBO_REASON = "stale-gate-limbo-no-approval"
+
+# What json.loads raises for a line no reader can use. A torn line is a
+# JSONDecodeError (a ValueError), a number with too many digits is a plain
+# ValueError, and a line nested too deep is a RecursionError (S144-P-1364).
+_UNREADABLE_LINE = (ValueError, RecursionError)
+
+# What _append_log() raises, before it opens the log, for a value the log
+# cannot hold: one nested too deep or holding itself is a RecursionError, a
+# dict key JSON has no form for is a TypeError (S144-P-1370).
+_UNWRITABLE_VALUE = (ValueError, TypeError, RecursionError)
+
+# The type a task field must have when a queue record carries it. Only fields
+# some reader uses without checking are listed: ``blocks``, ``last_error`` and
+# ``result`` take any value. ``blocked_by`` is also checked item by item.
+_FIELD_TYPES: dict[str, type | tuple[type, ...]] = {
+    "id": str,
+    "op": str,
+    "owner_agent": str,
+    "priority": (int, float),
+    "categories": list,
+    "payload": dict,
+    "status": str,
+    "created_at": str,
+    "updated_at": str,
+    "blocked_by": list,
+    "user_override": bool,
+    "retry_count": int,
+}
+_REQUIRED_FIELDS = frozenset({"id", "op", "owner_agent", "priority"})
+
+# Short, and safe on a deeply nested value, where a plain repr() can raise.
+_SHORT = reprlib.Repr(maxstring=80, maxother=80)
 
 logger = logging.getLogger("agent1.scheduler")
 
@@ -297,7 +331,10 @@ class Scheduler:
         POSIX flock is advisory, so there the gap stays as it always was.
         """
         # newline="\n": the rewrite goes out as LF on Windows too (RM-481).
-        with self._queue_log.open("r+", encoding="utf-8", newline="\n") as f:
+        # surrogateescape: a byte that is not UTF-8 is written back as it was.
+        with self._queue_log.open(
+            "r+", encoding="utf-8", errors="surrogateescape", newline="\n",
+        ) as f:
             if not self._lock_file_exclusive(f):
                 yield None
                 return
@@ -324,11 +361,35 @@ class Scheduler:
         # rather than dropping the event. That fallback is NOT atomic across
         # processes on Windows (the CRT's O_APPEND is seek-then-write), so it
         # can still interleave under contention; the locked path is the fix.
-        with self._queue_lock(), self._queue_log.open(
-            "a", encoding="utf-8", newline="\n",
-        ) as f:
-            f.write(line)
+        with self._queue_lock(), self._queue_log.open("a+b") as f:
+            # A write the disk cut short leaves half a record and no newline.
+            # End that line first, or this record joins it and both are lost
+            # (S144-P-1372).
+            if f.seek(0, 2):
+                f.seek(-1, 2)
+                if f.read(1) != b"\n":
+                    line = "\n" + line
+            f.write(line.encode("utf-8"))
             f.flush()
+
+    def _log_change(
+        self, event_type: str, task: QueueTask, extra: dict | None = None, **changes: object,
+    ) -> None:
+        # Change the task and log it. A write the disk refused undoes the change:
+        # memory must not run ahead of the log, because a task in_progress or
+        # approved only here is never dispatched (S144-P-1371). An error for a
+        # value the log cannot hold keeps the change, because the same write
+        # would fail again and a caller that retried would never get past it.
+        changes["updated_at"] = _iso_now()
+        before = {name: getattr(task, name) for name in changes}
+        for name, value in changes.items():
+            setattr(task, name, value)
+        try:
+            self._append_log(event_type, task, extra)
+        except OSError:
+            for name, value in before.items():
+                setattr(task, name, value)
+            raise
 
     # ----- compaction ---------------------------------------------
     def compact(self) -> tuple[int, int]:
@@ -342,6 +403,10 @@ class Scheduler:
         Latest-wins matches ``_load()`` semantics, so the reconstructed
         in-memory state after compaction is identical to before. Corrupt
         lines are dropped (already logged by ``_load`` on next reload).
+
+        A record ``_load()`` refuses replaces nothing: the line it would
+        have replaced is the one ``_load()`` uses, so that line stays. See
+        _compact_key() for when the refused one stays too.
         """
         if not self._queue_log.exists():
             return (0, 0)
@@ -355,13 +420,17 @@ class Scheduler:
                         if f is None:
                             return (0, 0)
                         f.seek(0)
-                        lines = f.read().splitlines()
+                        # LF only, as _load() splits: splitlines() also cuts a
+                        # record at U+2028 or U+0085, and both halves are lost.
+                        lines = f.read().split("\n")
 
                         # dict preserves insertion order; del+set on hit
                         # keeps the most-recent occurrence of each task_id
                         # at the end, so iteration order matches "newest
                         # last" which `recent_events()` relies on.
-                        latest: dict[str, str] = {}
+                        # The key's second half is whether _load() can use
+                        # the line.
+                        latest: dict[tuple[str, bool], str] = {}
                         non_empty = 0
                         for raw_line in lines:
                             line = raw_line.strip()
@@ -370,19 +439,22 @@ class Scheduler:
                             non_empty += 1
                             try:
                                 rec = json.loads(line)
-                            except json.JSONDecodeError:
+                            except _UNREADABLE_LINE:
                                 continue
-                            task_dict = self._task_dict_from_record(rec)
-                            tid = task_dict.get("id") if task_dict else None
-                            if not tid:
+                            key = self._compact_key(rec)
+                            if key is None:
                                 continue
-                            latest.pop(tid, None)  # re-insert: the newest line goes last
-                            latest[tid] = line
+                            tid, usable = key
+                            # A usable line replaces both kinds, a refused
+                            # one only an earlier refused one.
+                            latest.pop((tid, False), None)
+                            latest.pop((tid, usable), None)
+                            latest[key] = line  # newest line goes last
 
                         if len(latest) >= non_empty:
                             return (non_empty, non_empty)
 
-                        new_content = "".join(latest[tid] + "\n" for tid in latest)
+                        new_content = "".join(line + "\n" for line in latest.values())
                         f.seek(0)
                         f.truncate()
                         f.write(new_content)
@@ -407,6 +479,19 @@ class Scheduler:
             except OSError as exc:
                 logger.warning("task_queue.jsonl compact failed: %s", exc)
                 return (0, 0)
+
+    def _compact_key(self, rec: object) -> tuple[str, bool] | None:
+        """Return (task id, can _load() use it), or None to drop the line."""
+        task_dict = self._task_dict_from_record(rec)
+        tid = task_dict.get("id") if task_dict else None
+        if not tid or not isinstance(tid, str):
+            return None
+        if self._task_from_dict(task_dict) is not None:
+            return (tid, True)
+        # All that is read of a refused record is its status, in
+        # _latest_status_from_log(), and only when that is text.
+        status = task_dict.get("status")
+        return (tid, False) if status and isinstance(status, str) else None
 
     def _maybe_compact(self) -> None:
         try:
@@ -475,25 +560,56 @@ class Scheduler:
         return task
 
     @staticmethod
-    def _validate_task_dict(task_dict: dict[str, Any]) -> bool:
-        """Reject a record that would poison the dispatch heap.
+    def _wrong_type_field(task_dict: dict[str, Any]) -> str | None:
+        """Name the first field that is missing, of the wrong type or NaN, or None."""
+        for name, kind in _FIELD_TYPES.items():
+            if name not in task_dict:
+                # Only a required field can be missing, the rest have a default.
+                if name in _REQUIRED_FIELDS:
+                    return name
+                continue
+            value = task_dict[name]
+            # A bool is an int to isinstance(), but never a number here.
+            if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
+                return name
+        if not all(isinstance(bid, str) for bid in task_dict.get("blocked_by", ())):
+            return "blocked_by"
+        # NaN is neither above nor below any number, so one on the heap puts
+        # the dispatch order wrong without an error (S144-P-1367). Only a
+        # float can be one, and isnan() raises on a very large int.
+        priority = task_dict["priority"]
+        if isinstance(priority, float) and math.isnan(priority):
+            return "priority"
+        return None
 
-        Heap entries are ``(priority, counter, task_id)`` and the counter
-        never ties, so ``priority`` is the only field whose type can make
-        a later push or pop raise. A record carrying ``"priority": "90"``
-        loads fine and then blows up with ``'<' not supported between
-        instances of 'str' and 'int'`` the moment it meets an int-priority
-        entry - which is a crash on the dispatch tick, not at the record
-        that caused it. Cheaper to refuse the record.
+    @staticmethod
+    def _validate_task_dict(task_dict: dict[str, Any]) -> bool:
+        """Reject a record that would raise later, away from its own line.
+
+        A record carrying ``"priority": "90"`` loads fine and then blows up
+        with ``'<' not supported between instances of 'str' and 'int'`` the
+        moment the heap compares it with an int-priority entry. A null
+        ``blocked_by`` does the same in next_ready() and a number as
+        ``updated_at`` in the reconcilers (S144-P-1366). Each is a crash on
+        a tick, not at the record that caused it. Cheaper to refuse it.
         """
-        prio = task_dict.get("priority")
-        if isinstance(prio, bool) or not isinstance(prio, (int, float)):
-            logger.error(
-                "task_queue.jsonl record %r has non-numeric priority %r - skipped",
-                task_dict.get("id"), prio,
-            )
-            return False
-        return True
+        bad = Scheduler._wrong_type_field(task_dict)
+        if bad is None:
+            return True
+        logger.error(
+            "task_queue.jsonl record %s has no usable %s: %s - skipped",
+            _SHORT.repr(task_dict.get("id")), bad, _SHORT.repr(task_dict.get(bad)),
+        )
+        return False
+
+    @staticmethod
+    def _refuse_unloadable(task: QueueTask) -> None:
+        # The next load skips a record with such a field, so the task would be
+        # lost at a restart. Raise before it is stored (S144-P-1368).
+        bad = Scheduler._wrong_type_field(vars(task))
+        if bad is not None:
+            msg = f"file_task: no usable {bad}: {_SHORT.repr(getattr(task, bad))}"
+            raise ValueError(msg)
 
     @staticmethod
     def _task_from_dict(task_dict: dict[str, Any]) -> QueueTask | None:
@@ -665,7 +781,7 @@ class Scheduler:
                     continue
                 try:
                     rec = json.loads(line)
-                except json.JSONDecodeError as e:
+                except _UNREADABLE_LINE as e:
                     logger.error(
                         "task_queue.jsonl tail record corrupt (%s): %r", e, line[:120],
                     )
@@ -721,7 +837,7 @@ class Scheduler:
                 continue
             try:
                 rec = json.loads(line)
-            except json.JSONDecodeError as e:
+            except _UNREADABLE_LINE as e:
                 # AUDIT P-audit3-m04 (2026-04-22): surface corruption
                 # loudly instead of silently dropping the line. The
                 # queue log is the scheduler's system of record.
@@ -753,7 +869,7 @@ class Scheduler:
         if skipped:
             logger.error(
                 "task_queue.jsonl: %d record(s) dropped on load as unusable "
-                "(unknown field, or a priority the heap cannot order)",
+                "(unknown field, or a field missing, NaN or of the wrong type)",
                 skipped,
             )
 
@@ -818,6 +934,7 @@ class Scheduler:
                 blocks=list(blocks or []),
                 blocked_by=resolved_blocked_by,
             )
+            self._refuse_unloadable(task)
             if frozen_hits:
                 task.payload.setdefault("_frozen_file_hits", frozen_hits)
 
@@ -830,8 +947,10 @@ class Scheduler:
             else:
                 task.status = TaskStatus.READY
 
-            self._tasks[tid] = task
+            # Logged first: a payload the log cannot hold raises here, and the
+            # task must not stay in memory, off the heap (S144-P-1370).
             self._append_log("filed", task)
+            self._tasks[tid] = task
 
             if task.status == TaskStatus.READY:
                 heapq.heappush(self._heap, (task.priority, next(self._counter), tid))
@@ -849,10 +968,8 @@ class Scheduler:
                 return None
             if t.status != TaskStatus.NEEDS_APPROVAL:
                 return t
-            t.status = TaskStatus.READY
-            t.updated_at = _iso_now()
             heapq.heappush(self._heap, (t.priority, next(self._counter), t.id))
-            self._append_log("approved", t)
+            self._log_change("approved", t, status=TaskStatus.READY)
             return t
 
     def deny(self, task_id: str, reason: str = "user denied") -> QueueTask | None:
@@ -860,10 +977,7 @@ class Scheduler:
             t = self._tasks.get(task_id)
             if not t:
                 return None
-            t.status = TaskStatus.DEAD_LETTER
-            t.last_error = reason
-            t.updated_at = _iso_now()
-            self._append_log("denied", t)
+            self._log_change("denied", t, status=TaskStatus.DEAD_LETTER, last_error=reason)
             return t
 
     def _agent0_review(self, task: QueueTask) -> None:
@@ -885,38 +999,32 @@ class Scheduler:
         )
         decision = self._agent0_evaluate(a0_task)
         if decision.accepted:
-            task.status = TaskStatus.READY
-            task.updated_at = _iso_now()
             heapq.heappush(self._heap, (task.priority, next(self._counter), task.id))
-            self._append_log("agent0_accepted", task,
-                             extra={"criteria_passed": decision.criteria_passed})
+            self._log_change("agent0_accepted", task,
+                             extra={"criteria_passed": decision.criteria_passed},
+                             status=TaskStatus.READY)
             return
 
         rej = decision.rejection
-        task.last_error = f"agent0:{rej.reason_code}:{rej.reason_label}:{rej.message}"
+        last_error = f"agent0:{rej.reason_code}:{rej.reason_label}:{rej.message}"
+        extra = {"reason_code": rej.reason_code, "label": rej.reason_label}
 
         if task.user_override:
             logger.warning("user_override=True - forcing task %s past agent0 rejection %s",
                            task.id, rej.reason_code)
-            task.status = TaskStatus.READY
-            task.updated_at = _iso_now()
             heapq.heappush(self._heap, (task.priority, next(self._counter), task.id))
-            self._append_log("agent0_rejected_overridden", task,
-                             extra={"reason_code": rej.reason_code, "label": rej.reason_label})
+            self._log_change("agent0_rejected_overridden", task, extra=extra,
+                             status=TaskStatus.READY, last_error=last_error)
             return
 
         if rej.disposition == "retry_once" and task.retry_count == 0:
-            task.retry_count += 1
-            task.status = TaskStatus.RETRY_PENDING
-            task.updated_at = _iso_now()
-            self._append_log("agent0_rejected_retry", task,
-                             extra={"reason_code": rej.reason_code, "label": rej.reason_label})
+            self._log_change("agent0_rejected_retry", task, extra=extra,
+                             status=TaskStatus.RETRY_PENDING, last_error=last_error,
+                             retry_count=task.retry_count + 1)
             return
 
-        task.status = TaskStatus.DEAD_LETTER
-        task.updated_at = _iso_now()
-        self._append_log("agent0_rejected_dead", task,
-                         extra={"reason_code": rej.reason_code, "label": rej.reason_label})
+        self._log_change("agent0_rejected_dead", task, extra=extra,
+                         status=TaskStatus.DEAD_LETTER, last_error=last_error)
 
     # ----- retry management ---------------------------------------
     def promote_retry(self, task_id: str) -> QueueTask | None:
@@ -950,19 +1058,19 @@ class Scheduler:
             return None
         latest: str | None = None
         try:
-            with self._queue_log.open("r", encoding="utf-8") as f:
+            with self._queue_log.open("r", encoding="utf-8", errors="replace") as f:
                 for raw_line in f:
                     line = raw_line.strip()
                     if not line:
                         continue
                     try:
                         rec = json.loads(line)
-                    except json.JSONDecodeError:
+                    except _UNREADABLE_LINE:
                         continue
                     t = self._task_dict_from_record(rec)
                     if t is not None and t.get("id") == task_id:
                         s = t.get("status")
-                        if s:
+                        if s and isinstance(s, str):
                             latest = s
         except OSError:
             pass
@@ -984,13 +1092,16 @@ class Scheduler:
         to task_queue.jsonl by a separate process (the weekly cron shim)
         is dispatchable without restarting the supervisor. It is a bare
         ``stat()`` when nothing changed, and it never raises.
+
+        Raises when the dispatch cannot be logged. After an OSError the task
+        is READY and back in its place, so a later call tries it again.
         """
         with self._lock:
             self.refresh()
             requeue: list[tuple[int, int, str]] = []
             picked: QueueTask | None = None
             while self._heap:
-                prio, _c, tid = heapq.heappop(self._heap)
+                prio, seq, tid = heapq.heappop(self._heap)
                 t = self._tasks.get(tid)
                 if not t:
                     continue
@@ -1012,24 +1123,34 @@ class Scheduler:
                         tid, disk_status,
                     )
                     continue
-                t.status = TaskStatus.IN_PROGRESS
-                t.updated_at = _iso_now()
-                self._append_log("dispatched", t)
                 picked = t
                 break
+            # Back on the heap before the write, which can raise.
             for entry in requeue:
                 heapq.heappush(self._heap, entry)
+            if picked is not None:
+                self._log_dispatch(picked, (prio, seq, tid))
             return picked
+
+    def _log_dispatch(self, task: QueueTask, entry: tuple[int, int, str]) -> None:
+        try:
+            self._log_change("dispatched", task, status=TaskStatus.IN_PROGRESS)
+        except OSError:
+            heapq.heappush(self._heap, entry)
+            raise
 
     def complete(self, task_id: str, result: Any = None) -> QueueTask | None:
         with self._lock:
             t = self._tasks.get(task_id)
             if not t:
                 return None
-            t.status = TaskStatus.COMPLETED
-            t.result = result
-            t.updated_at = _iso_now()
-            self._append_log("completed", t)
+            try:
+                self._log_change("completed", t, status=TaskStatus.COMPLETED, result=result)
+            except _UNWRITABLE_VALUE as exc:
+                # The work is done, so only the result is given up.
+                logger.warning("task %s: result not stored (%s)", task_id, type(exc).__name__)
+                note = {"result_not_stored": type(exc).__name__}
+                self._log_change("completed", t, status=TaskStatus.COMPLETED, result=note)
             return t
 
     def fail(self, task_id: str, error: str) -> QueueTask | None:
@@ -1037,10 +1158,7 @@ class Scheduler:
             t = self._tasks.get(task_id)
             if not t:
                 return None
-            t.status = TaskStatus.FAILED
-            t.last_error = error
-            t.updated_at = _iso_now()
-            self._append_log("failed", t)
+            self._log_change("failed", t, status=TaskStatus.FAILED, last_error=error)
             return t
 
     # ----- inspection ---------------------------------------------
@@ -1070,14 +1188,14 @@ class Scheduler:
         cap = max(1, min(int(limit or 10), 200))
         events: list[dict[str, Any]] = []
         try:
-            with self._queue_log.open("r", encoding="utf-8") as f:
+            with self._queue_log.open("r", encoding="utf-8", errors="replace") as f:
                 for raw_line in f:
                     line = raw_line.strip()
                     if not line:
                         continue
                     try:
                         rec = json.loads(line)
-                    except json.JSONDecodeError:
+                    except _UNREADABLE_LINE:
                         continue
                     t = self._task_dict_from_record(rec)
                     if t is None:
@@ -1221,10 +1339,8 @@ class Scheduler:
                 t = self._tasks.get(tid)
                 if t is None or t.status not in self._GATE_LIMBO_STATES:
                     continue
-                t.status = TaskStatus.DEAD_LETTER
-                t.last_error = reason
-                t.updated_at = _iso_now()
-                self._append_log("reaped_gate_limbo", t)
+                self._log_change("reaped_gate_limbo", t,
+                                 status=TaskStatus.DEAD_LETTER, last_error=reason)
                 reaped.append(tid)
             if reaped:
                 logger.warning(

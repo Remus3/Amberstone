@@ -44,6 +44,7 @@ import portalocker
 import pytest
 
 from core import cost_tracker
+from tests._timing_budget import fleet_test_guard
 from tools import repair_spend_ledger as rsl
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -115,10 +116,10 @@ def _hold_lock(spend: Path, tmp_path: Path, hold_s: float) -> subprocess.Popen:
     held = tmp_path / "held.flag"
     proc = _spawn(_HOLDER, str(spend / cost_tracker.LEDGER_LOCK_NAME),
                   str(held), str(hold_s))
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + fleet_test_guard.budget(30)
     while not held.exists():
         if proc.poll() is not None or time.monotonic() > deadline:
-            _out, err = proc.communicate(timeout=30)
+            _out, err = proc.communicate(timeout=fleet_test_guard.budget(30))
             pytest.fail(f"lock holder did not start: rc={proc.returncode} {err}")
         time.sleep(0.005)
     return proc
@@ -141,7 +142,9 @@ def test_two_processes_lose_no_call(tmp_path):
     try:
         time.sleep(0.5)  # let both children import and reach the barrier
         go.write_text("go", encoding="utf-8")
-        results = [p.communicate(timeout=240) for p in procs]
+        # Capped under the suite's 300 s per-test limit, which kills the worker.
+        limit = min(fleet_test_guard.budget(240), 270)
+        results = [p.communicate(timeout=limit) for p in procs]
     finally:
         for p in procs:
             if p.poll() is None:
@@ -173,7 +176,7 @@ def test_record_call_waits_for_another_process_holding_the_lock(tmp_path):
                                   purpose="sr_coach")
         waited = time.monotonic() - t0
     finally:
-        proc.communicate(timeout=30)
+        proc.communicate(timeout=fleet_test_guard.budget(30))
     assert proc.returncode == 0
     assert waited >= 0.4, f"record_call did not wait for the lock ({waited:.3f}s)"
     assert out["total_usd"] == pytest.approx(_CALL_USD)
@@ -191,7 +194,7 @@ def test_note_match_boundary_waits_for_another_process_holding_the_lock(tmp_path
         tracker.note_match_boundary()
         waited = time.monotonic() - t0
     finally:
-        proc.communicate(timeout=30)
+        proc.communicate(timeout=fleet_test_guard.budget(30))
     assert proc.returncode == 0
     assert waited >= 0.4, f"note_match_boundary did not wait ({waited:.3f}s)"
     rec = json.loads((spend / "recent_matches.json").read_text(encoding="utf-8"))
@@ -267,7 +270,7 @@ def test_a_real_repair_waits_for_the_ledger_lock(tmp_path):
         rep = rsl.repair_dir(spend, dry_run=False)
         waited = time.monotonic() - t0
     finally:
-        proc.communicate(timeout=30)
+        proc.communicate(timeout=fleet_test_guard.budget(30))
     assert proc.returncode == 0
     assert rep["files_scanned"] == 1
     assert waited >= 0.4, f"repair_dir did not wait for the lock ({waited:.3f}s)"

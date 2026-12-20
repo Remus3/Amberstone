@@ -251,20 +251,31 @@ def _fallback_prob(features: Sequence[float]) -> float:
 # ---------------------------------------------------------------------
 
 def load_model(path: Path | None = None) -> WpaModel | None:
-    """Load a persisted model. Returns ``None`` if missing or
-    unparseable so callers can fall back gracefully."""
+    """Load a persisted model. Returns ``None`` if missing, unparseable
+    (a document nested past the recursion limit included) or
+    wrong-shaped (a non-object top level, a non-numeric or overflowing
+    field), logging the reason once, so callers can fall back
+    gracefully."""
     p = Path(path) if path is not None else _DEFAULT_MODEL_PATH
     if not p.exists():
         return None
     try:
         with p.open("r", encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("load_model: %s -> %s", p, exc)
+        return None
+    if not isinstance(data, dict):
+        # from_json_dict reads keys with data.get, so a list / string /
+        # number / bool / null top level raised AttributeError out of here.
+        log.warning("load_model: bad shape %s -> top level is %s, not an "
+                    "object", p, type(data).__name__)
         return None
     try:
         return WpaModel.from_json_dict(data)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
+        # OverflowError: an integer field of 1e999 reads back as float inf
+        # and int(inf) overflows.
         log.warning("load_model: bad shape %s -> %s", p, exc)
         return None
 
@@ -433,17 +444,30 @@ def _apply_champion_kill(state: MatchState, killer_id, victim_id, assists_json: 
         state.deaths_team100 += 1
     elif victim_team == 200:
         state.deaths_team200 += 1
-    if assists_json:
-        try:
-            assists = json.loads(assists_json)
-        except (TypeError, ValueError):
-            assists = []
-        for pid in assists:
-            t = _team_of_participant(pid)
-            if t == 100:
-                state.assists_team100 += 1
-            elif t == 200:
-                state.assists_team200 += 1
+    for pid in _assist_ids(assists_json):
+        t = _team_of_participant(pid)
+        if t == 100:
+            state.assists_team100 += 1
+        elif t == 200:
+            state.assists_team200 += 1
+
+
+def _assist_ids(assists_json: str | None) -> list[int]:
+    """Participant ids in a CHAMPION_KILL assisting_ids_json value."""
+    # Anything that is not a JSON list reads as no assists: an unparseable
+    # value, one nested past the recursion limit, or a non-list ("5", null,
+    # an object). Only int (non-bool) entries are participant ids; a
+    # string, nested, float or bool entry is not counted.
+    if not assists_json:
+        return []
+    try:
+        assists = json.loads(assists_json)
+    except (TypeError, ValueError, RecursionError):
+        return []
+    if not isinstance(assists, list):
+        return []
+    return [pid for pid in assists
+            if isinstance(pid, int) and not isinstance(pid, bool)]
 
 
 def _apply_building_kill(state: MatchState, killer_id, building_type, tower_type, team_id) -> None:

@@ -509,7 +509,7 @@ def _no_rating_side_effects(monkeypatch):
     import performance_tracker as pt
     monkeypatch.setattr(pt, "_get_db", lambda sd: None)
     fake_fb = types.ModuleType("coaches.feedback")
-    fake_fb.apply_grade = lambda *a, **k: None
+    fake_fb.apply_served_grade = lambda *a, **k: None
     monkeypatch.setitem(sys.modules, "coaches.feedback", fake_fb)
     fake_eb = types.ModuleType("coaches.experimental_builder")
     fake_eb.consume_active = lambda: None

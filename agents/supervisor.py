@@ -58,6 +58,7 @@ import contextlib
 import json
 import logging
 import logging.handlers
+import math
 import os
 import shutil
 import signal
@@ -70,6 +71,7 @@ from typing import Any
 
 from core.log_scrub import install_handler_redaction as _install_handler_redaction
 from core.log_scrub import scrub_log as _scrub_log_text
+from core.polled_json import read_json_dict
 
 from agents.agent0_gatekeeper.evaluator import Evaluator
 from agents.agent1_lead.scheduler import Scheduler
@@ -205,6 +207,9 @@ _RATING_FRESH_MAX_AGE_S = 15 * 60
 #: Slack under the derived match start (clock skew, end-screen delay).
 _RATING_START_SLACK_S = 120
 
+# Wait after Scheduler.next_ready() raised, in seconds (S144-P-1371).
+NEXT_READY_RETRY_S = 5.0
+
 
 def _rating_file_is_current(path, game_time_s, *, now: float | None = None) -> bool:
     """True when ``path``'s mtime is not older than the match being
@@ -216,9 +221,9 @@ def _rating_file_is_current(path, game_time_s, *, now: float | None = None) -> b
     now = time.time() if now is None else now
     try:
         gts = float(game_time_s)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         gts = 0.0
-    if gts > 0:
+    if math.isfinite(gts) and gts > 0:
         # Known match length: anything written before the match started
         # belongs to an earlier game.
         floor = now - gts - _RATING_START_SLACK_S
@@ -569,7 +574,10 @@ class Supervisor:
                 task = self._scheduler.next_ready() if self._scheduler else None
             except Exception as e:  # noqa: BLE001
                 log.exception("scheduler.next_ready raised: %s", e)
-                task = None
+                # The task is still first in the queue, so the next call can
+                # fail the same way. Do not log that twice a second.
+                await asyncio.sleep(NEXT_READY_RETRY_S)
+                continue
 
             if task is None:
                 await asyncio.sleep(0.5)
@@ -603,7 +611,16 @@ class Supervisor:
                           _scrub_log_text(str(task.id)), type(e).__name__,
                           _scrub_log_text(str(e)),
                           _scrub_log_text(traceback.format_exc()))
-                self._scheduler.fail(task.id, error=TASK_FAILED_ERROR)
+                self._mark_task_failed(task.id)
+
+    def _mark_task_failed(self, task_id: str) -> None:
+        # An error from fail() would end the dispatch loop (S144-P-1370). These
+        # are what its log write raises: the disk, or a value JSON cannot hold.
+        try:
+            self._scheduler.fail(task_id, error=TASK_FAILED_ERROR)
+        except (OSError, ValueError, TypeError, RecursionError):
+            log.exception("task %s could not be marked failed",
+                          _scrub_log_text(str(task_id)))
 
     # ---- substrate handlers ------------------------------------------
     def _run_deterministic(self, task) -> dict:
@@ -814,16 +831,16 @@ class Supervisor:
             "finished_at": _iso_now(),
         }
         if newest is not None:
-            try:
-                data = json.loads(newest.read_text(encoding="utf-8"))
-                for k in ("mode", "game_mode", "game_time", "game_time_s",
-                          "kda", "hp_pct", "items_display", "item_build",
-                          "champion", "augments", "win_pct", "action"):
-                    if k in data:
-                        summary_payload[k] = data[k]
+            # S144-P-1363: a file that cannot be read as an object reads as {}
+            # (and is named in the log), so it costs its own fields only.
+            data = read_json_dict(newest)
+            for k in ("mode", "game_mode", "game_time", "game_time_s",
+                      "kda", "hp_pct", "items_display", "item_build",
+                      "champion", "augments", "win_pct", "action"):
+                if k in data:
+                    summary_payload[k] = data[k]
+            if data:
                 summary_payload["source"] = newest.name
-            except (OSError, json.JSONDecodeError) as e:
-                log.debug("post-game summary read failed for %s: %s", newest, e)
 
         # Also pull the most recent per-mode rating file for grade + stats.
         # 2026-04-27: switched from the legacy data/ratings/last_game_rating.json
@@ -854,20 +871,17 @@ class Supervisor:
                         "match; not enriching (RM-259)", rating_path.name)
             summary_payload["rating_stale"] = True
             rating_path = None
-        try:
-            if rating_path and rating_path.exists():
-                rating_data = json.loads(rating_path.read_text(encoding="utf-8"))
-                for k in ("rating", "label", "stats", "notes", "mode_category"):
-                    if k in rating_data:
-                        summary_payload[k] = rating_data[k]
-                # Prefer the rating file's champion if coaching JSON
-                # didn't have one - it's more authoritative post-match.
-                if "champion" in rating_data and "champion" not in summary_payload:
-                    summary_payload["champion"] = rating_data["champion"]
-                if "game_mode" in rating_data and "game_mode" not in summary_payload:
-                    summary_payload["game_mode"] = rating_data["game_mode"]
-        except (OSError, json.JSONDecodeError) as e:
-            log.debug("rating file read failed: %s", e)
+        if rating_path:
+            rating_data = read_json_dict(rating_path)
+            for k in ("rating", "label", "stats", "notes", "mode_category"):
+                if k in rating_data:
+                    summary_payload[k] = rating_data[k]
+            # Prefer the rating file's champion if coaching JSON
+            # didn't have one - it's more authoritative post-match.
+            if "champion" in rating_data and "champion" not in summary_payload:
+                summary_payload["champion"] = rating_data["champion"]
+            if "game_mode" in rating_data and "game_mode" not in summary_payload:
+                summary_payload["game_mode"] = rating_data["game_mode"]
 
         # M-02: do not enqueue work the ingester will refuse outright.
         if not _should_emit_game_summary(summary_payload):
@@ -1066,10 +1080,12 @@ class Supervisor:
 
     def _game_state_probe(self) -> str:
         # Reads the existing RC app's health file for current mode/state.
+        # Only a missing file means no game. A damaged one raises, and the
+        # evaluator takes that as an active match (S144-P-1365).
         health = _PROJECT_ROOT / "ops" / "runtime" / "health.json"
         try:
             data = json.loads(health.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
+        except FileNotFoundError:
             return "NONE"
         return str(data.get("game_state") or data.get("mode") or "NONE")
 

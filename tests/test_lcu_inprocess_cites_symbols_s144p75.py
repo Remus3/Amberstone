@@ -45,7 +45,7 @@ def test_module_cites_no_file_line_numbers():
         ("dashboard/routes_state.py", "def _state_cadence_s("),
         ("dashboard/_state_builder.py", 'os.environ.get("RC_LCU_INPROCESS") == "1"'),
         ("core/decision_detector.py", "class DecisionLoop"),
-        ("core/decision_detector.py", "self._last_logged_error_sig"),
+        ("core/decision_detector.py", "_LogGate"),
     ],
 )
 def test_every_symbol_the_module_cites_still_exists(rel, needle):
@@ -57,7 +57,7 @@ def test_every_symbol_the_module_cites_still_exists(rel, needle):
     [
         "shape_snapshot", "capture_state", "read_lockfile", "ensure_lcu_conn",
         "execute_command", "_parse_lockfile_fields", "_serve_lcu_cmd_post",
-        "_state_cadence_s", "_lockfile_missing_logged", "_last_logged_error_sig",
+        "_state_cadence_s", "_lockfile_missing_logged", "_LogGate",
         "DecisionLoop._loop",
     ],
 )

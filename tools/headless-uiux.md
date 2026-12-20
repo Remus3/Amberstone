@@ -217,6 +217,8 @@ Also: fix any section-B defect, add fixtures, add snapshot tests, restructure pa
   agent's approval** recorded in the slice. There is no blanket headless grant in this lane; lane 3's
   frozen-file grant does not transfer.
 - Commit a page ahead of its 5-phase audit. Ever.
+- Commit a Python change before its census / ratchet tests ran: `python tools/census_pins_for.py --base HEAD`, run before the commit, prints them
+  (S144-P-1340; stage a NEW file first, the censuses walk the git index).
 - Pick up **RM-122**. `ROADMAP.md` fences it verbatim: "OPERATOR-PRESENT UI/UX LANE - THE HEADLESS LOOP MUST
   NOT PICK THIS UP", because every item terminates in a rendered-pixel judgement, the one class an agent
   cannot self-adjudicate under R3. This lane MAY PREPARE that work (map a page, author 2-3 layout

@@ -121,7 +121,7 @@ def list_shell_processes(run=subprocess.run) -> list[dict] | None:
         return []
     try:
         data = json.loads(out)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if isinstance(data, dict):
         data = [data]

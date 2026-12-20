@@ -1,10 +1,10 @@
 """Contract tests for /api/player-snapshot and its helpers (player-snapshot card)."""
 import json
-import sqlite3
 
 from core import player_gpi
 from dashboard import routes_player_snapshot as rps
 from tests.test_player_gpi_window import _seed, _rows   # reuse the seed helpers
+from tests._tracked_db import tracked_db
 
 
 def _gpi(strongest, weakest, versat=70.0, consist=40.0):
@@ -47,7 +47,7 @@ class _FakeHandler:
 
 def test_build_model_shape_and_bands():
     now = 1_700_000_000_000
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _seed(conn, _rows(20, now))
     gpi = player_gpi.compute_gpi(mode="sr", conn=conn, since_ts=now - 24 * 3600_000)
     model = rps._build_snapshot_model(gpi, "sr", 24)
@@ -69,7 +69,7 @@ def test_build_model_shape_and_bands():
 
 def test_empty_window_returns_empty_model_no_error():
     now = 1_700_000_000_000
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     _seed(conn, _rows(20, now))
     # A window in the far past -> zero games inside it.
     gpi = player_gpi.compute_gpi(mode="sr", conn=conn, since_ts=now + 3600_000)

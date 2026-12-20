@@ -31,7 +31,7 @@ def pipeline(tmp_path, monkeypatch):
 
     def _fetch(url, timeout=15):
         state["fetches"].append(url)
-        return [{"id": 1, "name": "Tree@" + state["live"], "icon": "", "slots": []}]
+        return [{"id": 1, "name": "Tree@" + state["live"], "icon": "", "slots": [{"runes": []}]}]
 
     monkeypatch.setattr(dp, "_fetch_json", _fetch)
     monkeypatch.setattr(dp, "_get_live_version", lambda: state["live"])
@@ -46,7 +46,7 @@ def test_stale_existing_runes_file_is_refreshed_on_version_change(pipeline):
     meta, state = pipeline
     # A runes file left over from an older patch, with no version record.
     (meta / "ddragon_runes.json").write_bytes(
-        json.dumps([{"id": 1, "name": "Tree@16.10.1", "icon": "", "slots": []}]).encode("utf-8"))
+        json.dumps([{"id": 1, "name": "Tree@16.10.1", "icon": "", "slots": [{"runes": []}]}]).encode("utf-8"))
     assert dp.cmd_runes() is True
     assert _runes(meta)[0]["name"] == "Tree@16.18.1"
     assert len(state["fetches"]) == 1

@@ -16,11 +16,18 @@ games played ...): the book attaches own-history numbers itself when a catalogue
 matches. The loader re-implements the RM-846 provenance checks (tests/test_tft_meta_provenance_rm846.py
 holds the rules; a test asserts these constants equal that guard's) because the guard only
 sees tracked files and this file is deliberately untracked.
+
+Both files are read with a BOUNDED read (at most the cap plus one byte, whatever stat() said a
+moment earlier), decoded as utf-8-sig so a hand-saved BOM copy still loads, and a comp file
+nested deeper than CURATED_MAX_DEPTH is refused before any recursive walk can raise
+RecursionError (true-audit S144-T-2720..2724, pinned by
+tests/test_tft_compbook_files_true_audit_s144t2720.py).
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 from pathlib import Path
@@ -32,6 +39,10 @@ log = logging.getLogger("rc.tft.compbook_files")
 ROOT = Path(__file__).resolve().parent.parent
 CURATED_MAX_BYTES = 256 * 1024
 SELECTED_MAX_BYTES = 4 * 1024
+# A real comp file nests about 5 deep (doc, comps, comp, boards, stage list). The cap is far
+# above that and far below the interpreter recursion limit the stat-key walk and the
+# engine's validator would otherwise hit (S144-T-2720).
+CURATED_MAX_DEPTH = 32
 SELECT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
 # Mirrors of tests/test_tft_meta_provenance_rm846.py (RC_OWN, DESCRIPTOR_RE, HOST_RE,
@@ -72,6 +83,33 @@ def selected_path(root: str | Path | None = None) -> Path:
     return _root(root) / "data" / "tft" / "compbook_selected.json"
 
 
+def _too_deep(node: object, limit: int) -> bool:
+    """Return True when node nests containers deeper than limit (top = 1); iterative, never recursion."""
+    stack = [(node, 1)]
+    while stack:
+        cur, depth = stack.pop()
+        if isinstance(cur, dict):
+            children = cur.values()
+        elif isinstance(cur, list):
+            children = cur
+        else:
+            continue
+        if depth > limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
+def _read_capped(path: Path, cap: int) -> object:
+    """Parse JSON from path reading at most cap + 1 bytes; OSError / ValueError / RecursionError raise."""
+    with path.open("rb") as fh:
+        data = fh.read(cap + 1)
+    if len(data) > cap:
+        msg = f"larger than {cap} bytes"
+        raise ValueError(msg)
+    return json.loads(data.decode("utf-8-sig"))
+
+
 def _stat_hits(node: object, path: str = "") -> list:
     """Return every dict path under node whose key is a ladder-statistic field."""
     hits: list = []
@@ -94,6 +132,8 @@ def curated_problems(doc: object) -> list:
     src = doc.get("_source")
     if not isinstance(src, str) or not src.strip():
         return ["_source is required (a string naming operator-measured or rc-authored)"]
+    if _too_deep(doc, CURATED_MAX_DEPTH):
+        return [f"comp file nests deeper than {CURATED_MAX_DEPTH} levels"]
     problems: list = []
     low = src.lower()
     if not any(marker in low for marker in RC_OWN):
@@ -115,10 +155,10 @@ def load_curated(n: int, root: str | Path | None = None) -> dict | None:
         if path.stat().st_size > CURATED_MAX_BYTES:
             log.warning("compbook: %s is larger than %d bytes - ignored", path.name, CURATED_MAX_BYTES)
             return None
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = _read_capped(path, CURATED_MAX_BYTES)
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("compbook: %s unreadable: %s", path.name, exc)
         return None
     problems = curated_problems(doc)
@@ -130,22 +170,36 @@ def load_curated(n: int, root: str | Path | None = None) -> dict | None:
 
 def load_selected(n: int, root: str | Path | None = None) -> str | None:
     """Load the comp id the player selected for set n, or None (absent, other set, malformed)."""
+    if not _set_ok(n):
+        return None
     try:
         path = selected_path(root)
         if path.stat().st_size > SELECTED_MAX_BYTES:
             return None
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = _read_capped(path, SELECTED_MAX_BYTES)
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("compbook: selection file unreadable: %s", exc)
         return None
-    if not isinstance(doc, dict) or doc.get("set_id") != n or isinstance(doc.get("set_id"), bool):
+    # type() is int: a stored 19.0 or true is not the int set 19 / 1 (S144-T-2722)
+    if not isinstance(doc, dict) or type(doc.get("set_id")) is not int or doc["set_id"] != n:
         return None
     comp_id = doc.get("comp_id")
     if isinstance(comp_id, str) and SELECT_ID_RE.fullmatch(comp_id):
         return comp_id
     return None
+
+
+def _finite_clock(now: object) -> float | None:
+    """Return now as a finite float, or None for a bool, a non-number, NaN, an infinity or an overflow."""
+    if isinstance(now, bool) or not isinstance(now, (int, float)):
+        return None
+    try:
+        at = float(now)
+    except OverflowError:
+        return None
+    return at if math.isfinite(at) else None
 
 
 def save_selected(n: int, comp_id: str | None, root: str | Path | None = None,
@@ -155,8 +209,13 @@ def save_selected(n: int, comp_id: str | None, root: str | Path | None = None,
         return False
     if comp_id is not None and not (isinstance(comp_id, str) and SELECT_ID_RE.fullmatch(comp_id)):
         return False
+    at = time.time() if now is None else _finite_clock(now)
+    if at is None:
+        # strict JSON only: a NaN / Infinity "at" is not JSON a browser can parse (S144-T-2723)
+        log.warning("compbook: selection not saved: bad clock value %r", type(now).__name__)
+        return False
     path = selected_path(root)
-    doc = {"set_id": n, "comp_id": comp_id, "at": time.time() if now is None else float(now)}
+    doc = {"set_id": n, "comp_id": comp_id, "at": at}
     try:
         atomic_write_json(path, doc)
     except (OSError, ValueError) as exc:

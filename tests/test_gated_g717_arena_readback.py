@@ -64,13 +64,14 @@ def test_buy_items_comes_only_from_camp_phase():
         assert rule.decide_action(hp, False, None) != g.BUY_ITEMS
 
 
-def test_shadow_report_string_compares_since():
-    # The trap this tool exists to avoid: a local-offset cutoff admits UTC rows
-    # stamped before it, because _since_filter compares strings.
+def test_shadow_report_and_this_tool_cut_the_same_cohort():
+    # Compared as strings, a local-offset cutoff admitted UTC rows stamped
+    # before it (S144-P-1307); both tools now compare times.
     early = _row("2026-10-27T14:00:00+00:00")  # 09:00 local, before an 11:00-05:00 restart
-    kept, _ = asr._since_filter([early], "2026-10-27T11:00:00-05:00")
-    assert kept == [early]
-    assert g.after([early], g.parse_utc("2026-10-27T11:00:00-05:00")) == []
+    late = _row("2026-10-27T16:00:00+00:00")
+    kept, _ = asr._since_filter([early, late], "2026-10-27T11:00:00-05:00")
+    assert kept == [late]
+    assert g.after([early, late], g.parse_utc("2026-10-27T11:00:00-05:00")) == [late]
 
 
 # -- cutoff --------------------------------------------------------------------

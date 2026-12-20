@@ -66,7 +66,6 @@ _CENSUS = {
     "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent2_backend/ws_server.py": 1,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/agent7_context/input_parser.py": 1,
     "agents/agent7_context/ui_feedback.py": 1,
     "agents/daemon_slayer/_burst_off_axis.py": 1,
@@ -105,6 +104,7 @@ _CENSUS = {
     "core/benchmarks.py": 1,
     "core/build_planner/champ_kit_data.py": 2,
     "core/carry_share.py": 1,
+    "core/champion_fallback.py": 1,
     "core/champion_movespeed.py": 1,
     "core/coach_output.py": 1,
     "core/daemon_slayer_client.py": 2,
@@ -153,7 +153,6 @@ _CENSUS = {
     "core/session_hygiene.py": 1,
     "core/sgp_client.py": 1,
     "core/skins.py": 1,
-    "core/smoothed_rates_101qq.py": 1,
     "core/tft_stage_gate.py": 2,
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 1,
@@ -169,6 +168,7 @@ _CENSUS = {
     "dashboard/_cs_retention.py": 1,
     "dashboard/_handler.py": 3,
     "dashboard/_json_flags.py": 1,
+    "dashboard/_phase3_local.py": 1,
     "dashboard/_state_builder.py": 1,
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_cc_blended_ehp_threat.py": 1,
@@ -179,7 +179,6 @@ _CENSUS = {
     "dashboard/routes_diag.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_knobs.py": 1,
-    "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_last_match.py": 1,
@@ -190,7 +189,6 @@ _CENSUS = {
     "dashboard/routes_personal_build.py": 1,
     "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_recordings.py": 1,
-    "dashboard/routes_spike_curve.py": 2,
     "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_sr_user_builds.py": 1,
     "dashboard/routes_tft.py": 2,
@@ -227,7 +225,9 @@ _CENSUS = {
     "scripts/discover_champion_codes.py": 2,
     "scripts/fetch_tft_icons.py": 1,
     "scripts/rewind_catchup.py": 1,
+    "tft/compbook_files.py": 1,
     "tft/local_player.py": 1,
+    "tft/setdata_cache.py": 1,
     "tft/tft_scouting.py": 2,
     "tft/tft_vision_reader.py": 1,
     "tools/backup_irreplaceable.py": 1,
@@ -271,7 +271,6 @@ _CENSUS = {
     "tools/gated_rm881_duo_lobby.py": 2,
     "tools/gated_tft15_planner.py": 1,
     "tools/gated_y01_chain_report.py": 2,
-    "tools/gen_state_schema.py": 1,
     "tools/hz_mismatch_diagnose.py": 1,
     "tools/inbox_responder.py": 2,
     "tools/inbox_responder_exec.py": 2,
@@ -307,7 +306,7 @@ _CENSUS = {
 
 # number of return statements (ruff's own count) -> number of findings.
 _SIZES = {
-    7: 129, 8: 75, 9: 44, 10: 22, 11: 14, 12: 7, 13: 8, 14: 2, 15: 6, 16: 3, 17: 1, 18: 4, 19: 1, 22: 1, 25: 2,
+    7: 126, 8: 76, 9: 44, 10: 23, 11: 12, 12: 8, 13: 8, 14: 2, 15: 6, 16: 3, 17: 1, 18: 4, 19: 1, 22: 1, 25: 2,
     27: 1, 107: 1,
 }
 
@@ -397,9 +396,10 @@ def test_census_files_are_tracked():
 def test_census_totals():
     # s144 S144-Q-430: +1 tools/stop_claim_gate.py `_call_word_piece` (8 returns, a
     # bash word scanner's per-shape exits), moved on purpose.
-    assert sum(_CENSUS.values()) == 321
-    assert len(_CENSUS) == 244
-    assert sum(_SIZES.values()) == 321
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 319
+    assert len(_CENSUS) == 243
+    assert sum(_SIZES.values()) == 319
 
 
 def test_every_finding_is_a_many_return_def_and_shape_split_holds():
@@ -421,10 +421,10 @@ def test_every_finding_is_a_many_return_def_and_shape_split_holds():
         sizes[len(rets)] += 1
         values["has_value_return" if any(_carries_value(r) for r in rets) else "only_bare_or_none"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 278, "method": 43}
+    assert kinds == {"function": 276, "method": 43}
     assert dict(sizes) == _SIZES
-    assert values == {"has_value_return": 301, "only_bare_or_none": 20}
-    assert len(positions) == 321
+    assert values == {"has_value_return": 301, "only_bare_or_none": 18}
+    assert len(positions) == 319
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

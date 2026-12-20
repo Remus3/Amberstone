@@ -1,8 +1,8 @@
 // Threat donut module (UX-2 frontend, 2026-05-20). Renders a small inline
 // SVG donut showing the physical / magical / true / on-hit damage mix for
 // one enemy's current itemization. Fetches /api/damage-mix (shipped at
-// c7698d9) and caches by (champId, itemsHash) for 60s so a 1Hz state
-// envelope doesn't hammer the engine.
+// c7698d9) and caches by (champId, items, level, mode) for 60s so a 1Hz
+// state envelope doesn't hammer the engine.
 //
 // The donut is intentionally tiny (28x28) and standalone so it can be
 // dropped next to any champion portrait. Empty items array -> grey "?"
@@ -14,13 +14,16 @@
 //     - parentEl: DOM node to append into (caller controls layout)
 //     - champId:  Riot numeric champion key (preferred) OR snapshot
 //                 string id (e.g. "Garen"). Required.
-//     - items:    array of item ids (numbers or strings). Empty array
-//                 renders the "?" placeholder.
-//     - opts:     { level: number = 11, mode: string = "SR" }
+//     - items:    array of item ids (numbers or strings). An id that is
+//                 not a whole positive number is skipped; the first six
+//                 are asked for. None left renders the "?" placeholder.
+//     - opts:     { level: number = 11, mode: string = "SR" }; a level
+//                 past 18 asks for 18, the route's top level.
 //
 //   The donut is appended synchronously (with a "..." placeholder) and
 //   filled async once the fetch resolves. Re-rendering with the same
-//   (champId, items) within 60s hits the cache instead of refetching.
+//   (champId, items, level, mode) within 60s hits the cache instead of
+//   refetching; past 60s the old mix stays drawn while it is asked again.
 
 import { createGuardedFetch } from "../lib/guarded_fetch.js";
 // Damage-type hues come from the Y-07 data-viz tier (web/css/tokens.css
@@ -35,25 +38,38 @@ const _PALETTE = {
   on_hit:   "rgb(var(--data-dmg-onhit))",
 };
 
-// Module-scoped cache. Key = `${champId}:${itemsHash}`, value =
-// { mix, fetchedAt }. TTL 60s - same coarse refresh as other DS-derived
-// surfaces in the dashboard. Cache is keyed by the SORTED item list so
-// reordering doesn't bust it (the engine output is order-invariant).
+// Module-scoped cache. Key = _cacheKey(...), value = { mix, fetchedAt }. A
+// mix is fresh for 60s - same coarse refresh as other DS-derived surfaces in
+// the dashboard. Keyed by the SORTED item list so reordering doesn't bust it
+// (the engine output is order-invariant).
+// S144-T-2992: the key holds the level and the mode too (the mix depends on
+// both: Ahri with one item is 100% AD at level 1 and 44% at level 11). An old
+// mix is kept and drawn while its refresh runs, so neither the wait nor a
+// failed refresh blanks a good donut. The map is capped, oldest write first
+// out, so a long game does not grow it without end.
 const _threatDonutCache = new Map();
 const _CACHE_TTL_MS = 60_000;
+const _CACHE_MAX = 60;
+
+// The route's bounds (dashboard/routes_damage_mix.py): a level outside 1..18,
+// more than six items or an id that is not 1-8 digits is a 400.
+const _LEVEL_DEFAULT = 11;
+const _LEVEL_MAX = 18;
+const _ITEMS_MAX = 6;
+const _ITEM_ID_RE = /^[0-9]{1,8}$/;
 
 // S144-U-644: the fetch runs through lib/guarded_fetch.js, keyed by the
-// cache key, so 5 enemies on the same tick still fire one fetch per
-// (champId, items) combo. Before, one promise per key stayed in flight until
-// the request answered, and a donut is drawn only when the build pane
-// repaints, so a hung request kept the "." tile (and every later repaint
-// of that key) for the page life, a failed answer drew "?" and was never
-// asked again on a quiet pane, and a repaint right after a failure re-asked
-// at once. Now a request settles as failed after 15 s (aborted), the key is
-// held off for 15 s, then the module re-asks on its own for the tiles still
-// on the page (at most 3 times in a row; after that the next repaint past
-// the back-off asks again). A tile drawn while its key backs off reads
-// "unavailable" until that re-ask lands.
+// cache key, so 5 enemies on the same tick still fire one fetch per key.
+// Before, one promise per key stayed in flight until the request answered,
+// and a donut is drawn only when the build pane repaints, so a hung request
+// kept the "." tile (and every later repaint of that key) for the page
+// life, a failed answer drew "?" and was never asked again on a quiet pane,
+// and a repaint right after a failure re-asked at once. Now a request
+// settles as failed after 15 s (aborted), the key is held off for 15 s,
+// then the module re-asks on its own for the tiles still on the page (at
+// most 3 times in a row; after that the next repaint past the back-off asks
+// again). A tile drawn while its key backs off reads "unavailable" until
+// that re-ask lands.
 const _guard = createGuardedFetch();
 // key -> Set of tile wraps waiting on that key (drawn ".", or "?" after a
 // failure). A wrap that left the page is dropped at the next settle.
@@ -63,44 +79,77 @@ const _asks = new Map();
 // Keys whose last settle failed and that have not answered since.
 const _failedKeys = new Set();
 
+// The usable ids, at most six, sorted and joined. "" when there are none, so
+// callers can detect the placeholder branch without re-checking.
 function _itemsHash(items) {
-  // Normalize: drop falsy, stringify, sort. Empty array -> "" so
-  // callers can detect the placeholder branch without re-checking.
   if (!Array.isArray(items)) return "";
-  const norm = items.map((i) => String(i || "").trim()).filter(Boolean);
-  norm.sort();
-  return norm.join(",");
+  const norm = [];
+  for (const i of items) {
+    if (typeof i !== "number" && typeof i !== "string") continue;
+    const id = String(i).trim();
+    if (_ITEM_ID_RE.test(id) && Number(id) > 0) norm.push(id);
+  }
+  return norm.slice(0, _ITEMS_MAX).sort().join(",");
 }
 
-function _cacheKey(champId, itemsHash) {
-  return `${champId}:${itemsHash}`;
+// A whole level in 1..18. A game can go past 18, where the route has no
+// answer, so a higher level reads as 18; anything unreadable is the default.
+function _level(v) {
+  if (typeof v !== "number" && typeof v !== "string") return _LEVEL_DEFAULT;
+  const n = Math.floor(Number(v));
+  return (Number.isFinite(n) && n >= 1) ? Math.min(n, _LEVEL_MAX) : _LEVEL_DEFAULT;
 }
 
+function _mode(v) {
+  return (typeof v === "string" && v.trim()) || "SR";
+}
+
+function _cacheKey(champId, itemsHash, level, mode) {
+  return `${champId}:${itemsHash}:${level}:${mode}`;
+}
+
+// The last good mix for key, however old, else null.
 function _readCache(key) {
   const hit = _threatDonutCache.get(key);
-  if (!hit) return null;
-  if ((Date.now() - hit.fetchedAt) > _CACHE_TTL_MS) {
-    _threatDonutCache.delete(key);
-    return null;
-  }
-  return hit.mix;
+  return hit ? hit.mix : null;
+}
+
+// A negative age means the wall clock stepped back: not fresh.
+function _isFresh(key) {
+  const hit = _threatDonutCache.get(key);
+  if (!hit) return false;
+  const age = Date.now() - hit.fetchedAt;
+  return age >= 0 && age <= _CACHE_TTL_MS;
 }
 
 function _writeCache(key, mix) {
+  _threatDonutCache.delete(key); // re-insert, so the first key is the oldest
   _threatDonutCache.set(key, { mix, fetchedAt: Date.now() });
+  if (_threatDonutCache.size > _CACHE_MAX) {
+    _threatDonutCache.delete(_threatDonutCache.keys().next().value);
+  }
 }
 
 function _mixUrl(champId, items, level, mode) {
   return `/api/damage-mix?champ_id=${encodeURIComponent(champId)}`
        + `&items=${encodeURIComponent(items.join(","))}`
-       + `&level=${level | 0}`
+       + `&level=${level}`
        + `&mode=${encodeURIComponent(mode)}`;
 }
 
-// A 200 body counts only with ok and a mix object; a 400 / 500, a network
-// error or anything else settles as failed (the "?" tile).
+// A 200 body counts only with ok and a mix whose four shares are numbers
+// from 0 up that do not pass 1 together (each is rounded to 6 places by the
+// route; all zero is its answer for a champion that deals nothing). A 400 /
+// 500, a network error or anything else settles as failed.
+const _CHANNELS = ["physical", "magical", "true", "on_hit"];
+const _ROUNDING = 1e-3;
+
 function _isMix(j) {
-  return !!(j && j.ok && j.mix && typeof j.mix === "object");
+  const mix = j && j.ok && j.mix;
+  if (!mix || typeof mix !== "object") return false;
+  const shares = _CHANNELS.map((k) => mix[k]);
+  return shares.every((x) => typeof x === "number" && x >= 0)
+    && shares.reduce((a, b) => a + b, 0) <= 1 + _ROUNDING;
 }
 
 // The wraps still on the page that wait on key (the rest are dropped).
@@ -127,16 +176,23 @@ function _ask(key) {
     _isMix,
     (j) => {
       _failedKeys.delete(key);
+      _asks.delete(key);
       _writeCache(key, j.mix);
       for (const w of _liveWaiting(key)) _renderInto(w, j.mix);
       _waiting.delete(key);
     },
     () => {
       // Re-ask only while a tile for the key is still on the page.
-      if (_liveWaiting(key).length) _ask(key);
+      if (_liveWaiting(key).length) {
+        _ask(key);
+        return;
+      }
+      _failedKeys.delete(key);
+      _asks.delete(key);
     },
     () => {
       _failedKeys.add(key);
+      if (_readCache(key)) return; // the old good mix stays drawn
       for (const w of _liveWaiting(key)) _paintFailed(w);
     },
   );
@@ -207,8 +263,9 @@ function _sigilSvg(label) {
 
 // Build the 4-slice donut SVG from a mix object. Slices in stable
 // order: physical, magical, true, on_hit (matches palette dict +
-// the Y-07 tier order orange/violet/white/citron). Slices smaller than 0.5% are dropped so we don't render
-// hairline arcs that anti-alias to invisible dust.
+// the Y-07 tier order orange/violet/white/citron). Slices smaller than 0.5%
+// are dropped so we don't render hairline arcs that anti-alias to invisible
+// dust.
 //
 // The donut is drawn as 4 stroked arcs on a single circle (r=10,
 // stroke-width=5) so the "hole" is the unstroked center. Using
@@ -216,8 +273,7 @@ function _sigilSvg(label) {
 // elements with explicit arc commands and keeps the slice math
 // trivial (one offset per slice).
 function _buildDonutSvg(mix) {
-  const order = ["physical", "magical", "true", "on_hit"];
-  const slices = order.map((k) => ({ key: k, frac: +mix[k] || 0 }))
+  const slices = _CHANNELS.map((k) => ({ key: k, frac: +mix[k] || 0 }))
                       .filter((s) => s.frac >= 0.005);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", "28");
@@ -283,8 +339,8 @@ function _paintFailed(wrap) {
 // returns it; the wrap is filled async once the fetch resolves (or
 // stays as a "?" placeholder on empty items / fetch error).
 export function renderThreatDonut(parentEl, champId, items, opts) {
-  const level = (opts && +opts.level) || 11;
-  const mode  = (opts && opts.mode) || "SR";
+  const level = _level(opts && opts.level);
+  const mode  = _mode(opts && opts.mode);
 
   if (!parentEl || !champId) return null;
 
@@ -296,28 +352,27 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
     return _placeholder(parentEl, "?", _WORDS_NO_ITEMS);
   }
 
-  // Cache hit -> render synchronously, no fetch.
-  const key = _cacheKey(champId, itemsHash);
+  const key = _cacheKey(champId, itemsHash, level, mode);
   const cached = _readCache(key);
-  if (cached) {
-    const wrap = document.createElement("span");
-    wrap.className = "threat-donut";
-    parentEl.appendChild(wrap);
-    _renderInto(wrap, cached);
-    return wrap;
-  }
-
-  // Cache miss -> append a loading placeholder, fetch in background.
   const wrap = document.createElement("span");
-  wrap.className = "threat-donut threat-donut-loading";
-  _name(wrap, _WORDS_LOADING);
-  // Loading visual: same shape as empty placeholder but with a "." label
-  // so operators can distinguish "no items" (?) from "fetching" (.).
-  // S144-U-390: the ring goes straight into this wrap. It used to sit in a
-  // second .threat-donut span whose 4px margin made the fetching tile 32px
-  // wide, so the row shifted 4px when the mix landed.
-  wrap.appendChild(_sigilSvg("."));
+  wrap.className = "threat-donut";
   parentEl.appendChild(wrap);
+  if (cached) {
+    // Cache hit -> render synchronously. A fresh mix needs no fetch; an old
+    // one stays drawn while it is asked again below.
+    _renderInto(wrap, cached);
+    if (_isFresh(key)) return wrap;
+  } else {
+    // Cache miss -> a loading placeholder: same shape as the empty one but
+    // with a "." label so operators can distinguish "no items" (?) from
+    // "fetching" (.).
+    // S144-U-390: the ring goes straight into this wrap. It used to sit in a
+    // second .threat-donut span whose 4px margin made the fetching tile 32px
+    // wide, so the row shifted 4px when the mix landed.
+    wrap.classList.add("threat-donut-loading");
+    _name(wrap, _WORDS_LOADING);
+    wrap.appendChild(_sigilSvg("."));
+  }
 
   // S144-U-644: wait on the key; ask unless it is in flight or backing off.
   // A key whose last answer failed and that this call did not ask again
@@ -325,7 +380,7 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
   // before it, not a "." that claims this tile started a request; the
   // module's own re-ask fills it.
   _asks.set(key, {
-    champId, items: String(itemsHash).split(","), level, mode,
+    champId, items: itemsHash.split(","), level, mode,
   });
   let set = _waiting.get(key);
   if (!set) {
@@ -333,7 +388,7 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
     _waiting.set(key, set);
   }
   set.add(wrap);
-  if (!_ask(key) && _failedKeys.has(key)) _paintFailed(wrap);
+  if (!_ask(key) && !cached && _failedKeys.has(key)) _paintFailed(wrap);
   return wrap;
 }
 
@@ -348,4 +403,7 @@ export const _internal = {
   buildDonutSvg: _buildDonutSvg,
   palette:       _PALETTE,
   cacheTtlMs:    _CACHE_TTL_MS,
+  cacheMax:      _CACHE_MAX,
+  cacheSize:     () => _threatDonutCache.size,
+  askCount:      () => _asks.size,
 };

@@ -33,6 +33,10 @@
 //     degraded line, and the response cache is bounded;
 //   - the cache key covers every query field (target HP included) and the
 //     host opts are normalised once, so junk never reaches the query.
+//
+// S144-T-2987: a JSON object that is not an answer (_isAnswer) is a failure,
+// a stamp after now is not trusted (_within), and a full cache drops by
+// landing order, not by clock (_stamp, _bound).
 
 import { releaseBody } from '../lib/helpers.js';
 
@@ -194,32 +198,55 @@ function _cacheKey(n) {
   ]);
 }
 
+// Is a stamp less than ttl old? No stamp is not, and neither is one after
+// now: the wall clock stepped back, and trusting it would hold the key until
+// the clock caught up.
+function _within(stamp, ttl) {
+  const age = Date.now() - stamp;      // NaN when never stamped
+  return age >= 0 && age < ttl;
+}
+
+// Stamp ``key`` and make it the last key of ``tsMap``, so key order is
+// landing order whatever the wall clock did in between.
+function _stamp(tsMap, key) {
+  delete tsMap[key];
+  tsMap[key] = Date.now();
+}
+
 // Drop the oldest entries of ``tsMap`` (and their twins in ``alsoMap``)
 // until at most ``max`` remain.
 function _bound(tsMap, alsoMap, max) {
-  let keys = Object.keys(tsMap);
-  while (keys.length > max) {
-    let oldest = keys[0];
-    for (const k of keys) if (tsMap[k] < tsMap[oldest]) oldest = k;
-    delete tsMap[oldest];
-    if (alsoMap) delete alsoMap[oldest];
-    keys = Object.keys(tsMap);
+  const keys = Object.keys(tsMap);
+  for (const k of keys.slice(0, Math.max(0, keys.length - max))) {
+    delete tsMap[k];
+    if (alsoMap) delete alsoMap[k];
   }
+}
+
+// A body the route means (routes_ds_combo.py): a hits list with at least one
+// hit that carries a damage figure, a list with no hits in it, or the
+// empty_sequence reason. Any other 200 is a failure: cached, it would replace
+// a good timeline for _COMBO_TTL_MS.
+function _isAnswer(data) {
+  if (!data || typeof data !== "object") return false;
+  if (data.ok === false) return data.reason === "empty_sequence";
+  if (data.ok !== true || !Array.isArray(data.hits)) return false;
+  return !data.hits.length
+    || data.hits.some((h) => !!h && _num(h.mitigated) !== null);
 }
 
 function _store(key, data) {
   _COMBO_CACHE[key] = data;
-  _COMBO_TS[key] = Date.now();
+  _stamp(_COMBO_TS, key);
   delete _COMBO_FAIL[key];
   _bound(_COMBO_TS, _COMBO_CACHE, _COMBO_CACHE_MAX);
 }
 
 function _markFailed(key) {
-  const now = Date.now();
   for (const k of Object.keys(_COMBO_FAIL)) {
-    if (now - _COMBO_FAIL[k] >= _COMBO_FAIL_BACKOFF_MS) delete _COMBO_FAIL[k];
+    if (!_within(_COMBO_FAIL[k], _COMBO_FAIL_BACKOFF_MS)) delete _COMBO_FAIL[k];
   }
-  _COMBO_FAIL[key] = now;
+  _stamp(_COMBO_FAIL, key);
   _bound(_COMBO_FAIL, null, _COMBO_CACHE_MAX);
 }
 
@@ -230,11 +257,8 @@ export function fetchDsCombo(opts, onLand) {
   const n = _normOpts(opts);
   if (!n || n.seq.length < 1) return;
   const key = _cacheKey(n);
-  const now = Date.now();
-  const fresh = _own(_COMBO_CACHE, key) && (now - _COMBO_TS[key]) < _COMBO_TTL_MS;
-  const backingOff = _own(_COMBO_FAIL, key)
-    && (now - _COMBO_FAIL[key]) < _COMBO_FAIL_BACKOFF_MS;
-  if (fresh || backingOff || _COMBO_INFLIGHT[key]) return;
+  if (_COMBO_INFLIGHT[key] || _within(_COMBO_TS[key], _COMBO_TTL_MS)
+      || _within(_COMBO_FAIL[key], _COMBO_FAIL_BACKOFF_MS)) return;
   if (typeof fetch !== "function") return;
   _COMBO_INFLIGHT[key] = true;
   const params = new URLSearchParams({
@@ -256,7 +280,7 @@ export function fetchDsCombo(opts, onLand) {
   const finish = (data) => {
     if (timer !== null) { clearTimeout(timer); timer = null; }
     delete _COMBO_INFLIGHT[key];
-    if (data && typeof data === "object" && !Array.isArray(data)) _store(key, data);
+    if (_isAnswer(data)) _store(key, data);
     else _markFailed(key);
     if (typeof onLand === "function") {
       try { onLand(); } catch (_) { /* a host repaint error is the host's */ }

@@ -458,7 +458,162 @@ def _body_bindings(stmt: ast.stmt, local: dict[str, _Member | None], cls: ast.Cl
     return out
 
 
+# S144-Q-255: attribute names whose store changes how every member is looked up (the instance's class, the MRO, the
+# instance namespace, the lookup hooks), and those whose store changes what a def runs or binds.
+_LOOKUP_DUNDERS = frozenset({"__class__", "__bases__", "__dict__", "__getattribute__", "__getattr__"})
+_CODE_DUNDERS = frozenset({"__code__", "__defaults__", "__kwdefaults__"})
+_SETTERS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__"})
+# A string naming an object by a dotted or ``module:attr`` path, as ``pydoc.locate`` / ``pkgutil.resolve_name``
+# read one (``"setattr"``, ``"builtins.setattr"``, ``"builtins:setattr"``); its last part is the name.
+_NAME_PATH = re.compile(r"\w+(?:[.:]\w+)*")
+# S144-Q-479: unittest.mock's patcher (a bare ``patch`` or any ``X.patch``), its private helpers, the members of it
+# that patch nothing, and the parameters of ``patch.multiple`` that name no attribute.
+_PATCHER = "patch"
+_PATCH_HELPERS = frozenset({"_patch", "_patch_object", "_patch_multiple", "_patch_dict", "_get_target", "_importer"})
+_PATCH_INERT = frozenset({"stopall", "TEST_PREFIX"})
+_PATCH_PARAMS = frozenset({"target", "spec", "create", "spec_set", "autospec", "new_callable"})
+# The ctypes handles that reach the Python C-API, and any C-API symbol name (``PyObject_SetAttr``).
+_C_API = re.compile(r"pythonapi|PyDLL|pydll|_?Py[A-Z][A-Za-z]*_\w+")
+
+
+def _is_patcher(node: ast.AST) -> bool:
+    return ((isinstance(node, ast.Name) and node.id == _PATCHER)
+            or (isinstance(node, ast.Attribute) and node.attr == _PATCHER))
+
+
+def _arg(call: ast.Call, pos: int, key: str) -> ast.AST | None:
+    """Return the argument CALL passes at position POS or as keyword KEY, else None."""
+    if len(call.args) > pos:
+        return call.args[pos]
+    return next((k.value for k in call.keywords if k.arg == key), None)
+
+
+def _patch_call(call: ast.Call) -> tuple[ast.AST, list[str] | None] | None:
+    """Return (the patcher node, the attribute names CALL patches) for a mock patch call (S144-Q-479).
+
+    A ``patch(target)``, ``patch.object(target, attribute)``, ``patch.multiple(target, **attributes)`` or
+    ``patch.dict(in_dict)`` call sets those attributes while it is active, as a call, a context manager or a
+    decorator. The names are None when the reader cannot name them: a non-constant target or attribute, a starred or
+    ``**`` argument, or a ``patch.dict`` whose dict is a string path. A ``patch.dict`` over a dict given as an
+    expression patches no name here (the namespace handles are S144-Q-254 slice A's). None for any other call.
+    """
+    func = call.func
+    if _is_patcher(func):
+        kind, patcher = "", func
+    elif isinstance(func, ast.Attribute) and _is_patcher(func.value) and func.attr in {"object", "multiple", "dict"}:
+        kind, patcher = func.attr, func.value
+    else:
+        return None
+    if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
+        return patcher, None
+    if kind == "multiple":
+        return patcher, [k.arg for k in call.keywords if k.arg not in _PATCH_PARAMS]
+    if kind == "dict":
+        target = _arg(call, 0, "in_dict")
+        return patcher, None if isinstance(target, ast.Constant) and isinstance(target.value, str) else []
+    named = _arg(call, 1, "attribute") if kind == "object" else _arg(call, 0, "target")
+    if not (isinstance(named, ast.Constant) and isinstance(named.value, str)):
+        return patcher, None
+    return patcher, [named.value.rsplit(".", 1)[-1]]   # mock splits a target at its last dot, as here
+
+
+def _attribute_rebinds(tree: ast.Module) -> set[str] | None:
+    """Return the names an attribute store, ``del`` or ``setattr`` / ``delattr`` in TREE rebinds (S144-Q-255).
+
+    None when the reader cannot name them. Python reads ``self.go`` / ``T.go`` from the instance or class
+    namespace, and a bare module ``_ruff`` or ``T`` from the module namespace, so ``self.go = f``, ``T.go = f``,
+    ``setattr(self, "go", f)`` or ``sys.modules[__name__]._ruff = f`` replace what the class body, the ``def`` or
+    the class statement bound. Every
+    ``ast.Attribute`` in a store or delete context counts, whatever its receiver (``obj = self; obj.go = f``).
+    ``setattr`` / ``delattr`` count only as a direct call of the bare or ``builtins.`` name with a constant string
+    second argument; any other mention of a setter (an alias by assignment or import, ``obj.__setattr__``, a
+    non-constant name, a string naming one by its name or a ``_NAME_PATH`` such as ``"builtins.setattr"``) answers
+    None, as do the stores in ``_CODE_DUNDERS``.
+
+    The library setters count the same way (S144-Q-479): a mock patch call ``_patch_call`` can name rebinds those
+    names; one it cannot name, and any other mention of the patcher (an alias, ``patch`` held in a variable, a string
+    naming it, a ``_PATCH_HELPERS`` name) answers None. So does any mention of a ``_C_API`` name (``pythonapi``,
+    ``PyDLL``, ``PyObject_SetAttr``), which sets an attribute with no Python-level setter at all.
+
+    Declared out (other rows): the namespace handles ``__dict__[...]`` / ``vars()`` / ``globals()`` / ``exec``
+    (``patch.dict`` over one included) and a setter or C symbol fetched by a computed name
+    (``getattr(builtins, "set" + "attr")``) (S144-Q-254 slice A), metaclass machinery (S144-Q-254 slice B), raw
+    memory writes (``ctypes.memmove``), and wrappers or decorators returning a non-function (read transparent by
+    doctrine).
+    """
+    names: set[str] = set()
+    direct: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _builtin_name(node.func) in {"setattr", "delattr"}:
+            direct.add(id(node.func))
+            if (len(node.args) <= 1 or node.keywords or any(isinstance(a, ast.Starred) for a in node.args[:2])
+                    or not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str))):
+                return None
+            names.add(node.args[1].value)
+        patched = _patch_call(node) if isinstance(node, ast.Call) else None
+        if patched is not None:
+            if patched[1] is None:
+                return None
+            direct.add(id(patched[0]))
+            names.update(patched[1])
+        if isinstance(node, ast.Attribute) and node.attr in _PATCH_INERT and _is_patcher(node.value):
+            direct.add(id(node.value))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.attr)
+        if _opaque_setter(node, direct):
+            return None
+    return None if names & _CODE_DUNDERS else names
+
+
+def _opaque_setter(node: ast.AST, direct: set[int]) -> bool:
+    """Tell whether NODE reaches a setter, the patcher or the C-API other than as a call the reader names."""
+    # A name, an attribute, or a string naming one by its name or a ``_NAME_PATH``; DIRECT holds the setter and
+    # patcher nodes of the calls ``_attribute_rebinds`` read (S144-Q-255, S144-Q-479).
+    mention = (node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute)
+               else re.split(r"[.:]", node.value)[-1] if isinstance(node, ast.Constant)
+               and isinstance(node.value, str) and _NAME_PATH.fullmatch(node.value) else None)
+    if mention is not None:
+        if (mention in _SETTERS or mention == _PATCHER) and id(node) not in direct:
+            return True
+        if mention in _PATCH_HELPERS or _C_API.fullmatch(mention):
+            return True
+    if not isinstance(node, ast.alias):
+        return False
+    # An import of a setter (``from builtins import setattr as s``) is an alias of it, and so is
+    # ``from unittest.mock import patch as p`` of the patcher.
+    last = node.name.rsplit(".", 1)[-1]
+    return bool({last, node.asname} & (_SETTERS | _PATCH_HELPERS)
+                or any(n is not None and _C_API.fullmatch(n) for n in (last, node.asname))
+                or (last == _PATCHER and node.asname not in {None, _PATCHER}))
+
+
+def _unbind(index: _Index, rebound: set[str]) -> None:
+    """Block what an attribute rebinds (S144-Q-255), so it answers no lookup.
+
+    - a module function or class named in REBOUND leaves the index (a bare call or ``Class.`` lookup of it reads the
+      module attribute); every member of such a class, and every member reaching such a function, is blocked too;
+    - a member named in REBOUND is blocked on every class;
+    - every member is blocked once a lookup dunder is rebound or bound by any class body (``__getattribute__``
+      intercepts every lookup; ``__getattr__`` serves names the unique-name fallback would give to another class).
+    """
+    every = bool((rebound | set(index.method_names)) & _LOOKUP_DUNDERS)
+    gone = {id(fn) for key, fn in index.funcs.items() if key[0] == 0 and key[1] in rebound}
+    gone |= {id(cls) for key, cls in index.classes.items() if key[0] == 0 and key[1] in rebound}
+    for table in (index.funcs, index.classes):
+        for key in [k for k in table if k[0] == 0 and k[1] in rebound]:
+            del table[key]
+    for key in list(index.methods):
+        if every or key[1] in rebound or key[0] in gone or id(index.methods[key]) in gone:
+            del index.methods[key]
+            del index.member_kinds[key]
+            index.blocked.add(key)
+
+
 def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
+    rebound = _attribute_rebinds(tree)
+    if rebound is None:   # an attribute rebinding the reader cannot name: trust nothing in the file
+        return _Index(owner, {}, {}, {}, {}, binders=_binders(tree))
     containers = _class_containers(tree)
     all_classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
     method_class = {id(fn): cls for cls in all_classes for fn in cls.body if isinstance(fn, _FUNCS)}
@@ -487,8 +642,10 @@ def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
             # Python wraps a plain function bound to __new__ / __init_subclass__ / __class_getitem__ by that NAME.
             methods[(id(cls), name)] = member[0]
             member_kinds[(id(cls), name)] = member[1] or _IMPLICIT_KINDS.get(name)
-    return _Index(owner, funcs, classes, methods, method_class, method_names, containers, body_classes,
-                  member_kinds, _binders(tree), blocked)
+    index = _Index(owner, funcs, classes, methods, method_class, method_names, containers, body_classes,
+                   member_kinds, _binders(tree), blocked)
+    _unbind(index, rebound)
+    return index
 
 
 def _enclosing_method(node: ast.AST, index: _Index) -> ast.AST | None:

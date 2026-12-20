@@ -85,7 +85,7 @@ test("RC down, stale or versionless reads in words", () => {
     healthDotView({ rc: { alive: false, pid: 5 }, rc_stale: true,
       rc_heartbeat_age_s: 91.6 }).lines.slice(1, 3),
     ["RC not running", "RC heartbeat 92 s old"]);
-  assert.strictEqual(healthDotView({ rc: { pid: 5 } }).lines[1],
+  assert.strictEqual(healthDotView({ rc: { alive: true, pid: 5 } }).lines[1],
     "RC, process 5");
   assert.strictEqual(healthDotView({ rc: { alive: true } }).lines[1], "RC");
   assert.strictEqual(
@@ -191,5 +191,68 @@ test("a recent RC fault says so under the RC lines, with its age", () => {
   for (const line of at({ rc_fatal_recent: true, rc_fatal_age_s: 125 })) {
     noRaw(line);
     assert.ok(line.split(/\s+/).length <= 6, line);
+  }
+});
+
+// s144 true-audit: a field of the wrong type never reads as a healthy value.
+
+test("only a boolean alive says up or down", () => {
+  // The server judges a missing or null rc.alive as red, so a line that reads
+  // as a running RC contradicted the dot it sits under.
+  for (const alive of [undefined, null, 0, 1, "true", "false", {}]) {
+    const v = healthDotView({ status: "red", rc_version: "9.8.7",
+      rc: { alive, pid: 5 }, vision: { alive }, daemon_slayer: { alive } });
+    assert.deepStrictEqual([v.lines[1], ...v.lines.slice(3, 5)],
+      ["RC: not read", "Vision: not read", "Daemon Slayer: not read"],
+      String(alive));
+  }
+  // The heartbeat age is the server's own reading, so it still shows.
+  assert.deepStrictEqual(healthDotView({ rc: { pid: 5 }, rc_stale: true,
+    rc_heartbeat_age_s: 40 }).lines.slice(1, 3),
+  ["RC: not read", "RC heartbeat 40 s old"]);
+});
+
+test("an age or uptime that is not a number is never read as one", () => {
+  for (const x of [true, "600", [600], null]) {
+    const v = healthDotView({ rc: { alive: true }, rc_stale: true,
+      rc_heartbeat_age_s: x, vision: { alive: true, uptime_s: x } });
+    assert.strictEqual(v.lines[2], "RC heartbeat is stale", String(x));
+    assert.strictEqual(v.lines[4], "Vision up", String(x));
+  }
+  // A fault stamped in the future (a clock that stepped back) has no age.
+  assert.ok(healthDotView({ rc_fatal_recent: true, rc_fatal_age_s: -90 })
+    .lines.includes("RC fault logged recently"));
+  assert.ok(healthDotView({ rc_fatal_recent: true, rc_fatal_age_s: 0 })
+    .lines.includes("RC fault logged just now"));
+});
+
+test("a negative spend is not read, and a junk process id is dropped", () => {
+  const v = healthDotView({ rc: { alive: true, pid: 1e300 },
+    cost: { today_usd: -1, banner: "ok" } });
+  assert.ok(v.lines.includes("Claude cost today: not read"), v.lines.join("|"));
+  assert.strictEqual(v.lines[1], "RC");
+});
+
+test("a junk why entry never throws, paints code or an object", () => {
+  // JSON can carry an object whose toString is not callable; String() of it
+  // throws, and the page then lost the whole verdict.
+  const why = ["constructor", "toString", "__proto__", null, 7, {}, [],
+    { toString: 1, valueOf: 1 }, "", "  ", "cost"];
+  const v = healthDotView({ status: "yellow", why });
+  assert.strictEqual(v.cls, "yellow");
+  assert.strictEqual(v.lines.at(-1),
+    "Not measured: constructor, toString, proto, Claude cost");
+  assert.ok(!healthDotText({ why: [null, {}] }).includes("Not measured"));
+});
+
+test("a text field stays on its own line and short", () => {
+  const long = "9".repeat(500);
+  const v = healthDotView({ rc: { alive: true }, rc_version: "9.8\nVision down",
+    supervisor: { pid: 7, run_id: "ab\ncd" },
+    daemon_slayer: { alive: true, engine_version: long }, why: [long] });
+  assert.strictEqual(v.lines[1], "RC 9.8 Vision down");
+  assert.strictEqual(v.lines[2], "Supervisor process 7, run ab cd");
+  for (const line of v.lines) {
+    assert.ok(!line.includes("\n") && line.length <= 80, line);
   }
 });

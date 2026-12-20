@@ -387,7 +387,7 @@ def test_vision_tracker_locs_nonfinite_respawn_no_crash(tmp_path, monkeypatch):
 
     p = tmp_path / "vision_state.json"
     p.write_text(
-        '{"enemies": {'
+        f'{{"t_now": {time.time()}, "enemies": {{'
         '"Jinx": {"is_dead": true, "respawn_in_s": NaN, "last_seen_zone": "bot"},'
         '"Vex": {"is_dead": true, "respawn_in_s": Infinity},'
         '"Ahri": {"visible": true, "last_seen_zone": "mid"}}}',

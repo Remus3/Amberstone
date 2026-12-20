@@ -95,6 +95,11 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
+
 _ROOT = Path(__file__).resolve().parent.parent
 LAG_BOUND_S = 150.0
 SLOW_CALL_MS = 20000.0
@@ -103,6 +108,9 @@ MAX_GAP_S = 35.0
 MAX_DEAD_RUN_S = 120.0
 START_GT_MAX_S = 60.0
 MAX_INTERVAL_S = 3600.0
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+EPOCH_MAX_S = 32_503_680_000.0
 PROOF_MARK = "Arena state-debounce: signature unchanged"
 EXCUSE_MARKS = ("Arena coach error", "Arena: no fields parsed")
 # s144 true-audit S144-T-2525: ASCII digits only (a bare \d also takes Arabic-Indic
@@ -167,7 +175,11 @@ def _wall(s: Any) -> datetime | None:
     # One no local calendar date holds is unknown (None), never a traceback.
     try:
         t = datetime.fromisoformat(s["wall"])
-        return t if t.tzinfo is None else t.astimezone().replace(tzinfo=None)
+        if t.tzinfo is None:
+            return t
+        if not 0 <= t.timestamp() < EPOCH_MAX_S:  # RM-2215
+            return None
+        return t.astimezone().replace(tzinfo=None)
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
 
@@ -187,6 +199,8 @@ def _back(end: datetime, seconds: float) -> datetime:
 def _from_ts(ts: float) -> datetime | None:
     # s144 true-audit S144-T-2524: local time of a trace ts, or None when no
     # calendar date holds it (OverflowError, or OSError / ValueError on Windows).
+    if not 0 <= ts < EPOCH_MAX_S:  # RM-2215: our window, not the platform's
+        return None
     try:
         return datetime.fromtimestamp(ts)
     except (OverflowError, OSError, ValueError):
@@ -380,14 +394,11 @@ def _read_jsonl(path: Path | None) -> list[dict]:
     """JSON lines from UTF-8 or a BOM-marked UTF-16 file (a PowerShell 5.1 ``>`` redirect)."""
     if path is None or not path.exists():
         return []
-    raw = path.read_bytes()
-    text = raw.decode("utf-16", errors="replace") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") \
-        else raw.decode("utf-8-sig", errors="replace")
     rows = []
-    for line in text.splitlines():
+    for line in read_hand_saved(path, errors="replace").splitlines():
         try:
             rows.append(json.loads(line))
-        except ValueError:
+        except (ValueError, RecursionError):  # a torn or too-deep line
             continue
     return rows
 

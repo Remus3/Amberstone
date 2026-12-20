@@ -141,13 +141,17 @@ function loadBuilders(byId) {
   // the unknown-champion label (_CSV_UNKNOWN_CHAMP) are read by the bench and
   // both Arena builders, so they come from the source too (this file was red
   // 6 of 10 at the prior lane tip: _CSV_PORTRAIT_FALLBACK not defined).
+  // S144-U-1113: the bench strip asks _csvCompVerdictNow which verdict is
+  // about this comp, so that and its key come from the source too.
   const body = [constLine("_CSV_AUG_TIERS"), constLine("_CSV_ARENA_AUG_PICK"),
     constLine("_CSV_ARENA_NAMELESS"), constLine("_CSV_PORTRAIT_FALLBACK"),
     constLine("_CSV_UNKNOWN_CHAMP"), fnSpan("_csvPosInt"), fnSpan("_csvCellLocked"),
+    fnSpan("_csvStr"),
     fnSpan("_csvArenaRowsByCell"), fnSpan("_csvArenaCellLocked"),
     fnSpan("_csvArenaTeamLabel"),
     fnSpan("_csChampLabel"), fnSpan("_csChampImg"), fnSpan("_csvIdToken"),
-    fnSpan("_csvAugRoundTier"), fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
+    fnSpan("_csvAugRoundTier"), fnSpan("_csvCompVerdictNow"), fnSpan("_csvCompVerdictKey"),
+    fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
     fnSpan("_csvRenderEnemiesArena")].join("\n");
   const factory = new Function(
     "escHtml", "CHAMPS", "_csChampName", "_csvCompVerdictHtml", "_CSV_COMPVERDICT",
@@ -157,7 +161,7 @@ function loadBuilders(byId) {
     escHtml, CHAMPS,
     (cid) => (cid && CHAMPS.byId[String(cid)]) || "",
     () => "",
-    { key: "", data: null, inflight: false },
+    { key: "", data: null, want: "" },
     (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""),
     globalThis.document,
     (id) => (typeof id === "string" ? id : ""));
@@ -207,6 +211,17 @@ test("champ_select arena pane escapes names, augments and the round tier", () =>
   // it reads as the first round.
   assert.ok(html.includes("SILVER round . pick one"), html);
   assert.ok(!html.includes("ONERROR=ALERT(2)"), html);
+});
+
+// S144-U-1066: the duo label is read from the my_team row of the same cell.
+test("champ_select arena pane escapes a label read from the team row", () => {
+  const b = loadBuilders({ 145: "Kaisa" });
+  const pane = (summonerName) => b._csvArenaPaneHtml({
+    arena_teams: [{ is_me: true, cells: [{ cellId: 4, championId: 145 }] }],
+    my_team: [{ cellId: 4, championId: 145, summonerName }], augments: {} }, 145, "me");
+  const html = pane("<b>x</b>");
+  assert.ok(html.includes('<div class="csv-duo-cell-summ">&lt;b&gt;x&lt;/b&gt;</div>'), html);
+  assert.ok(pane({}).includes('<div class="csv-duo-cell-summ">-</div>'));
 });
 
 test("champ_select arena pane is unchanged for a real roster", () => {

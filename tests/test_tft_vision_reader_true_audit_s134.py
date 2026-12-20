@@ -14,7 +14,8 @@ Findings pinned here:
 3. The model's JSON is untrusted: a non-dict reply raised out of read(), a
    string level raised TypeError, and a string "false" for is_augment_select
    was truthy.
-4. The moon_proxy failure was swallowed with no log line.
+4. The moon_proxy failure was swallowed with no log line. S144-R-92 removed
+   that path: tests/test_tft_vision_reader_direct_s144r92.py pins the direct call.
 5. The dark-frame check sampled only the top rows of the traits crop.
 6. The reply parser assumed the first content block was text.
 """
@@ -183,19 +184,6 @@ def test_hp_and_gold_out_of_range_become_none():
 def test_absent_keys_stay_absent():
     out = _read_with({"board_units": ["Aatrox"]})
     assert set(out) == {"board_units"}
-
-
-# -- 4. moon_proxy failure is logged ----------------------------------------
-
-def test_moon_proxy_failure_is_logged_and_falls_back(caplog):
-    r = _reader()
-    with patch("core.moon_proxy.moon_proxy.extract_vision",
-               side_effect=RuntimeError("relay down")), \
-            patch.object(r, "_extract_local", return_value={"board_units": []}) as local, \
-            caplog.at_level(logging.DEBUG, logger="rc.tft.vision"):
-        assert r._extract("aGVsbG8=") == {"board_units": []}
-    local.assert_called_once()
-    assert any("moon_proxy" in rec.getMessage() for rec in caplog.records)
 
 
 # -- 6. reply parsing --------------------------------------------------------

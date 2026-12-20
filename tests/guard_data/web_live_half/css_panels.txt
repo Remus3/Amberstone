@@ -1,17 +1,17 @@
 # Live-half digests for web/css/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-c92f5d55a2a71b9bf8f1371fd8899cfb54a9fb7de342733a330d576f5cf7dfc7  web/css/panels/active_match.css
+3a773d9c3d9aee9c408e9f5785627e3b2a734417d8511d51f85f08c18a5a2c5f  web/css/panels/active_match.css
 
-49dbc9604d10dbfb33084465593f1132029e44892e58292004cb8a3577addb5c  web/css/panels/aram_balance.css
+4ce1e43e71e9bec09ea9590f8256c8a71dfd3a8ba10f4e599a9245f1b0b15ff6  web/css/panels/aram_balance.css
 
-b09b711216d0896ef78e9174717e3fd0dcdf469b396c0badda5ecf6b3bb99be3  web/css/panels/augment_reco.css
+e1e296cb4f252aeb72640289ba8572177016b98de311e286b93a8d6ae3770e33  web/css/panels/augment_reco.css
 
-9ee09fcd0dcdafb3d849c06bd7768c222e3da52e7a7b1a8403de0ecd2c320a0d  web/css/panels/base.css
+18ef06d9e8ce42f7e1a0d78942519b2e59e9f66b1a5ecbf418c2c038ff8c709f  web/css/panels/base.css
 
 ae1e53e8629ead33558245353bc72c2dc43739c9dd04bc6a07e381301cd7c29e  web/css/panels/branch_review.css
 
-e752469ae20b14847318f9bf70e92d4044fa54a5f7b2852099b130ef80971b20  web/css/panels/build_insights.css
+8bbe2bc4fdef715dceb690d872fab8c5572ef0a4f35b488d0116b92d2e6a3559  web/css/panels/build_insights.css
 
 19f07f63159c27e14e465e2b5eb742b94d93feac6247e09ebd09c9d4314d3b8f  web/css/panels/build_module.css
 
@@ -33,7 +33,7 @@ bed4ba6303f933d09792663308bb8b6bf0714aa2e4aeb9995ede41668da74df2  web/css/panels
 
 b392fbf15143a94c6cd8b9e3f2a9a5c6908db5c3c1d6107573882e76dd575118  web/css/panels/draft_elo.css
 
-13d55a81334ff83940c5901caa725e008eba7c42f6a902bf43248709e3b49a2e  web/css/panels/draft_score.css
+74d4de453181512ff076bab73a299d84935fb03b79ac9d34f37c0027a333d9c7  web/css/panels/draft_score.css
 
 2e402cb2442a286fb61a29f29779bb7c1d38358ac6b430f4269b278d9f0ec7d5  web/css/panels/ds_combo.css
 
@@ -51,21 +51,21 @@ eba52bbd85e885940d71506b0d1495f46d1cf63a87bb976863e78944e8f36da0  web/css/panels
 
 0f11f0ea7e2a03676f37a0f76d274d75c735f08622a578f62283f55cb67a7375  web/css/panels/ds_statcheck.css
 
-c821d26812fc587f8f7552032be97a5bcbf8341fa412db19659ef80c5d8f07e2  web/css/panels/ds_sweep.css
+9df85b85720ae4973077056b64b656da9b1ac43195650d8ee14e088f47e7bcc1  web/css/panels/ds_sweep.css
 
 c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels/duration_winrate.css
 
 965894a0896bfd9d54bbf59657a9598a3bc6f13491b8e8909ef1a115ac574e4d  web/css/panels/grid.css
 
-7d8de1b00b0ba4715a4a3e8825a782cc3f796bd393b27ee02ed907b7423b8ebf  web/css/panels/home.css
+12c33166e2d33e6a2ac1cb16655837cac8055a6b983e97873de54ac501e7d752  web/css/panels/home.css
 
-51cf9d8233f82493f2f6dd78fbd449335f2ebd68bd2029c0d3c7f018f68a727b  web/css/panels/input_activity.css
+e2a005bf347f2b961a66005b6a27e3a82552724f9fad701fe55fb0c357b989b4  web/css/panels/input_activity.css
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
-419e4f25fe589a2fe9cf3ba6204aa2fa19c3a5734ed8cd9f8473389364b152bb  web/css/panels/last_match.css
+c33dedc184c28de52668a51844d62ed77eaf554b96b775a342d130795bd35d59  web/css/panels/last_match.css
 
-740749e7e97e133829885355f82c3f2f59d3307c8d97ce7917f4fbc57160adf8  web/css/panels/map_state.css
+64069f623e5e28b66061f55fcc3b446d91f1449d6cc0ca06d122877a5064036a  web/css/panels/map_state.css
 
 ef77149fff6a74703ab1d50b6d61481b75394cfedf054b5d98a53553613a7357  web/css/panels/next.css
 
@@ -75,7 +75,7 @@ d39d82614c58abe71c0917c39a0345afe97f041bc51f94ba9df2342b689e381d  web/css/panels
 
 c2e6568ed4fa73b19548d185371a25132d91257735d80ca230cb9acd01bb1e88  web/css/panels/objective_gauges.css
 
-fd18e621e025d8e2d82a1720acda3ff39f3dfbefeefaf9fbfdf547b467c0f7cb  web/css/panels/op_score.css
+b9598abd73a2a39f9bfd83d2a1e8968891d8d4e07828471380dfbfb144ab1913  web/css/panels/op_score.css
 
 d76c3062504d3d09a25a845373a5cf86b102e4bbf85d9405719a171706008271  web/css/panels/ops_panels.css
 
@@ -85,45 +85,45 @@ ad306d4a15fb282d9a9da006fb7ef0d9fede68fc44c5974c0c9a6fa7e004a948  web/css/panels
 
 eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels/patch_impact.css
 
-1c55e0b85eeca522c9667959f24166795fe3b4c18b3aba88f8c8e70616896300  web/css/panels/perf_curve.css
+882d57d4bed3342f9c8f13097808be40642a5faede8778fc7d863ec306ac3d09  web/css/panels/perf_curve.css
 
-fc86a5a09ef0eb89cccdcaed837914fab6aec30255cb441e5dc6595ccb404063  web/css/panels/personal_build.css
+77e6162c14fc0a8cc4cc1bf272a69069071c19a71a92307d471c67306aa01751  web/css/panels/personal_build.css
 
 605e2f7d0b0e631d125ae85b8842454e420e7f1c330c20347f45613815e140b4  web/css/panels/personal_context.css
 
-317a983eebd1eb0317b6afee93832cdfdac6dcea1e6cecb0b518235a886da512  web/css/panels/pgr_build_wpa.css
+b00bdf72ef77df7a447aaa15678b56675a4b3ad6f403faab6a986212d012058e  web/css/panels/pgr_build_wpa.css
 
 331ecc99bba7871a5cc6e44646b5710c6eee7bf60c59940a6a97eecfe23e0a84  web/css/panels/pgr_lane_compare.css
 
-ff9e0bff9756ae5df716a7ed1aae5d85ccf69ffcb0514331571dd3563216da63  web/css/panels/pgr_loadout.css
+b8868c8e652e40b7478b54dc1d7a880acd0d3a4f3200408446d9d64f2ec15ab4  web/css/panels/pgr_loadout.css
 
-76735ecd500d8caca47b722066bf2e782b024319644cc79c889d79b6a5774699  web/css/panels/pgr_winprob.css
+8b9dd5f007d1b4696980883107dc09147c009b994bfc9f60f24d7f956748ae09  web/css/panels/pgr_winprob.css
 
-c2300909f54b4394e5ba2c61d94042b8eb0833b70e11d533482abf675355cb2d  web/css/panels/player_gpi.css
+f503afcdf9055e521633ba69c9b6ef838f88527cbf36f5d930af2c0f284837d4  web/css/panels/player_gpi.css
 
-09737908cd8863376cbc164acad7a50f1e72fec5be761f071a4bab32ea6e7152  web/css/panels/player_snapshot.css
+505b01b712af53cf1f7ad357db2a973773fd20f5c3f6494d726bca93c125c2d1  web/css/panels/player_snapshot.css
 
 ef16d5e1d85d05da4f8d056b34b17cc2f8d161767f168921c5a685475c0eaae0  web/css/panels/playstyle_labels.css
 
-1b3f389945cf7a99a297692dc670aa6bd0751f59c6cf421d11cf0028b93dc87d  web/css/panels/primitives.css
+d08d4364044aa2943ee4cebe3ab4005233a94b8836b35886072615acf09bb760  web/css/panels/primitives.css
 
-ece991bae676f1905ec0d60796217afbd24a97d2507a54766a188cd737561a58  web/css/panels/replay_events.css
+09199fedb335b6f2b4a847b020afff9044c1db9acb27dcedee6288912f9f1187  web/css/panels/replay_events.css
 
 665fa34e49038e5cb1650046ed1061ba7b7bd2680f979ba5a99f0c8ed56153b4  web/css/panels/review_player.css
 
-be0085f4552fabac1f772b510ddf636a3b1b974b2ed52b3ac6fc3c309d0e19ea  web/css/panels/right_now.css
+dfaca7ad1a7fa60b73eb77c5bb62b219db104bcaf9a65f574777f11c321062d3  web/css/panels/right_now.css
 
-6a7cc638f092a599087c86662c3a68bb31ffc99ac8ca7b695a4977e617f4e295  web/css/panels/session_hygiene.css
+38223f4ec6cdbff873a90d67b1a53ab7916c215d63a42a526f8ac358b9546e80  web/css/panels/session_hygiene.css
 
 e1650e39982db629b48bf96d3d5a5872ef0d58da267b7cb8ae045ea813b219a3  web/css/panels/snowball_elasticity.css
 
-9f6104935f34c114c1ff0eac53a43abd68f7cf36d90116641ee4889aebf7cd11  web/css/panels/spike_curve.css
+b759f44ab1001e6e9912379ce1530032aadde3817c3e256b266d7ebda6ddf797  web/css/panels/spike_curve.css
 
 860ab3563709822dd020aa99906f74b8008300dc1bfec0af3f1e99f128bffc52  web/css/panels/spike_markers.css
 
 bc1af3dba2070731780a4a440d01d3f81509ddf64e509a02800b08c4bb65a06f  web/css/panels/team_context.css
 
-4cc12c39650c3546f061ee59ff03541cd00cc53807a591ce6448bead5c3e1b27  web/css/panels/tft_comps.css
+7dfdac0889e5ee6e2fe57a9aeac92b55f84741dada426803c81dc76133b83b6f  web/css/panels/tft_comps.css
 
 24fac064e6358868dafd4bfec177800be22ce230466922665122fc884882aec2  web/css/panels/ward_heat.css
 

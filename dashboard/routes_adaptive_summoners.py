@@ -87,8 +87,7 @@ _CC_SWAP_THRESHOLD    = 4.0   # 0-10 scale; 4 ~ 2 hard-CC on a 5-team
 _BURST_SWAP_THRESHOLD = 6.0   # 0-10 scale; 6 ~ assassin-heavy comp
 
 
-# Riot summoner spell IDs we recommend swapping to. Mirror of the JS
-# SUM_SPELLS map in web/js/lib/summoner_spells.js.
+# Riot summoner spell IDs the decision tree and the E6 reader refer to.
 _FLASH    = 4
 _HEAL     = 7
 _CLEANSE  = 1
@@ -99,11 +98,21 @@ _IGNITE   = 14
 _TELEPORT = 12
 _SMITE    = 11
 
+# The same ids and names as SUM_NAMES in web/js/lib/summoner_spells.js (a
+# test compares the two), so a tooltip and its icon never disagree.
 _SPELL_NAMES: dict[int, str] = {
     _FLASH: "Flash", _HEAL: "Heal", _CLEANSE: "Cleanse", _BARRIER: "Barrier",
     _GHOST: "Ghost", _EXHAUST: "Exhaust", _IGNITE: "Ignite",
     _TELEPORT: "Teleport", _SMITE: "Smite",
+    13: "Clarity", 30: "To the King!", 31: "Poro Toss", 32: "Mark",
+    39: "Mark", 54: "Spellbook", 55: "Spellbook Smite",
+    2201: "Flee", 2202: "Flash",
 }
+
+
+def _spell_name(spell_id: int) -> str:
+    """Display name of a summoner spell, "spell <id>" for an unlisted one."""
+    return _SPELL_NAMES.get(spell_id) or f"spell {spell_id}"
 
 
 # A query value is untrusted: only plain ASCII decimal ids of at most
@@ -293,31 +302,33 @@ def _recommend(base: list[int], role: str, threat: dict) -> dict:
     target = None
     if cc_threat >= _CC_SWAP_THRESHOLD and role_upper in _CLEANSE_ELIGIBLE_ROLES:
         target = _CLEANSE
-        reason = f"CC threat {cc_threat:.0f}/10 \xb7 Cleanse > Heal"
+        cause = f"CC threat {cc_threat:.0f}/10"
     elif burst_threat >= _BURST_SWAP_THRESHOLD and role_upper in _BARRIER_ELIGIBLE_ROLES:
         target = _BARRIER
-        reason = f"burst threat {burst_threat:.0f}/10 \xb7 Barrier > Heal"
-    if target is not None and target not in pair:
-        secondary = target
-        pair[swap_slot] = target
-    # A target already in the base pair (a swap would duplicate it, e.g.
-    # [21, 21]) keeps the base pair and the threat reason; no swap fired
-    # at all gives the baseline reason.
+        cause = f"burst threat {burst_threat:.0f}/10"
     if target is None:
         reason = (
-            f"baseline \xb7 {_SPELL_NAMES.get(secondary, str(secondary))}"
+            f"baseline \xb7 {_spell_name(secondary)}"
             + (f" (CC {cc_threat:.0f} / burst {burst_threat:.0f})"
                if (cc_threat or burst_threat) else "")
         )
+    elif target in pair:
+        # A swap would duplicate the spell (e.g. [21, 21]): keep the pair.
+        reason = f"{cause} \xb7 {_spell_name(target)} kept"
+    else:
+        secondary = target
+        pair[swap_slot] = target
+        reason = (f"{cause} \xb7 {_spell_name(target)}"
+                  f" > {_spell_name(base_secondary)}")
 
     swapped = secondary != base_secondary
     return {
         "summoners":     pair,
         "swapped":       swapped,
         "swap_from_id":  base_secondary if swapped else None,
-        "swap_from":     _SPELL_NAMES.get(base_secondary) if swapped else None,
+        "swap_from":     _spell_name(base_secondary) if swapped else None,
         "swap_to_id":    secondary if swapped else None,
-        "swap_to":       _SPELL_NAMES.get(secondary) if swapped else None,
+        "swap_to":       _spell_name(secondary) if swapped else None,
         "reason":        reason,
     }
 
@@ -370,6 +381,14 @@ def _mode_table_prefix(mode: str) -> str:
     return "sr"
 
 
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    """Whether the corpus has this table (the collector creates one per mode)."""
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (name,),
+    ).fetchone() is not None
+
+
 def compute_champ_spell_winrates(
     conn, champion: str, mode: str, min_n: int = 1,
 ) -> list[dict]:
@@ -381,21 +400,21 @@ def compute_champ_spell_winrates(
     ``{"pair": [s1, s2], "n": int, "wins": int, "wr_pct": float}`` sorted by
     win rate descending then sample size descending, filtered to pairs with
     ``n >= min_n``. The pair is normalised so the lower spell-id is first,
-    collapsing D/F slot-order duplicates. Empty list when the table is
-    missing, the champion is absent, or no pair clears ``min_n``.
+    collapsing D/F slot-order duplicates. A row whose result is neither WIN
+    nor LOSS is skipped, never counted as a loss. Empty list when the table
+    is missing, the champion is absent, or no pair clears ``min_n``. Any
+    other sqlite3.Error (locked, corrupt, wrong schema) is raised: a failed
+    read is not "no games". The RuneWriter catches it and uses the role pair.
     """
     prefix = _mode_table_prefix(mode)
     tbl = f"{prefix}_player_stats"
-    try:
-        rows = conn.execute(
-            f"SELECT spell1_id, spell2_id, team_result FROM {tbl} "
-            f"WHERE champion_name = ?",
-            (champion,),
-        ).fetchall()
-    except sqlite3.Error as exc:  # missing table / bad champ -> empty
-        log.debug("spell-winrates: query failed for %r/%r: %s",
-                  champion, mode, type(exc).__name__)
+    if not _has_table(conn, tbl):
         return []
+    rows = conn.execute(
+        f"SELECT spell1_id, spell2_id, team_result FROM {tbl} "
+        f"WHERE champion_name = ?",
+        (champion,),
+    ).fetchall()
 
     agg: dict[tuple[int, int], list[int]] = {}  # pair -> [n, wins]
     for r in rows:
@@ -407,7 +426,10 @@ def compute_champ_spell_winrates(
         if s1 <= 0 or s2 <= 0:
             continue
         pair = (s1, s2) if s1 <= s2 else (s2, s1)  # order-insensitive
-        win = 1 if str(r[2] or "").upper() == "WIN" else 0
+        result = str(r[2] or "").upper()
+        if result not in ("WIN", "LOSS"):
+            continue
+        win = 1 if result == "WIN" else 0
         slot = agg.setdefault(pair, [0, 0])
         slot[0] += 1
         slot[1] += win
@@ -422,8 +444,8 @@ def compute_champ_spell_winrates(
             "wins":   wins,
             "wr_pct": round(100.0 * wins / n, 1) if n else 0.0,
             "spell_names": [
-                _SPELL_NAMES.get(pair[0], str(pair[0])),
-                _SPELL_NAMES.get(pair[1], str(pair[1])),
+                _spell_name(pair[0]),
+                _spell_name(pair[1]),
             ],
         })
     out.sort(key=lambda d: (d["wr_pct"], d["n"]), reverse=True)
@@ -462,94 +484,116 @@ def _postgame_db_uri(db: Path) -> str:
     return Path(db).resolve().as_uri() + "?mode=ro"
 
 
+_JSON = "application/json"
+_CHAMPION_REQUIRED = (400, b'{"ok":false,"error":"champion required"}')
+
+
+def _first(qs: dict[str, list[str]], key: str, default: str = "") -> str:
+    """First value of a query field, stripped."""
+    return (qs.get(key) or [default])[0].strip()
+
+
+def _spell_winrates_answer(target: str) -> tuple[int, bytes]:
+    """Status and body for one spell-winrates request."""
+    qs = parse_qs(urlparse(target).query)
+    champion = _first(qs, "champion")
+    mode = _first(qs, "mode", "CLASSIC") or "CLASSIC"
+    try:
+        min_n = max(1, int(_first(qs, "min_n", "1")))
+    except ValueError:
+        min_n = 1
+
+    if not champion:
+        return _CHAMPION_REQUIRED
+
+    db = _postgame_db_path()
+    pairs: list[dict] = []
+    if db.exists():
+        conn = sqlite3.connect(_postgame_db_uri(db), uri=True, timeout=5.0)
+        try:
+            pairs = compute_champ_spell_winrates(
+                conn, champion, mode, min_n=min_n)
+        finally:
+            conn.close()
+
+    return 200, json.dumps({
+        "ok":       True,
+        "champion": champion,
+        "mode":     mode,
+        "min_n":    min_n,
+        "pairs":    pairs,          # [] when corpus empty / no data
+        "best":     (pairs[0]["pair"] if pairs else None),
+    }).encode("utf-8")
+
+
 def _serve_spell_winrates(h) -> None:
     """GET /api/champ-select/spell-winrates?champion=<Name>&mode=<LCU mode>&min_n=.
 
     Read-only. Exposes the per-pair regional WR% for the operator's pick so
     the (separate, later) champ-select UI pass can render the % under each
-    candidate spell pair. Data-only here - no UI coupling.
+    candidate spell pair. Data-only here - no UI coupling. A corpus that
+    cannot be read answers 503; only an absent one answers pairs [].
     """
     try:
-        qs = parse_qs(urlparse(h.path).query)
-        champion = (qs.get("champion") or [""])[0].strip()
-        mode     = (qs.get("mode")     or ["CLASSIC"])[0].strip() or "CLASSIC"
-        min_n    = (qs.get("min_n")    or ["1"])[0].strip()
-        try:
-            min_n_i = max(1, int(min_n))
-        except ValueError:
-            min_n_i = 1
-
-        if not champion:
-            h._send(400, b'{"ok":false,"error":"champion required"}',
-                    "application/json")
-            return
-
-        db = _postgame_db_path()
-        pairs: list[dict] = []
-        if db.exists():
-            conn = sqlite3.connect(_postgame_db_uri(db), uri=True, timeout=5.0)
-            try:
-                pairs = compute_champ_spell_winrates(
-                    conn, champion, mode, min_n=min_n_i)
-            finally:
-                conn.close()
-
-        h._send(200, json.dumps({
-            "ok":       True,
-            "champion": champion,
-            "mode":     mode,
-            "min_n":    min_n_i,
-            "pairs":    pairs,          # [] when corpus empty / no data
-            "best":     (pairs[0]["pair"] if pairs else None),
-        }).encode("utf-8"), "application/json")
+        code, body = _spell_winrates_answer(h.path)
     except Exception as exc:  # noqa: BLE001
+        # A sqlite failure is a retryable 503, anything else a 500; neither
+        # echoes the raw error.
         log.warning("api/champ-select/spell-winrates: %s", type(exc).__name__)
-        h._send(500, json.dumps(
-            {"ok": False, "error": "internal error - see logs"}).encode(),
-            "application/json")
+        code, error = (
+            (503, "match store unavailable - retry shortly")
+            if isinstance(exc, sqlite3.Error)
+            else (500, "internal error - see logs"))
+        body = json.dumps({"ok": False, "error": error}).encode()
+    # The one send, outside the try: a client that hung up is not a route
+    # fault and gets no second reply; _guarded_dispatch handles it.
+    h._send(code, body, _JSON)
+
+
+def _adaptive_summoners_answer(target: str) -> tuple[int, bytes]:
+    """Status and body for one adaptive-summoners request."""
+    qs = parse_qs(urlparse(target).query)
+    champion = _first(qs, "champion")
+    role = _first(qs, "role").upper()
+    enemy_ids = _parse_int_csv(_first(qs, "enemy_ids"))
+    base = _parse_int_csv(_first(qs, "base"))
+
+    if not champion:
+        return _CHAMPION_REQUIRED
+
+    enemy_names = _resolve_enemy_names(enemy_ids)
+    threat = _compute_threat(enemy_names)
+    rec = _recommend(base, role, threat)
+
+    return 200, json.dumps({
+        "ok":          True,
+        "champion":    champion,
+        "role":        role,
+        "enemy_count": len(enemy_ids),
+        "enemy_names": enemy_names,
+        "base":        base[:2],
+        "summoners":   rec["summoners"],
+        "swapped":     rec["swapped"],
+        "swap_from_id": rec["swap_from_id"],
+        "swap_from":    rec["swap_from"],
+        "swap_to_id":   rec["swap_to_id"],
+        "swap_to":      rec["swap_to"],
+        "reason":      rec["reason"],
+        "threat":      threat,
+    }).encode("utf-8")
 
 
 def _serve_adaptive_summoners(h) -> None:
     try:
-        qs = parse_qs(urlparse(h.path).query)
-        champion = (qs.get("champion") or [""])[0].strip()
-        role     = (qs.get("role")     or [""])[0].strip().upper()
-        enemy_ids = _parse_int_csv((qs.get("enemy_ids") or [""])[0])
-        base      = _parse_int_csv((qs.get("base")      or [""])[0])
-
-        if not champion:
-            h._send(400, b'{"ok":false,"error":"champion required"}', "application/json")
-            return
-
-        enemy_names = _resolve_enemy_names(enemy_ids)
-        threat = _compute_threat(enemy_names)
-        rec = _recommend(base, role, threat)
-        base = base[:2]
-
-        h._send(200, json.dumps({
-            "ok":          True,
-            "champion":    champion,
-            "role":        role,
-            "enemy_count": len(enemy_ids),
-            "enemy_names": enemy_names,
-            "base":        base,
-            "summoners":   rec["summoners"],
-            "swapped":     rec["swapped"],
-            "swap_from_id": rec["swap_from_id"],
-            "swap_from":    rec["swap_from"],
-            "swap_to_id":   rec["swap_to_id"],
-            "swap_to":      rec["swap_to"],
-            "reason":      rec["reason"],
-            "threat":      threat,
-        }).encode("utf-8"), "application/json")
+        code, body = _adaptive_summoners_answer(h.path)
     except Exception as exc:  # noqa: BLE001
-        log.warning("api/champ-select/adaptive-summoners: %s",
-                    type(exc).__name__)
         # Raw exception text reaches neither the response nor the log; the
         # log carries the exception type.
-        h._send(500, json.dumps(
-            {"ok": False, "error": "internal error - see logs"}).encode(),
-            "application/json")
+        log.warning("api/champ-select/adaptive-summoners: %s",
+                    type(exc).__name__)
+        code, body = 500, json.dumps(
+            {"ok": False, "error": "internal error - see logs"}).encode()
+    h._send(code, body, _JSON)  # outside the try, as in _serve_spell_winrates
 
 
 # Route table - imported by dashboard/_dispatch.py at module load.

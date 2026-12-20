@@ -31,11 +31,12 @@ import sqlite3
 import pytest
 
 from core import snowball_elasticity as se
+from tests._tracked_db import tracked_db
 
 
 def _conn(matches, participants, frames, factory=sqlite3.Connection,
           path=":memory:"):
-    c = sqlite3.connect(path, factory=factory)
+    c = tracked_db(path, factory=factory)
     c.execute("CREATE TABLE matches (match_id TEXT, map_id INTEGER, "
               "has_timeline INTEGER, tracked_team_id INTEGER, "
               "tracked_win INTEGER)")

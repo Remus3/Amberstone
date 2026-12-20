@@ -164,16 +164,14 @@ def _count(value) -> int:
 def _load_operator_puuid() -> tuple[str | None, str | None]:
     """Return (current_puuid, stale_puuid) from state.json.
 
-    Either may be None. Fail-soft: malformed JSON or missing file yields
-    (None, None) so the route can raise 503 cleanly.
+    Either may be None. Fail-soft: a missing file or one that cannot be read
+    (not UTF-8, not JSON, too deep, an integer past the digit limit) yields
+    (None, None) so the route can raise 503 cleanly. A BOM file is read
+    (S144-P-1333).
     """
     try:
-        raw = _STATE_JSON.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None, None
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+        data = json.loads(_STATE_JSON.read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return None, None
     if not isinstance(data, dict):
         return None, None

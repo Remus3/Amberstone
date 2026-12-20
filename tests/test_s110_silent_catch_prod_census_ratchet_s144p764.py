@@ -75,7 +75,6 @@ _CENSUS = {
     "coaches/sr_coach.py": 2,
     "core/anvil_shadow.py": 1,
     "core/augment_shadow.py": 1,
-    "core/build_order_precompute.py": 1,
     "core/decision_detector.py": 1,
     "core/district_fusion.py": 1,
     "core/ds_calibration.py": 1,
@@ -83,7 +82,6 @@ _CENSUS = {
     "core/game_snapshot.py": 2,
     "core/game_window.py": 2,
     "core/highlight_reel.py": 1,
-    "core/laning_scenario_precompute.py": 1,
     "core/lcu_pool.py": 1,
     "core/live_session_recorder.py": 1,
     "core/liveclient_cache.py": 1,
@@ -109,14 +107,13 @@ _CENSUS = {
     "dashboard/routes_bench_rank_tier.py": 1,
     "dashboard/routes_build_plan.py": 1,
     "dashboard/routes_damage_mix.py": 1,
-    "dashboard/routes_draft_elo.py": 2,
     "dashboard/routes_ds_combo.py": 2,
     "dashboard/routes_ds_knobs.py": 1,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_ds_skill_order.py": 1,
-    "dashboard/routes_ds_statcheck.py": 2,
+    "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_duo_synergy.py": 1,
     "dashboard/routes_loop_control.py": 2,
@@ -126,7 +123,6 @@ _CENSUS = {
     "dashboard/routes_player_profile.py": 1,
     "dashboard/routes_playstyle_labels.py": 1,
     "dashboard/routes_recordings.py": 1,
-    "dashboard/routes_scouting.py": 1,
     "dashboard/routes_spike_curve.py": 1,
     "dashboard/routes_state.py": 3,
     "dashboard/routes_tft.py": 2,
@@ -145,7 +141,7 @@ _CENSUS = {
     "ops/rc_self_monitor.py": 8,
     "ops/rc_supervisor.py": 11,
     "scripts/data_pipeline.py": 5,
-    "tft/tft_coach_engine.py": 3,
+    "tft/tft_coach_engine.py": 2,
     "tft/tft_live_analysis.py": 5,
     "tft/tft_state_reader.py": 2,
     "tools/caveman_default.py": 1,
@@ -228,8 +224,9 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # S144-T-2625 (cycle 642): coaches/experimental_builder.py now logs its spend-gate catch (-1).
-    assert sum(_CENSUS.values()) == 245
-    assert len(_CENSUS) == 119
+    # S144-Q-483: the two precompute resolve_patch catches are narrowed (-2 sites, -2 files).
+    assert sum(_CENSUS.values()) == 238  # s201 landing merge: re-measured on the merged tree of the seven s144 lanes; was 242;  S144-R-99: -1 tft/tft_coach_engine.py
+    assert len(_CENSUS) == 115
 
 
 def test_every_site_is_except_exception_pass():
@@ -243,7 +240,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 245
+    assert checked == 238
 
 
 def test_probe_is_live():

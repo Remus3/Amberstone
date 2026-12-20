@@ -9,8 +9,11 @@
 
 import test from "node:test";
 import assert from "node:assert";
+import fs from "node:fs";
 
+import { ITEMS, _itemResolveCache, _resolveItemId } from "./items_index.js";
 import {
+  NB_COMPLETED_GOLD_MIN,
   NB_STAGE,
   NB_TRINKET_FROM,
   NB_TRINKET_TO,
@@ -61,15 +64,15 @@ test("stageFor: clock OR owned count, whichever is further along", () => {
 });
 
 test("completedCount ignores trinkets and blanks", () => {
-  assert.strictEqual(completedCount(null), 0);
-  assert.strictEqual(completedCount([]), 0);
+  assert.strictEqual(completedCount(null, DEPS), 0);
+  assert.strictEqual(completedCount([], DEPS), 0);
   assert.strictEqual(
-    completedCount(["Kraken Slayer", "", "Stealth Ward", "Berserker's Greaves"]),
+    completedCount(["Kraken Slayer", "", "Stealth Ward", "Kraken Slayer"], DEPS),
     2);
-  // Every trinket spelling the build view skips is excluded.
+  // No trinket name counts, resolvable or not.
   assert.strictEqual(completedCount([
     "Farsight Alteration", "Stealth Ward", "Oracle Lens",
-    "Scrying Orb", "Warding Totem"]), 0);
+    "Scrying Orb", "Warding Totem"], DEPS), 0);
 });
 
 test("nextItemName picks the first next===true row", () => {
@@ -231,8 +234,10 @@ test("S144-T-887: a junk gold reading hides the widget instead of reading 0g / 1
 });
 
 test("S144-T-888: a non-text owned entry is not a completed item", () => {
-  assert.strictEqual(completedCount([{}, {}, 7, true, ["Kraken Slayer"]]), 0);
-  assert.strictEqual(completedCount(["Kraken Slayer", {}, "Noonquiver"]), 2);
+  assert.strictEqual(
+    completedCount([{}, {}, 7, true, ["Kraken Slayer"]], DEPS), 0);
+  assert.strictEqual(
+    completedCount(["Kraken Slayer", {}, "Kraken Slayer"], DEPS), 2);
   // Two junk entries used to advance the stage to mid at 2:00 and fire the
   // trinket nudge eight minutes early.
   const m = computeNextBuy({
@@ -316,4 +321,78 @@ test("S144-T-889: goldRemaining prices only a text item name", () => {
   assert.strictEqual(goldRemaining(["Kraken Slayer"], 0, [], DEPS), null);
   assert.strictEqual(goldRemaining({}, 0, [], DEPS), null);
   assert.strictEqual(goldRemaining("   ", 0, [], DEPS), null);
+});
+
+// --- s144 true-audit cycle 865 (S144-T-3376, S144-T-3377) -------------------
+
+const _web = (rel) => JSON.parse(
+  fs.readFileSync(new URL(`../../data/${rel}`, import.meta.url), "utf8"));
+
+// Run fn with the shipped name index + cost table, resolved by the page's own
+// resolver, exactly as panels/next_buy.js injects them.
+function withShippedTables(fn) {
+  const index = _web("items_index.json");
+  const saved = [ITEMS.byName, ITEMS.byId];
+  [ITEMS.byName, ITEMS.byId] = [index.byName, index.byId];
+  _itemResolveCache.clear();
+  try {
+    fn({ costs: _web("items_costs.json"), recipes: { byId: {} }, resolve: _resolveItemId });
+  } finally {
+    [ITEMS.byName, ITEMS.byId] = saved;
+    _itemResolveCache.clear();
+  }
+}
+
+test("S144-T-3376: only a finished item advances the stage, not a slot", () => {
+  withShippedTables((deps) => {
+    const n = (...names) => completedCount(names, deps);
+    // What a player holds in the opening minutes: 0 finished items.
+    assert.strictEqual(n("Doran's Blade", "Health Potion", "Stealth Ward"), 0);
+    assert.strictEqual(n("World Atlas", "Health Potion", "Control Ward"), 0);
+    assert.strictEqual(
+      n("Long Sword", "Long Sword", "Pickaxe", "Noonquiver", "Cull"), 0);
+    // Boots are a build slot, not a finished item (tier 1 and tier 2).
+    assert.strictEqual(n("Boots", "Berserker's Greaves"), 0);
+    // Finished items, the 2200g support tier and a transformed one included.
+    assert.strictEqual(n("Kraken Slayer"), 1);
+    assert.strictEqual(
+      n("Locket of the Iron Solari", "Muramana", "Infinity Edge"), 3);
+  });
+});
+
+test("S144-T-3376: a starter inventory never fires the trinket nudge early", () => {
+  withShippedTables((deps) => {
+    const at = (t, owned) => computeNextBuy({
+      game_time_s: t, gold: 0,
+      sr_items: [{ name: "Kraken Slayer", owned: false, next: true }],
+      owned_items: owned,
+    }, deps).trinket;
+    // Was "Farsight Alteration" at 0:30, 9.5 minutes before the rule's clock.
+    assert.strictEqual(at(30, ["Doran's Blade", "Health Potion", "Stealth Ward"]), "");
+    assert.strictEqual(at(599, ["Berserker's Greaves", "Noonquiver", "Stealth Ward"]), "");
+    // The clock axis and two real finished items still fire it.
+    assert.strictEqual(
+      at(600, ["Doran's Blade", "Health Potion", "Stealth Ward"]), "Farsight Alteration");
+    assert.strictEqual(
+      at(599, ["Kraken Slayer", "Infinity Edge", "Stealth Ward"]), "Farsight Alteration");
+  });
+});
+
+test("S144-T-3376: an unpriced item is not counted, and no tables count 0", () => {
+  assert.strictEqual(completedCount(["Kraken Slayer"]), 0);
+  assert.strictEqual(completedCount(["Kraken Slayer"], {}), 0);
+  assert.strictEqual(completedCount(["Kraken Slayer"], { ...DEPS, costs: { byId: {} } }), 0);
+  assert.strictEqual(completedCount(["Kraken Slayer"], { ...DEPS, resolve: null }), 0);
+  assert.strictEqual(completedCount(["Kraken Slayer"], { resolve: DEPS.resolve }), 0);
+  // The floor itself counts; one gold under it does not.
+  const at = (gold) => completedCount(["Kraken Slayer"],
+    { ...DEPS, costs: { byId: { 6672: gold } } });
+  assert.strictEqual(at(NB_COMPLETED_GOLD_MIN), 1);
+  assert.strictEqual(at(NB_COMPLETED_GOLD_MIN - 1), 0);
+});
+
+test("S144-T-3377: a fraction of gold short is never BUY NOW", () => {
+  assert.strictEqual(goldRemaining("Kraken Slayer", 3099.6, [], DEPS), 1);
+  assert.strictEqual(goldRemaining("Kraken Slayer", 3100, [], DEPS), 0);
+  assert.strictEqual(goldRemaining("Kraken Slayer", 3100.4, [], DEPS), 0);
 });

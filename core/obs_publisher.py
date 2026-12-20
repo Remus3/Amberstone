@@ -42,9 +42,16 @@ Resilience:
   unusable host or port logs a warning and the loop does not start; a
   junk `interval_s` reads 2.0 and is clamped to 0.5..60 s (S144-P-1257).
 * If OBS isn't running when the daemon starts, the publisher backs off
-  10s and retries. Same for connection drops.
+  10s and retries. Same for connection drops, which are noticed on every
+  tick, not only when the text next changes (S144-T-3211).
 * If the auth handshake fails (wrong password, mismatched protocol),
-  it logs once and waits 15s before retrying.
+  it logs once and waits 15s before retrying. An unexpected error also
+  logs once per type. Both log again after a good connection (S144-T-3213).
+* If OBS refuses the text (for example there is no source named
+  `source_name`), that is logged once per connection and the text is sent
+  again each tick until OBS takes it (S144-T-3210).
+* The state is built on a worker thread, never on the event loop, which
+  the game pollers share (S144-T-3209).
 * All exceptions in the loop body are caught - the daemon never
   crashes RC.
 
@@ -109,6 +116,13 @@ _REQUEST_TIMEOUT_S = 2.0
 # at the top of the publisher loops, so `stop()` could not reclaim that
 # thread either. Every other recv in this module is already bounded.
 _HANDSHAKE_TIMEOUT_S = 5.0
+
+# Longest one _drain_pending call may read for, so a peer that never stops
+# sending cannot hold the publisher loop (S144-T-3212).
+_DRAIN_MAX_S = 0.5
+
+# requestId prefix of a text push; its reply is read by _drain_pending.
+_TEXT_REQUEST_PREFIX = "rc-text-"
 
 _frame_slot_lock = threading.Lock()
 _frame_slot: dict = {"data": None, "mono": 0.0}
@@ -188,8 +202,8 @@ async def request_response(ws, request_type, request_data=None,
                 continue
             if msg.get("op") != 7:
                 continue
-            d = msg.get("d") or {}
-            if d.get("requestId") == rid:
+            d = msg.get("d")
+            if isinstance(d, dict) and d.get("requestId") == rid:
                 return d
     except (asyncio.TimeoutError, TimeoutError):
         return None
@@ -204,7 +218,7 @@ def _decode_image_data(image_data) -> "bytes | None":
         if not isinstance(image_data, str) or not image_data:
             return None
         b64 = image_data.split("base64,", 1)[-1]
-        raw = base64.b64decode(b64)
+        raw = base64.b64decode(b64, validate=True)
         return raw or None
     except Exception:  # noqa: BLE001
         return None
@@ -327,10 +341,19 @@ class OBSPublisher:
         # last-pushed text so we don't spam SetInputSettings when the
         # state hasn't changed (cheap to compute, saves OBS-side work)
         self._last_pushed: str = ""
+        # Keys already warned about; cleared by a good connection.
+        self._warned: set = set()
+        self._text_source: str = ""  # source of the last text push
         # RM-1216: keep-warm grab failures per GRAB_FAILURES reason, so a
         # wrong frame_source_name (a cold slot forever) is visible RC-side.
         self._grab_failures_lock = threading.Lock()
         self._grab_failures: dict = dict.fromkeys(GRAB_FAILURES, 0)
+
+    def _warn_once(self, key: str, msg: str, *args: object) -> None:
+        """Log `msg` as a warning the first time `key` is seen since the last good connection, then at debug."""
+        level = logging.DEBUG if key in self._warned else logging.WARNING
+        self._warned.add(key)
+        _log.log(level, msg, *args)
 
     def grab_failure_counts(self) -> dict:
         """Copy of the keep-warm grab failure counters (RM-1216): one
@@ -468,13 +491,14 @@ class OBSPublisher:
                 # S144-P-1259: no system proxy, frame-sized message cap.
                 async with websockets.connect(url, **session_connect_kwargs()) as ws:
                     if not await self._identify(ws, password):
-                        _log.warning("OBS auth failed; will retry in %ds",
-                                     _BACKOFF_AFTER_AUTH_FAIL_S)
+                        self._warn_once("auth", "OBS auth failed; will retry in %ds",
+                                        _BACKOFF_AFTER_AUTH_FAIL_S)
                         await asyncio.sleep(_BACKOFF_AFTER_AUTH_FAIL_S)
                         continue
                     _log.info("OBS publisher connected; updating %r every %.1fs",
                               source_name, interval_s)
                     self._last_pushed = ""  # force first push after reconnect
+                    self._warned.clear()
                     # RM-1216: reasons already logged on THIS connection.
                     grab_logged: set = set()
 
@@ -483,15 +507,18 @@ class OBSPublisher:
                                                   frame_source_name)
 
                     while not self._stop.is_set():
-                        text = _render_state()
+                        # Off the loop: build_state reads files, the LCU and
+                        # :2999, and this loop is the game pollers' loop too.
+                        text = await asyncio.to_thread(_render_state)
                         if text and text != self._last_pushed:
                             await self._set_text(ws, source_name, text)
                             self._last_pushed = text
                         # OBS replies (op=7) to every request even though we
                         # never await them; drain so the recv queue cannot
                         # fill up and stall the connection (see
-                        # _drain_pending).
-                        await self._drain_pending(ws)
+                        # _drain_pending). False = the connection is gone.
+                        if await self._drain_pending(ws) is False:
+                            break
                         if frame_source_on:
                             # Keep the frame slot warm AFTER the drain so the
                             # drain cannot eat our op:7; request_response
@@ -514,7 +541,9 @@ class OBSPublisher:
                 _log.debug("OBS connection closed; reconnecting in %ds",
                            _BACKOFF_AFTER_DROP_S)
             except Exception as exc:  # noqa: BLE001
-                _log.warning("OBS publisher unexpected error: %s", exc)
+                self._warn_once(f"error:{type(exc).__name__}",
+                                "OBS publisher unexpected error: %s: %s",
+                                type(exc).__name__, exc)
             if not self._stop.is_set():
                 await asyncio.sleep(_BACKOFF_AFTER_DROP_S)
 
@@ -547,11 +576,13 @@ class OBSPublisher:
         auth = d.get("authentication")
         if auth:
             if not isinstance(auth, dict):
-                _log.warning("OBS sent a malformed authentication block (%s)",
-                             type(auth).__name__)
+                self._warn_once("auth_block",
+                                "OBS sent a malformed authentication block (%s)",
+                                type(auth).__name__)
                 return False
             if not password:
-                _log.warning("OBS requires a password but none configured")
+                self._warn_once("no_password",
+                                "OBS requires a password but none configured")
                 return False
             salt = auth.get("salt", "")
             challenge = auth.get("challenge", "")
@@ -559,7 +590,7 @@ class OBSPublisher:
                 # Concatenating a non-str here raises TypeError inside the
                 # handshake, which the caller can only report as a generic
                 # "unexpected error" and then retry forever.
-                _log.warning("OBS sent a non-string salt/challenge")
+                self._warn_once("salt", "OBS sent a non-string salt/challenge")
                 return False
             secret = base64.b64encode(
                 hashlib.sha256((password + salt).encode("utf-8")).digest()
@@ -601,32 +632,61 @@ class OBSPublisher:
             return None
         return msg if isinstance(msg, dict) else None
 
-    async def _drain_pending(self, ws) -> None:
-        """Discard buffered incoming messages (request responses, stray
+    async def _drain_pending(self, ws) -> bool:
+        """Read and discard buffered messages (request responses, stray
         events). `_set_text` is fire-and-forget, but OBS still answers
         every request with an op=7 RequestResponse; unread messages pile
         up in the websockets recv queue until backpressure pauses the
         transport and the keepalive ping times the connection out
         (connection flap every ~minute of steady pushes). Draining once
-        per tick keeps the queue empty. Never raises - a dead connection
-        surfaces on the next send/recv in the caller."""
+        per tick keeps the queue empty, for at most `_DRAIN_MAX_S`. A
+        refused text push is noted on the way. Never raises: True when the
+        queue went quiet or the time ran out, False when the connection is
+        gone."""
+        deadline = time.monotonic() + _DRAIN_MAX_S
         try:
-            while True:
-                await asyncio.wait_for(ws.recv(), timeout=0.05)
+            while time.monotonic() < deadline:
+                self._note_text_reply(
+                    await asyncio.wait_for(ws.recv(), timeout=0.05))
         except (asyncio.TimeoutError, TimeoutError):
+            return True
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("OBS connection gone (%s)", type(exc).__name__)
+            return False
+        return True
+
+    def _note_text_reply(self, raw: object) -> None:
+        """Log a refused text push once per connection, and have the next tick send the text again."""
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
             return
-        except Exception:  # noqa: BLE001
+        d = msg.get("d") if isinstance(msg, dict) else None
+        if not isinstance(d, dict):
             return
+        status = d.get("requestStatus")
+        if (not str(d.get("requestId")).startswith(_TEXT_REQUEST_PREFIX)
+                or not isinstance(status, dict)
+                or status.get("result") is not False):
+            return
+        self._last_pushed = ""
+        self._warn_once("text", "OBS refused the text for source %r (status %s); "
+                        "sending it again each tick",
+                        self._text_source, status.get("code"))
 
     async def _set_text(self, ws, source_name: str, text: str) -> None:
         """Fire a SetInputSettings request to update the Text source's
         `text` field. Fire-and-forget - we don't await the response, so
-        a slow OBS reply doesn't stall the publisher loop."""
+        a slow OBS reply doesn't stall the publisher loop. The reply is
+        read by `_drain_pending`; one that arrives while a keep-warm grab is
+        waiting for its own reply is lost, so a refusal can go unlogged
+        until the text next changes."""
+        self._text_source = source_name
         request = {
             "op": 6,
             "d": {
                 "requestType": "SetInputSettings",
-                "requestId":   f"rc-{time.time():.6f}",
+                "requestId":   f"{_TEXT_REQUEST_PREFIX}{time.time():.6f}",
                 "requestData": {
                     "inputName":     source_name,
                     "inputSettings": {"text": text},

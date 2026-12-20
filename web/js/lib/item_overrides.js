@@ -3,11 +3,11 @@
 // settings control). The D2 radial writes it; the LIVE build row re-renders
 // through applyItemOverrides so an operator shift survives the 4s rerank tick.
 //
-// D2 ships the store + the CLIENT-SIDE reorder (shift / defer ordering + the
-// keep/silence flags). D3 makes the SERVER beam-search (replan.py) honor the
-// pins/shifts as constraints, refines Defer-Once "re-enters after one full item"
-// timing, excludes silenced items from swap suggestions, and wires the reset
-// control. Entry shape: { shift:int, deferred:bool, keep:bool, silenced:bool }.
+// This store is the whole of what the page does with an override: the reorder,
+// the Defer-Once re-entry (noteCompletedItems) and the mute filter. The server
+// twin (core/build_planner/replan.py ItemOverrideStore) honors the same shape
+// when a caller sends one to /api/build-plan, which no page does today. Entry
+// shape: { shift:int, deferred:bool, keep:bool, silenced:bool }.
 //
 // Keys (s144 true-audit, S144-T-1950..1954): the store has a null prototype
 // and every read is own-property only, so an id spelled "__proto__" or
@@ -21,6 +21,12 @@
 // when === true), so a hand-written malformed entry cannot corrupt the sort.
 
 export const ITEM_OVERRIDES = Object.create(null);
+
+// Defer-Once bookkeeping (RM-1515), kept off the entry so its shape stays the
+// server's: the finished-item count last read (null = not read yet), and per
+// deferred key the count its re-entry is measured from (null = the next read).
+let _lastCompleted = null;
+const _deferBase = Object.create(null);
 
 const _hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -69,10 +75,36 @@ export function buildEarlier(id) { const e = _ent(id); if (e) e.shift -= 1; }
 // E - Build-Later: shift one slot toward the back.
 export function buildLater(id) { const e = _ent(id); if (e) e.shift += 1; }
 
-// S - Defer-Once: sink the item to the back of the visible plan. D3 turns this
-// into the "re-enters after exactly one full item completes" timing; client-side
-// it just orders the deferred item last so the next buy is surfaced.
-export function deferItem(id) { const e = _ent(id); if (e) e.deferred = true; }
+// S - Defer-Once: sink the item to the back of the visible plan until one more
+// full item completes (noteCompletedItems), so the next buy is surfaced.
+export function deferItem(id) {
+  const e = _ent(id);
+  if (!e) return;
+  e.deferred = true;
+  _deferBase[_key(id)] = _lastCompleted;
+}
+
+// The finished-item count on this render (active_match.js _renderAmBuildBody).
+// A deferred item re-enters the plan once the count passes the one it was
+// deferred at; its other overrides stay. The client half of replan.py
+// ItemOverrideStore.reconcile, with two differences: a defer made before any
+// count was read starts from the first one, and a sale lowers the start, so
+// the next finished item still counts. Anything but a non-negative integer is
+// "not read" and changes nothing.
+export function noteCompletedItems(count) {
+  if (!Number.isSafeInteger(count) || count < 0) return;
+  _lastCompleted = count;
+  for (const k of Object.keys(_deferBase)) {
+    const base = _deferBase[k];
+    if (base === null || count < base) {
+      _deferBase[k] = count;
+    } else if (count > base) {
+      const e = _get(k);
+      if (e) e.deferred = false;
+      delete _deferBase[k];
+    }
+  }
+}
 
 // W - Keep: lock the pick (toggle). D3 makes replan stop re-ranking a kept item.
 export function keepItem(id) { const e = _ent(id); if (e) e.keep = !e.keep; }
@@ -84,8 +116,11 @@ export function silenceItem(id) { const e = _ent(id); if (e) e.silenced = !e.sil
 export function isKept(id) { return _flag(_get(_key(id)), "keep"); }
 export function isSilenced(id) { return _flag(_get(_key(id)), "silenced"); }
 
-// Clear every override (D3 reset control + the game-end hook).
+// Clear every override (D3 reset control + the game-end hook), and the count
+// read: the last game's must not start the next game's defer.
 export function clearItemOverrides() {
+  _lastCompleted = null;
+  for (const k of Object.keys(_deferBase)) delete _deferBase[k];
   for (const k of Object.keys(ITEM_OVERRIDES)) delete ITEM_OVERRIDES[k];
 }
 

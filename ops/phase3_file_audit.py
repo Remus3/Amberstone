@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agents.agent1_lead import Scheduler, TaskStatus
+from core.jsonl_append import append_lines
 from core.polled_json import _replace_with_retry
 
 AUDIT_OP = "agent6-full-audit-pass"
@@ -74,6 +75,7 @@ def _write_log_line(line: str) -> None:
             _replace_with_retry(LOG_PATH, LOG_PATH.with_suffix(LOG_PATH.suffix + ".1"))
         except OSError:
             pass
+    append_lines(LOG_PATH, "")  # ends a half-written last line first
     with LOG_PATH.open(
         "a", encoding="utf-8", errors="backslashreplace", newline="\n"
     ) as fh:

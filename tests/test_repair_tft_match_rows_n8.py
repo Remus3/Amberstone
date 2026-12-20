@@ -407,3 +407,92 @@ def test_cli_dry_run_flag_and_exclusive_modes(world, capsys):
     with pytest.raises(SystemExit) as exc:
         rep.main(["--root", str(root), "--qa-matches", str(qa), "--dry-run", "--apply"])
     assert exc.value.code == 2
+
+
+# -- S144-R-107: whose word the live check takes ----------------------------------
+
+RC_PID, GAME_PID = 4242, 777
+
+
+def _live_root(root: Path, monkeypatch, *, rc_name: str | None, procs=(), **flags) -> Path:
+    """A root whose health.json was written by pid RC_PID; that pid is now rc_name
+    (None: gone), and procs are the (name, pid) rows of the process table."""
+    import types
+
+    import psutil
+    health = root / "ops" / "runtime" / "health.json"
+    health.parent.mkdir(parents=True, exist_ok=True)
+    health.write_text(json.dumps({"app": "riot-commander", "pid": RC_PID, "alive": True,
+                                  **flags}), encoding="utf-8")
+    table = [types.SimpleNamespace(pid=pid, info={"name": name}) for name, pid in procs]
+    monkeypatch.setattr(psutil, "process_iter", lambda *_a, **_k: iter(table))
+    monkeypatch.setattr(psutil, "pid_exists", lambda pid: pid == RC_PID and rc_name is not None)
+    monkeypatch.setattr(psutil, "Process",
+                        lambda _pid: types.SimpleNamespace(name=lambda: rc_name))
+    return root
+
+
+@pytest.mark.parametrize("rc_name", [None, "notepad.exe"])
+def test_game_flags_of_a_stopped_rc_are_not_a_live_game(tmp_path, monkeypatch, rc_name):
+    """Measured live 2026-12-16: RC quit 20 s after a game left has_game and
+    tft_mode True in a file nothing rewrites, with its pid gone (or reused)."""
+    root = _live_root(tmp_path, monkeypatch, rc_name=rc_name, has_game=True, tft_mode=True)
+    assert rep.rc_running_reason(root) == ""
+    assert rep.live_game_reason(root) == ""
+
+
+@pytest.mark.parametrize("flag", ["has_game", "tft_mode"])
+def test_either_game_flag_of_a_running_rc_is_a_live_game(tmp_path, monkeypatch, flag):
+    root = _live_root(tmp_path, monkeypatch, rc_name="pythonw.exe", **{flag: True})
+    assert "health.json reports a game" in rep.live_game_reason(root)
+
+
+def test_a_running_rc_without_game_flags_is_no_live_game(tmp_path, monkeypatch):
+    root = _live_root(tmp_path, monkeypatch, rc_name="pythonw.exe", has_game=False,
+                      tft_mode=False)
+    assert rep.live_game_reason(root) == ""
+
+
+def test_game_flags_count_when_the_rc_pid_cannot_be_checked(tmp_path, monkeypatch):
+    """Unknown is not stopped: the flags still refuse."""
+    import psutil
+    root = _live_root(tmp_path, monkeypatch, rc_name="pythonw.exe", has_game=True)
+
+    def denied(_pid):
+        raise psutil.AccessDenied(RC_PID)
+
+    monkeypatch.setattr(psutil, "Process", denied)
+    assert "health.json reports a game" in rep.live_game_reason(root)
+
+
+def test_the_tft_process_alone_is_a_live_game_with_rc_stopped(tmp_path, monkeypatch):
+    root = _live_root(tmp_path, monkeypatch, rc_name=None, has_game=False, tft_mode=False,
+                      procs=[("explorer.exe", 5), ("TFTClient-Win64-Shipping.exe", GAME_PID)])
+    why = rep.live_game_reason(root)
+    assert rep.TFT_GAME_IMAGE in why and str(GAME_PID) in why
+
+
+def test_an_unreadable_process_table_still_refuses(tmp_path, monkeypatch):
+    import psutil
+    root = _live_root(tmp_path, monkeypatch, rc_name=None, has_game=False, tft_mode=False)
+
+    def broken(*_a, **_k):
+        raise OSError("no table")
+
+    monkeypatch.setattr(psutil, "process_iter", broken)
+    assert "process table unreadable" in rep.live_game_reason(root)
+
+
+def test_apply_runs_after_rc_was_quit_mid_game_and_refuses_while_it_runs(world, monkeypatch):
+    """The script's own recipe (stop RC, then --apply), with the real live check."""
+    root, qa = world
+    _live_root(root, monkeypatch, rc_name="pythonw.exe", has_game=True, tft_mode=True)
+    before = _files(root)
+    with pytest.raises(SystemExit, match="reports a game") as exc:
+        rep.run(root, qa, apply=True, expect_quarantine=QUARANTINE, allow_rc_running=True,
+                out=_quiet)
+    assert str(RC_PID) in str(exc.value)
+    assert _files(root) == before
+    _live_root(root, monkeypatch, rc_name=None, has_game=True, tft_mode=True)
+    r = rep.run(root, qa, apply=True, expect_quarantine=QUARANTINE, out=_quiet)
+    assert r["quarantined"] == QUARANTINE

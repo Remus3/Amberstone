@@ -74,8 +74,10 @@ class ProbeError(RuntimeError):
 
 
 def _ds_patch() -> str:
+    # utf-8-sig: a BOM'd pointer kept U+FEFF through strip(), so the DS
+    # patch read as "" and the names fell back to the newest dir (S144-Q-489).
     try:
-        text = DS_PATCH_FILE.read_text(encoding="utf-8").strip()
+        text = DS_PATCH_FILE.read_text(encoding="utf-8-sig").strip()
     except (OSError, ValueError):
         return ""
     return text if _PATCH_RE.fullmatch(text) else ""

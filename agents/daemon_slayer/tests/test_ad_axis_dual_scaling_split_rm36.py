@@ -26,13 +26,13 @@ keeps its all-or-nothing gate and only PHYSICAL rows split. MAGIC stays
 permanently excluded either way.
 
 MEASURED POPULATION (level 16, tanky target, empty build): 24 PHYSICAL
-dual-scaling rows across 22 champions. The largest are Pantheon Q (share
-0.7931), Ezreal Q (0.7647) and Kalista E (0.7143).
+dual-scaling rows across 21 champions. The largest are Pantheon Q (share
+0.7931), Ezreal Q (0.7647) and Miss Fortune Q (0.7407).
 
 VAYNE Q TUMBLE IS NOW CREDITED - a decision, and the one the term's docstring
 flagged as "MEASURED COLLATERAL". She is PHYSICAL with ``total_ad_pct``
-75..115 and ``ap_pct`` 50.0 per rank (sums 475.0 AD / 250.0 AP), so she takes
-a 0.6552 share of her 3.7884 dps. Her TRUE W Silver Bolts row is untouched -
+85..125 and ``ap_pct`` 50.0 per rank (sums 525.0 AD / 250.0 AP), so she takes
+a 0.6774 share of her 4.1179 dps. Her TRUE W Silver Bolts row is untouched -
 it carries no AP scaling and was already credited in full.
 """
 

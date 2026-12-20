@@ -17,6 +17,7 @@ the census / ratchet test files to add to a Tier-1 run:
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -112,6 +113,26 @@ def test_changed_paths_reads_diff_and_untracked(tmp_path: Path) -> None:
     assert cpf.changed_paths("HEAD", tmp_path) == ["tools/a.py", "tools/new.py"]
 
 
+def test_changed_paths_gives_the_real_name_of_a_path_git_would_quote(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            cwd=tmp_path, check=True, capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    letter = chr(0xE9)  # git writes it as "\303\251", in quotes, unless it is asked not to
+    gone, new = f"docs/qa/{letter}.md", f"docs/qa/new {letter}.md"
+    git("init", "-q")
+    git("config", "core.quotepath", "true")
+    _write(tmp_path, gone, "x\n")
+    git("add", gone)
+    git("commit", "-q", "-m", "base")
+    (tmp_path / gone).unlink()
+    _write(tmp_path, new, "x\n")
+    assert cpf.changed_paths("HEAD", tmp_path) == sorted([gone, new])
+
+
 def test_real_tree_names_the_stop_claim_gate_census_files() -> None:
     picked = cpf.select(["tools/stop_claim_gate.py"], root=REPO, base="HEAD", rules=False)
     assert "tests/test_ann001_unannotated_parameter_prod_census_ratchet_s144p853.py" in picked
@@ -143,3 +164,21 @@ def test_cli_output_is_lf_only_for_shell_consumption() -> None:
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.endswith(b".py\n")
     assert b"\r" not in proc.stdout
+
+
+def test_cli_prints_a_reason_the_console_cannot_spell(tmp_path: Path) -> None:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    _write(tmp_path, "tests/test_adr017_adr018_claims_s144p980.py", "")
+    for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "base"]):
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            cwd=tmp_path, check=True, capture_output=True, creationflags=flags,
+        )
+    _write(tmp_path, f"tft/engine/{chr(0x101)}.py", "")  # cp1252, the code page of a Windows pipe, lacks this letter
+    proc = subprocess.run(
+        [sys.executable, str(REPO / "tools" / "census_pins_for.py"), "--why", "--base", "HEAD", "--root", str(tmp_path)],
+        cwd=REPO, capture_output=True, check=False, env={**os.environ, "PYTHONIOENCODING": "cp1252"}, creationflags=flags,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == (
+        b"tests/test_adr017_adr018_claims_s144p980.py  # lists the folder of tft/engine/\\u0101.py\n")

@@ -18,8 +18,8 @@ THE CONTRACT, in order of importance:
    prints the secret it caught has copied that secret somewhere new, which is
    strictly worse than not catching it.
 2. **O(file), no I/O beyond one read, no subprocess, no network.** This runs on
-   every agent write. One combined regex is applied per line, plus a narrow
-   second pass over wrapped lines.
+   every agent write. Each family whose trigger literal is present is run once
+   over the text, plus a narrow second pass over wrapped lines.
 3. **Shape only.** Nothing here proves a literal is live, and nothing here
    probes anything. A hit means "this looks like a credential", which is the
    right signal for a write-time advisory.
@@ -32,7 +32,10 @@ but NARROWLY: only a backslash continuation, and only a quote-to-quote
 adjacency where a line ends on a quote and the next line begins with the SAME
 quote character. Those two forms are how a secret actually survives a wrap in
 source, and neither can splice two unrelated lines into a false positive - an
-ordinary pair of neighbouring statements does not pair its quotes that way.
+ordinary pair of neighbouring statements does not pair its quotes that way. The
+two may meet (a closed literal, then a backslash, then the next literal). A run
+longer than the join cap is scanned in overlapping blocks, so a split at a block
+edge is still seen.
 A wider "strip all newlines" dewrap was rejected: on a write-time hook it would
 manufacture false hits from adjacent unrelated lines, and a noisy gate is a
 gate that gets disabled.
@@ -62,7 +65,10 @@ import re
 from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 PRAGMA = "rc-credential-scan: allow-fixture"
 
@@ -73,6 +79,11 @@ MAX_SCAN_BYTES = 8_000_000
 # Bound on a dewrapped join, so a pathological file of quote-paired lines
 # cannot turn the join into quadratic work.
 _MAX_JOIN_CHARS = 4096
+# How much text two consecutive blocks of one over-long run share. A token cut
+# by the end of a block is whole in the next one when it is no longer than this.
+_JOIN_OVERLAP_CHARS = 512
+# How much of a file's head decides whether it is UTF-16 without a BOM.
+_ENCODING_SAMPLE_BYTES = 4096
 
 
 class Finding(NamedTuple):
@@ -83,9 +94,9 @@ class Finding(NamedTuple):
     arm: str
 
 
-# Ordered: the most specific family first, because alternation resolves
-# left-to-right at a given start position. `anthropic_admin` MUST precede
-# `anthropic` so an admin key is reported under its own name. The report
+# Each family is matched on its own, so overlapping families never hide one
+# another. `anthropic_admin` has its own row so an admin key is reported under
+# its own name. The report
 # recorded that RC's only prior admin coverage was accidental prefix-sharing
 # inside an output redactor, and that accidental coverage is not coverage.
 _FAMILIES = (
@@ -130,17 +141,14 @@ _FAMILIES = (
         # Do NOT write the offending trio into this comment to explain it - the
         # first version of this note did, and the comment then tripped the very
         # arm it was describing.
+        # The optional quote after the name is the JSON / dict-literal form.
         r"(?i:(?:\b(?:api[_\-]?key|secret[_\-]?key|secret|password|passwd|pwd"
         r"|access[_\-]?token|auth[_\-]?token|token)\b))"
-        r"[ \t]*[:=][ \t]*[\"'][^\"'\s]{16,}[\"']",
+        r"[\"']?[ \t]*[:=][ \t]*[\"'][^\"'\s]{16,}[\"']",
     ),
 )
 
 PATTERN_CLASSES = tuple(name for name, _ in _FAMILIES)
-
-_COMBINED = re.compile(
-    "|".join(f"(?P<{name}>{pattern})" for name, pattern in _FAMILIES)
-)
 
 _COMPILED = tuple((name, re.compile(pattern)) for name, pattern in _FAMILIES)
 
@@ -249,29 +257,68 @@ def _is_placeholder(matched: str) -> bool:
     return bool(body) and len(set(body)) <= 1
 
 
-def _classes_in(text: str) -> list[str]:
-    """Pattern classes present in `text`. The matched text never escapes here."""
-    found: list[str] = []
-    for match in _COMBINED.finditer(text):
-        name = match.lastgroup
-        if name is None:
+def _matches(text: str) -> Iterator[tuple[str, int]]:
+    # (class, start) of every credential shape; never the matched text.
+    lowered = text.lower()
+    for name, rx in _COMPILED:
+        if not any(literal in lowered for literal in _TRIGGERS[name]):
             continue
-        if name == _GENERIC and _is_placeholder(match.group()):
-            continue
-        if name in _NAME_FAMILIES and _is_name_context(text, match.start(), match.end()):
-            continue
-        if name not in found:
-            found.append(name)
-    return found
+        for match in rx.finditer(text):
+            if name == _GENERIC and _is_placeholder(match.group()):
+                continue
+            if name in _NAME_FAMILIES and _is_name_context(
+                text, match.start(), match.end()
+            ):
+                continue
+            yield name, match.start()
 
 
-def _line_starts(text: str) -> list[int]:
-    starts = [0]
-    position = text.find("\n")
-    while position != -1:
-        starts.append(position + 1)
-        position = text.find("\n", position + 1)
-    return starts
+_LINE_END = re.compile(r"\r\n|\r|\n")
+
+
+# The lines of one text: where each starts, its number, its exemption. A line
+# ends at LF, CRLF or a lone CR, so a PRAGMA never reaches past the end of its
+# own line. The NUMBER counts LF only, which is what git, grep and the pre-push
+# added-line list count; other separators (form feed, U+2028) are ordinary
+# characters.
+class _Lines:
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._starts = [0]
+        self._numbers = [1]
+        number = 1
+        for match in _LINE_END.finditer(text):
+            if match.group() != "\r":
+                number += 1
+            self._starts.append(match.end())
+            self._numbers.append(number)
+        self._exempt: dict[int, bool] = {}
+
+    def number(self, index: int) -> int:
+        # 1-based.
+        return self._numbers[index]
+
+    def index_at(self, position: int) -> int:
+        return bisect_right(self._starts, position) - 1
+
+    def _end(self, index: int) -> int:
+        following = index + 1
+        return self._starts[following] if following < len(self._starts) else len(self._text)
+
+    def is_exempt(self, index: int) -> bool:
+        # The line is searched once, however many matches sit on it.
+        if index not in self._exempt:
+            self._exempt[index] = (
+                self._text.find(PRAGMA, self._starts[index], self._end(index)) != -1
+            )
+        return self._exempt[index]
+
+    def texts(self) -> list[str]:
+        # Without the terminators.
+        return [
+            self._text[start : self._end(index)].rstrip("\r\n")
+            for index, start in enumerate(self._starts)
+        ]
 
 
 def _join_step(current: str, following: str) -> str | None:
@@ -280,114 +327,124 @@ def _join_step(current: str, following: str) -> str | None:
     Two narrow forms, and nothing else:
       - a trailing backslash continuation;
       - a trailing quote whose partner opens the next line (an adjacent or
-        `+`-concatenated string literal).
+        `+`-concatenated string literal), with or without a backslash after it.
     """
     head = current.rstrip()
-    if head.endswith("\\"):
-        return head[:-1] + following.strip()
-    if head.endswith("+"):
-        head = head[:-1].rstrip()
-    if not head:
-        return None
-    quote = head[-1]
-    if quote not in ('"', "'"):
-        return None
+    continued = head.endswith("\\")
+    literal = head[:-1].rstrip() if continued else head
+    if literal.endswith("+"):
+        literal = literal[:-1].rstrip()
     tail = following.lstrip()
-    if not tail.startswith(quote):
-        return None
-    return head[:-1] + tail[1:]
+    if literal and literal[-1] in ('"', "'") and tail.startswith(literal[-1]):
+        return literal[:-1] + tail[1:]
+    if continued:
+        return head[:-1] + following.strip()
+    return None
+
+
+def _overlap_start(lines: list[str], index: int, last: int) -> int:
+    # Walks back from `last` until the two blocks share enough text, and always
+    # moves past `index` so the caller makes progress.
+    start, shared = last, len(lines[last].strip())
+    while start > index + 1 and shared < _JOIN_OVERLAP_CHARS:
+        start -= 1
+        shared += len(lines[start].strip())
+    return start
 
 
 def _wrapped_blocks(lines: list[str]) -> list[tuple[int, int, str]]:
     """Return (start_index, end_index, joined_text) for each wrapped run."""
+    # A run whose join would pass the cap is returned as several blocks that
+    # overlap. Two neighbours too long to join whole are joined at their edges
+    # only: the rest of each is on one line, which the per-line arm reads.
     blocks: list[tuple[int, int, str]] = []
     total = len(lines)
     index = 0
     while index < total:
         joined: str | None = None
         last = index
+        overflow = False
         while last + 1 < total:
             step = _join_step(lines[index] if joined is None else joined, lines[last + 1])
-            if step is None or len(step) > _MAX_JOIN_CHARS:
+            if step is None:
+                break
+            if len(step) > _MAX_JOIN_CHARS:
+                overflow = True
                 break
             joined = step
             last += 1
-        if joined is None:
-            index += 1
+        if joined is not None:
+            blocks.append((index, last, joined))
+            index = _overlap_start(lines, index, last) if overflow else last + 1
             continue
-        blocks.append((index, last, joined))
-        index = last + 1
+        if overflow:
+            edge = _join_step(
+                lines[index].rstrip()[-_JOIN_OVERLAP_CHARS:],
+                lines[index + 1].lstrip()[:_JOIN_OVERLAP_CHARS],
+            )
+            if edge is not None:
+                blocks.append((index, index + 1, edge))
+        index += 1
     return blocks
 
 
 def scan_text(text: str) -> list[Finding]:
     r"""Scan `text`. Returns line/class/arm records only - never a value.
 
-    The per-line arm is run as ONE pass over the whole buffer, not one regex
-    call per line: no family here can span a newline (every whitespace class
-    in `_FAMILIES` is a literal space, `[ \t]`, or excludes `\s`), so the two
-    are equivalent. The prefilter then drops every family whose trigger
-    literals are absent. Measured on a clean 1 MB buffer: 314 ms for the naive
-    combined sweep, 18 ms for this path.
+    The per-line arm runs over the whole buffer, not one regex call per line:
+    no family here can span a newline (every whitespace class in `_FAMILIES` is
+    a literal space, `[ \t]`, or excludes `\s`), so the two are equivalent.
     """
     findings: list[Finding] = []
     seen: set[tuple[int, str]] = set()
-
-    lowered = text.lower()
-    armed = [
-        (name, rx)
-        for name, rx in _COMPILED
-        if any(literal in lowered for literal in _TRIGGERS[name])
-    ]
-    if armed:
-        starts = _line_starts(text)
-        total = len(text)
-        for name, rx in armed:
-            for match in rx.finditer(text):
-                if name == _GENERIC and _is_placeholder(match.group()):
-                    continue
-                if name in _NAME_FAMILIES and _is_name_context(
-                    text, match.start(), match.end()
-                ):
-                    continue
-                index = bisect_right(starts, match.start()) - 1
-                end = starts[index + 1] if index + 1 < len(starts) else total
-                if PRAGMA in text[starts[index] : end]:
-                    continue
-                key = (index + 1, name)
-                if key in seen:
-                    continue
-                seen.add(key)
-                findings.append(Finding(index + 1, name, "line"))
-        findings.sort(key=lambda f: (f.line_no, f.pattern_class))
-
-    lines = text.splitlines()
-    exempt = {i for i, line in enumerate(lines) if PRAGMA in line}
-    for start, end, joined in _wrapped_blocks(lines):
-        if any(i in exempt for i in range(start, end + 1)):
+    lines = _Lines(text)
+    for name, position in _matches(text):
+        index = lines.index_at(position)
+        key = (lines.number(index), name)
+        if key in seen or lines.is_exempt(index):
             continue
-        for name in _classes_in(joined):
-            if (start + 1, name) in seen:
+        seen.add(key)
+        findings.append(Finding(*key, "line"))
+    findings.sort(key=lambda f: (f.line_no, f.pattern_class))
+
+    for start, end, joined in _wrapped_blocks(lines.texts()):
+        if any(lines.is_exempt(i) for i in range(start, end + 1)):
+            continue
+        for name, _position in _matches(joined):
+            key = (lines.number(start), name)
+            if key in seen:
                 continue
-            findings.append(Finding(start + 1, name, "dewrap"))
+            seen.add(key)
+            findings.append(Finding(*key, "dewrap"))
     return findings
+
+
+def decode_bytes(data: bytes) -> str:
+    """Decode file or blob bytes as UTF-16 or UTF-8. Never raises."""
+    # Windows PowerShell 5.1 `>` and `Out-File` write UTF-16. Read as UTF-8
+    # such a file has a NUL after every ASCII character, so no pattern can
+    # match. A BOM decides; without one, text is UTF-16 when at least half of
+    # one byte column of the head is NUL and at most a tenth of the other is.
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    sample = data[:_ENCODING_SAMPLE_BYTES]
+    half = len(sample) // 2
+    even, odd = sample[::2].count(0), sample[1::2].count(0)
+    if 2 * max(even, odd) >= half > 0 and 10 * min(even, odd) <= half:
+        codec = "utf-16-le" if odd > even else "utf-16-be"
+        return data.decode(codec, errors="replace")
+    return data.decode("utf-8", errors="replace")
 
 
 def scan_file(path: Path | str) -> list[Finding]:
     """Scan one file. Any read or decode problem yields no findings, not a raise."""
-    target = Path(path)
+    # Only the first MAX_SCAN_BYTES are scanned; `was_truncated` tells the
+    # caller when that left a tail unread.
     try:
-        data = target.read_bytes()
+        data = Path(path).read_bytes()
     except OSError:
         return []
-    truncated = len(data) > MAX_SCAN_BYTES
-    if truncated:
-        data = data[:MAX_SCAN_BYTES]
-    text = data.decode("utf-8", errors="replace")
-    findings = scan_text(text)
-    if truncated and not findings:
-        return []
-    return findings
+    return scan_text(decode_bytes(data[:MAX_SCAN_BYTES]))
 
 
 def was_truncated(path: Path | str) -> bool:
@@ -712,20 +769,16 @@ def scan_leaks(
             jobs.append(("checkout_path", "value", compiled[1]))
     if not jobs:
         return []
-    starts = _line_starts(text)
-    total = len(text)
+    lines = _Lines(text)
     findings: list[Finding] = []
     seen: set[tuple[int, str]] = set()
     for name, arm, rx in jobs:
         for match in rx.finditer(text):
-            index = bisect_right(starts, match.start()) - 1
-            end = starts[index + 1] if index + 1 < len(starts) else total
-            if PRAGMA in text[starts[index] : end]:
-                continue
-            key = (index + 1, name)
-            if key in seen:
+            index = lines.index_at(match.start())
+            key = (lines.number(index), name)
+            if key in seen or lines.is_exempt(index):
                 continue
             seen.add(key)
-            findings.append(Finding(index + 1, name, arm))
+            findings.append(Finding(*key, arm))
     findings.sort(key=lambda f: (f.line_no, f.pattern_class))
     return findings

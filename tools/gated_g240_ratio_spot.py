@@ -124,6 +124,7 @@ from agents.daemon_slayer.ability_dps import (  # noqa: E402
 from agents.daemon_slayer.data_loader import DataSnapshot  # noqa: E402
 from agents.daemon_slayer.dps import _armor_factor  # noqa: E402
 from agents.daemon_slayer.stats import scaled  # noqa: E402
+from tools.hand_saved_text import read_hand_saved
 
 TOOL = "gated_g240_ratio_spot"
 ABS_TOL = 2.0
@@ -686,7 +687,7 @@ def _fetch_live() -> dict:
 
 def _load_json(path: str) -> Any:
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(read_hand_saved(Path(path)))
     except (OSError, ValueError, RecursionError) as exc:
         raise Refused(f"cannot read {path}: {type(exc).__name__}") from exc
 

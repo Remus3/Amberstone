@@ -61,8 +61,9 @@ _PROBE = """
   for (const card of ov.querySelectorAll('.home-recent-card')) {
     const c = card.getBoundingClientRect();
     const parts = card.querySelectorAll(
-      '.home-recent-img, .home-recent-main, .home-recent-item-slot:not(.empty),'
-      + ' .home-recent-kda, .home-recent-grade-badge');
+      '.home-recent-img, .home-recent-champ, .home-recent-meta,'
+      + ' .home-recent-item-slot:not(.empty), .home-recent-kda,'
+      + ' .home-recent-grade-badge');
     for (const p of parts) {
       const b = p.getBoundingClientRect();
       if (b.left < c.left - 0.5 || b.right > c.right + 0.5
@@ -79,7 +80,11 @@ _PROBE = """
     Math.round(card.querySelector('.home-recent-kda').getBoundingClientRect().width)]);
   const overlap = [];
   for (const card of ov.querySelectorAll('.home-recent-card')) {
-    const kids = Array.from(card.children).filter((k) => k.getClientRects().length
+    // The name and the meta are parts of their own: under 440px their wrapper
+    // has no box (S144-U-1098).
+    const kids = Array.from(card.children).flatMap((k) =>
+      k.classList.contains('home-recent-main') ? Array.from(k.children) : [k]
+    ).filter((k) => k.getClientRects().length
       && !k.classList.contains('home-recent-stripe'));
     for (let i = 0; i < kids.length; i++) {
       for (let j = i + 1; j < kids.length; j++) {
@@ -158,7 +163,9 @@ _AUTHORED_JS = """
     hero: cols('.home-hero'),
     body: cols('.home-body'),
     recent: cols('.home-recent-card'),
-    week: cols('.home-week-bar-row'),
+    // S144-U-1016: the list owns the columns and each row is its subgrid, so
+    // the outer two also hold the row's padding and left stripe.
+    week: cols('#home-week-list'),
     weekDisplay: cs('.home-week-bar-row').display,
     actions: cols('.home-actions'),
     cardH: Math.round(q('.home-recent-card').getBoundingClientRect().height),
@@ -173,14 +180,14 @@ _AUTHORED = {
     (1920, 920): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "526 1052 155", "body": "1114 696",
-        "recent": "6 44 600 200 116 44", "week": "183 72 150 150 44",
+        "recent": "6 44 596 188 132 44", "week": "246 72 121 131 56",
         "weekDisplay": "grid", "actions": "297 297 297 297 297 297",
         "cardH": 65, "weekH": 39,
     },
     (923, 1280): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "616 155", "body": "825",
-        "recent": "6 44 311 200 116 44", "week": "312 72 150 150 44",
+        "recent": "6 44 307 188 132 44", "week": "375 72 121 131 56",
         "weekDisplay": "grid", "actions": "270 270 270",
         "cardH": 65, "weekH": 39,
     },

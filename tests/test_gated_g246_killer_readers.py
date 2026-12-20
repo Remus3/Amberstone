@@ -81,10 +81,9 @@ def test_player_form_everywhere_flags_the_champion_only_readers(tmp_path):
     assert r["live_event_deriver"]["verdict"] == "RESOLVES"
     assert r["death_recap"]["verdict"] == "RESOLVES"
     assert r["snapshot_normalizer"]["verdict"] == "RESOLVES"
-    # decision_detector compares summonerName OR riotIdGameName: a present
-    # summonerName ("PlayerThree#TST") shadows the bare game name
-    assert r["decision_detector"]["verdict"] == "BLIND"
-    assert g["blind_readers"] == ["dashboard_liveclient", "decision_detector"]
+    # S144-T-3342: the bare game name used to be shadowed by "PlayerThree#TST"
+    assert r["decision_detector"]["verdict"] == "RESOLVES"
+    assert g["blind_readers"] == ["dashboard_liveclient"]
 
 
 def test_decision_detector_resolves_the_full_summoner_name(tmp_path):
@@ -110,12 +109,12 @@ def test_fixture_like_split_reads_form_by_event(tmp_path):
     assert g["blind_readers"] == []
 
 
-def test_champion_kill_in_champion_form_blinds_decision_detector(tmp_path):
+def test_champion_kill_in_champion_form_resolves_for_both_readers(tmp_path):
     ev = [_kill(1, "Zed", "Ashe"), _obj(2, "DragonKill", "Zed", DragonType="Fire")]
     s = _run(_set(tmp_path, ev))
     assert s["g246"]["championkill_form"] == "CHAMPION"
-    assert s["readers"]["decision_detector"]["verdict"] == "BLIND"
-    # death_recap accepts a champion name when it is unique on the roster
+    # both accept a champion name when it is unique on the roster
+    assert s["readers"]["decision_detector"]["verdict"] == "RESOLVES"
     assert s["readers"]["death_recap"]["verdict"] == "RESOLVES"
 
 
@@ -373,7 +372,11 @@ def test_pin_normalizer_side_keys_and_shared_drop():
     assert ('for field in ("riotIdGameName", "summonerName", "riotIdPlusTagLine",\n'
             '                      "riotId", "championName"):') in s
     assert "_shared = _ally_keys & _enemy_keys" in s
-    assert 'if isinstance(dtype, str) and dtype.strip().lower() == "elder":' in s
+    # S144-T-2948: the Elder test is the one core/event_callouts.py serves.
+    assert "        if _is_elemental_drake(take):\n" in s
+    assert 'killer = _normalize_name(ev.get("KillerName"))' in s
+    assert 'isinstance(dt, str) and dt.strip().lower() == "elder")' in _src(
+        "core/event_callouts.py")
     assert 'return name.split("#", 1)[0].strip().lower()' in s
 
 
@@ -381,7 +384,9 @@ def test_pin_decision_detector_scope_and_rule():
     s = _src("core/decision_detector.py")
     assert s.count('"KillerName"') == 1
     assert 'if ev.get("EventName") != "ChampionKill":' in s
-    assert '(p.get("summonerName") or p.get("riotIdGameName")) == name' in s
+    assert 'killer_team = _team_of(all_players, ev.get("KillerName"))' in s
+    assert "    return _one_team(_rows_named(all_players, name))\n" in s
+    assert s.count("    self_team = _self_team(snapshot)\n    if not self_team:\n") == 2
 
 
 def test_pin_death_recap_scope():

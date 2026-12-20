@@ -45,6 +45,10 @@ dropped, never answered a second time with a 500 on the same connection
 
 Failure modes (a raw exception string is NEVER leaked to the client):
   - bad mode / champion -> 400 with a short fixed error
+  - the core answers without ok True (the history db exists but cannot be
+    read) -> 503 with the core's fixed-text payload, never cached, so the
+    next request asks the core again (S144-T-3060: it used to be a 200
+    "no games" kept for 5 minutes)
   - any other exception -> the fixed 500 {"ok": false, "error": "internal
     error - see logs"} through dashboard._errors.send_error (cause logged
     once with its type name, scrubbed, with the traceback; S144-T-1162);
@@ -193,14 +197,16 @@ def _build(h, t0: float) -> tuple[int, bytes]:
     mode, champion = key
     payload = duration_winrate.compute_duration_winrate(
         mode=mode, champion=champion)
+    answered = payload.get("ok") is True
     cacheable = dict(payload)
     payload["cached"] = False
     payload["elapsed_ms"] = _elapsed_ms(t0)
     # Encoded before anything is cached (S144-T-1163): a body that is not
     # strict JSON raises into the fixed 500 and is never stored.
     body = _encode(payload)
-    _cache_put(key, now, cacheable)
-    return (200, body)
+    if answered:
+        _cache_put(key, now, cacheable)
+    return (200 if answered else 503, body)
 
 
 def _serve_duration_winrate(h) -> None:

@@ -493,13 +493,20 @@ def _append_line(path: Path, line: str) -> None:
     r"""The raw O_APPEND write. Split out only so the serialised and the
     fail-open paths in `append_record` cannot drift apart.
 
-    newline="\n" so the ledger stays LF on Windows. Python's text mode would
+    Bytes, so the ledger stays LF on Windows. Python's text mode would
     otherwise translate to CRLF, which silently changes byte counts and makes
     the file disagree with every other .jsonl in this tree (memory
     reference_windows_write_text_crlf_byte_count).
+
+    A write the disk cut short leaves half a row and no newline. That line is
+    ended first, or this row joins it and both are lost (S144-P-1373).
     """
-    with path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(line)
+    with path.open("a+b") as fh:
+        if fh.seek(0, 2):
+            fh.seek(-1, 2)
+            if fh.read(1) != b"\n":
+                line = "\n" + line
+        fh.write(line.encode("utf-8"))
 
 
 def append_record(record: dict, cycle_log=None, *, hold=None) -> Path:
@@ -651,7 +658,7 @@ def _gh_json(gh, args):
                       f"{str(out).strip()[:300]}")
     try:
         return json.loads(out), None
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:  # too deep (S144-P-1303)
         return None, (f"gh {' '.join(str(a) for a in args)} returned "
                       f"unparseable JSON: {exc}")
 

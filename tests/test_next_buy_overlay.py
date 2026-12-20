@@ -34,9 +34,13 @@ coverage is pinned by source-check here.
 """
 from __future__ import annotations
 
+import importlib.util
 import re
+import sys
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from core.build_planner import replan as rp
 from core.build_planner import scoring as sc
@@ -179,14 +183,15 @@ class NextBuyModuleTests(unittest.TestCase):
     def test_widget_is_widened_to_fit_the_longest_value(self):
         """Widen-to-fit law (overlay.css): the default 210px ellipsised
         "Farsight Alteration", and 260px still cut "Blade of The Ruined
-        King" and 17 more Rift / ARAM item names (S144-U-698, measured in
-        tests/snapshot_panels/test_overlay_next_buy_names_fit_s144u698.py)."""
+        King" and 17 more Rift / ARAM item names (S144-U-698), and 330px
+        Arena's "Crown of the Shattered Queen" (S144-U-1018); measured in
+        tests/snapshot_panels/test_overlay_next_buy_names_fit_s144u698.py."""
         css = _read(ROOT / "web" / "css" / "overlay.css")
         self.assertIn('data-ovx-id="w-nextbuy"', css)
         m = re.search(
             r'data-ovx-id="w-nextbuy"\]\s*\{\s*--ovx-w:\s*(\d+)px', css)
         self.assertTrue(m, "w-nextbuy must set --ovx-w")
-        self.assertGreaterEqual(int(m.group(1)), 330)
+        self.assertGreaterEqual(int(m.group(1)), 350)
 
     def test_html_is_escaped(self):
         js = _read(PANEL_JS)
@@ -203,6 +208,35 @@ class DriftPinTests(unittest.TestCase):
         self.assertEqual(_js_num(js, "lateClockS"), sc._LATE_CLOCK_S)
         self.assertEqual(_js_num(js, "midOwned"), sc._MID_OWNED)
         self.assertEqual(_js_num(js, "lateOwned"), sc._LATE_OWNED)
+
+    def test_completed_floor_matches_active_match(self):
+        """One browser rule for "finished item": the trinket stage here and the
+        spike pips in active_match.js (S144-T-3376)."""
+        twin = re.search(r"const _AM_COMPLETED_GOLD_MIN = (\d+);", _read(
+            ROOT / "web" / "js" / "panels" / "active_match.js"))
+        self.assertTrue(twin, "_AM_COMPLETED_GOLD_MIN not found")
+        self.assertIn(
+            f"export const NB_COMPLETED_GOLD_MIN = {twin.group(1)};",
+            _read(MODEL_JS))
+
+    def test_live_frame_probe_counts_like_the_model(self):
+        """The live probe judges the TRINKET row against its own stage mirror,
+        so its completed-item count must be the model's (S144-T-3376)."""
+        path = ROOT / "tools" / "overlay_live_frame_probe.py"
+        spec = importlib.util.spec_from_file_location("_nb_probe", path)
+        probe = importlib.util.module_from_spec(spec)
+        # The probe's CDP client is not needed to read its arithmetic.
+        with mock.patch.dict(sys.modules, {"websocket": types.ModuleType("websocket")}):
+            spec.loader.exec_module(probe)
+        self.assertIn(
+            f"export const NB_COMPLETED_GOLD_MIN = {probe._COMPLETED_GOLD_MIN};",
+            _read(MODEL_JS))
+        costs = {"1055": 450, "6672": 3000, "3006": 1100, "9": True}
+        self.assertEqual(
+            probe._completed_ids(["1055", "6672", "3006", "2003", "9", 6672], costs),
+            ["6672", 6672])
+        self.assertEqual(probe._completed_ids(None, costs), [])
+        self.assertTrue(probe._COSTS_PATH.is_file())
 
     def test_stage_order_matches_replan_py(self):
         js = _read(MODEL_JS)

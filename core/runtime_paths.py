@@ -70,17 +70,38 @@ def _env(environ: Mapping[str, str] | None) -> Mapping[str, str]:
     return os.environ if environ is None else environ
 
 
+def _absolute_folder(raw: object) -> Path | None:
+    r"""Return the folder an environment value names, or None if it names none.
+
+    The value comes from a process RC does not author (the shell, the service
+    host, the user's environment), so it is checked here, at the boundary,
+    rather than failing later in every writer (s144 true-audit, S144-T-2694
+    to S144-T-2696). None for: a non-str value; an empty or blank one; one
+    holding a control character (NUL raises ValueError in every file call
+    and no Windows path component may hold 0x01-0x1F); a relative one
+    (it would resolve against the cwd); and one with no root, such as a
+    UNC host with no share (``\\server``): pathlib calls that absolute, but
+    joining a sub-path re-anchors it, so ``ops/runtime`` and ``logs`` would
+    land on two different shares and neither under the reported root.
+    """
+    if not isinstance(raw, str):
+        return None
+    raw = raw.strip()
+    if not raw or any(ord(ch) < 0x20 for ch in raw):
+        return None
+    p = Path(raw)
+    return p if p.is_absolute() and p.root else None
+
+
 def state_root_override(environ: Mapping[str, str] | None = None) -> Path | None:
     """Return the absolute folder ``RC_STATE_ROOT`` names, else None.
 
     A relative value is ignored on purpose: it would resolve against the
-    process cwd, which is the install dir for every service.
+    process cwd, which is the install dir for every service. So is any value
+    that names no folder (``_absolute_folder``): the state root then falls
+    back exactly as for an unset one.
     """
-    raw = (_env(environ).get(STATE_ROOT_ENV) or "").strip()
-    if not raw:
-        return None
-    p = Path(raw)
-    return p if p.is_absolute() else None
+    return _absolute_folder(_env(environ).get(STATE_ROOT_ENV))
 
 
 def state_root(environ: Mapping[str, str] | None = None) -> Path:
@@ -110,11 +131,9 @@ def data_dir(environ: Mapping[str, str] | None = None) -> Path:
 
 
 def default_packaged_root(environ: Mapping[str, str] | None = None) -> Path | None:
-    r"""Return ``%APPDATA%\Amberstone\backend`` (ADR-021 D7), or None without APPDATA."""
-    raw = (_env(environ).get("APPDATA") or "").strip()
-    if not raw or not Path(raw).is_absolute():
-        return None
-    return Path(raw) / PRODUCT_DIR / BACKEND_DIR
+    r"""Return ``%APPDATA%\Amberstone\backend`` (ADR-021 D7), or None without a usable APPDATA."""
+    base = _absolute_folder(_env(environ).get("APPDATA"))
+    return None if base is None else base / PRODUCT_DIR / BACKEND_DIR
 
 
 def is_installed_bundle(install: Path) -> bool:

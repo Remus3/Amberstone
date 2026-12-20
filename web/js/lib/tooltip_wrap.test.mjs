@@ -103,3 +103,35 @@ test("a non-string input is read as text", () => {
   assert.strictEqual(wrapTooltipText(null), "null");
   assert.strictEqual(wrapTooltipText(42), "42");
 });
+
+// S144-T-2762 (true-audit): perLine is honoured only as a whole number of
+// words, at least one. Before, 0 or a negative number put an empty row
+// before every word, NaN never wrapped at all, a fraction such as 2.5 broke
+// plain words at 2 but let a group run past the row, and a numeric string
+// such as "3" broke plain words at 3 but never capped a long group. Anything
+// that is not a number of at least 1 now falls back to the six-word row; a
+// fraction rounds down; Infinity still means one row per line.
+test("a perLine that is not a usable word count falls back to six", () => {
+  const text = "a b c d e f g h";
+  const six = wrapTooltipText(text);
+  assert.strictEqual(six, "a b c d e f\ng h");
+  for (const bad of [0, -1, -0.5, 0.5, NaN, "3", "", null, {}, true]) {
+    assert.strictEqual(wrapTooltipText(text, bad), six, String(bad));
+  }
+  assert.strictEqual(wrapTooltipText(text, undefined), six);
+});
+
+test("a fractional perLine rounds down and caps a long group too", () => {
+  assert.strictEqual(wrapTooltipText("a b c d e", 2.5), "a b\nc d\ne");
+  assert.strictEqual(
+    wrapTooltipText("x (a b c d e) y", 2.9),
+    "x\n(a b\nc d\ne) y");
+});
+
+test("a whole perLine is honoured for groups and plain words", () => {
+  assert.strictEqual(
+    wrapTooltipText("x (a b c d e f g) y", 3),
+    "x\n(a b c\nd e f\ng) y");
+  assert.strictEqual(wrapTooltipText("a b c d", 1), "a\nb\nc\nd");
+  assert.strictEqual(wrapTooltipText("a b c d e f g h", Infinity), "a b c d e f g h");
+});

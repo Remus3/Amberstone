@@ -8,7 +8,8 @@ parse external/untrusted Riot payloads: `_enrich_from_lcu`,
 `dashboard.builders` re-exports these names so existing call sites keep
 working without churn. Behavior is pinned by tests/test_builders_enrich.py +
 tests/test_last_match_timeline.py + tests/test_last_match_surrender.py +
-tests/test_builders_lcu_enrich_hardening_s144t217.py.
+tests/test_builders_lcu_enrich_hardening_s144t217.py +
+tests/test_enrich_team_ids_recovered_game_s144t3119.py.
 
 Trust boundary (true-audit s144 cycle 217): every field read here comes from
 a payload RC did not author, and `_build_last_match` catches a raise only at
@@ -105,6 +106,54 @@ def _team_sort_key(value):
             str(value))
 
 
+# S144-T-3119: the LCU sends teamId on the participant. The games recovered
+# from Match-V5 (tools/recover_match_via_match_v5.py) were stored with it
+# inside stats only, which put both teams on one side.
+def _team_id_of(participant: dict) -> int | str | None:
+    """Return a participant's team id, or None when the detail holds none."""
+    for source in (participant, _as_dict(participant.get("stats"))):
+        value = source.get("teamId")
+        if _is_team_id(value) and value:
+            return value
+    # Nothing better in stats: a 0 the LCU sent stays 0, so it still matches
+    # a team row 0.
+    sent = participant.get("teamId")
+    return sent if _is_team_id(sent) else None
+
+
+# Every teams[] field except the id, the result and the bans: what a detail
+# that stored no team block cannot say.
+_TEAM_OBJECTIVE_KEYS = (
+    "first_blood", "first_tower", "first_baron", "first_dragon",
+    "first_inhibitor", "baron_kills", "dragon_kills", "tower_kills",
+    "inhibitor_kills", "rift_herald_kills", "horde_kills",
+)
+
+
+# One row per team whose players all record the same result. Objectives are
+# None, not 0: nothing recorded them. A team whose players disagree (an Arena
+# half of the lobby) or do not say gets no row.
+def _teams_from_participants(participants: list) -> list:
+    """Return the team rows of a detail that stored no team block."""
+    results: dict = {}
+    for p in participants:
+        team_id = _team_id_of(p)
+        if team_id is not None:
+            win = _as_dict(p.get("stats")).get("win")
+            results.setdefault(team_id, []).append(win)
+    rows: list = []
+    for team_id in sorted(results, key=_team_sort_key):
+        wins = results[team_id]
+        if isinstance(wins[0], bool) and all(w is wins[0] for w in wins):
+            rows.append({
+                "team_id": team_id,
+                "win": wins[0],
+                **dict.fromkeys(_TEAM_OBJECTIVE_KEYS),
+                "bans": [],
+            })
+    return rows
+
+
 def _enrich_from_lcu(lcu_detail: dict, tracked_puuid: str) -> dict:
     """Parse a full LCU /lol-match-history/v1/games/{gameId} payload into
     the shape the Post Game Review page renders.
@@ -159,7 +208,7 @@ def _enrich_from_lcu(lcu_detail: dict, tracked_puuid: str) -> dict:
 
     out: dict = {}
     out["champion_id"] = me_part.get("championId")
-    out["team_id"]     = me_part.get("teamId")
+    out["team_id"]     = _team_id_of(me_part)
     out["win"]         = bool(s.get("win"))
     out["champ_level"] = _as_int(s.get("champLevel"))
     out["spell1_id"]   = me_part.get("spell1Id")
@@ -209,7 +258,7 @@ def _enrich_from_lcu(lcu_detail: dict, tracked_puuid: str) -> dict:
         player = ident_by_pid.get(pid, {}) if pid is not None else {}
         roster.append({
             "participant_id":    pid,
-            "team_id":           p.get("teamId"),
+            "team_id":           _team_id_of(p),
             "champion_id":       p.get("championId"),
             "game_name":         (_as_str(player.get("gameName"))
                                   or _as_str(player.get("summonerName"))),
@@ -263,7 +312,7 @@ def _enrich_from_lcu(lcu_detail: dict, tracked_puuid: str) -> dict:
             "bans":              (list(bans) if isinstance(bans, (list, tuple))
                                   else []),
         })
-    out["teams"] = teams_out
+    out["teams"] = teams_out or _teams_from_participants(participants)
 
     # Top-level match metadata
     out["game_id"]            = lcu_detail.get("gameId")
@@ -327,7 +376,7 @@ def _enrich_match_timeline(timeline: dict, lcu_detail: dict,
     for p in _dicts(lcu_detail.get("participants")):
         pid = _pid(p.get("participantId"))
         if pid is not None:
-            pid_team[pid] = p.get("teamId")
+            pid_team[pid] = _team_id_of(p)
     if not pid_team:
         return {}
     teams_seen = sorted({v for v in pid_team.values() if _is_team_id(v)},

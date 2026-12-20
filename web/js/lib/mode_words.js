@@ -64,9 +64,18 @@ export function foldedModeWord(mode, gameMode) {
 const _ROTATING = [900, 1020, 1400, 1900];
 const _MAYHEM_SET = [2400, 2401, 2403, 2405, 2410, 2450];
 
+// S144-T-2760: built at import, so a throw here fails every importer
+// (main.js included) and blanks the whole dashboard. A queue QUEUE_NAMES does
+// not name with a string is left out instead: foldedQueueWord gives "" for it
+// and the caller keeps its plain mode word. mode_words.test.mjs pins that the
+// shipped table names every queue listed here, so this never hides a gap.
 function _words(ids) {
   const rows = Object.create(null);
-  for (const q of ids) rows[q] = QUEUE_NAMES[q].toUpperCase();
+  for (const q of ids) {
+    const name = QUEUE_NAMES[q];
+    const word = typeof name === "string" ? name.trim().toUpperCase() : "";
+    if (word) rows[q] = word;
+  }
   return Object.freeze(rows);
 }
 
@@ -80,6 +89,17 @@ export const FOLDED_QUEUE_WORDS = Object.freeze({
 
 function _obj(v) {
   return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+}
+
+// S144-T-2759: Python truthiness, because the server decides a lobby is
+// custom with `not lobby.get("is_custom")` (_preflip_mode_from_lcu). The LCU
+// shape emits a bool today (lcu/snapshot_shape.py); any other value must still
+// read the same on both sides. Falsy: missing, null, false, 0, "", [] and {}.
+function _pyTruthy(v) {
+  if (v === undefined || v === null || v === false || v === 0 || v === "") return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v).length > 0;
+  return true;
 }
 
 // The name of the game for a folded queue, or "" when there is none: the
@@ -105,6 +125,6 @@ export function lcuQueueId(lcu) {
   const fromCs = cs ? queueIdOf(cs.queue_id) : null;
   if (fromCs !== null) return fromCs;
   const lobby = _obj(l.lobby);
-  if (!lobby || lobby.is_custom === true) return null;
+  if (!lobby || _pyTruthy(lobby.is_custom)) return null;
   return queueIdOf(lobby.queue_id);
 }

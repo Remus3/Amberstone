@@ -26,6 +26,7 @@ import sqlite3
 import pytest
 
 from core import player_gpi
+from tests._tracked_db import tracked_db
 
 ALLOWED_CONFIDENCE = {"high", "low", "insufficient"}
 ALLOWED_SCORING = {"relative", "absolute"}
@@ -41,7 +42,7 @@ EMPTY_KEYS = {
 # In-memory rewind_history.db mirror (only the selected columns).
 # ---------------------------------------------------------------------------
 def _make_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (

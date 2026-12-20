@@ -8,7 +8,8 @@ PUBLIC repository. This tool runs the same patterns over blob CONTENT read
 straight from the object store:
 
     --pre-push REMOTE [URL]   refs on stdin (git's pre-push format); scans the
-                              lines the push ADDS (every commit, `-p -U0`).
+                              lines the push ADDS (every commit, merges
+                              included, `-p -U0`).
                               Wired in `.githooks/pre-push`, which a fresh
                               clone gets from `python scripts/install_hooks.py`.
                               No baseline: new content is never pre-accepted;
@@ -54,6 +55,7 @@ import argparse
 import json
 import os
 import socket
+import string
 import subprocess
 import sys
 import threading
@@ -82,6 +84,7 @@ _LOCAL_HOST_KEYS = ("tailnet_name", "tailnet_fqdn", "tailnet_ipv4", "lan_ipv4",
                     "lan_subnet", "cert_sans")
 EXIT_CLEAN, EXIT_HALT, EXIT_FAULT = 0, 2, 3
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_BATCH_FIELDS = ("objectname", "objecttype", "objectsize")  # cat-file --batch header
 # Blobs over the cap are skipped and COUNTED in the report, never silently
 # dropped. A push scans few blobs, so it uses the write-time hook's own 8 MB
 # budget. The full-history audit cannot: measured 2026-10-04, RC's object
@@ -99,13 +102,18 @@ _SKIP_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff",
                   ".wav", ".mp3", ".onnx", ".bin", ".pkl", ".npz")
 
 
+_BINARY_HEAD = 8192  # how much of a blob is searched for a NUL
+
+
 class GitFault(RuntimeError):
     pass
 
 
 def _git(args: Sequence[str], stdin: bytes | None = None, root: Path = ROOT) -> bytes:
+    # --no-replace-objects, here and in _read_blobs: a push sends the ORIGINAL
+    # object, never the one refs/replace shows in its place.
     try:
-        proc = subprocess.run(["git", *args], cwd=root, input=stdin,
+        proc = subprocess.run(["git", "--no-replace-objects", *args], cwd=root, input=stdin,
                               capture_output=True, creationflags=_NO_WINDOW)
     except OSError as exc:
         raise GitFault(f"git {args[0]}: {exc}") from exc
@@ -153,7 +161,7 @@ def _read_blobs(shas: Sequence[str], root: Path = ROOT,
     """Stream (sha, content) via one `cat-file --batch`; None when skipped."""
     if not shas:
         return
-    proc = subprocess.Popen(["git", "cat-file", "--batch"], cwd=root,
+    proc = subprocess.Popen(["git", "--no-replace-objects", "cat-file", "--batch"], cwd=root,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
     assert proc.stdin
@@ -173,26 +181,61 @@ def _read_blobs(shas: Sequence[str], root: Path = ROOT,
     feeder.start()
     try:
         for sha in shas:
-            header = proc.stdout.readline().decode().split()
-            if len(header) < 3 or header[1] == "missing":
+            header = proc.stdout.readline().decode("ascii", "replace").split()
+            # S144-T-2869: the reply must name THIS object with a digit size,
+            # and the body must arrive whole. A short read (git died mid-blob)
+            # or an out-of-step reply was scanned as if it were the blob.
+            name, kind, size_text = [*header, "", "", ""][:3]
+            if (len(header) != len(_BATCH_FIELDS) or name != sha
+                    or kind == "missing" or not size_text.isdigit()):
                 raise GitFault(f"cat-file could not read {sha}")
-            size = int(header[2])
+            size = int(size_text)
             data = proc.stdout.read(size)
-            proc.stdout.read(1)  # trailing LF
+            if len(data) != size or proc.stdout.read(1) != b"\n":
+                msg = f"cat-file returned a short read for {sha}"
+                raise GitFault(msg)
             yield sha, (None if size > max_bytes else data)
     finally:
         if proc.poll() is None:
             proc.kill()
         proc.wait(timeout=30)
         feeder.join(timeout=5)
+        proc.stdout.close()
+
+
+def _blob_text(data: bytes) -> str | None:
+    """Return a blob's text, UTF-16 included; None when it is binary."""
+    text = cp.decode_bytes(data)
+    return None if "\0" in text[:_BINARY_HEAD] else text
 
 
 def load_baseline(path: Path = BASELINE) -> set[tuple[str, str]]:
+    """{(blob sha, class)} accepted by the reviewed baseline; absent = empty.
+
+    Raises:
+        ValueError: the baseline is not the documented shape; the caller
+            reports FAULT (S144-T-2870: it ended the audit in a traceback).
+
+    """
     try:
-        rows = json.loads(path.read_text(encoding="utf-8")).get("accepted", [])
+        doc = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return set()
-    return {(r["blob"], r["class"]) for r in rows}
+    rows = doc.get("accepted", []) if isinstance(doc, dict) else None
+    pairs = [_baseline_pair(row) for row in rows] if isinstance(rows, list) else [None]
+    if None in pairs:
+        msg = "baseline is not {'accepted': [{'blob': str, 'class': str}]}"
+        raise ValueError(msg)
+    return set(pairs)
+
+
+def _baseline_pair(row: object) -> tuple[str, str] | None:
+    """(blob, class) of one baseline row; None when either is not a string."""
+    if isinstance(row, dict):
+        blob, cls = row.get("blob"), row.get("class")
+        if isinstance(blob, str) and isinstance(cls, str):
+            return blob, cls
+    return None
 
 
 def scan_blobs(blobs: dict[str, str], baseline: set[tuple[str, str]],
@@ -215,11 +258,12 @@ def scan_blobs(blobs: dict[str, str], baseline: set[tuple[str, str]],
         if data is None:
             stats["skipped_large"] += 1
             continue
-        if b"\0" in data[:8192]:
+        text = _blob_text(data)
+        if text is None:
             stats["skipped_binary"] += 1
             continue
         stats["scanned"] += 1
-        for f in cp.scan_text(data.decode("utf-8", "replace")):
+        for f in cp.scan_text(text):
             if (sha, f.pattern_class) in baseline:
                 stats["baselined"] += 1
                 continue
@@ -283,23 +327,186 @@ def added_lines(rev_args: Sequence[str], root: Path = ROOT) -> dict[tuple[str, s
     # A new ref's range is `<sha> ^a ^b ...` (one word per advertised sha), so
     # a plain-rev list goes on stdin rather than argv (Windows command-line cap).
     feed = stdin_revs(rev_args)
-    out = _git(["log", "--no-merges", "--format=%x01%H", "-p", "--unified=0",
+    # Each option keeps added text from being hidden (S144-T-2867, S144-T-3273):
+    #   the prefixes    a user's diff.noprefix printed `+++ path` with no `b/`
+    #   --text          "Binary files differ" for UTF-16, a NUL, a -diff path
+    #   --no-textconv   a diff driver's command output instead of the content
+    #   --root          log.showRoot=false prints no diff for a root commit
+    #   -c              a merge commit's own content, in no parent's diff
+    out = _git(["log", "--format=%x01%H", "-p", "-c", "--root", "--unified=0",
+                "--text", "--no-textconv", "--full-index",
                 "--no-color", "--no-ext-diff", "--no-renames",
+                "--src-prefix=a/", "--dst-prefix=b/",
                 *(["--stdin"] if feed is not None else rev_args)],
                stdin=feed.encode() if feed is not None else None, root=root)
-    found: dict[tuple[str, str], list[str]] = {}
-    commit, path = "", ""
-    for raw in out.decode("utf-8", "replace").split("\n"):
+    patch = _PatchLines()
+    for raw in _plain(out).split("\n"):
+        patch.feed(raw)
+    for key, index in patch.unread.items():
+        patch.found[key] = _merge_added(index, root)
+    return {key: lines for key, lines in patch.found.items() if lines}
+
+
+def _plain(data: bytes) -> str:
+    """Decode patch or blob bytes, with the NULs of UTF-16 text taken out.
+
+    Every pattern is ASCII, and UTF-16 ASCII without its NULs is plain ASCII.
+    """
+    return data.decode("utf-8", "replace").replace("\0", "")
+
+
+def _merge_added(index: str, root: Path) -> list[str]:
+    """Return the added lines of a merged file a combined diff will not print.
+
+    `--text` does not reach a combined diff: it still says "Binary files
+    differ". ``index`` is its `<parent>,<parent>..<result>` line; a line is
+    added when no parent has it.
+    """
+    parents, _, result = index.partition("..")
+    shas = [sha for sha in dict.fromkeys([result, *parents.split(",")])
+            if sha.strip("0")]
+    blobs = {sha: [line.rstrip("\r") for line in _plain(data or b"").split("\n")]
+             for sha, data in _read_blobs(shas, root=root, max_bytes=sys.maxsize)}
+    known = {line for sha in shas if sha != result for line in blobs[sha]}
+    return [line for line in blobs.get(result, []) if line and line not in known]
+
+
+class _PatchLines:
+    """Collects added lines from `git log -p -c` output, one line at a time."""
+
+    def __init__(self) -> None:
+        self.found: dict[tuple[str, str], list[str]] = {}
+        # Merged files git printed no lines for: {(commit, path): index line}.
+        self.unread: dict[tuple[str, str], str] = {}
+        self._commit = self._path = self._index = ""
+        self._in_header = False
+        self._marks = "+"  # one column per parent
+
+    def feed(self, raw: str) -> None:
         if raw.startswith("\x01"):
-            commit, path = raw[1:].strip(), ""
-        elif raw.startswith("+++ "):
-            target = raw[4:]
-            path = target[2:] if target.startswith("b/") else ""
-        elif raw.startswith("+") and path and not raw.startswith("+++"):
-            if path.lower().endswith(_SKIP_SUFFIXES):
-                continue
-            found.setdefault((commit, path), []).append(raw[1:].rstrip("\r"))
-    return found
+            self._commit, self._path = raw[1:].strip(), ""
+            self._in_header = False
+        elif raw.startswith("diff --"):
+            # Only a combined header names its path here: `diff --combined p`.
+            _, kind, target = raw.split(" ", 2)
+            combined = kind in _COMBINED
+            self._path = _unquote_path(target) if combined else ""
+            self._index, self._in_header = "", True
+        elif self._in_header:
+            self._header(raw)
+        elif raw.startswith(self._marks) and self._wanted():
+            line = raw[len(self._marks):].rstrip("\r")
+            self.found.setdefault((self._commit, self._path), []).append(line)
+
+    def _header(self, raw: str) -> None:
+        # S144-T-2866: `+++ ` is a header only between `diff --` and the first
+        # `@@`. An ADDED line whose content starts `++ ` also prints as
+        # `+++ ...`; it was read as a header, blanking the path (every later
+        # added line dropped) or pointing it at an exempt one.
+        if raw.startswith("+++ "):
+            self._path = _diff_target_path(raw[4:])
+        elif raw.startswith("index "):
+            self._index = raw.split(" ")[1]
+        elif raw.startswith("@@"):
+            self._in_header = False
+            self._marks = "+" * (len(raw) - len(raw.lstrip("@")) - 1)
+        elif raw == "Binary files differ" and self._wanted():
+            self.unread[self._commit, self._path] = self._index
+
+    def _wanted(self) -> bool:
+        return bool(self._path) and not self._path.lower().endswith(_SKIP_SUFFIXES)
+
+
+_COMBINED = ("--combined", "--cc")
+_C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13,
+              '"': 34, "\\": 92}
+_OCTAL_DIGITS = 3  # git writes a byte as exactly three octal digits
+_UNPARSED_PATH = "<unparsed-path>"
+_QUOTE = '"'
+_DST_PREFIX = "b/"
+
+
+def _c_unquote(body: str) -> str | None:
+    """Undo git's C-style path quoting; None when the escape is not git's."""
+    out = bytearray()
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch != "\\":
+            out += ch.encode("utf-8")
+            i += 1
+            continue
+        nxt = body[i + 1:i + 2]
+        octal = body[i + 1:i + 1 + _OCTAL_DIGITS]
+        if nxt in _C_ESCAPES:
+            out.append(_C_ESCAPES[nxt])
+            i += 2
+        elif _is_octal_byte(octal):
+            out.append(int(octal, 8))
+            i += 1 + _OCTAL_DIGITS
+        else:
+            return None
+    return out.decode("utf-8", "replace")
+
+
+def _is_octal_byte(text: str) -> bool:
+    """Tell whether ``text`` is three octal digits naming one byte (000-377)."""
+    return (len(text) == _OCTAL_DIGITS and text[0] in "0123"
+            and all(c in string.octdigits for c in text))
+
+
+def _diff_target_path(target: str) -> str:
+    """Return the repo path of a `+++ ` target; "" for /dev/null (S144-T-2867).
+
+    git C-quotes a path holding a tab, a double quote, a backslash, a control
+    character or (under the default core.quotePath) any non-ASCII byte, and
+    appends a TAB to a name holding a space. A target that cannot be parsed
+    still yields a label, so its added lines are scanned, never dropped, and
+    the label is not a test or fixture path, so it is never leak-exempt.
+    """
+    if target == "/dev/null":
+        return ""
+    target = _unquote_path(target)
+    path = target.removeprefix(_DST_PREFIX)
+    return path if path and path != target else _UNPARSED_PATH
+
+
+def _unquote_path(target: str) -> str:
+    """Undo git's quoting or trailing TAB; a label when it cannot be parsed."""
+    if target.startswith(_QUOTE) and target.endswith(_QUOTE) and target != _QUOTE:
+        return _c_unquote(target[1:-1]) or _UNPARSED_PATH
+    return target.removesuffix("\t")
+
+
+def _chunks(lines: Sequence[str], cap: int) -> Iterable[tuple[int, str]]:
+    """Split added lines into pieces of at most ``cap`` chars, on line breaks.
+
+    A single line longer than ``cap`` is its own piece, scanned whole.
+
+    Yields:
+        (line offset of the piece, the piece's text).
+
+    """
+    start, size = 0, 0
+    for i, line in enumerate(lines):
+        if i > start and size + len(line) + 1 > cap:
+            yield start, "\n".join(lines[start:i])
+            start, size = i, 0
+        size += len(line) + 1
+    if start < len(lines):
+        yield start, "\n".join(lines[start:])
+
+
+def _scan_added(lines: Sequence[str], cap: int | None = None) -> list[cp.Finding]:
+    """Credential findings over every added line, true line numbers kept.
+
+    S144-T-2868: the text used to be cut at the cap, so the tail of a large
+    added file was neither scanned nor counted.
+    """
+    cap = PUSH_MAX_BLOB_BYTES if cap is None else cap
+    return [f._replace(line_no=f.line_no + offset)
+            for offset, text in _chunks(lines, cap)
+            for f in cp.scan_text(text)]
 
 
 def _local_hosts_path(root: Path) -> Path:
@@ -400,12 +607,16 @@ def run_push(rev_args_list: Sequence[Sequence[str]], root: Path = ROOT,
                     continue
                 seen.add(key)
                 lines_scanned += len(lines)
-                text = "\n".join(lines)[:PUSH_MAX_BLOB_BYTES]
-                for f in cp.scan_text(text):
-                    hits.append((key[0], key[1], f))
-                gate, adv = _split_leaks(key[1], text, leak_values, checkout_paths)
-                leak_hits.extend((key[0], key[1], f) for f in gate)
-                advisory.extend((key[0], key[1], f) for f in adv)
+                hits.extend((key[0], key[1], f) for f in _scan_added(lines))
+                for offset, text in _chunks(lines, PUSH_MAX_BLOB_BYTES):
+                    gate, adv = _split_leaks(key[1], text, leak_values,
+                                             checkout_paths)
+                    leak_hits.extend((key[0], key[1],
+                                      f._replace(line_no=f.line_no + offset))
+                                     for f in gate)
+                    advisory.extend((key[0], key[1],
+                                     f._replace(line_no=f.line_no + offset))
+                                    for f in adv)
     except (GitFault, OSError, ValueError) as exc:
         print(f"[credential-history] FAULT - push scan did not run: {exc}. "
               "This is not a clean verdict.", file=sys.stderr)
@@ -484,10 +695,11 @@ def sweep_leaks(rev: str = "HEAD", root: Path = ROOT,
         if data is None:
             stats["skipped_large"] += len(todo[sha])
             continue
-        if b"\0" in data[:8192]:
+        text = _blob_text(data)
+        if text is None:
             stats["skipped_binary"] += len(todo[sha])
             continue
-        findings = cp.scan_leaks(data.decode("utf-8", "replace"), values, paths)
+        findings = cp.scan_leaks(text, values, paths)
         for path in todo[sha]:
             stats["scanned"] += 1
             is_exempt = cp.is_leak_exempt(path)

@@ -293,7 +293,11 @@ def test_last_match_pgr_snapshot_card_renders(mock_server, pw_browser):
             "document.querySelector('#lm-mode-tag').textContent.trim() !== ''",
             timeout=10_000,
         )
-        page.wait_for_selector('[data-testid="player-snapshot"]', timeout=10_000)
+        # The card draws its "loading..." state first (S144-U-1100), so wait for
+        # the graded one before reading the dial (S144-U-1115).
+        page.wait_for_selector(
+            '[data-testid="player-snapshot"]:not(.ps-is-empty)', timeout=10_000
+        )
 
         root = page.locator('[data-testid="player-snapshot"]')
         assert root.is_visible(), "PGR player-snapshot card did not render"

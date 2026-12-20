@@ -74,6 +74,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from core.laning_cv_overrides import load_vision_state
 from core.loopback_http import open_local
 
 _log = logging.getLogger("rc.live_session_recorder")
@@ -98,8 +99,8 @@ _TRUTHY = ("1", "true", "yes", "on")
 # Small backwards wobble from relay reordering stays inside one session.
 _REWIND_NEW_SESSION_S = 5.0
 
-# Our choice: vision_state.json is attached only if written within this many
-# seconds of the frame, so a stale file from a previous game is never stamped
+# Our choice: vision_state.json is attached only if its t_now is within this
+# many seconds of the frame, so a stale file from a previous game is never stamped
 # onto a new one. vision_tracker writes it on its own cadence (seconds).
 _VISION_FRESH_S = 10.0
 
@@ -206,14 +207,7 @@ def default_game_id_provider() -> str:
 
 
 def default_vision_provider() -> Optional[dict]:
-    try:
-        st = _VISION_STATE_PATH.stat()
-        if time.time() - st.st_mtime > _VISION_FRESH_S:
-            return None
-        data = json.loads(_VISION_STATE_PATH.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return None
-    return data if isinstance(data, dict) else None
+    return load_vision_state(_VISION_STATE_PATH, max_age_s=_VISION_FRESH_S) or None
 
 
 def _finite_or_none(v: Any) -> Optional[float]:

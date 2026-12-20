@@ -3,18 +3,18 @@
 ruff.toml selects the pyupgrade family (``UP``) and then ignores ``UP035`` with the reason "keep for py39 compat", so
 no ruff run watches the rule and no test named it. Measured 2026-11-12 with
 ``ruff --isolated --target-version py39 --select UP035`` over every tracked ``.py`` that is not test code (a ``tests/``
-or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 309 findings in 212 files (re-pinned at the s180 repo landing). It is a
+or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 308 findings in 211 files (re-pinned at the s180 repo landing). It is a
 STABLE rule (no ``--preview`` needed). Every file carries exactly ONE flagged statement, a module-level
-``from typing import ...`` line, and ruff reports one finding per reason on it: 187 say "Import from
+``from typing import ...`` line, and ruff reports one finding per reason on it: 186 say "Import from
 ``collections.abc`` instead" (Iterable, Sequence, Mapping, Iterator, Awaitable, MutableMapping, Coroutine,
 Generator, Hashable) and 122 say a ``typing`` alias is deprecated (Dict 48, List 39, Tuple 32, Set / FrozenSet /
-Deque one each). One of the 212 statements wraps over more than one row (core/config_validator.py, 4 findings).
+Deque one each). One of the 211 statements wraps over more than one row (core/config_validator.py, 4 findings).
 Four files are frozen (core/game_snapshot.py 2, ops/rc_dev_runtime.py 2, ops/rc_supervisor.py 2, app/_loop.py 1;
 7 rows): counted, never edited, pinned by name. Four ops/launcher files (14 findings) are packaging-owned:
 counted only.
 
 The sites are counted, not rewritten, on purpose: the project targets py39 and keeps the ``typing`` spellings in one
-house style across 212 files, 4 of them frozen, so a tree-wide pyupgrade rewrite buys no behaviour and collides with
+house style across 211 files, 4 of them frozen, so a tree-wide pyupgrade rewrite buys no behaviour and collides with
 every other lane. A NEW finding is a new deprecated typing import: either use the modern spelling
 (``ruff check --isolated --target-version py39 --select UP035 --fix <file>``), or add a row here on purpose.
 
@@ -233,7 +233,6 @@ _CENSUS = {
     "tools/daemon_slayer_build_orders_generate.py": 1,
     "tools/daemon_slayer_extract.py": 1,
     "tools/ddragon_mirror_refresh.py": 1,
-    "tools/det_coach_shadow_report.py": 1,
     "tools/ds_feed_watch.py": 1,
     "tools/ds_wiki_staleness_check.py": 1,
     "tools/gated_g303_variant_reach.py": 1,
@@ -274,10 +273,10 @@ _ALIAS_NAMES = {
     "Dict": 48, "List": 39, "Tuple": 32, "Set": 1, "FrozenSet": 1, "Deque": 1,
 }
 _ABC_NAMES = {
-    "Iterable": 125, "Sequence": 44, "Mapping": 37, "Iterator": 6, "Awaitable": 2, "MutableMapping": 1,
+    "Iterable": 125, "Sequence": 44, "Mapping": 37, "Iterator": 5, "Awaitable": 2, "MutableMapping": 1,
     "Coroutine": 1, "Generator": 2, "Hashable": 1,
 }
-_ABC_FINDINGS = 187
+_ABC_FINDINGS = 186
 _ALIAS_FINDINGS = 122
 _WRAPPED_STATEMENTS = 1
 
@@ -346,13 +345,13 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 309
-    assert len(_CENSUS) == 212
-    assert _ABC_FINDINGS + _ALIAS_FINDINGS == 309
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 161
+    assert sum(_CENSUS.values()) == 308
+    assert len(_CENSUS) == 211
+    assert _ABC_FINDINGS + _ALIAS_FINDINGS == 308
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 160
     assert max(_CENSUS.values()) == 4
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 41
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 74
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 40
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 73
     assert sum(1 for rel in _CENSUS if rel.startswith("agents/daemon_slayer/")) == 63
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 71
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -398,7 +397,7 @@ def test_every_site_is_one_typing_import_from():
             alias += 1
             alias_names[name] += 1
     assert (abc, alias) == (_ABC_FINDINGS, _ALIAS_FINDINGS)
-    assert len(statements) == len(_CENSUS) == 212, "a file carries more than one flagged statement"
+    assert len(statements) == len(_CENSUS) == 211, "a file carries more than one flagged statement"
     assert len(wrapped) == _WRAPPED_STATEMENTS
     assert dict(alias_names) == _ALIAS_NAMES
     assert sum(_ALIAS_NAMES.values()) == _ALIAS_FINDINGS

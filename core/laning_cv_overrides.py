@@ -22,28 +22,43 @@ PURPOSE
 
 SHADOW-FIRST (charter 4b "do not flip blind")
     Like the WS1 step-1 hold-band (commit 35e0119d), this ships SHADOW-ONLY: the
-    override rides the ``data/hz_choice_shadow.jsonl`` record (a new
-    ``cv_override`` column) so ``tools/hz_shadow_report`` can re-measure
-    det-vs-Haiku agreement WITH the CV layer applied, on the same live games,
-    BEFORE any served chip changes. The served-output flip is operator/Gemini
-    gated (``docs/LIVE_GAME_GATED_SYNC.md``), never a blind overnight flip.
+    override rides the ``data/hz_choice_shadow.jsonl`` record (the
+    ``cv_override`` column) so agreement can be measured WITH the CV layer
+    applied before any served chip changes. ``tools/hz_shadow_report`` does not
+    read that column yet. The served path (``apply_cv_to_choices``) is wired but
+    default-OFF behind ``RC_LANING_CV_SERVED``; the flip is operator gated
+    (``docs/LIVE_GAME_GATED_SYNC.md``).
+
+    ``load_vision_state`` is not shadow-only: the dashboard also reads the fog
+    summary and enemy rows through it for the served objective callouts.
 
 FAIL-SOFT
-    A missing/malformed vision_state, an enemy the fog model does not list, or
-    any bad scalar yields ``None`` (no override) - the caller keeps the static
+    A missing / malformed / stale vision_state, an enemy the fog model does not
+    list, or any bad scalar yields ``None`` (no override) - the caller keeps the static
     band. Never raises (the coach hot path contract).
 """
 from __future__ import annotations
 
 import json
+import math
+import time
 from pathlib import Path
 from typing import Optional
 
 from core.archetype_picks import canonical_champion_id
 from core.coach_choices import CoachChoice
+from core.relay_age import is_stale
 
 _APP_DIR = Path(__file__).parent.parent
 _VISION_STATE_PATH: Path = _APP_DIR / "data" / "vision_state.json"
+
+# core/vision_tracker.py rewrites the file every tick of a live game and leaves
+# it behind when the game ends, so an older one is a past game's fog. The same
+# limit as core/decision_detector.py.
+_VISION_MAX_AGE_S: float = 8.0
+
+# Waits between tries of a read that overlapped the writer's replace.
+_READ_RETRY_DELAYS_S: tuple[float, ...] = (0.01, 0.02, 0.05)
 
 # An enemy un-seen for at least this many seconds counts as MISSING (spec 1.2
 # layer 2). Mirrors the laning sense of "gone long enough to be a gank threat".
@@ -59,17 +74,31 @@ LOW_HP_FRACTION: float = 0.35
 _AGGRESSIVE_VERDICTS: frozenset[str] = frozenset({"all_in", "trade"})
 
 
-def load_vision_state(path: Optional[Path] = None) -> dict:
-    """Fail-soft read of the fog model JSON (``{}`` on any error).
+def _read_polled(path: Path) -> str:
+    """Read a file that may be mid-replace: Windows refuses that read, so try again."""
+    for delay in _READ_RETRY_DELAYS_S:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(delay)
+    return path.read_text(encoding="utf-8")
 
-    Mirrors ``core.decision_detector._read_vision_state``. ``path`` overrides the
+
+def load_vision_state(path: Optional[Path] = None, *,
+                      max_age_s: float = _VISION_MAX_AGE_S) -> dict:
+    """Fail-soft read of the live game's fog model JSON.
+
+    ``{}`` on any error, and when the file was not written in the last
+    ``max_age_s`` seconds (its ``t_now`` stamp). Mirrors
+    ``core.decision_detector._read_vision_state``. ``path`` overrides the
     live ``data/vision_state.json`` (test seam)."""
     target = path if path is not None else _VISION_STATE_PATH
     try:
-        data = json.loads(Path(target).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        data = json.loads(_read_polled(Path(target)))
+        live = isinstance(data, dict) and not is_stale(data.get("t_now"), max_age_s)
     except Exception:  # noqa: BLE001 - hot path must never raise
         return {}
+    return data if live else {}
 
 
 def enemy_cv_status(vision_state: object, enemy_name: object) -> dict:
@@ -97,7 +126,7 @@ def enemy_cv_status(vision_state: object, enemy_name: object) -> dict:
         except Exception:  # noqa: BLE001
             continue
         return {
-            "is_dead": bool(val.get("is_dead")),
+            "is_dead": val.get("is_dead") is True,
             "respawn_in_s": val.get("respawn_in_s"),
             "visible": val.get("visible"),
             "missing_for_s": val.get("missing_for_s"),
@@ -107,12 +136,14 @@ def enemy_cv_status(vision_state: object, enemy_name: object) -> dict:
 
 
 def _as_float(value: object) -> Optional[float]:
+    """``value`` as a finite float, else ``None`` (a bool is not a number)."""
     try:
         if value is None or isinstance(value, bool):
             return None
-        return float(value)
-    except (TypeError, ValueError):
+        out = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return out if math.isfinite(out) else None
 
 
 def cv_override(enemy_status: object, hp_fraction: object,
@@ -123,7 +154,13 @@ def cv_override(enemy_status: object, hp_fraction: object,
     shove; enemy MISSING >= MISS_THRESHOLD_S -> back off; my HP below
     LOW_HP_FRACTION while the static verdict is aggressive -> disengage. The
     low-HP layer reads MY state, so it fires even with an empty ``enemy_status``.
+    My HP at 0 means I am dead, and no layer fires; an unknown HP is not death.
     Returns ``{verdict, confidence, reason, kind}``."""
+    # Layer 0 - I am dead: shove, back off and disengage are all impossible.
+    hp = _as_float(hp_fraction)
+    if hp is not None and hp <= 0:
+        return None
+
     status = enemy_status if isinstance(enemy_status, dict) else {}
 
     # Layer 1 - enemy dead -> free shove (high confidence).
@@ -153,7 +190,6 @@ def cv_override(enemy_status: object, hp_fraction: object,
             }
 
     # Layer 3 - my HP too low to take an aggressive static verdict.
-    hp = _as_float(hp_fraction)
     verdict = str(base_verdict or "")
     if hp is not None and hp < LOW_HP_FRACTION and verdict in _AGGRESSIVE_VERDICTS:
         return {

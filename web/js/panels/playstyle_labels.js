@@ -151,11 +151,12 @@ function _champRow(c) {
 }
 
 // The norm chip shows only when all four averages read; one junk average
-// used to paint "your norm: NaN/9.7/18.4".
+// used to paint "your norm: NaN/9.7/18.4". An average of counts is never
+// negative (S144-T-3054).
 function _baseChip(payload) {
   const b = _isRow(payload.baseline) ? payload.baseline : {};
   const vals = [b.kills, b.deaths, b.assists, b.kda_ratio].map(_finite);
-  if (vals.some((v) => v === null)) return '';
+  if (vals.some((v) => v === null || v < 0)) return '';
   const [k, d, a, r] = vals;
   return `<span class="pl-baseline" title="Your cross-champion averages - the ` +
     `bar each label is measured against">your norm: ${k.toFixed(1)}/` +
@@ -215,20 +216,24 @@ function _signature(payload) {
 // back. Now a request settles as failed after 15 s (the degraded line
 // paints), the card is held off 15 s, then asks again on its own, at most
 // 3 times in a row.
+// True-audit: only ok: true is an answer (S144-T-3051); one stamped in the
+// future, the wall clock having stepped back, is stale (S144-T-3052); a good
+// card outlives a failed refresh, as it describes all the games on record and
+// hardly moves between two answers (S144-T-3053).
 export function renderPlaystyleLabels() {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
-  const now = Date.now();
-  if (_cache && (now - _ts) < _TTL_MS) { _paint(mount, _cache); return; }
+  const age = Date.now() - _ts;
+  if (_cache && age >= 0 && age < _TTL_MS) { _paint(mount, _cache); return; }
   _GUARD.get('live', '/api/playstyle-labels',
-    (data) => data.ok !== false,
+    (data) => data.ok === true,
     (data) => {
       _cache = data; _ts = Date.now();
       // A painter error degrades the card, as the old fetch catch did.
       try { _paint(mount, data); } catch (_e) { _degraded(mount); }
     },
     renderPlaystyleLabels,
-    () => { _degraded(mount); });
+    () => { if (!_cache) _degraded(mount); });
 }
 
 function _paint(mount, data) {

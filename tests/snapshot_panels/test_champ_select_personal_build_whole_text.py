@@ -26,6 +26,14 @@ uses for its icon cells; S144-U-314 renamed it .pbw-row-name.
 
 The long payload is synthetic (DDragon catalogue item ids and names, no
 game data): a six-item usual build, the shape a finished SR game records.
+
+RM-2218: the long payload is painted by hand on a page that still renders
+champ select itself (any card's answer does that), and such a render hides
+the card again: its cache was just reset. So the paint and the read are one
+synchronous step; as two evaluate() calls the read could see a hidden card.
+Since S144-U-1104 such a render draws the card's waiting room (placeholder
+rows, aria-busy) for 15 s before it hides it; either way the long paint is
+gone, and that is what the positive control reads.
 """
 import pytest
 
@@ -72,8 +80,10 @@ _READ = """(state) => {
   const b = document.getElementById('csv-personal-build');
   const body = b.closest('.csv-card-body');
   const box = b.getBoundingClientRect();
+  // S144-U-1022 put each usual name in its own part, so the line that holds
+  // them is named here: both the line and its parts are read.
   const lines = [...b.querySelectorAll('*')]
-    .filter((e) => [...e.childNodes].some(
+    .filter((e) => e.matches('.pbw-usual-build') || [...e.childNodes].some(
       (n) => n.nodeType === 3 && n.textContent.trim()))
     .filter((e) => e.checkVisibility())
     .map((e) => {
@@ -100,11 +110,40 @@ _READ = """(state) => {
 }"""
 
 
-def _measure(mock_server, pw_browser, vp, churn_ms=0):
+_PAINT_AND_READ_LONG = """async (p) => {
+  const m = await import('/js/panels/personal_build.js');
+  m._resetPersonalBuild();
+  m.renderPersonalBuild(document.getElementById('csv-personal-build'), p);
+  return (""" + _READ + """)('long');
+}"""
+
+# Renders champ select as soon as the long payload is on the page, the way
+# any card's answer does: the module's own re-render event, with its frame
+# wait run at once.
+_REPAINT_AFTER_LONG = """addEventListener('DOMContentLoaded', () => {
+  const b = document.getElementById('csv-personal-build');
+  const mo = new MutationObserver(() => {
+    if (!b.textContent.includes('Bloodthirster')) return;
+    mo.disconnect();
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (f) => { f(performance.now()); return 0; };
+    document.dispatchEvent(new Event('rc:champion-tags-ready'));
+    window.requestAnimationFrame = raf;
+    // Hidden (the card keeps its markup) or redrawn as the waiting room.
+    window.__longUndoneByRepaint = b.hidden
+      || !b.textContent.includes('Bloodthirster');
+  });
+  mo.observe(b, {childList: true, subtree: true});
+});"""
+
+
+def _measure(mock_server, pw_browser, vp, init=None, churn_ms=0):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if init:
+        page.add_init_script(init)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/minimap-crop*",
@@ -128,14 +167,8 @@ def _measure(mock_server, pw_browser, vp, churn_ms=0):
         # payload), so a read in a later call saw the served rows hidden or
         # painted over on a slow CI shard. Nothing can interleave between
         # the paint and the read after the import has resolved.
-        out["long"] = page.evaluate(
-            """async ([p, read, state]) => {
-              const m = await import('/js/panels/personal_build.js');
-              m._resetPersonalBuild();
-              m.renderPersonalBuild(
-                document.getElementById('csv-personal-build'), p);
-              return (0, eval)(read)(state);
-            }""", [_LONG, _READ, "long"])
+        out["long"] = page.evaluate(_PAINT_AND_READ_LONG, _LONG)
+        out["repainted"] = page.evaluate("window.__longUndoneByRepaint")
     finally:
         page.close()
         ctx.close()
@@ -166,7 +199,7 @@ def test_personal_build_card_shows_every_word(
     assert "items you win with (baseline" in got["head"], got["head"]
     boxes = [ln for ln in got["lines"] if not ln["inline"]]
     seen = {c for ln in boxes for c in ln["cls"].split()}
-    for want in ("pbw-head-sub", "pbw-usual-build", "pbw-row-name"):
+    for want in ("pbw-head-sub", "pbw-usual-build", "pbw-usual-item", "pbw-row-name"):
         assert want in seen, (want, sorted(seen))
     cut = [(ln["cls"], ln["text"], ln["cut"]) for ln in boxes
            if ln["cut"] > 0]
@@ -191,6 +224,18 @@ def test_personal_build_rows_keep_their_columns(
         assert len({round(r["item"], 1) for r in rows}) == 1, (state, rows)
         assert {round(r["bar"]) for r in rows} == {72}, (state, rows)
         assert {round(r["lift"]) for r in rows} == {32}, (state, rows)
+
+
+def test_a_page_render_after_the_paint_does_not_reach_the_read(
+        mock_server, pw_browser):
+    out = _measure(mock_server, pw_browser, (1280, 720), _REPAINT_AFTER_LONG)
+    # Positive control: the page did render, and that took the long paint
+    # off the card (hid it, or since S144-U-1104 drew its waiting room).
+    assert out["repainted"] is True, out["repainted"]
+    got = out["long"]
+    assert not got["hidden"]
+    assert len(got["rows"]) == _ROWS["long"], got["rows"]
+    assert {round(r["bar"]) for r in got["rows"]} == {72}, got["rows"]
 
 
 def test_personal_build_card_read_survives_a_live_rerender(

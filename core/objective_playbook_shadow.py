@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.jsonl_append import append_lines
+
 log = logging.getLogger("rc.objective_playbook_shadow")
 
 # Default shadow path - project root is two levels above this file (core/).
@@ -129,10 +131,11 @@ def log_objective_playbook(
                 "native_objective": native,
                 "engine_version": _text(ENGINE_VERSION) or "?",
             }
-            line = (json.dumps(record, allow_nan=False) + "\n").encode("utf-8")
+            line = json.dumps(record, allow_nan=False) + "\n"
 
             try:
-                _append_line(target, line)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                append_lines(target, line)
             except OSError as exc:
                 _warn_once(tkey, "objective playbook shadow write failed", exc)
                 return None
@@ -192,21 +195,6 @@ def _target(path: object) -> Path:
     if isinstance(path, Path):
         return path
     return Path(path)
-
-
-def _append_line(target: Path, line: bytes) -> None:
-    """Append one LF-terminated row as bytes. A file whose last byte is not
-    LF (a crash mid-append) is terminated first, so the torn row stays one
-    unreadable line instead of swallowing the new one. Raises OSError."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a+b") as fh:
-        fh.seek(0, 2)
-        end = fh.tell()
-        if end:
-            fh.seek(end - 1)
-            if fh.read(1) != b"\n":
-                line = b"\n" + line
-        fh.write(line)
 
 
 def _warn_once(key: str, what: str, exc: BaseException) -> None:

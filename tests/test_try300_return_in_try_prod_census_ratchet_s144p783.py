@@ -27,6 +27,8 @@ Re-pinned at the s180 repo landing to the merged tree: 198 findings in 136 files
 
 Re-pinned at the s197 true-audit landing to the merged tree: 195 findings in 135 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+
+S144-T-3145 (coaches/loadout_resolver.py went clean): 194 findings in 134 files.
 """
 from __future__ import annotations
 
@@ -65,18 +67,15 @@ _CENSUS = {
     "coaches/_base_coach.py": 1,
     "coaches/aram_coach.py": 1,
     "coaches/experimental_builder.py": 1,
-    "coaches/loadout_resolver.py": 1,
     "coaches/voice_coach.py": 2,
     "core/aftergame_summary.py": 1,
     "core/anvil_shadow.py": 1,
     "core/aram_deterministic_coach.py": 1,
     "core/aram_fight_risk.py": 1,
     "core/aram_item_interaction_context.py": 1,
-    "core/archetype_picks.py": 1,
     "core/arena_coach_shadow.py": 1,
     "core/augment_shadow.py": 1,
     "core/build_planner/fed_threat.py": 2,
-    "core/build_planner/kit_synergy.py": 1,
     "core/champ_select_shadow.py": 1,
     "core/champion_movespeed.py": 2,
     "core/daemon_slayer_client.py": 1,
@@ -137,7 +136,6 @@ _CENSUS = {
     "dashboard/routes_moon_sync.py": 1,
     "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_state.py": 1,
-    "dashboard/routes_static.py": 1,
     "game_reader/snapshot_normalizer.py": 5,
     "lcu/lcu_client.py": 2,
     "lcu/lcu_rune_writer.py": 3,
@@ -176,7 +174,6 @@ _CENSUS = {
     "tools/logger_leak_census.py": 1,
     "tools/moon_sync_poller.py": 3,
     "tools/phase_watcher.py": 1,
-    "tools/precommit_gate.py": 1,
     "tools/rc_facts.py": 3,
     "tools/repo_insights.py": 1,
     "tools/screen_agent.py": 1,
@@ -256,8 +253,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 195
-    assert len(_CENSUS) == 135
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 190
+    assert len(_CENSUS) == 130
 
 
 def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
@@ -277,9 +275,10 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         valued[has_value] += 1
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
-    assert valued == {True: 182, False: 13}
-    assert finally_ == {False: 189, True: 6}
-    assert handlers == {1: 178, 2: 16, 3: 1}
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert valued == {True: 178, False: 12}
+    assert finally_ == {False: 184, True: 6}
+    assert handlers == {1: 172, 2: 17, 3: 1}
 
 
 def test_probe_is_live():

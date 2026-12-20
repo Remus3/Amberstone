@@ -63,7 +63,10 @@ PATCH FLIPS (S144-Q-236)
     blank pointer, a failed rebuild for the new patch, or the gate's backoff
     keeps serving the rows already loaded (warned once per failure streak).
     The champion index in core/aram_comp_verdict.py is its own S144-Q-236
-    site.
+    site and flips on its own, so a cached profile is also tagged with the
+    champion record it was derived from (S144-Q-482): a flipped index whose
+    ability rows failed to rebuild still re-derives range, damage lean,
+    frontline and defense from the new record.
 
 FAIL-SOFT
     An unknown / junk name ('' , '__class__', None, ints, a name longer than
@@ -302,12 +305,13 @@ def _defense_rating(champ: dict) -> Optional[float]:
 
 # -- Per-champion profile ------------------------------------------------------
 
-# champion id -> (ability rows derived from, (cover, vuln)). An entry is
-# served only while its rows are the ones _abilities() returns, so a patch
-# flip re-derives it (S144-Q-236); a profile derived while
-# champion_abilities.json was unavailable is never stored here (see CACHING in
-# the module docstring).
-_PROFILE_CACHE: dict[str, tuple[dict, tuple[frozenset, frozenset]]] = {}
+# champion id -> (ability rows derived from, champion record derived from,
+# (cover, vuln)). An entry is served only while its rows are the ones
+# _abilities() returns AND its record is the one _lookup returns, so a patch
+# flip of either input re-derives it (S144-Q-236, S144-Q-482); a profile
+# derived while champion_abilities.json was unavailable is never stored here
+# (see CACHING in the module docstring).
+_PROFILE_CACHE: dict[str, tuple[dict, dict, tuple[frozenset, frozenset]]] = {}
 
 
 def _reset_cache() -> None:
@@ -325,11 +329,12 @@ def _profile_for(champ: dict) -> tuple[frozenset, frozenset]:
     cid = str(champ.get("id") or "")
     rows = _abilities()
     hit = _PROFILE_CACHE.get(cid)
-    if hit is not None and rows is not None and hit[0] is rows:
-        return hit[1]
+    if (hit is not None and rows is not None and hit[0] is rows
+            and hit[1] is champ):
+        return hit[2]
     profile = _derive(champ)
     if rows is not None:
-        _PROFILE_CACHE[cid] = (rows, profile)
+        _PROFILE_CACHE[cid] = (rows, champ, profile)
     return profile
 
 

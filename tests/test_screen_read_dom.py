@@ -5,7 +5,7 @@ The backend is covered by test_screen_read.py. NOT covered there is the
 four-surface wiring that makes the feature usable:
 
   - web/index.html declares the SCREEN READ button + dedicated pill
-    inside the RIGHT NOW panel
+    in the Active Match view head (S144-Q-517)
   - web/js/panels/screen_read.js exports renderScreenRead + POSTs the
     screen_read command + dedups on a signature
   - web/js/main.js imports it and calls renderScreenRead(st) at the
@@ -47,12 +47,14 @@ class IndexHtmlTests(unittest.TestCase):
         i = self.t.index('id="rn-sr-pill"')
         self.assertIn("hidden", self.t[i:i + 120])
 
-    def test_lives_in_right_now_panel(self) -> None:
-        rn = self.t.index('id="right-now"')
-        # The next sibling section closes RIGHT NOW (it was the NEXT panel
-        # until S144-U-265 retired it; ITEM BUILD follows now).
-        after = self.t.index('id="item-build"')
-        self.assertTrue(rn < self.t.index('id="rn-sr-btn"') < after)
+    def test_lives_in_the_active_match_head(self) -> None:
+        # S144-Q-517: RIGHT NOW is hidden in every view. Painted result:
+        # tests/snapshot_panels/
+        # test_screen_read_active_match_mount_s144q517.py.
+        head = self.t.index('id="am-view-title"')
+        body = self.t.index('class="view-section-body am-grid"')
+        self.assertTrue(head < self.t.index('id="rn-sr-btn"')
+                        < self.t.index('id="rn-sr-pill"') < body)
 
 
 class PanelJsTests(unittest.TestCase):
@@ -112,7 +114,7 @@ class RightNowCssTests(unittest.TestCase):
         cls.t = _read(RN_CSS)
 
     def test_styles_present(self) -> None:
-        for sel in (".rn-screenread", ".rn-sr-btn", ".rn-sr-pill",
+        for sel in (".rn-sr-btn", ".rn-sr-pill", ".rn-sr-pill[data-age]",
                     ".rn-sr-pill.is-error", ".rn-sr-pill.is-pending"):
             self.assertIn(sel, self.t)
 

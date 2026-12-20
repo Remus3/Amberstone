@@ -210,6 +210,26 @@ _NO_FLAGS_CHECKED = {
 }
 
 
+# S144-T-3119: a game recovered from Match-V5 before the tool stored team rows
+# carries None for every objective, so "no red flags" would call objectives
+# clean that nobody checked. Both texts keep a prefix the page skips as a
+# placeholder (_isTakeawayPlaceholder).
+def _no_flags_row(teams: list, bucket: str) -> dict:
+    """Return the team line of a game in which no team check tripped."""
+    if any(t.get("tower_kills", 0) is None for t in teams):
+        return {
+            "text": "Team data unavailable for objectives",
+            "why":  ("Towers, dragons, Barons and first blood were not "
+                     "recorded for this recovered game. The checks that could "
+                     "run found no major gold/kill gap."),
+        }
+    return {
+        "text": "No team-level red flags this match",
+        "why":  ("LCU enrichment surfaced team data but nothing tripped "
+                 f"the heuristics ({_NO_FLAGS_CHECKED[bucket]})."),
+    }
+
+
 # The "Lost first tower" why names the game's own map (S144-U-921). The SR
 # line is the original wording and also serves the "other" bucket (URF, One
 # for All and ARURF run on Summoner's Rift). An ARAM-family game is played on
@@ -521,11 +541,7 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int,
     # headline never lifts it (S144-U-504); keep them in step.
     if not out:
         bucket = "sr" if is_sr else ("aram" if is_aram else "other")
-        out.append({
-            "text": "No team-level red flags this match",
-            "why":  ("LCU enrichment surfaced team data but nothing tripped "
-                     f"the heuristics ({_NO_FLAGS_CHECKED[bucket]})."),
-        })
+        out.append(_no_flags_row(teams, bucket))
 
     return out
 
@@ -595,7 +611,7 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
         })
     if k >= 10 and d <= 5:
         right.append({
-            "text": f"Carry-tier kill output ({k} kills, {d} deaths)",
+            "text": f"Carry-tier kill output ({k} kills, {d} death{'' if d == 1 else 's'})",
             "why": "10+ kills with <=5 deaths is a snowball signal - you "
                    "converted leads without giving them back.",
         })

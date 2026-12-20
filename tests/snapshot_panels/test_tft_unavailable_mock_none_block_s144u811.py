@@ -33,6 +33,7 @@ from tests.snapshot_panels.test_overlay_tft_view import _VISIBLE_WIDGETS_JS
 from tests.snapshot_panels.test_tft_overlay_active_match import (
     _SCALES,
     _WAIT_TFT_FIELD,
+    wait_comp_book_fitted,
 )
 
 _FIXTURE = (Path(__file__).resolve().parents[2]
@@ -119,7 +120,7 @@ def _overlay(pw_browser, mock_server, scale, block, liveclient=None):
                               "&overlay=1" + extra, _variant(block, liveclient))
     try:
         page.wait_for_function(_WAIT_TFT_FIELD, timeout=10_000)
-        page.evaluate("() => document.fonts.ready.then(() => true)")
+        wait_comp_book_fitted(page)  # S144-U-1026: the boxes below include its card
         got = page.evaluate(_OV_READ)
         got["widgets"] = {k: [round(v, 1) for v in box]
                           for k, box in page.evaluate(_VISIBLE_WIDGETS_JS).items()}

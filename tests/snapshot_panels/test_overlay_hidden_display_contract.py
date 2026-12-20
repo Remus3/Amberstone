@@ -13,7 +13,8 @@ Measured in headless Chromium, 2026-10-31, before this guard: in sr / aram /
 arena (?ui_mock=1) and tft (the live tft_overlay_feed envelope) every element
 the overlay marks hidden computes display:none, apart from the two deliberate
 exceptions the dashboard guard already names. No live defect; this file pins
-it. Forcing `hidden` on every id'd overlay element showed which mounts WOULD
+it. S144-Q-509: those League pages carried no body[data-mode]; with it, ARAM
+and Arena add one more, the reserved augment slot (_RESERVED_SLOT). Forcing `hidden` on every id'd overlay element showed which mounts WOULD
 still paint (w-launcher, the CALL / BUILD panes, #aram-balance-panel, the
 #ovset rows): none of them is ever hidden by the `hidden` attribute (the
 per-widget gate is .ovx-hidden, #aram-balance-panel uses an inline style), so
@@ -33,6 +34,7 @@ import json
 import re
 from pathlib import Path
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_hidden_display_contract import (
     _EXCEPTIONS,
@@ -52,6 +54,11 @@ _FORCED = (
 )
 # Overlay hide sites declared hidden in web/index.html (static-id sweep).
 _STATIC_OVERLAY = ("am-pane-ovds", "rn-lead", "rn-choices", "rn-callouts")
+
+# S144-Q-509: kept displayed while hidden in ARAM and Arena by design, so the
+# map below it does not move (augment_reco.css, "Reserved slot"). The overlay
+# hides the whole map pane, so here the slot must leave no box.
+_RESERVED_SLOT = "ib-aug-reco-block"
 
 # _SWEEP checks every [hidden] element plus a list of ids. Extend it with the
 # forced selectors: their elements are collected and handed over as a marker
@@ -128,28 +135,37 @@ def test_every_hidden_overlay_element_computes_display_none(mock_server, pw_brow
     static_ids = _static_hidden_ids()
     for must in _STATIC_OVERLAY:
         assert must in static_ids, f"{must} no longer a static hidden id"
-    runs =[(f"?ui_mock=1&mode={m}&overlay=1", None, m) for m in ("sr", "aram", "arena")]
+    runs = [(f"?ui_mock=1&mode={m}&overlay=1", mode_state(m), m)
+            for m in ("sr", "aram", "arena")]
     runs.append(("?overlay=1", _feed(), "tft"))
     failures = []
     total = 0
     forced_by_mode = {}
+    slot_modes = []
     for query, data, label in runs:
         ctx, page, errors = _open(pw_browser, mock_server, query, data)
         try:
             if label == "tft":
                 _wait_tft(page)
             else:
+                wait_for_mode(page, label)
                 page.wait_for_function(
                     "document.querySelector('#am-sub') && document.querySelector"
                     "('#am-sub').dataset.amState === 'live'",
                     timeout=10_000)
             page.wait_for_timeout(500)
             res, forced = _sweep(page, static_ids)
+            slot_boxes = page.evaluate(
+                "(id) => document.getElementById(id).getClientRects().length",
+                _RESERVED_SLOT)
         finally:
             _close(ctx, page)
         total += res["checked"]
         forced_by_mode[label] = len(forced)
         for b in res["bad"]:
+            if b["id"] == _RESERVED_SLOT and slot_boxes == 0:
+                slot_modes.append(label)
+                continue
             failures.append(f"{label} {b}")
         assert not errors, f"{label} JS errors: {errors[:3]}"
     # Anchors: the sweep saw a real page, and the TFT run reached its
@@ -160,6 +176,8 @@ def test_every_hidden_overlay_element_computes_display_none(mock_server, pw_brow
     assert total > 300, f"sweep checked only {total} elements"
     assert forced_by_mode["tft"] == 3 + 1 + 3 * 12, forced_by_mode
     assert forced_by_mode["sr"] == 0, forced_by_mode
+    # The allowance dies with the reserved-slot rule.
+    assert slot_modes == ["aram", "arena"], slot_modes
     assert not failures, (
         "hidden overlay elements that still compute a display (add a [hidden] "
         "rule, or name a deliberate exception in test_hidden_display_contract."

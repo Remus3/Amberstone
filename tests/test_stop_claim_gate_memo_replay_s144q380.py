@@ -38,6 +38,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 _G = "g(){ cd ../rc; }; "
@@ -78,11 +79,14 @@ NOT_AT_RC = {
 _SHAPES = [*NOW_AT_RC, *ALREADY_COUNTED, *FAIL_CLOSED, *NOT_AT_RC]
 
 
-def _repos(tmp_path):
-    for name in ("rc", "other", "caller"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -110,32 +114,32 @@ def _unmemoized(func, *args, monkeypatch):
 
 
 @pytest.mark.parametrize(("shape", "names"), NOW_AT_RC.items())
-def test_a_memo_hit_keeps_the_recording(shape, names, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_memo_hit_keeps_the_recording(shape, names, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_each_new_count_was_a_miss_before_this_row(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_each_new_count_was_a_miss_before_this_row(shape, repos):
+    caller, rc_common = repos
     assert _old(gate._has_bypass, shape) is True
     assert None not in _old(gate._bypass_targets, shape, caller)
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize(("shape", "names"), ALREADY_COUNTED.items())
-def test_already_counted_shapes_keep_their_answer(shape, names, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_already_counted_shapes_keep_their_answer(shape, names, repos):
+    caller, rc_common = repos
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert _names(_old(gate._bypass_targets, shape, caller)) == names
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", FAIL_CLOSED)
-def test_an_unknown_move_now_fails_closed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_an_unknown_move_now_fails_closed(shape, repos):
+    caller, rc_common = repos
     old = _old(gate._bypass_targets, shape, caller)
     assert _names(old) == ["caller"]
     assert gate._bypass_targets(shape, caller) == [*old, None]
@@ -143,23 +147,23 @@ def test_an_unknown_move_now_fails_closed(shape, tmp_path):
 
 
 @pytest.mark.parametrize(("shape", "names"), NOT_AT_RC.items())
-def test_placed_only_outside_rc(shape, names, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_placed_only_outside_rc(shape, names, repos):
+    caller, rc_common = repos
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", _SHAPES)
-def test_the_answer_is_the_unmemoized_answer(shape, tmp_path, monkeypatch):
-    caller, _ = _repos(tmp_path)
+def test_the_answer_is_the_unmemoized_answer(shape, repos, monkeypatch):
+    caller, _ = repos
     plain = _unmemoized(gate._bypass_targets, shape, caller,
                         monkeypatch=monkeypatch)
     assert gate._bypass_targets(shape, caller) == plain
 
 
 @pytest.mark.parametrize("shape", _SHAPES)
-def test_the_old_answer_is_a_prefix(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_the_old_answer_is_a_prefix(shape, repos):
+    caller, _ = repos
     old = _old(gate._bypass_targets, shape, caller)
     new = gate._bypass_targets(shape, caller)
     assert new[:len(old)] == old

@@ -15,8 +15,8 @@
 //   /data/ui_mock/duration_winrate.json, SR / ARENA
 //   /data/ui_mock/duration_winrate_<mode>.json, each the measured payload
 //   (renders without a populated rewind DB; mirrors build_insights.js).
-//   A payload naming another mode or champion than the one asked for is not
-//   drawn (S144-U-567).
+//   Only a body with ok: true that names no other mode or champion than the
+//   one asked for is an answer (S144-U-567, S144-T-3025, S144-T-3027).
 //
 // Champion picker: CHAMPS.byId (async-hydrated by items_index.js) maps numeric
 // riot id -> DDragon slug string; byName maps normalized lowercase -> slug. The
@@ -176,6 +176,12 @@ function _count(v) {
   return (x !== null && x >= 0) ? Math.floor(x) : null;
 }
 
+// S144-T-3024: a win rate is a percent, so one outside 0..100 is unreadable.
+function _pct(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0 && x <= 100) ? x : null;
+}
+
 function _games(n) {
   return `${n} game${n === 1 ? '' : 's'}`;
 }
@@ -199,9 +205,9 @@ function _lengthWords(b) {
 }
 
 function _barRow(b) {
-  const wr = _finite(b.winrate);
+  const wr = _pct(b.winrate);
   const hasWr = wr !== null;
-  const pct = hasWr ? Math.max(0, Math.min(100, wr)) : 0;
+  const pct = hasWr ? wr : 0;
   const cls = !hasWr ? 'dw-dim' : (wr >= 50 ? 'dw-good' : 'dw-bad');
   // A winrate or games count that is not a number reads as not available
   // (S144-U-417): no "NaN%", no bar of invalid width, no "n=0" for a count
@@ -215,9 +221,12 @@ function _barRow(b) {
   const said = `${hasWr ? shown : 'not available'}, ` +
     (games === null ? 'game count not available' : _games(games));
   const words = _lengthWords(b);
+  // S144-T-3028: a label that is not text paints nothing, not "[object
+  // Object]".
+  const text = typeof b.label === 'string' ? _esc(b.label) : '';
   const label = words
-    ? `<span aria-hidden="true">${_esc(b.label)}</span>${_sr(words)}`
-    : _esc(b.label);
+    ? `<span aria-hidden="true">${text}</span>${_sr(words)}`
+    : text;
   return (
     `<div class="dw-row" role="listitem">` +
       `<div class="dw-label">${label}</div>` +
@@ -276,14 +285,14 @@ function _tendency(buckets) {
   // Only buckets with a readable winrate and games count lean the chip: a
   // junk value averaged in made every lean NaN, read as "flat" (S144-U-417).
   const rows = (buckets || []).filter((b) =>
-    b && _finite(b.winrate) !== null && _count(b.games) !== null);
+    b && _pct(b.winrate) !== null && _count(b.games) !== null);
   const half = Math.floor(rows.length / 2);
   if (half < 2) return null;
   const wmean = (rs) => {
     let w = 0, s = 0;
     rs.forEach((b) => {
       const g = _count(b.games);
-      w += g; s += g * _finite(b.winrate);
+      w += g; s += g * _pct(b.winrate);
     });
     return w > 0 ? (s / w) : null;
   };
@@ -321,16 +330,18 @@ function _head(buckets) {
 }
 
 // S144-U-567: the route echoes the mode and champion it computed for. A
-// payload naming another mode or champion than the panel asked for is not
-// drawn: the caption would name the asked-for one over another's games. A
-// payload that leaves either key out is taken as is (older payloads).
-function _forRequest(data) {
-  if (!data || typeof data !== 'object') return true;
+// payload naming another mode or champion than its request asked for is not
+// an answer: the caption would name the asked-for one over another's games.
+// A payload that leaves either key out is taken as is (older payloads).
+// S144-T-3027: judged when it lands, so it is asked again like any failed
+// answer. Before, it was kept for 5 minutes, over a good chart too.
+function _forRequest(data, mode, champ) {
   if (Object.prototype.hasOwnProperty.call(data, 'mode') &&
-      data.mode !== _mode) return false;
+      data.mode !== mode) return false;
   if (Object.prototype.hasOwnProperty.call(data, 'champion')) {
-    const c = data.champion === null ? null : _finite(data.champion);
-    if (c !== _champId) return false;
+    // A champion that is not a number is not ALL (null): NaN equals neither.
+    const c = data.champion === null ? null : (_finite(data.champion) ?? NaN);
+    if (c !== champ) return false;
   }
   return true;
 }
@@ -341,7 +352,6 @@ function _unavailable() {
 }
 
 function _html(data) {
-  if (!_forRequest(data)) return _unavailable();
   const raw = data && data.buckets;
   const buckets = Array.isArray(raw) ? raw.filter((b) => b && typeof b === 'object') : [];
   // An unreadable n drops the caption's count; the chart still draws when a
@@ -400,12 +410,21 @@ function _wire(mount) {
       const hit = _resolveChamp(raw);
       if (hit) _setChamp(hit.id, hit.slug);
       // Unresolved text keeps the current filter (no fetch, no error text).
+      // S144-T-3029: so the box goes back to that filter's name; before, an
+      // unknown name stayed over the old chart. Text typed before the
+      // champion index landed is kept: it may well be a name.
+      if (_hasIndex()) _showFilter(input);
     });
   }
   const clear = mount.querySelector('[data-dw-champ-clear]');
   if (clear && !clear._wired) {
     clear._wired = true;
-    clear.addEventListener('click', () => _setChamp(null, ''));
+    clear.addEventListener('click', () => {
+      _setChamp(null, '');
+      // S144-T-3029: with no filter set nothing repaints, so a name that
+      // matched nothing stayed in the box after ALL.
+      _showFilter(mount.querySelector('.dw-champ-input'));
+    });
   }
 }
 
@@ -534,6 +553,16 @@ function _syncPicker(pick, npick) {
   }
 }
 
+function _hasIndex() {
+  return !!(CHAMPS && CHAMPS.byId) && Object.keys(CHAMPS.byId).length > 0;
+}
+
+// The champion box names the filter in force ('' for ALL).
+function _showFilter(input) {
+  const want = _shown(_champName);
+  if (input && input.value !== want) input.value = want;
+}
+
 function _setChamp(id, slug) {
   if (id === _champId && slug === _champName) return;
   _champId = id;
@@ -609,14 +638,19 @@ export function renderDurationWinrate() {
   // the refresh is out, so a mode pressed back to never shows the mode it
   // left under its own selected button.
   if (cached) _paint(cached);
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  // S144-T-3026: an answer stamped in the future (the wall clock stepped
+  // back) is stale, not fresh until the clock catches up.
+  const age = now - _TS[key];
+  if (cached && age >= 0 && age < _TTL_MS) return;
   // S144-U-693: the failed mark is restored when no ask starts (in flight,
   // or held off after a failure); a started ask clears it, and its own
   // failure sets it again.
   const wasFailed = !!_FAILED[key];
   _FAILED[key] = false;
   const started = _GUARD.get(key, _url(mode, champ),
-    (data) => data.ok !== false,
+    // S144-T-3025: only ok: true is an answer. A body without it was kept
+    // for 5 minutes and read "Not enough ARAM games tracked yet."
+    (data) => data.ok === true && _forRequest(data, mode, champ),
     (data) => {
       _FAILED[key] = false;
       _CACHE[key] = data; _TS[key] = Date.now();

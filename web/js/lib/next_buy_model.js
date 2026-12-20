@@ -26,7 +26,9 @@
 //             mid) with the stage function `stage_for` in
 //             core/build_planner/scoring.py and its `_EARLY_CLOCK_S` /
 //             `_LATE_CLOCK_S` /
-//             `_MID_OWNED` / `_LATE_OWNED` constants. Nothing new is invented; this
+//             `_MID_OWNED` / `_LATE_OWNED` constants. The count is FINISHED
+//             items (completedCount), as stage_for documents; replan.py itself
+//             still passes every owned id (S144-T-893). Nothing new is invented; this
 //             is that server-side action rendered as a rule line, which no
 //             surface did before. It is NOT a ward-cooldown cue: the Live
 //             Client API exposes no cooldowns, which is exactly why the
@@ -56,14 +58,11 @@ export const NB_TRINKET_FROM = ["stealth ward", "warding totem"];
 export const NB_TRINKET_TO = "Farsight Alteration";
 export const NB_TRINKET_MIN_STAGE = "mid";
 
-// Every name the build view already treats as a non-sellable trinket
-// (the owned-items skip set in `liveclient_summary()`, dashboard/
-// _liveclient.py). Used so trinkets never count as
-// completed items in the stage arithmetic.
-export const NB_TRINKETS = new Set([
-  "farsight alteration", "stealth ward", "oracle lens",
-  "scrying orb", "warding totem",
-]);
+// A completed item costs at least this much: the same floor as
+// `_AM_COMPLETED_GOLD_MIN` in web/js/panels/active_match.js (pinned by
+// tests/test_next_buy_overlay.py). Components, tier-2 boots, starters,
+// potions and trinkets all cost less (S144-T-3376).
+export const NB_COMPLETED_GOLD_MIN = 2000;
 
 // A finite number from a real numeric reading, else null. Number() alone
 // coerces null / "" / "  " / false / [] to 0 and true / [n] to 1, so every
@@ -102,15 +101,23 @@ export function stageFor(clockS, ownedCount) {
   return NB_STAGE_ORDER[byClock] >= NB_STAGE_ORDER[byOwned] ? byClock : byOwned;
 }
 
-// Completed (non-trinket, non-blank, text) owned item count. A non-text entry
-// is not an item, so it never advances the stage (S144-T-888).
-export function completedCount(ownedNames) {
-  if (!Array.isArray(ownedNames)) return 0;
+// Owned items that are FINISHED, by cost (S144-T-3376). It used to count every
+// non-trinket inventory slot, so Doran's Blade + a potion read as two completed
+// items and the trinket nudge fired from the first seconds of the game. An
+// item with no known cost does not count, nor does anything before the tables
+// land: the clock axis still advances the stage. A non-text entry is not an
+// item (S144-T-888). deps = {costs, resolve}, as goldRemaining.
+export function completedCount(ownedNames, deps) {
+  const d = deps || {};
+  const resolve = typeof d.resolve === "function" ? d.resolve : null;
+  const costs = (d.costs && d.costs.byId) || null;
+  if (!Array.isArray(ownedNames) || !resolve || !costs) return 0;
   let n = 0;
   for (const it of ownedNames) {
-    const k = _name(it).toLowerCase();
-    if (!k || NB_TRINKETS.has(k)) continue;
-    n += 1;
+    const k = _name(it);
+    const id = k ? resolve(k) : null;
+    const cost = id ? _cost(costs, String(id)) : null;
+    if (cost !== null && cost >= NB_COMPLETED_GOLD_MIN) n += 1;
   }
   return n;
 }
@@ -175,7 +182,9 @@ export function goldRemaining(itemName, gold, ownedNames, deps) {
       if (cv !== null) credit += cv;
     }
   }
-  return Math.max(0, Math.round(total - credit - g));
+  // Rounded UP: 0 paints BUY NOW, so any shortfall must stay above it
+  // (S144-T-3377).
+  return Math.max(0, Math.ceil(total - credit - g));
 }
 
 // The trinket upgrade target, or "" when the rule does not fire.
@@ -212,6 +221,6 @@ export function computeNextBuy(lc, deps) {
   return {
     item,
     remaining: item ? goldRemaining(item, gold, owned, deps) : null,
-    trinket: trinketNudge(owned, gt, completedCount(owned)),
+    trinket: trinketNudge(owned, gt, completedCount(owned, deps)),
   };
 }

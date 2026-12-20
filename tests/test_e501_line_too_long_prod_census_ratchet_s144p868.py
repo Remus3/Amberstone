@@ -131,14 +131,13 @@ _CENSUS = {
     "scripts/fetch_cdragon_pbe.py": 1,
     "scripts/fetch_external_tft_meta.py": 3,
     "scripts/postmortem_analyze.py": 7,
-    "scripts/retrofill_match_metrics.py": 3,
     "scripts/rewind_catchup.py": 5,
     "scripts/wakeup_prune.py": 3,
     "tft/engine/comps.py": 1,
     "tft/engine/recommend.py": 1,
     "tft/sources/eog_file.py": 1,
     "tft/tft_coach_engine.py": 10,
-    "tft/tft_live_analysis.py": 15,
+    "tft/tft_live_analysis.py": 14,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_prompt.py": 1,
     "tft/tft_state_reader.py": 2,
@@ -185,9 +184,10 @@ _CENSUS = {
 # Frozen files that carry a row: counted, never edited.
 _FROZEN_ROWS = {"app/__init__.py", "app/_state_authority.py", "ops/rc_supervisor.py"}
 
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _DIR_TOTALS = {
     "agents": 219, "app": 2, "coach_integration": 6, "coaches": 20, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
-    "ops": 67, ".": 5, "scripts": 22, "tft": 32, "tools": 88,
+    "ops": 67, ".": 5, "scripts": 19, "tft": 31, "tools": 88,
 }
 
 
@@ -258,8 +258,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 487
-    assert len(_CENSUS) == 121
+    assert sum(_CENSUS.values()) == 483
+    assert len(_CENSUS) == 120
     dirs = Counter()
     for rel, n in _CENSUS.items():
         dirs[rel.split("/")[0] if "/" in rel else "."] += n
@@ -284,7 +284,7 @@ def test_every_site_is_an_overlong_ascii_line():
         assert line.isascii(), f"{rel}:{row} is not ASCII, so len() is not ruff's width"
         assert len(line) > _LIMIT, f"{rel}:{row} is {len(line)} characters, not over {_LIMIT}"
         kinds[_line_kind(source, row)] += 1
-    assert dict(kinds) == {"string": 388, "comment": 61, "code": 37, "trailing": 1}
+    assert dict(kinds) == {"string": 384, "comment": 61, "code": 37, "trailing": 1}
 
 
 def test_rule_is_ignored_in_ruff_toml():

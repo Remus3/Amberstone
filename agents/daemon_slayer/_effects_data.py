@@ -792,8 +792,8 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # seam block at the bottom of this file, and is now the SHIPPED
             # DEFAULT for SR: correcting the data table needs no consumer wire,
             # since all six scorers read ITEM_EFFECTS directly.
-            # KNOWN live effect: Heartsteel falls from #1-#2 to #6-#43 on
-            # /rank-bruiser and it sits in 49 of 173 shipped SR build orders.
+            # Effect when it landed: Heartsteel fell from #1-#2 to #6-#43 on
+            # /rank-bruiser.
             # The ARENA mirror 223084 is deliberately NOT corrected here - its
             # 30s is unsourced on its own feed. See HEARTSTEEL_CADENCE_FIX_IDS.
             bonus_damage=lambda c: 70.0 + 0.06 * c.caster_max_hp,

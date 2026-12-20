@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from tests import _logger_leak_report as llr
+from tests._timing_budget import fleet_test_guard
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -187,7 +188,7 @@ def test_classify_process_outer_worker_and_nested():
 def _dead_pid():
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     proc = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=flags)
-    proc.wait(timeout=60)
+    proc.wait(timeout=fleet_test_guard.budget(60))
     return proc.pid
 
 

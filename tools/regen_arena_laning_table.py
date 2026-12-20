@@ -49,9 +49,12 @@ NEVER OVERWRITE A GOOD TABLE WITH A WORSE ONE (S144-T-1383..1389)
       destination (EXIT_SHRINK; ``--allow-shrink`` for a deliberate drop). A
       skipped pair or ``--limit`` with ``--in-place`` used to shrink the shipped
       173-champion table silently. Pairs, not leaves, are compared because the
-      v3 -> v4 schema move multiplies leaves per pair. An absent or unreadable
-      destination has no baseline. ``--dry-run`` runs the same check against
-      the table a real run would replace, so the refusal is seen before it bites.
+      v3 -> v4 schema move multiplies leaves per pair. Only an ABSENT
+      destination has no baseline: one that is there but cannot be counted (a
+      git-LFS pointer stub, which stands for the full table, or a corrupt file)
+      is refused the same way, before the sweep (S144-P-1329). ``--dry-run``
+      runs the same check against the table a real run would replace, so the
+      refusal is seen before it bites.
     * ``--patch`` must be ``<int>.<int>.<int>``: it is joined into both the
       snapshot path and the ``--in-place`` destination, so ``16.13.1/../x``
       read one patch's data and wrote it under another directory and label.
@@ -78,7 +81,8 @@ EXIT CODES
     0 ok; 1 refused an SR copy under an arena header (RM-158); 2 usage / a
     write target was not named / a mode gate refused; 3 snapshot unavailable;
     4 roster names a champion the snapshot lacks; 5 zero leaf cells; 6 fewer
-    covered pairs than the destination; 7 the write failed.
+    covered pairs than the destination, or a destination that cannot be
+    counted; 7 the write failed.
 """
 from __future__ import annotations
 
@@ -130,12 +134,13 @@ def read_table(path: Path) -> tuple:
     ``ABSENT`` when no file is there, ``UNREADABLE`` when one is there but is
     not a JSON object carrying a ``scenarios`` object (a git-LFS pointer stub,
     a truncated write, non-UTF-8 bytes), else ``OK`` with the parsed payload.
+    A UTF-8 BOM is accepted.
     """
     path = Path(path)
     if not path.is_file():
         return ABSENT, None
     try:
-        payload = json.loads(path.read_bytes().decode("utf-8"))
+        payload = json.loads(path.read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return UNREADABLE, None
     if not isinstance(payload, dict) or not isinstance(payload.get("scenarios"), dict):
@@ -210,7 +215,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--dry-run", action="store_true", help="Generate but do not write.")
     ap.add_argument("--allow-shrink", action="store_true",
                     help="Write even when the new table covers fewer (champion, "
-                         "enemy) pairs than the table it replaces.")
+                         "enemy) pairs than the table it replaces, or that "
+                         "table cannot be counted.")
     ap.add_argument("--champions", default="",
                     help="CSV roster override (default: the shipped table's roster).")
     ap.add_argument("--limit", type=_non_negative_int, default=0,
@@ -226,6 +232,24 @@ def _destination(args: argparse.Namespace) -> Path:
     """The file a real run writes (and a dry run measures against)."""
     out_dir = Path(args.out) if args.out else gen.out_dir_for(args.patch)
     return out_dir / f"laning_scenarios_{MODE}.json"
+
+
+def _baseline(path: Path, *, allow_shrink: bool) -> tuple[bool, int | None]:
+    """Return (refused, pairs the table at ``path`` covers or None)."""
+    # Read before the sweep, so an uncountable table is refused without paying
+    # for one. The parsed table (~260 MB) is dropped here, not held through it.
+    status, payload = read_table(path)
+    if status == OK:
+        return False, covered_pairs(payload)
+    if status == UNREADABLE and not allow_shrink:
+        print(f"REFUSING: {path.name} is there but cannot be counted "
+              "(LFS pointer stub or corrupt), so a partial sweep would go "
+              "unseen; run git lfs pull or restore it from git, or pass "
+              "--allow-shrink to replace it unchecked")
+        return True, None
+    if status == UNREADABLE:
+        print(f"destination {path.name} is unreadable - no shrink baseline")
+    return False, None
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -286,6 +310,11 @@ def main(argv: Optional[list] = None) -> int:
     print(f"roster={len(roster)} bands={list(gen.GEN_BANDS)} "
           f"income_per_min={gen._lead.gold_income_per_min(DS_MODE)}")
 
+    out_path = _destination(args)
+    refused, old_pairs = _baseline(out_path, allow_shrink=args.allow_shrink)
+    if refused:
+        return EXIT_SHRINK
+
     t0 = time.time()
     payload = gen.generate_table(snapshot, roster, roster, mode=DS_MODE,
                                  bands=list(gen.GEN_BANDS))
@@ -343,11 +372,7 @@ def main(argv: Optional[list] = None) -> int:
         print("REFUSING to write an SR copy under an arena header (RM-158).")
         return EXIT_SR_COPY
 
-    out_path = _destination(args)
-    old_status, old_payload = read_table(out_path)
-    if old_status == OK:
-        old_pairs = covered_pairs(old_payload)
-        old_payload = None
+    if old_pairs is not None:
         print(f"destination covers {old_pairs} pairs, generated {pairs}")
         if pairs < old_pairs and not args.allow_shrink:
             print(f"REFUSING: the generated table covers {pairs} pairs, fewer "
@@ -355,8 +380,6 @@ def main(argv: Optional[list] = None) -> int:
                   "(skipped pairs or --limit?); pass --allow-shrink if the "
                   "drop is intended")
             return EXIT_SHRINK
-    elif old_status == UNREADABLE:
-        print(f"destination {out_path.name} is unreadable - no shrink baseline")
 
     if args.dry_run:
         blob = json.dumps(payload, ensure_ascii=True, separators=(",", ":"),

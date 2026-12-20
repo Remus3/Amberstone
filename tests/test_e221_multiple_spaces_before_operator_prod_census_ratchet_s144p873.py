@@ -14,6 +14,8 @@ S144-P-1128 re-pinned 1310 -> 1309 (``=`` 1297 -> 1296): an aligned spell-id con
 left lcu/lcu_rune_writer.py (7 -> 6 rows; pinned gone by tests/test_dead_module_constants_s144p1101.py).
 S144-P-1257 re-pinned 1309 -> 1305 (``=`` 1296 -> 1292): the four aligned config reads in core/obs_publisher.py
 OBSPublisher._async_loop went when the loop moved onto core.obs_frame_source.loop_settings (6 -> 2 rows).
+S144-P-1390 re-pinned 1296 -> 1294 (``=`` 1283 -> 1281): two aligned url reads left scripts/data_pipeline.py
+cmd_runes (17 -> 15 rows).
 
 The sites are counted, not rewritten, on purpose: ``a   = 1`` and ``a = 1`` parse identically, so the rewrite gains no
 behaviour, it would undo deliberate alignment in 84 files, and 11 of them are frozen. A NEW finding is a new aligned
@@ -63,21 +65,20 @@ _CENSUS = {
     "coach_integration/enemy_stats.py": 8,
     "coaches/_base_coach.py": 18,
     "coaches/aram_coach.py": 63,
-    "coaches/arena_coach.py": 64,
-    "coaches/brawl_coach.py": 34,
+    "coaches/arena_coach.py": 53,
+    "coaches/brawl_coach.py": 28,
     "coaches/champ_pool_recommender.py": 2,
-    "coaches/loadout_resolver.py": 5,
+    "coaches/loadout_resolver.py": 3,
     "coaches/sr_user_builds.py": 3,
     "coaches/tft_coach.py": 4,
     "composition_advisor.py": 20,
-    "core/aftergame_summary.py": 2,
     "core/archetype_picks.py": 4,
     "core/config_validator.py": 8,
     "core/cost_tracker.py": 31,
     "core/decision_detector.py": 12,
     "core/defensive_picks.py": 4,
     "core/enemy_aware_stats.py": 3,
-    "core/feature_policy.py": 24,
+    "core/feature_policy.py": 23,
     "core/game_snapshot.py": 179,
     "core/log_setup.py": 2,
     "core/metrics_cache.py": 28,
@@ -86,14 +87,14 @@ _CENSUS = {
     "core/replay_history.py": 2,
     "core/resource_manager.py": 3,
     "core/sr_aram_worker.py": 14,
-    "core/tft_worker.py": 11,
+    "core/tft_worker.py": 10,
     "dashboard/_handler.py": 1,
     "dashboard/_liveclient.py": 8,
     "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 2,
     "dashboard/builders_last_match.py": 10,
     "dashboard/builders_lcu_enrich.py": 15,
-    "dashboard/routes_adaptive_summoners.py": 14,
+    "dashboard/routes_adaptive_summoners.py": 10,
     "dashboard/routes_last_match.py": 2,
     "dashboard/routes_loadout.py": 11,
     "dashboard/routes_pickban.py": 3,
@@ -103,9 +104,9 @@ _CENSUS = {
     "dashboard/routes_state.py": 11,
     "game_reader/mode_router.py": 5,
     "game_reader/poller.py": 1,
-    "game_reader/snapshot_normalizer.py": 54,
+    "game_reader/snapshot_normalizer.py": 52,
     "lcu/lcu_client.py": 6,
-    "lcu/lcu_postgame_collector.py": 45,
+    "lcu/lcu_postgame_collector.py": 44,
     "lcu/lcu_pregame.py": 1,
     "lcu/lcu_rune_writer.py": 6,
     "lcu/snapshot_shape.py": 2,
@@ -119,11 +120,10 @@ _CENSUS = {
     "ops/rc_transactional_deploy.py": 5,
     "scripts/build_champ_kda.py": 2,
     "scripts/champion_drift_alerts.py": 4,
-    "scripts/data_pipeline.py": 17,
-    "scripts/db_size_monitor.py": 2,
+    "scripts/data_pipeline.py": 15,
     "scripts/rewind_scraper.py": 25,
     "scripts/team_planner_sync.py": 2,
-    "tft/tft_coach_engine.py": 40,
+    "tft/tft_coach_engine.py": 39,
     "tft/tft_state_reader.py": 1,
     "tft/tft_vision_reader.py": 1,
     "tools/bootstrap_env_check.py": 6,
@@ -154,7 +154,8 @@ _FROZEN_ROWS = {
     "ops/rc_supervisor.py": 69,
 }
 
-_OPERATORS = {"=": 1283, "+=": 6, "*": 4, "/": 3}
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_OPERATORS = {"=": 1246, "+=": 10, "*": 2, "/": 3}
 _OPERATOR_AFTER = re.compile(r"[^\sA-Za-z0-9_(\[{\"']+")
 
 
@@ -224,9 +225,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1296
-    assert len(_CENSUS) == 84
-    assert sum(_OPERATORS.values()) == 1296
+    assert sum(_CENSUS.values()) == 1261
+    assert len(_CENSUS) == 82
+    assert sum(_OPERATORS.values()) == 1261
     assert max(_CENSUS.values()) == _CENSUS["core/game_snapshot.py"] == 179
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 10

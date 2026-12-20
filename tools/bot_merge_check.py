@@ -35,6 +35,8 @@ advances the watermark ops/loop/control/bot_merge_check.json to the tip.
     python tools/bot_merge_check.py --range A..B  scan an explicit range
     python tools/bot_merge_check.py --init        record the tip as clean (no scan)
     options: --ref REF (default origin/main), --no-fetch
+    REF: <remote>/<branch>, a local branch, HEAD, a hash, or a full refs/... name.
+    A name with a slash is always a remote's branch, never a tag or a local branch.
 
 No watermark yet, or a watermark that is no longer an ancestor of the tip
 (history rewritten), scans the whole branch. --init exists for the first run:
@@ -63,6 +65,7 @@ KIT_DIR = ROOT / "ops" / "fleet_kit"
 STATE_REL = Path("ops/loop/control/bot_merge_check.json")
 LOG_REL = Path("ops/loop/control/bot_merge_check.jsonl")
 DEFAULT_REF = "origin/main"
+_REMOTES = "refs/remotes/"
 CO_AUTHOR = re.compile(r"^\s*co-authored-by\s*:", re.IGNORECASE)
 SHOW_MAX = 20
 FIX_HINT = ("fix ONLY with ops/fleet_kit/fleet_rewrite.py (plan, bundle, run) under "
@@ -154,11 +157,23 @@ def _say(msg):
     print("BOT-MERGE-CHECK: " + msg)
 
 
-def _fetch(root, ref):
-    remote, _, branch = ref.partition("/")
-    if not branch:
+def _full_ref(root: Path, ref: str) -> str:
+    """Return the full name of `ref`: git reads a same-named tag before a branch (S144-Q-531)."""
+    if ref.startswith("refs/"):
+        return ref
+    if "/" in ref:
+        return _REMOTES + ref  # never the bare name, even when this ref is missing
+    local = "refs/heads/" + ref
+    found = _git(root, "rev-parse", "--verify", "--quiet", local) is not None
+    return local if found else ref  # HEAD or a commit hash
+
+
+def _fetch(root, full):
+    remote, _, branch = full.removeprefix(_REMOTES).partition("/")
+    if not full.startswith(_REMOTES) or not branch:
         return True  # a local ref: nothing to fetch
-    return _git(root, "fetch", "--quiet", remote, branch, timeout=300) is not None
+    # refs/heads/: a bare name fetches a same-named tag and leaves the branch stale.
+    return _git(root, "fetch", "--quiet", remote, "refs/heads/" + branch, timeout=300) is not None
 
 
 def resolve_range(root, ref, tip, explicit=None, scan_all=False):
@@ -182,10 +197,11 @@ def run(root=ROOT, ref=DEFAULT_REF, explicit=None, scan_all=False, fetch=True, i
         _say(f"refused - local git config {ident.CONFIG_KEY} is not set; no operator set to check "
              "against")
         return 2
-    if fetch and not explicit and not _fetch(root, ref):
+    full = _full_ref(root, ref)
+    if fetch and not explicit and not _fetch(root, full):
         _say(f"refused - git fetch for {ref} failed")
         return 2
-    tip = (_git(root, "rev-parse", "--verify", ref + "^{commit}") or "").strip()
+    tip = (_git(root, "rev-parse", "--verify", full + "^{commit}") or "").strip()
     if not re.fullmatch(r"[0-9a-f]{40}", tip):
         _say(f"refused - cannot resolve {ref}")
         return 2

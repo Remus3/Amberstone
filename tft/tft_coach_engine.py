@@ -21,6 +21,7 @@ import anthropic
 from core import anthropic_key
 from core.coaching_payload import tft_advice_payload, tft_blank_payload
 from core.polled_json import atomic_write_json
+from core.tft_stage_gate import STAGE_MAX
 from tft.tft_standalone import SOURCE_TAG as _STANDALONE_TAG
 
 logger = logging.getLogger("rc.tft.coach")
@@ -349,6 +350,24 @@ def _build_augment_context(items_str: str, trait_augments: dict, gods: bool = Tr
     return lines
 
 
+def _roll_odds_lines(level: int, set_n: int) -> list[str]:
+    """Return the prompt's roll-odds lines for this level and the next one."""
+    # S144-R-94: the client's cap (L10, see max_level_for_stage) has no next
+    # level to state, but it still has its own odds. A level the set's table
+    # lacks gets no line, and never another set's row.
+    from tft.tft_data import odds_level_verified, tier_odds_for_set
+    odds = tier_odds_for_set(set_n) or {}
+    out = []
+    for lv in (level, level + 1) if level < 10 else (level,):
+        row = odds.get(lv)
+        if row:
+            # S156: only a row read off the live HUD is stated as fact.
+            tag = "" if odds_level_verified(lv, set_n) else " [unverified: not read in client]"
+            shares = "  ".join(f"{c}c={v:.0%}" for c, v in row.items() if v > 0)
+            out.append(f"Roll odds at Lv{lv}: {shares}{tag}")
+    return out
+
+
 def _build_prompt(state: dict) -> str:
     level     = state.get("level", 1)
     stage     = state.get("stage", 1)
@@ -363,9 +382,9 @@ def _build_prompt(state: dict) -> str:
     dead      = state.get("dead_others", 0)
     items_str = state.get("items_str", "none")
     variant   = state.get("variant", "standard")
-
-    streak_str = (f"WIN+{streak}" if streak > 0
-                  else f"LOSS{streak}" if streak < 0 else "NEUTRAL")
+    streak_str = (f"{'WIN+' if streak > 0 else 'LOSS'}{streak}  "
+                  f"Rounds won/lost: {kills}/{deaths}"
+                  if streak and state.get("streak_known") is True else "unknown")
 
     # RM-845: set-specific wording follows the resolved set's data, and the
     # meta's opinion sections are read only from a verified meta.
@@ -420,7 +439,7 @@ def _build_prompt(state: dict) -> str:
         f"=== Stage {stage}-{rnd} | Level {level_display} | Round type: {round_type} ===",
         f"Game time: {int(state.get('game_time_s', 0)//60)}:{int(state.get('game_time_s', 0)%60):02d}",
         f"HP: {hp_display}  Gold: {gold_display}",
-        f"Streak: {streak_str}  Rounds won/lost: {kills}/{deaths}",
+        f"Streak: {streak_str}",
     ]
 
     # S135 verifier 4b: the standalone source serves None while the lobby's
@@ -618,30 +637,42 @@ def _build_prompt(state: dict) -> str:
         pass
 
     # Roll odds of the resolved set; none for a set RC has no table for.
-    from tft.tft_data import odds_level_verified, tier_odds_for_set
-    odds = tier_odds_for_set(_set_n) if _set_n is not None and _level_known else None
-    next_lvl = level + 1
-    if odds and next_lvl <= 10:
-        odds_now  = odds.get(level, {})
-        odds_next = odds.get(next_lvl, {})
-
-        def _odds_tag(lv: int) -> str:
-            # S156: only a row read off the live HUD is stated as fact.
-            return "" if odds_level_verified(lv, _set_n) else " [unverified: not read in client]"
-        lines += [
-            "",
-            f"Roll odds at Lv{level}: " +
-                "  ".join(f"{c}c={v:.0%}" for c, v in odds_now.items() if v > 0) + _odds_tag(level),
-            f"Roll odds at Lv{next_lvl}: " +
-                "  ".join(f"{c}c={v:.0%}" for c, v in odds_next.items() if v > 0) + _odds_tag(next_lvl),
-        ]
+    odds_lines = _roll_odds_lines(level, _set_n) if _set_n is not None and _level_known else []
+    if odds_lines:
+        lines += ["", *odds_lines]
 
     return "\n".join(lines)
 
 
-def _parse_response(text: str, *, gods: bool | None = None) -> dict:
+_LEVEL_9_RE = re.compile(r"\blevel 9\b", re.IGNORECASE)
+# A round the prompt allows Lv9 at (tft/tft_prompt.py `_RULES`: Lv9@5-1+).
+_LEVEL_9_ROUND_RE = re.compile(r"\b[5-7]-[1-7]\b")
+_LEVEL_9_STAGE = 5
+
+
+def _clamp_level_advice(fields: dict, stage: int) -> None:
+    """Replace level advice that comes before its stage, in place."""
+    # S144-R-99: the stage was read from a key nothing had set yet, so this ran
+    # as stage 0 and rewrote correct LEVEL 7 / 8 / 9 advice at every stage. Text
+    # that plans level 9 for a stage 5+ round is correct earlier and is kept.
+    action = fields.get("action", "")
+    if "LEVEL 9" in action and stage < _LEVEL_9_STAGE:
+        fields["action"] = "LEVEL 8" if stage == _LEVEL_9_STAGE - 1 else "PLAY STRONGEST BOARD"
+    elif ("LEVEL 8" in action or "LEVEL 7" in action) and stage < 3:
+        fields["action"] = "PLAY STRONGEST BOARD"
+
+    if stage < _LEVEL_9_STAGE:
+        for key in ("econ", "rolldown", "upgrade"):
+            # Only a field the reply had: an added key would hide an unparsed
+            # reply from the empty-fields guard in _write_fields.
+            if key in fields and not _LEVEL_9_ROUND_RE.search(fields[key]):
+                fields[key] = _LEVEL_9_RE.sub("hold", fields[key])
+
+
+def _parse_response(text: str, *, gods: bool | None = None, stage: object = None) -> dict:
     """Model reply -> payload fields. ``gods`` None = the resolved set's
-    (RM-845): only a Realm of the Gods set rewrites "carousel" to "God boon"."""
+    (RM-845): only a Realm of the Gods set rewrites "carousel" to "God boon".
+    ``stage`` not 1-7 (None, 0) = unknown: no level advice is clamped."""
     if gods is None:
         gods = _set_has_gods()
     fields      = {}
@@ -714,56 +745,23 @@ def _parse_response(text: str, *, gods: bool | None = None) -> dict:
         if fields.get("action", "").upper() in ("CAROUSEL PICK", "CAROUSEL"):
             fields["action"] = "GOD BOON"
 
-    # Validate ACTION against current stage
-    _stage = 0
-    try:
-        _sr = fields.get("_stage_round", "")
-        if "-" in str(_sr):
-            _sp = str(_sr).split("-")
-            _stage = int(_sp[0])
-    except Exception:  # noqa: BLE001
-        pass
-
-    _action = fields.get("action", "").upper()
-    if "LEVEL 9" in _action and _stage < 5:
-        fields["action"] = "LEVEL 8" if _stage >= 4 else "PLAY STRONGEST BOARD"
-    if "LEVEL 8" in _action and _stage < 3:
-        fields["action"] = "PLAY STRONGEST BOARD"
-    if "LEVEL 7" in _action and _stage < 3:
-        fields["action"] = "PLAY STRONGEST BOARD"
-
-    for _ek in ["econ", "rolldown", "upgrade"]:
-        _ev = fields.get(_ek, "")
-        if isinstance(_ev, str) and "level 9" in _ev.lower() and _stage < 5:
-            fields[_ek] = _ev.replace("level 9", "hold").replace("Level 9", "hold").replace("LEVEL 9", "hold")
-
-    _action = fields.get("action", "").upper()
-    if "LEVEL 9" in _action:
-        fields["action"] = "PLAY STRONGEST BOARD"
-
-    for _ek in ["econ", "rolldown", "upgrade"]:
-        _ev = fields.get(_ek, "")
-        if isinstance(_ev, str) and "7-5" in _ev:
-            fields[_ek] = _ev.replace("7-5", "7-3")
-
-    # Sanitize hallucinated rounds
-    import re as _re
-    _max_rnd = {1: 3}
-    for _fk in ("econ", "rolldown", "upgrade", "risk"):
-        _fv = fields.get(_fk, "")
-        if not _fv:
-            continue
-        for _rm in _re.finditer(r"(\d)-(\d+)", _fv):
-            _s, _r = int(_rm.group(1)), int(_rm.group(2))
-            _mr = _max_rnd.get(_s, 5)
-            if _r > _mr:
-                _ns, _nr = _s + 1, 1
-                fields[_fk] = _fv.replace(_rm.group(0), f"{_ns}-{_nr}")
-
+    known_stage = _bounded_int(stage, STAGE_MAX)
+    if known_stage:
+        _clamp_level_advice(fields, known_stage)
     return fields
 
 
+# S144-R-102: serializes the engine's data-file writes against shutdown().
+# Held only across file I/O, never across the model call (self._lock is).
+_DATA_FILE_LOCK = threading.Lock()
+
+
 class TftCoachEngine:
+    # S144-R-102: set by shutdown(); a closed engine publishes nothing more.
+    _closed = False
+    # True once this engine's advice or status is in the data file.
+    _published = False
+
     def __init__(self, data_file: Path, debug: bool = False) -> None:
         self._data_file   = data_file
         self._debug       = debug
@@ -889,7 +887,7 @@ class TftCoachEngine:
         return default
 
     def submit(self, state: dict) -> None:
-        if not self._client:
+        if not self._client or self._closed:
             return
         now       = time.time()
         sr        = (state.get("stage", 0), state.get("round", 0))
@@ -930,7 +928,33 @@ class TftCoachEngine:
             logger.error("Failed to reset TFT coaching data: %s", exc)
 
     def shutdown(self) -> None:
+        """Close the engine for good and clear what it published.
+
+        The game-end path blanks the data file before it stops the worker, so
+        advice written between the two would stay up in the lobby. A model
+        call still running is not waited for: its write is dropped. An engine
+        that published nothing leaves the file alone, because a late teardown
+        can overlap the next game.
+        """
+        with _DATA_FILE_LOCK:
+            self._closed = True
+            if self._published:
+                try:
+                    atomic_write_json(self._data_file, tft_advice_payload())
+                    self._published = False
+                except OSError as exc:
+                    logger.warning("Last game's TFT advice not cleared: %s", exc)
         logger.info("TftCoachEngine shutdown")
+
+    def _publish(self, payload: dict) -> bool:
+        """Write payload to the data file; False when the engine is closed."""
+        with _DATA_FILE_LOCK:
+            if self._closed:
+                logger.debug("TFT coach call outlived its game - not published")
+                return False
+            atomic_write_json(self._data_file, payload)
+            self._published = True
+        return True
 
     def _run_safe(self, state: dict):
         if not self._lock.acquire(blocking=False):
@@ -990,7 +1014,7 @@ class TftCoachEngine:
         self._write_fields(raw, state)
 
     def _write_fields(self, raw: str, state: dict):
-        fields = _parse_response(raw)
+        fields = _parse_response(raw, stage=state.get("stage"))
         # LANE 8 CYCLE 30 (W5): `fields["_stage_round"]` used to be assigned
         # HERE, one line above the guard, so `not fields` could never be true
         # and the guard below was dead code. An unparseable response therefore
@@ -1009,7 +1033,6 @@ class TftCoachEngine:
             if not changed:
                 logger.debug("TFT: advice unchanged, skipping overlay write")
                 return
-        self._last_fields = dict(fields)
 
         # Resolve HP: the reader's health, fallback vision (S136 T9). S136 T11:
         # an unknown HP / level / gold is null (None), never the placeholder
@@ -1052,7 +1075,10 @@ class TftCoachEngine:
         }
 
         try:
-            atomic_write_json(self._data_file, output)
+            if not self._publish(output):
+                return
+            # S144-Q-542: only advice that landed counts as already shown.
+            self._last_fields = dict(fields)
             logger.debug("TFT coaching data written (%d fields)", len(fields))
             # arch: phase 3 step 1.1 - write TFT coaching timestamp only after payload write succeeds
             # Mirrors SR/ARAM/Arena/Brawl successful-write semantics.
@@ -1081,8 +1107,11 @@ class TftCoachEngine:
         this write lands MID-GAME, and a numeric seed key would render as 0
         on the dashboard wherever the live value is absent.
         """
+        # S144-Q-542: the status replaces the advice, so the next reply is
+        # written even when it repeats the last one.
+        self._last_fields = {}
         try:
             payload = tft_advice_payload(action="ERROR", risk=msg)
-            atomic_write_json(self._data_file, payload)
+            self._publish(payload)
         except Exception as exc:  # noqa: BLE001
             logger.error("Failed to write TFT status payload: %s", exc)

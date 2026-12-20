@@ -20,9 +20,11 @@
 //   hollow ring) when the answer carries no recognised status;
 // - lines: the tooltip, verdict first, then one short line per sub-probe.
 //   A block that is absent, empty or carries an "error" reads "not read",
-//   never a "?" or a default. Lines stay at six words or fewer where they
-//   can, because the app tooltip wraps every six words (main.js
-//   wrapSixWords).
+//   never a "?" or a default; so does an RC, vision or Daemon Slayer block
+//   whose "alive" is not true or false. A field of the wrong type is
+//   dropped, never coerced to a number or painted as it came. Lines stay at
+//   six words or fewer where they can, because the app tooltip wraps every
+//   six words (main.js wrapSixWords).
 // healthDotText(j) is the lines joined by "\n".
 //
 // Pinned by web/js/lib/health_dot_text.test.mjs and
@@ -57,11 +59,28 @@ function _readable(v) {
 }
 
 function _int(v) {
-  return Number.isInteger(v) && v > 0 ? v : null;
+  return Number.isSafeInteger(v) && v > 0 ? v : null;
 }
 
+// A real, finite, non-negative number, else null. Number() would read null,
+// true, "600" and [600] as numbers.
+function _num(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+// Text on one line (the tooltip breaks at "\n") and short, else null.
+const _TEXT_MAX = 40;
 function _text(v) {
-  return typeof v === "string" && v.trim() ? v.trim() : null;
+  if (typeof v !== "string") return null;
+  return v.replace(/\s+/g, " ").trim().slice(0, _TEXT_MAX) || null;
+}
+
+// A why entry in words, or null for one that is not text. Own keys only:
+// "constructor" must not find Object.prototype's.
+function _probeWord(k) {
+  if (typeof k !== "string") return null;
+  return Object.prototype.hasOwnProperty.call(_PROBE_WORDS, k)
+    ? _PROBE_WORDS[k] : _text(k.replace(/_/g, " "));
 }
 
 function _rcLines(j) {
@@ -72,13 +91,15 @@ function _rcLines(j) {
   const out = [];
   if (rc.alive === false) {
     out.push("RC not running");
+  } else if (rc.alive !== true) {
+    out.push("RC: not read");
   } else {
     const head = ver ? `RC ${ver}` : "RC";
     out.push(pid ? `${head}, process ${pid}` : head);
   }
   if (j.rc_stale === true) {
-    const age = Number(j.rc_heartbeat_age_s);
-    out.push(Number.isFinite(age) && age > 0
+    const age = _num(j.rc_heartbeat_age_s);
+    out.push(age
       ? `RC heartbeat ${Math.round(age)} s old`
       : "RC heartbeat is stale");
   }
@@ -94,10 +115,8 @@ function _rcLines(j) {
 // in-process, so it shows even when the RC heartbeat file is not read.
 function _rcFaultLines(j) {
   if (j.rc_fatal_recent !== true) return [];
-  const age = j.rc_fatal_age_s;
-  if (typeof age !== "number" || !Number.isFinite(age)) {
-    return ["RC fault logged recently"];
-  }
+  const age = _num(j.rc_fatal_age_s);
+  if (age === null) return ["RC fault logged recently"];
   if (age < 60) return ["RC fault logged just now"];
   return [`RC fault logged ${Math.floor(age / 60)} min ago`];
 }
@@ -119,10 +138,10 @@ function _supervisorLines(j) {
 
 function _visionLines(j) {
   const v = _obj(j.vision);
-  if (!v || !("alive" in v)) return ["Vision: not read"];
-  if (v.alive !== true) return ["Vision down"];
-  const up = Number(v.uptime_s);
-  const out = [Number.isFinite(up) && up >= 60
+  if (!v || typeof v.alive !== "boolean") return ["Vision: not read"];
+  if (!v.alive) return ["Vision down"];
+  const up = _num(v.uptime_s);
+  const out = [up !== null && up >= 60
     ? `Vision up for ${Math.round(up / 60)} min`
     : "Vision up"];
   // S144-U-841: vision /health carries api_key_ok (vision_server/_http.py
@@ -138,14 +157,14 @@ function _visionLines(j) {
 
 function _dsLines(j) {
   const ds = _obj(j.daemon_slayer);
-  if (!ds || !("alive" in ds)) return ["Daemon Slayer: not read"];
+  if (!ds || typeof ds.alive !== "boolean") return ["Daemon Slayer: not read"];
   // S144-U-840: DS answers /health with status "loading" while its data
   // cache warms up (agents/daemon_slayer/server.py _route_health), and the
   // rollup marks that alive false. It is running, so it is not "down".
-  if (ds.alive !== true && ds.status === "loading" && !ds.error) {
+  if (!ds.alive && ds.status === "loading" && !ds.error) {
     return ["Daemon Slayer starting up"];
   }
-  if (ds.alive !== true) return ["Daemon Slayer down"];
+  if (!ds.alive) return ["Daemon Slayer down"];
   const ver = _text(ds.engine_version);
   const out = [ver ? `Daemon Slayer engine ${ver} up` : "Daemon Slayer up"];
   const items = _int(ds.items);
@@ -159,8 +178,8 @@ function _dsLines(j) {
 
 function _costLine(j) {
   const cost = _readable(j.cost);
-  const usd = cost && typeof cost.today_usd === "number" ? cost.today_usd : NaN;
-  if (!cost || !Number.isFinite(usd) || typeof cost.banner !== "string") {
+  const usd = cost ? _num(cost.today_usd) : null;
+  if (usd === null || typeof cost.banner !== "string") {
     return "Claude cost today: not read";
   }
   const head = `Claude cost today $${usd.toFixed(2)}`;
@@ -184,10 +203,8 @@ export function healthDotView(j) {
   if (a6 && a6.status === "yellow") {
     lines.push("Audit agent: last two runs failed");
   }
-  if (Array.isArray(o.why) && o.why.length) {
-    const named = o.why.map(k => _PROBE_WORDS[k] || String(k).replace(/_/g, " "));
-    lines.push(`Not measured: ${named.join(", ")}`);
-  }
+  const named = Array.isArray(o.why) ? o.why.map(_probeWord).filter(Boolean) : [];
+  if (named.length) lines.push(`Not measured: ${named.join(", ")}`);
   return { cls, lines };
 }
 

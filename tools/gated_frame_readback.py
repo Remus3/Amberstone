@@ -119,7 +119,7 @@ def decode_envelope(body: bytes) -> tuple[bytes | None, dict]:
     """
     try:
         env = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return body, {}
     if not isinstance(env, dict):
         return None, {}

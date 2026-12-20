@@ -297,14 +297,14 @@ def _fixture_db(path: Path) -> None:
     conn = sqlite3.connect(str(path))
     cur = conn.cursor()
     cur.execute("CREATE TABLE matches (match_id TEXT, game_mode TEXT, "
-                "has_timeline INT, game_creation_ts INT)")
+                "has_timeline INT, game_creation_ts INT, queue_id INT DEFAULT 420)")
     cur.execute("CREATE TABLE participants (match_id TEXT, participant_id INT, "
                 "team_id INT, champion_name TEXT, team_position TEXT)")
     cur.execute("CREATE TABLE timeline_frames (match_id TEXT, timestamp_ms INT, "
                 "participant_id INT, total_gold REAL)")
     cur.execute("CREATE TABLE timeline_events (match_id TEXT, event_type TEXT, "
                 "killer_id INT, victim_id INT, assisting_ids_json TEXT)")
-    cur.execute("INSERT INTO matches VALUES ('M1','CLASSIC',1,1000)")
+    cur.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M1','CLASSIC',1,1000)")
     cur.executemany("INSERT INTO participants VALUES (?,?,?,?,?)", [
         ("M1", 1, 100, "Garen", "TOP"),
         ("M1", 6, 200, "Darius", "TOP"),

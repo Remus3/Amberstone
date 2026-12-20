@@ -141,7 +141,8 @@ def _extract_tool():
 
 
 def _live_patch() -> str:
-    return (_DATA_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+    # utf-8-sig: a BOM'd pointer kept U+FEFF through strip() (S144-Q-492).
+    return (_DATA_ROOT / "current.txt").read_text(encoding="utf-8-sig").strip()
 
 
 # --- tolerant reader ---------------------------------------------------------

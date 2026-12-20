@@ -80,6 +80,7 @@ if str(_ROOT) not in sys.path:
 
 from core.live_event_deriver import EMITTED_KINDS, OBJECTIVE_EVENT_NAMES  # noqa: E402
 from core.live_event_hub import RING_MAX  # noqa: E402
+from tools.hand_saved_text import read_hand_saved
 
 DEFAULT_BASE = "https://127.0.0.1:8888"
 CAP_S = 600.0            # dashboard/routes_events.py _SSE_MAX_DURATION_S
@@ -186,7 +187,7 @@ def _get_json(url: str, timeout: float = 5.0) -> tuple:
             conn.close()
         try:
             return status, json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, RecursionError):  # a too-deep body is a RecursionError
             return status, None
     except (OSError, http.client.HTTPException) as exc:
         return f"error:{type(exc).__name__}", None
@@ -272,7 +273,7 @@ def record(out: Path, base: str = DEFAULT_BASE, minutes: float = 45.0,
                                 _, fid, data = item
                                 try:
                                     obj = json.loads(data)
-                                except ValueError:
+                                except (ValueError, RecursionError):
                                     obj = {"kind": "unparsed"}
                                 emit({"t": "frame", "conn": conn_no,
                                       "id": int(fid) if fid and fid.isascii() and fid.isdigit() else None,
@@ -314,12 +315,12 @@ def record(out: Path, base: str = DEFAULT_BASE, minutes: float = 45.0,
 
 def load_capture(path: Path) -> List[dict]:
     rows = []
-    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for n, line in enumerate(read_hand_saved(path).splitlines(), 1):
         if not line.strip():
             continue
         try:
             row = json.loads(line)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise ValueError(f"line {n}: not JSON") from exc
         if not isinstance(row, dict) or "t" not in row:
             raise ValueError(f"line {n}: not a capture row")
@@ -651,15 +652,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     path = Path(a.capture)
     try:
         rows = load_capture(path)
-    except (OSError, ValueError, UnicodeDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"unreadable capture: {exc}", file=sys.stderr)
         return 2
     final = None
     fpath = Path(a.final) if a.final else path.with_name(path.name + ".final.json")
     if a.final or fpath.exists():
         try:
-            final = json.loads(fpath.read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            final = json.loads(read_hand_saved(fpath))
+        except (OSError, ValueError, RecursionError) as exc:
             print(f"unreadable final: {exc}", file=sys.stderr)
             return 2
         if not isinstance(final, dict):

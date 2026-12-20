@@ -7,15 +7,20 @@
  *
  * The panel mounts inside #lm-wpa-wrap which lives under the AI
  * Analysis tab of the Last Match (Post Game Review) view (s220 S4
- * reframe; pre-S4 it was the Timeline tab). Stays hidden until a
- * non-empty response lands - the route fails-soft to ok=false on
- * matches without timeline coverage (event modes, very old matches,
- * pre-Match-V5 imports), in which case the panel stays out of the way.
+ * reframe; pre-S4 it was the Timeline tab). It holds its room and reads
+ * "loading..." until the first answer (waitPhases) - the route fails-soft
+ * to ok=false on matches without timeline coverage (event modes, very old
+ * matches, pre-Match-V5 imports), and then the panel leaves the page.
  *
  * Card layout per phase:
  *   [#1] [game_time]  EVENT TYPE  +X.X% wpa
  *        prob: P_before -> P_after
  *        actor team 100/200 (ally/enemy if we knew the operator's side)
+ *
+ * The route's wpa / prob_before / prob_after are the team-100 win chance.
+ * All three are turned into the operator's own before they are drawn, as
+ * pgr_winprob.js does (S144-T-3080); when the side is unknown they stay
+ * team-100 and the footer says so (S144-T-3081).
  *
  * Actor-team -> "ally"/"enemy" mapping is derived from the operator's
  * team in /api/last-match (data.match.tracked_side is 100 or 200).
@@ -78,6 +83,18 @@ function _fmtPct(p) {
   return `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
 }
 
+/** A team-100 win chance as the operator's own; an unknown one stays null. */
+function _myProb(prob100, mirror) {
+  const v = _num(prob100);
+  return v !== null && mirror ? 1 - v : v;
+}
+
+/** A team-100 wpa as the operator's own; an unknown one stays null. */
+function _myWpa(wpa100, mirror) {
+  const v = _num(wpa100);
+  return v !== null && mirror ? -v : v;
+}
+
 /**
  * WPA text plus its sign ("pos" / "neg" / "zero"), both taken from the
  * value as DISPLAYED: one decimal below 10%, none at or above it (a value
@@ -131,7 +148,7 @@ function _isRow(p) {
   return p !== null && typeof p === "object" && !Array.isArray(p);
 }
 
-function _footText(payload) {
+function _footText(payload, operatorTeam) {
   let evCount = _count(payload.event_count);
   if (evCount === null && Array.isArray(payload.events)) evCount = payload.events.length;
   let modelTag = "fallback estimator";
@@ -141,7 +158,8 @@ function _footText(payload) {
     modelTag = `model v${version === null ? "?" : version}`
       + (n === null ? "" : ` (n=${n})`);
   }
-  return `${evCount === null ? "?" : evCount} events analyzed - ${modelTag}`;
+  const whose = _team(operatorTeam) ? "" : " - blue side win chance";
+  return `${evCount === null ? "?" : evCount} event${evCount === 1 ? "" : "s"} analyzed - ${modelTag}${whose}`;
 }
 
 /**
@@ -153,6 +171,7 @@ export function renderPhases(payload, operatorTeam) {
   const list = document.getElementById("lm-wpa-list");
   const foot = document.getElementById("lm-wpa-foot");
   if (!wrap || !list) return;
+  wrap.ariaBusy = null;
 
   const ok = _isRow(payload) && payload.ok === true;
   const phases = ok && Array.isArray(payload.top_phases)
@@ -165,23 +184,20 @@ export function renderPhases(payload, operatorTeam) {
     return;
   }
 
-  // Sign is from the team-100 perspective. When the operator was on
-  // team 200, flip the visual so green/red still mean "good for us".
-  const flip = _team(operatorTeam) === 200;
+  // The numbers are from the team-100 perspective. When the operator was on
+  // team 200, mirror them, so text and colour both mean "good for us".
+  const mirror = _team(operatorTeam) === 200;
   const rows = phases.map((p, idx) => {
     const rank      = idx + 1;
     const clock     = _fmtMmSs(p.game_time);
     const label     = _typeLabel(p.type, p.subtype);
-    const wpa       = _wpa(p.wpa);
-    const probLine  = `${_fmtPct(p.prob_before)} -> ${_fmtPct(p.prob_after)}`;
+    const wpa       = _wpa(_myWpa(p.wpa, mirror));
+    const probLine  = `${_fmtPct(_myProb(p.prob_before, mirror))} -> `
+                    + _fmtPct(_myProb(p.prob_after, mirror));
     const side      = _teamSide(p.actor_team, operatorTeam);
     const sideLabel = side === "ally" ? "Ally"
                     : (side === "enemy" ? "Enemy" : "");
-    let visualSign = wpa.sign;
-    if (flip && visualSign !== "zero") {
-      visualSign = visualSign === "pos" ? "neg" : "pos";
-    }
-    return `<li class="lm-wpa-row" data-side="${side}" data-sign="${visualSign}">
+    return `<li class="lm-wpa-row" data-side="${side}" data-sign="${wpa.sign}">
       <span class="lm-wpa-rank">#${rank}</span>
       <span class="lm-wpa-clock">${_escHtml(clock)}</span>
       <span class="lm-wpa-label">${_escHtml(label)}</span>
@@ -193,23 +209,34 @@ export function renderPhases(payload, operatorTeam) {
   list.innerHTML = rows;
   wrap.hidden = false;
 
-  if (foot) foot.textContent = _footText(payload);
+  if (foot) foot.textContent = _footText(payload, operatorTeam);
 }
 
 // Request generation: every fetch, clear or empty-id call bumps it, and a
 // fetch only renders (or hides on failure) while it is still the newest.
 let _gen = 0;
+// S144-U-1089: the last list drawn and its match id. A request that fails
+// (refused, a 5xx, a body that is not JSON) says nothing about the match, so
+// a failed refresh of the same match draws this again instead of hiding it.
+let _kept = null;
 
 /**
  * Fetch /api/post-game-wpa for the given match id and render. The
  * operatorTeam (100 or 200) lets the panel label phases ally/enemy.
  * Caller is expected to know operatorTeam from the /api/last-match
- * response (data.match.tracked_side). A non-2xx answer is a failure
- * (panel hidden); a fetch superseded by a newer call or by clearPhases()
- * is dropped.
+ * response (data.match.tracked_side). A non-2xx answer hides the panel,
+ * except that a 5xx keeps the list already drawn for this match; a fetch
+ * superseded by a newer call or by clearPhases() is dropped.
  */
 export function fetchAndRenderPhases(matchId, operatorTeam) {
   const gen = ++_gen;
+  if (_kept && _kept.matchId !== matchId) {
+    _kept = null;
+    // S144-U-1090: the list on the page is another game's. Until this game's
+    // answer lands it only holds the room (pgr_winprob.css, aria-busy).
+    const wrap = document.getElementById("lm-wpa-wrap");
+    if (wrap) wrap.ariaBusy = "true";
+  }
   if (!matchId) {
     renderPhases({ ok: false }, operatorTeam);
     return;
@@ -217,18 +244,34 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { "Accept": "application/json" } })
     .then((r) => {
-      if (!r || !r.ok) throw (releaseBody(r), new Error(`HTTP ${r ? r.status : "?"}`));
-      return r.json();
+      if (r && r.ok) return r.json();
+      if (r && r.status < 500 && gen === _gen) _kept = null;
+      throw (releaseBody(r), new Error(`HTTP ${r ? r.status : "?"}`));
     })
     .then((data) => {
       if (gen !== _gen) return;
+      _kept = null;
       renderPhases(data, operatorTeam);
+      _kept = { matchId, data };
     })
     .catch((err) => {
       if (gen !== _gen) return;
       try { console.warn("[post-game-phases] fetch failed:", err); } catch (_) {}
-      renderPhases({ ok: false }, operatorTeam);
+      renderPhases(_kept ? _kept.data : { ok: false }, operatorTeam);
     });
+}
+
+/**
+ * S144-U-1101: the list before its first answer, a full one that is hidden
+ * but for its title and "loading..." (pgr_winprob.css, aria-busy), so the
+ * parts under it do not drop when the answer lands.
+ */
+export function waitPhases() {
+  const row = { type: "CHAMPION_KILL", game_time: 0, wpa: 0, prob_before: 0.5,
+                prob_after: 0.5, actor_team: 100 };
+  renderPhases({ ok: true, top_phases: [row, row, row], event_count: 0 }, 100);
+  const wrap = document.getElementById("lm-wpa-wrap");
+  if (wrap) wrap.ariaBusy = "true";
 }
 
 /**
@@ -237,5 +280,6 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
  */
 export function clearPhases() {
   _gen += 1;
+  _kept = null;
   renderPhases({ ok: false });
 }

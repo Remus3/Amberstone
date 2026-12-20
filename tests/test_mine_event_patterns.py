@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tools import mine_event_patterns as mine
 
 
@@ -215,3 +217,25 @@ def test_hygiene_can_be_turned_off_explicitly(tmp_path, capsys):
     mine.main(["--root", str(tmp_path), "--no-hygiene", "--min-sample", "1",
                "--out", str(tmp_path / "rates.json")])
     assert "dropped" not in capsys.readouterr().out
+
+
+# ------------------------------------ S144-Q-547 nothing mined, nothing written
+
+@pytest.mark.parametrize("text", [
+    json.dumps(_blob("NA1_1", duration=120)[1]),
+    json.dumps({"match": None, "timeline": None}),
+    "{ not json",
+], ids=["all dropped", "all partial", "all unreadable"])
+def test_a_run_that_mines_nothing_leaves_the_stored_rates(tmp_path, capsys, text):
+    """Old: a corpus with no usable game replaced the table by `rows: []`."""
+    directory = tmp_path / "timelines"
+    directory.mkdir()
+    (directory / "NA1_1.json").write_text(text, encoding="utf-8")
+    out = tmp_path / "rates.json"
+    out.write_bytes(b'{"rows": [1]}')
+
+    rc = mine.main(["--root", str(tmp_path), "--out", str(out)])
+
+    assert rc == 2
+    assert out.read_bytes() == b'{"rows": [1]}'
+    assert "left as it is" in capsys.readouterr().out

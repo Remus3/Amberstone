@@ -55,14 +55,15 @@ class MountTests(unittest.TestCase):
         self.assertIn("hidden", self.text[idx:idx + 200])
 
     def test_inside_suggestions_card(self) -> None:
-        # QA 2026-07-03 slice A (A2): the ghost pick-order wrapper that
-        # used to close the card stack is gone; the skill-order mount is
-        # the surviving downstream anchor.
+        # S144-U-1104: the best build closes the card stack, under the skill
+        # order, because its height follows its item names.
         sugg_open = self.text.index("csv-card-suggestions")
-        card_at = self.text.index('id="csv-personal-build"')
         skill_at = self.text.index('id="csv-sugg-ds-skill-order"')
-        self.assertLess(sugg_open, card_at)
-        self.assertLess(card_at, skill_at)
+        card_at = self.text.index('id="csv-personal-build"')
+        card_end = self.text.index('id="cs-team-context-block"')
+        self.assertLess(sugg_open, skill_at)
+        self.assertLess(skill_at, card_at)
+        self.assertLess(card_at, card_end)
 
 
 class JsConsumptionTests(unittest.TestCase):

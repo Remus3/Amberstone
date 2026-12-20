@@ -3,9 +3,10 @@
 // Surfaces Riot's per-champion ARAM modifiers (aramDamageDealt / Taken /
 // Healing / Shielding / Tenacity / AttackSpeed multipliers + the additive
 // aramAbilityHaste) that RC already loads into the DS snapshot but never
-// displayed. Renders SELF always (from the coach payload's champion) plus
-// ally + enemy rows when the liveclient roster is present (a player whose
-// side cannot be resolved reads PLAYER, never a guessed side).
+// displayed. Renders SELF always (from the operator's own roster row, else
+// the coach payload's champion) plus ally + enemy rows when the liveclient
+// roster is present (a player whose side cannot be resolved reads PLAYER,
+// never a guessed side).
 //
 // Render contract (mirrors active_match.js dispatch): renderAramBalance(p,
 // ctx) where p is the live coach payload (p.champion is the operator's
@@ -188,69 +189,96 @@ function _abFieldsFor(id) {
   return _abIsMap(f) ? f : {};
 }
 
+// A roster row's champion id. championName is the DISPLAY name and resolves
+// directly on an English client; rawChampionName is the localization-key
+// form, usable only after _abCanonicalId strips its prefix - so it is the
+// FALLBACK, never the preference. It is tried when the display name is
+// missing AND when it does not resolve: a non-English client localizes
+// championName, and every such row used to be dropped (S144-T-3332).
+function _abPlayerChampId(pl) {
+  return _abCanonicalId(pl.championName || pl.rawChampionName)
+    || _abCanonicalId(pl.rawChampionName);
+}
+
 // Build the ordered row set: SELF first, then allies, then enemies.
-// Each row = { id, label, kind }. Dedups by canonical id (self wins).
+// Each row = { id, kind }. Dedups by canonical id (self wins).
 function _abBuildRows(p, ctx) {
   const rows = [];
   const seen = new Set();
-  const push = (rawName, kind) => {
-    const id = _abCanonicalId(rawName);
+  const push = (id, kind) => {
     if (!id || seen.has(id)) return;
     seen.add(id);
     rows.push({ id: id, kind: kind });
   };
 
-  // SELF always (coach payload slug).
-  push((p && p.champion) || "", "self");
-
   const lc = (ctx && ctx.liveclient) || null;
-  if (lc && Array.isArray(lc.allPlayers) && lc.allPlayers.length) {
-    const myTeam = _abResolveMyTeam(lc);
-    for (const pl of lc.allPlayers) {
-      if (!pl || typeof pl !== "object") continue;
-      // championName is the DISPLAY name and resolves directly;
-      // rawChampionName is the localization-key form, usable only after
-      // _abCanonicalId strips its prefix - so it is the FALLBACK, never the
-      // preference.
-      const nm = pl.championName || pl.rawChampionName || "";
-      if (!nm) continue;
-      // A side is claimed only when both teams are known. An unknown team
-      // (ours or theirs) reads as a neutral "player": calling all nine
-      // others ALLY when the operator's own row cannot be matched put
-      // every enemy under the wrong label (S144-T-1845).
-      const team = typeof pl.team === "string" ? pl.team : "";
-      let kind = "player";
-      if (myTeam && team) kind = team === myTeam ? "ally" : "enemy";
-      push(nm, kind);
-    }
+  const players = (lc && Array.isArray(lc.allPlayers) ? lc.allPlayers : [])
+    .filter((pl) => pl && typeof pl === "object");
+  const mine = _abOperatorRows(lc, players);
+  const myTeam = _abSingleTeam(mine);
+
+  // SELF always. The operator's own roster row is this game's truth; the
+  // coach payload is empty until the first tick lands and can still name the
+  // last game's champion, which put the operator under ALLY (S144-T-3331).
+  // It speaks only when no single own row names a champion.
+  push((mine.length === 1 && _abPlayerChampId(mine[0]))
+    || _abCanonicalId(p && p.champion), "self");
+
+  for (const pl of players) {
+    // A side is claimed only when both teams are known. An unknown team
+    // (ours or theirs) reads as a neutral "player": calling all nine
+    // others ALLY when the operator's own row cannot be matched put
+    // every enemy under the wrong label (S144-T-1845).
+    const team = _abStr(pl.team);
+    let kind = "player";
+    if (myTeam && team) kind = team === myTeam ? "ally" : "enemy";
+    push(_abPlayerChampId(pl), kind);
   }
   return rows;
 }
 
-// Local copy of active_match.js _resolveMyTeam (kept self-contained so the
-// panel has no cross-panel import coupling). Names are read as strings
-// only: a numeric or object name from a malformed payload made
-// `me.startsWith` raise out of the whole render (S144-T-1843). An empty
-// player name never matches.
+// Names are read as strings only: a numeric or object name from a malformed
+// payload made `me.startsWith` raise out of the whole render (S144-T-1843).
 function _abStr(v) {
   return typeof v === "string" ? v : "";
 }
 
-function _abResolveMyTeam(lc) {
-  if (!lc || typeof lc !== "object") return null;
-  const ap = (lc.activePlayer && typeof lc.activePlayer === "object") ? lc.activePlayer : {};
-  const me = _abStr(ap.summonerName) || _abStr(ap.riotIdGameName);
-  if (!me) return null;
-  const players = Array.isArray(lc.allPlayers) ? lc.allPlayers : [];
-  for (const pl of players) {
-    if (!pl || typeof pl !== "object") continue;
-    const rid = _abStr(pl.riotIdGameName) || _abStr(pl.summonerName);
-    if (!rid) continue;
-    if (rid === me || me.startsWith(rid + "#") || rid === me.split("#", 1)[0]) {
-      return _abStr(pl.team) || null;
-    }
+// Who a liveclient entry (activePlayer or a roster row) says it is, lower
+// case: `full` = every "name#tag" it carries, `games` = every bare game
+// name. summonerName holds the full Riot ID on the current client and the
+// bare name on an older one, so each field is read by its shape.
+function _abIdentity(o) {
+  const full = new Set();
+  const games = new Set();
+  const src = (o && typeof o === "object") ? o : {};
+  for (const v of [src.riotId, src.summonerName, src.riotIdGameName]) {
+    const name = _abStr(v).trim().toLowerCase();
+    const game = name.split("#", 1)[0];
+    if (!game) continue;  // a blank name never matches another blank one
+    games.add(game);
+    if (name.length > game.length + 1) full.add(name);
   }
-  return null;
+  return { full: full, games: games };
+}
+
+// The roster rows that can be the operator. An equal full Riot ID settles
+// it. Without one a game name decides, but never against a row whose own
+// full id names somebody else. The first game-name match used to win, so a
+// same-named player listed first swapped ALLY and ENEMY (S144-T-3330).
+function _abOperatorRows(lc, players) {
+  const me = _abIdentity(lc && lc.activePlayer);
+  const shares = (a, b) => [...a].some((x) => b.has(x));
+  const ids = players.map((pl) => ({ pl: pl, who: _abIdentity(pl) }));
+  const exact = ids.filter((e) => shares(e.who.full, me.full));
+  const hits = exact.length ? exact : ids.filter((e) =>
+    shares(e.who.games, me.games) && !(me.full.size && e.who.full.size));
+  return hits.map((e) => e.pl);
+}
+
+// The one team those rows agree on, else "" (none known, or two teams).
+function _abSingleTeam(rows) {
+  const teams = new Set(rows.map((pl) => _abStr(pl.team)).filter(Boolean));
+  return teams.size === 1 ? [...teams][0] : "";
 }
 
 // Signed-percent for a multiplier (1.05 -> "+5%", 1.025 -> "+2.5%");

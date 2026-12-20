@@ -27,6 +27,16 @@ Soft-fail invariants:
     so the rate limiter / fan-out treats the cache as cold.
   - File creation is lazy - first call to `get` or `set` opens the
     connection, runs the schema, and commits. No bootstrapping needed.
+  - Junk INPUT is refused, never raised (S144-T-2697..2701): a key that is
+    not a non-empty str, a payload of the wrong JSON kind (immutable rows
+    are objects; TTL rows are objects or arrays - the top-masteries call
+    caches a list), a TTL that is not a finite real number, or a stored row
+    that does not decode to its table's kind reads as a miss / returns
+    False. A huge finite TTL is clamped to
+    `_MAX_TTL_S`. Before this, an infinite or 10**20 TTL raised
+    OverflowError out of `set_ttl`, a None key wrote an unreadable NULL-key
+    row on every call (a non-INTEGER SQLite PRIMARY KEY admits NULL), and a
+    scalar or null payload was stored and handed back to the caller.
   - If the DB FILE disappears under a running process, the next call
     soft-fails and clears the schema flag, so the call after that rebuilds
     the schema. See `_heal_if_schema_vanished` - before that existed, the
@@ -69,6 +79,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import sqlite3
 import threading
 import time
@@ -99,6 +110,26 @@ CREATE TABLE IF NOT EXISTS cache_ttl (
 );
 CREATE INDEX IF NOT EXISTS idx_ttl_expiry ON cache_ttl(expires_at);
 """
+
+# S144-T-2698 backfill: a NULL key is a row no get can ever read (`key = ?`
+# is never true for NULL) and INSERT OR REPLACE never replaces it, so an
+# older build that was handed key=None added one dead row per call. Run once
+# per process with the schema; `key IS NULL` is a primary-key index lookup,
+# so it costs nothing on the multi-GB live file.
+_PURGE_NULL_KEYS = """
+DELETE FROM cache_immutable WHERE key IS NULL;
+DELETE FROM cache_ttl WHERE key IS NULL;
+"""
+
+# S144-T-2697: the longest TTL a row may carry. Real callers pass 300 s; the
+# cap exists so a huge finite value cannot overflow SQLite's 64-bit INTEGER.
+_MAX_TTL_S = 10 * 365 * 24 * 3600
+
+# S144-T-2699: the JSON kinds each table holds. Match-V5 and Account-V1
+# bodies are objects; core/riot_api.get_top_champion_masteries caches a bare
+# array in the TTL table, so that table takes both.
+_IMMUTABLE_KINDS: tuple[type, ...] = (dict,)
+_TTL_KINDS: tuple[type, ...] = (dict, list)
 
 # -- size policy (RM-153) -------------------------------------------------
 
@@ -134,6 +165,51 @@ _DB_SIDECAR_SUFFIXES = ("-wal", "-shm")
 _EVICT_CHUNK = 500
 
 
+def _valid_key(key: object) -> bool:
+    """A cache key is a non-empty str (S144-T-2698)."""
+    return isinstance(key, str) and key != ""
+
+
+def _finite_real(value: object) -> float | None:
+    """`value` as a finite float, or None for anything else (bool included).
+
+    A bool is an int subclass, so `True` would otherwise read as 1 - as a
+    TTL that is one second, as an eviction cap it is one byte.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        out = float(value)
+    except OverflowError:
+        return None
+    if math.isfinite(out):
+        return out
+    return None
+
+
+def _ttl_seconds(ttl_s: object) -> int | None:
+    """Whole seconds in [0, _MAX_TTL_S], or None when `ttl_s` is junk."""
+    real = _finite_real(ttl_s)
+    if real is None:
+        return None
+    return max(0, min(int(real), _MAX_TTL_S))
+
+
+def _cap_bytes(max_bytes: object) -> int:
+    """A validated eviction cap in bytes (S144-T-2701).
+
+    Raises:
+        ValueError: max_bytes is not a finite real number.
+
+    """
+    real = _finite_real(max_bytes)
+    if real is None:
+        raise ValueError(
+            f"eviction cap must be a finite real number, got "
+            f"{type(max_bytes).__name__}")
+    return max(0, int(real))
+
+
 class RiotApiCache:
     """SQLite-backed cache for Riot API responses.
 
@@ -158,6 +234,17 @@ class RiotApiCache:
             check_same_thread=False,
             isolation_level=None,   # autocommit; we manage TX explicitly
         )
+        try:
+            self._apply_pragmas(conn)
+        except BaseException:
+            # A file that is not a database fails HERE, on the first
+            # statement, not in connect(). Release the handle now rather than
+            # whenever the traceback is collected (S144-T-2697 sibling).
+            conn.close()
+            raise
+        return conn
+
+    def _apply_pragmas(self, conn: sqlite3.Connection) -> None:
         # RM-413 (RM-233 shape): the pragma answers the mode SQLite ADOPTED;
         # a non-wal answer is degraded, not broken, so warn and carry on.
         jm_row = conn.execute("PRAGMA journal_mode=WAL").fetchone()
@@ -169,7 +256,6 @@ class RiotApiCache:
                 "concurrent readers WILL block writers on this database",
                 journal_mode, self._db_path)
         conn.execute("PRAGMA synchronous=NORMAL")
-        return conn
 
     def _ensure_schema(self, conn: sqlite3.Connection) -> None:
         if self._initialized:
@@ -178,6 +264,7 @@ class RiotApiCache:
             if self._initialized:
                 return
             conn.executescript(_SCHEMA)
+            conn.executescript(_PURGE_NULL_KEYS)
             self._initialized = True
 
     def _heal_if_schema_vanished(self, exc: BaseException) -> None:
@@ -205,9 +292,43 @@ class RiotApiCache:
             with self._lock:
                 self._initialized = False
 
+    @staticmethod
+    def _decode(key: str, response_json: object,
+                kinds: tuple[type, ...]) -> dict | list | None:
+        """A stored row's payload, or None unless it is one of `kinds`.
+
+        S144-T-2699: every immutable row is written with a dict and every TTL
+        row with a dict or a list, so a stored scalar / null (or an array in
+        the immutable table) is junk; handing it to a caller breaks that
+        caller instead of this one. It reads as a miss, and the caller's
+        re-fetch then overwrites the row in place.
+        """
+        value = json.loads(response_json)
+        if isinstance(value, kinds):
+            return value
+        log.warning("cache row %s holds a JSON %s; read as a miss",
+                    key, type(value).__name__)
+        return None
+
+    @staticmethod
+    def _encode(op: str, key: object, response: object,
+                kinds: tuple[type, ...]) -> str | None:
+        """The JSON text to store, or None (logged) when the input is junk."""
+        if not _valid_key(key):
+            log.warning("cache.%s refused: key is %s, not a non-empty str",
+                        op, type(key).__name__)
+            return None
+        if not isinstance(response, kinds):
+            log.warning("cache.%s(%s) refused: payload is %s", op, key,
+                        type(response).__name__)
+            return None
+        return json.dumps(response, ensure_ascii=False)
+
     # -- immutable cache (Match-V5 details/timeline, Account-V1) ---------
 
     def get_immutable(self, key: str) -> Optional[dict]:
+        if not _valid_key(key):
+            return None
         try:
             conn = self._connect()
             try:
@@ -218,10 +339,10 @@ class RiotApiCache:
                 ).fetchone()
                 if row is None:
                     return None
-                return json.loads(row[0])
+                return self._decode(key, row[0], _IMMUTABLE_KINDS)
             finally:
                 conn.close()
-        except (sqlite3.Error, OSError, ValueError) as exc:
+        except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
             self._heal_if_schema_vanished(exc)
             log.warning("cache.get_immutable(%s) failed: %s", key, exc)
             return None
@@ -233,7 +354,10 @@ class RiotApiCache:
         # is low-traffic (capped by the API rate limiter), so giving up
         # write parallelism is essentially free.
         try:
-            payload = json.dumps(response, ensure_ascii=False)
+            payload = self._encode("set_immutable", key, response,
+                                   _IMMUTABLE_KINDS)
+            if payload is None:
+                return False
             now = int(time.time())
             with self._lock:
                 conn = self._connect()
@@ -247,14 +371,17 @@ class RiotApiCache:
                     return True
                 finally:
                     conn.close()
-        except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
+        except (sqlite3.Error, OSError, OverflowError, TypeError,
+                ValueError) as exc:
             self._heal_if_schema_vanished(exc)
             log.warning("cache.set_immutable(%s) failed: %s", key, exc)
             return False
 
     # -- TTL cache (League-V4, Champion-Mastery-V4) -----------------------
 
-    def get_ttl(self, key: str) -> Optional[dict]:
+    def get_ttl(self, key: str) -> dict | list | None:
+        if not _valid_key(key):
+            return None
         try:
             now = int(time.time())
             conn = self._connect()
@@ -268,21 +395,32 @@ class RiotApiCache:
                 if row is None:
                     return None
                 response_json, expires_at = row
-                if expires_at <= now:
+                # S144-T-2700: this module only ever writes an int. Anything
+                # else (text, NULL, REAL) is a row written by something else;
+                # it reads as expired rather than raising TypeError.
+                if isinstance(expires_at, bool) or \
+                        not isinstance(expires_at, int) or expires_at <= now:
                     return None
-                return json.loads(response_json)
+                return self._decode(key, response_json, _TTL_KINDS)
             finally:
                 conn.close()
-        except (sqlite3.Error, OSError, ValueError) as exc:
+        except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
             self._heal_if_schema_vanished(exc)
             log.warning("cache.get_ttl(%s) failed: %s", key, exc)
             return None
 
-    def set_ttl(self, key: str, response: dict, ttl_s: int) -> bool:
+    def set_ttl(self, key: str, response: dict | list, ttl_s: int) -> bool:
         try:
-            payload = json.dumps(response, ensure_ascii=False)
+            payload = self._encode("set_ttl", key, response, _TTL_KINDS)
+            if payload is None:
+                return False
+            ttl = _ttl_seconds(ttl_s)
+            if ttl is None:
+                log.warning("cache.set_ttl(%s) refused: ttl_s is not a finite "
+                            "real number (%s)", key, type(ttl_s).__name__)
+                return False
             now = int(time.time())
-            expires_at = now + max(0, int(ttl_s))
+            expires_at = now + ttl
             with self._lock:
                 conn = self._connect()
                 try:
@@ -296,7 +434,8 @@ class RiotApiCache:
                     return True
                 finally:
                     conn.close()
-        except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
+        except (sqlite3.Error, OSError, OverflowError, TypeError,
+                ValueError) as exc:
             self._heal_if_schema_vanished(exc)
             log.warning("cache.set_ttl(%s) failed: %s", key, exc)
             return False
@@ -440,8 +579,12 @@ class RiotApiCache:
         drift: the alarm is allowed to lead, and making them agree would put
         the multi-second payload scan on the scrape path. Documented at the
         gauge too, in `dashboard/routes_metrics.py`.
+
+        Raises ValueError when `max_bytes` is not a finite real number - a
+        bool included, since `True` would otherwise plan a one-byte cap
+        (S144-T-2701). A finite float is truncated to whole bytes.
         """
-        max_bytes = max(0, int(max_bytes))
+        max_bytes = _cap_bytes(max_bytes)
         out: dict = {"over_cap": False, "current_bytes": 0,
                      "max_bytes": max_bytes, "keys": [], "bytes_freed": 0}
         try:
@@ -517,7 +660,15 @@ class RiotApiCache:
         file, so the disk is only returned to the OS by a subsequent VACUUM,
         which needs free space equal to the DB and is left to the operator.
         """
-        plan = self.plan_eviction(max_bytes)
+        try:
+            plan = self.plan_eviction(max_bytes)
+        except ValueError as exc:
+            # S144-T-2701: a junk cap deletes nothing, token or not.
+            log.warning("cache.evict_to_cap refused: %s", exc)
+            return {"over_cap": False, "current_bytes": 0, "max_bytes": None,
+                    "keys": [], "bytes_freed": 0, "applied": False,
+                    "deleted": 0, "vacuum_required": False,
+                    "errors": [str(exc)]}
         result = dict(plan)
         result.update(applied=False, deleted=0,
                       vacuum_required=False, errors=[])

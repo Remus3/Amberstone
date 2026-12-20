@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from agents.agent1_lead import scheduler
-from agents.agent5_ui import champion_fallback as cf
+from core import champion_fallback as cf
 
 
 def test_queue_path_matches_scheduler():

@@ -30,6 +30,10 @@ win_only = pytest.mark.skipif(not WIN, reason="Windows job objects and taskkill"
 GIT_BASH = next((p for p in (r"C:\Program Files\Git\usr\bin\bash.exe",
                              r"C:\Program Files\Git\bin\bash.exe") if Path(p).is_file()), None)
 
+# Cap on the wait for a killed orphan: well below the 90 s after which it exits by
+# itself, so a bound widened by load still tells a kill from a natural end.
+GONE_CAP_S = 45.0
+
 # The grandchild: writes its pid, then lives long enough to be seen surviving.
 GRANDCHILD = (
     "import os, sys, time\n"
@@ -120,7 +124,7 @@ def _start_worker(tmp_path, mode, job=None):
 def _grandchild(pidfile, within=30.0):
     """(pid, create_time) of the orphaned grandchild, once its parent has exited."""
     psutil = _psutil()
-    deadline = time.monotonic() + within
+    deadline = time.monotonic() + fleet_test_guard.budget(within)
     while time.monotonic() < deadline:
         if pidfile.is_file():
             pid = int(pidfile.read_text(encoding="ascii"))
@@ -164,6 +168,7 @@ def _reap(pid, ctime, proc, job=None):
         proc.kill()
     if job is not None:
         job.close(kill=True)
+    proc.wait(timeout=fleet_test_guard.budget(15))
 
 
 @win_only
@@ -178,7 +183,7 @@ def test_positive_control_taskkill_tree_alone_misses_the_orphan(tmp_path, mode):
     try:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
                        timeout=30, creationflags=NO_WINDOW, check=False)
-        proc.wait(timeout=15)
+        proc.wait(timeout=fleet_test_guard.budget(15))
         time.sleep(1.5)
         assert _alive(pid, ctime), "control failed: taskkill /T reached the orphan"
     finally:
@@ -197,8 +202,9 @@ def test_kill_tree_with_the_job_ends_the_orphan_too(tmp_path, mode):
     try:
         assert pid in job.pids(), "the orphan left the driver's job"
         result = PT.kill_tree(proc.pid, job=job)
-        assert _gone_within(pid, ctime, within=15.0), "the orphan survived the kill"
-        proc.wait(timeout=15)
+        gone_s = min(fleet_test_guard.budget(15), GONE_CAP_S)
+        assert _gone_within(pid, ctime, within=gone_s), "the orphan survived the kill"
+        proc.wait(timeout=fleet_test_guard.budget(15))
         assert result["job"] is True
         assert result["survivors"] == []
         assert job.pids() == []
@@ -246,8 +252,9 @@ def test_the_driver_dying_closes_the_job_and_ends_the_tree(tmp_path):
     pid, ctime = _grandchild(pidfile)
     try:
         psutil.Process(holder.pid).kill()  # TerminateProcess: no cleanup code runs
-        holder.wait(timeout=15)
-        assert _gone_within(pid, ctime, within=15.0)
+        holder.wait(timeout=fleet_test_guard.budget(15))
+        gone_s = min(fleet_test_guard.budget(15), GONE_CAP_S)
+        assert _gone_within(pid, ctime, within=gone_s)
     finally:
         _reap(pid, ctime, holder)
 
@@ -263,6 +270,7 @@ def test_kill_tree_without_a_job_is_the_old_taskkill_path(tmp_path):
     finally:
         if proc.poll() is None:
             proc.kill()
+            proc.wait(timeout=fleet_test_guard.budget(15))
 
 
 def test_adopt_refuses_a_stand_in_without_a_process_handle():

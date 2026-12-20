@@ -646,6 +646,9 @@ def main(argv: list | None = None) -> int:
         src = args.from_jsonl
     else:
         try:
+            # run() refuses a schedule that never ends; check it before the
+            # first sample so it is the usage code, not a traceback.
+            sampler_mod.check_schedule(args.duration, args.interval)
             smp = sampler_mod.Sampler(
                 sampler_mod.parse_pid(args.pid),
                 match=sampler_mod.split_match(args.match),

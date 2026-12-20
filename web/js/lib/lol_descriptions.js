@@ -15,6 +15,11 @@
 //   - Strip <stats>...</stats> wrapper but keep its content (one stat
 //     per line).
 //   - <attention>X</attention> -> bold "X" so numbers pop.
+//   - <li> starts its own line with "- ", <hr> is a line break, and an
+//     <active> / <passive> name written straight after a full stop starts a
+//     line (S144-T-2995: DDragon 16.24.1 does all three).
+//   - Riot's unfilled {{ Name }} / @Name@ placeholders are dropped, and so
+//     are blank lines at either end.
 //   - Output safety (CodeQL js/incomplete-multi-character-sanitization):
 //     unknown tags are stripped to a fixpoint, the surviving b / i / br tags
 //     keep NO attributes, and any other "<" is escaped as text. The DDragon
@@ -40,23 +45,51 @@ import { escHtml, releaseBody } from "./helpers.js";
 const _DICT_FAIL_TTL_MS = 30 * 1000;
 const _DICT_TIMEOUT_MS = 15 * 1000;
 
-const _ITEMS_CACHE = { ready: false, req: null, failedAt: null, byId: {} };
-const _RUNES_CACHE = { ready: false, req: null, failedAt: null, byKey: {}, byId: {} };
+// The lookup maps have no prototype: a name such as "constructor" is not an
+// item or a rune.
+const _ITEMS_CACHE = { ready: false, req: null, failedAt: null, byId: Object.create(null) };
+const _RUNES_CACHE = { ready: false, req: null, failedAt: null,
+  byKey: Object.create(null), byId: Object.create(null) };
 
 function _isPlainObject(v) {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
+function _str(v) {
+  return typeof v === "string" ? v : "";
+}
+
 function _normKey(s) {
-  return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return _str(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// An unfilled Riot placeholder: {{ Item_Melee_Ranged_Split }}, @HealAmount@,
+// @Effect1*100@%. The space before one goes with it when punctuation follows.
+const _PLACEHOLDER = "(?:\\{\\{[^{}]*\\}\\}|@[A-Za-z0-9_.*:+-]+@)%?";
+const _PLACEHOLDER_STOP_RE = new RegExp(`\\s*${_PLACEHOLDER}(?=[.,;:)])`, "g");
+const _PLACEHOLDER_RE = new RegExp(_PLACEHOLDER, "g");
+
+// The line and placeholder rules above, shared with the overlay item card
+// (items_index.js parseItemTooltip). The result is still raw LoL HTML: the
+// caller cleans, strips or escapes the tags.
+export function normalizeLolMarkup(raw) {
+  let s = _str(raw);
+  // A source newline is a space in HTML; "." below must match across it.
+  s = s.replace(/\s+/g, " ");
+  s = s.replace(_PLACEHOLDER_STOP_RE, "").replace(_PLACEHOLDER_RE, "");
+  // List lines and rules are breaks (a break already there is not doubled).
+  s = s.replace(/(?:<br\s*\/?>\s*)?<li(?:\s[^>]*)?>\s*/gi, "<br>- ");
+  s = s.replace(/<hr\s*\/?>/gi, "<br>");
+  // "to champions.<active>Pledge</active>" - the name starts a line.
+  return s.replace(/([.!?](?:<\/[^<>]+>)*)(?=<(?:active|passive)>)/gi, "$1<br>");
 }
 
 // LoL HTML -> safe-ish HTML for our tooltip surface. The app-tooltip
 // system renders innerHTML so we want the cleaned output to be
 // pre-styled by our own CSS classes, not LoL's.
 function _cleanLolHtml(raw) {
-  if (!raw) return "";
-  let s = String(raw);
+  let s = normalizeLolMarkup(raw);
+  if (!s) return "";
   // Strip outer wrappers we don't need.
   s = s.replace(/<\/?maintext>/gi, "");
   s = s.replace(/<\/?mainText>/g, "");
@@ -76,8 +109,6 @@ function _cleanLolHtml(raw) {
   s = s.replace(/<healing>(.*?)<\/healing>/gi, "$1");
   s = s.replace(/<flavorText>(.*?)<\/flavorText>/gi, "<i>$1</i>");
   s = s.replace(/<rules>(.*?)<\/rules>/gi, "<i>$1</i>");
-  // Collapse multiple <br> into one + normalize.
-  s = s.replace(/<br\s*\/?>(\s*<br\s*\/?>)+/gi, "<br><br>");
   // Strip any remaining unknown tags (defensive). Repeat to a fixpoint:
   // removing one tag can splice another together ("<i<x> on...>" -> "<i on...>").
   let prev;
@@ -90,7 +121,16 @@ function _cleanLolHtml(raw) {
   // bare tags is text, so it is escaped.
   s = s.replace(/<(\/?)(br|b|i)\b[^>]*>/gi, (_m, slash, tag) => `<${slash}${tag.toLowerCase()}>`);
   s = s.replace(/<(?!\/?(?:br|b|i)>)/g, "&lt;");
-  return s.trim();
+  // Spacing last, once every dropped tag is gone: no empty bold / italic, at
+  // most one blank line in a row, none at either end.
+  s = s.replace(/<([bi])>\s*<\/\1>/g, "");
+  s = s.replace(/<br>(?:\s*<br>)+/g, "<br><br>").replace(/ {2,}/g, " ");
+  return s.replace(/^(?:\s|<br>)+/, "").replace(/(?:\s|<br>)+$/, "");
+}
+
+function _price(gold) {
+  const t = _isPlainObject(gold) ? gold.total : 0;
+  return Number.isFinite(t) && t > 0 ? t : 0;
 }
 
 // /api/dictionary/items is DDragon item.json: {..., data: {id: item}}. A
@@ -100,15 +140,15 @@ function _parseItems(j) {
   if (!_isPlainObject(j)) return null;
   const data = Object.prototype.hasOwnProperty.call(j, "data") ? j.data : j;
   if (!_isPlainObject(data)) return null;
-  const byId = {};
+  const byId = Object.create(null);
   let n = 0;
   for (const [id, item] of Object.entries(data)) {
     if (!_isPlainObject(item)) continue;
     byId[String(id)] = {
-      name:        item.name || "",
-      plaintext:   item.plaintext || "",
+      name:        _str(item.name),
+      plaintext:   _cleanLolHtml(item.plaintext),
       description: _cleanLolHtml(item.description),
-      gold:        (item.gold && item.gold.total) || 0,
+      gold:        _price(item.gold),
     };
     n += 1;
   }
@@ -120,8 +160,8 @@ function _parseItems(j) {
 // a tree, slot or rune that is not an object is skipped.
 function _parseRunes(trees) {
   if (!Array.isArray(trees)) return null;
-  const byKey = {};
-  const byId = {};
+  const byKey = Object.create(null);
+  const byId = Object.create(null);
   let n = 0;
   for (const tree of trees) {
     if (!_isPlainObject(tree) || !Array.isArray(tree.slots)) continue;
@@ -130,8 +170,8 @@ function _parseRunes(trees) {
       for (const rune of slot.runes) {
         if (!_isPlainObject(rune)) continue;
         const entry = {
-          name:      rune.name || "",
-          tree:      tree.name || "",
+          name:      _str(rune.name),
+          tree:      _str(tree.name),
           shortDesc: _cleanLolHtml(rune.shortDesc),
           longDesc:  _cleanLolHtml(rune.longDesc),
         };
@@ -191,9 +231,11 @@ function _loadDict(c, url, parse, apply, kind, result) {
     if (ctl) ctl.abort();
     settle(null);
   }, _DICT_TIMEOUT_MS);
-  // Errors are served no-store (dashboard/_handler.py _send), so a
-  // force-cache retry still reaches the route.
-  const opts = { cache: "force-cache" };
+  // "default" honours the route's max-age (one day); "force-cache" serves a
+  // stored copy however old, so a new patch's text could stay unseen. Errors
+  // are served no-store (dashboard/_handler.py _send), so a retry always
+  // reaches the route.
+  const opts = { cache: "default" };
   if (ctl) opts.signal = ctl.signal;
   let sent;
   try {
@@ -252,8 +294,10 @@ export function itemTooltipHtml(itemId) {
   // the description: text and <br> are kept, every other tag is dropped or
   // escaped (the name via _titleHtml, which keeps the title row's flex items).
   const goldLine = item.gold ? `<div class="lol-tt-gold">${escHtml(item.gold)}g</div>` : "";
-  const body = item.description || (item.plaintext ? `<i>${_cleanLolHtml(item.plaintext)}</i>` : "");
-  return `<div class="lol-tt-title">${_titleHtml(item.name)}${goldLine}</div>${body}`;
+  const body = item.description || (item.plaintext ? `<i>${item.plaintext}</i>` : "");
+  const title = _titleHtml(item.name);
+  if (!title && !body) return "";
+  return `<div class="lol-tt-title">${title}${goldLine}</div>${body}`;
 }
 
 export function keystoneTooltipHtml(keystoneName) {

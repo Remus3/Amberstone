@@ -5,11 +5,19 @@ When a child exits with a non-zero rc while its claude result says subtype "succ
 cause() names the first line of the final result text and the last tool the run used:
   rc-cause: rc 1 with result subtype success; result: <first line>; last tool: <name>
 The kit's usage writer (ops/fleet_kit/fleet_headless, vendored and byte-pinned) is never
-edited. Since kit v27 a failed run's usage "error" field is the tail of the child's
-stderr (fleet_headless.stderr_tail, the last 20 non-empty lines), so annotate() appends
-the cause as ONE line to the CompletedProcess's stderr inside RC's own `run` seam
-(ops/loop/fleet_route.spawn), before the kit builds the row. The run's outcome, rc and
-result are untouched.
+edited. A failed run's usage "error" field carries the tail of the child's stderr
+(fleet_headless.stderr_tail, the last 20 non-empty lines; kit v27), and since kit v31
+(FI-A3) it reads "<cause>; rc <n>; <that tail>". So annotate() appends the cause as ONE
+line to the CompletedProcess's stderr inside RC's own `run` seam
+(ops/loop/fleet_route.spawn), before the kit builds the row, and the line lands last in
+the error's detail. The run's outcome, rc and result are untouched.
+
+THE KIT READS THE LINE TOO. The same stderr feeds the kit's classify_cause (the row's
+"cause"), classify_limit (the account fallback) and proxy_text_seen (a live proxy probe).
+The wording RC authors here - the frame, "(empty)", NO_TOOL - must stay free of cause
+words, so it never moves those readers
+(tests/test_usage_cause_kit_cause_neutral_s144p1279.py). The run's own tool name and a
+Windows rc such as 401 / 429 / 502 can still move "cause" (measured, S144-P-1280).
 
 LAST TOOL. A stream-json run (fleet_route spawn log_path=) records every tool_use, so the
 last one is read from the log. The default json output carries only the final result
@@ -162,6 +170,15 @@ def last_tool_from_log(log_path):
         for name in _tool_uses(ev):
             last = name
     return last
+
+
+def cli_version_from_log(log_path: str | Path) -> str | None:
+    """Return the CLI version the run's first init line reports, or None."""
+    for ev in _events(log_path):
+        if ev.get("type") == "system" and ev.get("subtype") == "init":
+            version = ev.get("claude_code_version")
+            return _clean(version, TOOL_CAP) if _is_name(version) else None
+    return None
 
 
 def last_tool(result):

@@ -56,10 +56,9 @@ _CENSUS = {
         "agents/daemon_slayer/_effects_types.py": 1,
         "core/queue_modes.py": 9,
         "modes/shared_vision.py": 1,
-        "scripts/validate_build_data.py": 1,
     },
     "E301": {
-        "tft/tft_live_analysis.py": 18,
+        "tft/tft_live_analysis.py": 16,
         "tft/tft_state_reader.py": 5,
         "tools/run_phase2_perf.py": 4,
     },
@@ -71,7 +70,6 @@ _CENSUS = {
         "core/log_setup.py": 1,
         "core/replay_history.py": 1,
         "dashboard/routes_loadout.py": 1,
-        "scripts/build_champion_benchmarks.py": 1,
         "scripts/rewind_scraper.py": 1,
         "tft/tft_live_analysis.py": 1,
         "tools/drift_guard.py": 1,
@@ -146,8 +144,9 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E261", "E301", "E303", "E306"]
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [12, 27, 10, 14]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [4, 3, 7, 12]
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [11, 25, 10, 13]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [3, 3, 7, 11]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():

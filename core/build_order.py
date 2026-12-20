@@ -63,6 +63,7 @@ so the planner can be exercised with a fake engine - no live DS server.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
@@ -397,6 +398,43 @@ def _canonical_id(item_id) -> str:
         return sid
 
 
+def _item_ids(raw: Iterable[object] | None) -> list[str]:
+    """Return ``raw`` as id strings, without empty slots (None, blank, 0)."""
+    ids = [str(i).strip() for i in (raw or ()) if i is not None]
+    return [i for i in ids if i and i != "0"]
+
+
+def _finite_float(value: object) -> float | None:
+    """Return ``value`` as a finite float, else None."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _damage_share(extra: dict, key: str) -> float:
+    """Return the enemy damage share under ``key``, 0.5 when absent or unusable."""
+    share = _finite_float(extra.get(key))
+    return 0.5 if share is None else share
+
+
+def _row_delta(row: dict) -> float | None:
+    """Return the scorer delta of an engine row: 0.0 when absent, None when junk."""
+    return _finite_float(row.get("delta", row.get("delta_dps", 0.0)) or 0.0)
+
+
+def _usable_rows(out: dict) -> list[dict]:
+    """Return the engine's ranked rows that name an item and carry a usable delta."""
+    # A junk row is skipped so one of them cannot sink the whole plan, and a
+    # non-finite delta never reaches the JSON the dashboard parses.
+    ranked = out.get("ranked")
+    if not isinstance(ranked, (list, tuple)):
+        return []
+    return [r for r in ranked
+            if isinstance(r, dict) and r.get("item_id") and _row_delta(r) is not None]
+
+
 @dataclass(frozen=True)
 class BuildStep:
     """One slot in the planned order (counts NEW picks only - owned items
@@ -529,8 +567,8 @@ def _pick_top_safe(
             None,
         )
         if inc is not None:
-            inc_delta = float(inc.get("delta", inc.get("delta_dps", 0.0)) or 0.0)
-            top_delta = float(chosen.get("delta", chosen.get("delta_dps", 0.0)) or 0.0)
+            inc_delta = _row_delta(inc) or 0.0
+            top_delta = _row_delta(chosen) or 0.0
             # Keep a still-valuable incumbent unless the challenger is decisively
             # better; a non-positive incumbent (a regression) always yields.
             if inc_delta > 0.0 and top_delta <= inc_delta * (1.0 + incumbent_margin):
@@ -606,11 +644,11 @@ def plan_build_order(
         try:
             from core.daemon_slayer_client import rank_for_primary_archetype as rank_fn  # type: ignore[import]
         except Exception as exc:  # noqa: BLE001
-            logger.debug("build_order: cannot import rank_for_primary_archetype: %s", exc)
+            logger.warning("build_order: cannot import rank_for_primary_archetype: %s", exc)
             return None
 
     arch = (archetype or "carry").strip().lower() or "carry"
-    owned: list[str] = [str(i) for i in (owned_item_ids or ()) if str(i).strip()]
+    owned: list[str] = _item_ids(owned_item_ids)
     extra: dict = dict(rank_kwargs or {})
 
     # A-21 S1: resolve the EHP objective ONCE. Unrecognized -> treated as the
@@ -676,6 +714,9 @@ def plan_build_order(
         and not boots_skip_champ
         and remaining >= 2  # need at least 2 slots to inject boots at slot 2
     )
+    # The planner settles the boots slot itself in these cases, so an engine row
+    # never adds a second pair and a shown boots id is never an engine pick.
+    boots_settled = boots_needed or boots_already_owned or boots_skip_champ
     boots_inserted = False
     # Boots consume one of the remaining slots; engine picks one less.
     engine_picks_count = remaining - 1 if boots_needed else remaining
@@ -687,8 +728,8 @@ def plan_build_order(
             float(target_armor),
             float(target_mr),
             mode=str(mode),
-            enemy_ad_share=float(extra.get("enemy_ad_share", 0.5)),
-            enemy_ap_share=float(extra.get("enemy_ap_share", 0.5)),
+            enemy_ad_share=_damage_share(extra, "enemy_ad_share"),
+            enemy_ap_share=_damage_share(extra, "enemy_ap_share"),
             assume_boot_utility=assume_boot_utility,
             champion=champ_name_norm,
             enemy_champions=enemy_champions,
@@ -702,14 +743,16 @@ def plan_build_order(
     # DISPLAYED build (item_ids in order) so slot i keeps its shown item unless a
     # challenger beats it by incumbent_margin - damps the PD -> Kraken flip on a
     # level tick. None (default, every existing caller) -> no incumbent ->
-    # byte-identical greedy rows[0]. Drop the injected boots id (+ any owned) so
-    # the remaining ids line up 1:1 with the engine picks (boots is not one).
-    incumbent_ids = [str(i) for i in (incumbent or ()) if str(i).strip()]
-    if boots_id:
-        incumbent_ids = [i for i in incumbent_ids if i != boots_id]
-    if incumbent_ids:
-        _owned_set = {str(i) for i in owned_item_ids}
-        incumbent_ids = [i for i in incumbent_ids if i not in _owned_set]
+    # byte-identical greedy rows[0]. Drop every boots id the planner settles (+ any
+    # owned) so the remaining ids line up 1:1 with the engine picks. EVERY boots
+    # id, not just today's pick: the shown pair differs from it after the enemy
+    # comp flips the pick or the player buys another pair, and one id left
+    # behind shifts all later slots.
+    incumbent_ids = [
+        i for i in _item_ids(incumbent)
+        if _canonical_id(i) not in picked_ids
+        and not (boots_settled and i in _BOOTS_IDS)
+    ]
 
     for engine_call_i in range(1, engine_picks_count + 1):
         call_kwargs = {
@@ -743,12 +786,14 @@ def plan_build_order(
         try:
             out = rank_fn(champion, arch, **call_kwargs)
         except Exception as exc:  # noqa: BLE001
-            logger.debug(
+            # The client answers None when the engine is down, so a raise is a bug.
+            logger.warning(
                 "build_order: rank_fn raised at engine call %d: %s",
                 engine_call_i, exc,
             )
             out = None
 
+        out = out if isinstance(out, dict) else None
         if out is None:
             if engine_call_i == 1:
                 # Engine unreachable before any pick - same contract as
@@ -763,10 +808,12 @@ def plan_build_order(
         scorer = str(out.get("scorer") or "dps")
         if not result.scorer:
             result.scorer = scorer
-        rows = [r for r in (out.get("ranked") or []) if r.get("item_id")]
+        rows = _usable_rows(out)
         # Defensive: the engine already skips owned ids, but never let a
         # duplicate slip into the sequence.
         rows = [r for r in rows if _canonical_id(r.get("item_id")) not in picked_ids]
+        if boots_settled:
+            rows = [r for r in rows if str(r.get("item_id")) not in _BOOTS_IDS]
         if not rows:
             result.notes.append(
                 f"no further legal items after engine call {engine_call_i - 1} "
@@ -800,13 +847,13 @@ def plan_build_order(
             break
 
         item_id = str(chosen.get("item_id"))
-        delta = float(chosen.get("delta", chosen.get("delta_dps", 0.0)) or 0.0)
+        delta = _row_delta(chosen) or 0.0
         step = BuildStep(
             slot=next_slot,
             item_id=item_id,
             item_name=str(chosen.get("item_name") or item_id),
             delta=delta,
-            gold=int(chosen.get("gold", 0) or 0),
+            gold=int(_finite_float(chosen.get("gold")) or 0),
             scorer=scorer,
             unit=_UNIT_SUFFIX.get(scorer, "delta"),
             excluded_family=excl_family,

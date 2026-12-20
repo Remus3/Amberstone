@@ -211,7 +211,8 @@ the suite. A test written after the fix proves the fix ran, not that the bug exi
 6. **Tier the verification** (R5-R7). Tier-0 cosmetic (doc, comment, string, non-runtime constant): Edit plus `py_compile`. Tier-1 local logic in one module:
    `py_compile` plus that module's tests. Tier-2 schema / engine / scorer / item-effect / `ENGINE_VERSION`: full dual suite plus the DS `:8860` restart.
    **A lane-8 rewrite of a `core/` or `dashboard/` module is usually Tier-1 with a Tier-2 tail if it changes a shape any other module reads.** Say
-   which tier you paid.
+   which tier you paid. A Tier-1 run also runs the census / ratchet tests the change can move:
+   `python tools/census_pins_for.py --base HEAD`, run before the commit, prints them (S144-P-1340; stage a NEW file first, the censuses walk the git index).
 7. **Verifier gate.** An independent read-only `verifier` subagent (`.claude/agents/verifier.md`, no Edit or Write) re-runs the cited tests fresh (TIER TABLE:
    the cited test files plus `--collect-only` counts, never a whole suite), confirms every cited file exists on disk, and returns CONFIRM or REFUTE. Merge only on CONFIRM. The agent that produced the change NEVER grades it, and **agreement between
    two agents is not evidence** - two agents can share one wrong premise, as an eleven-agent panel proved when it produced a fully-cited FALSE retraction on

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from core import raw_documents as _raw_docs
+from core.archetype_picks import champion_name_by_key
 from tft import tft_placement as _tft_placement
 
 _log = logging.getLogger("rc.postgame")
@@ -230,6 +231,18 @@ for _m in _VALID_MODES:
     );
     """
 
+# S144-T-3084 / 3085: repairs for rows stored before the champion name and the
+# operator's own row were resolved. Per mode: blank names, fill a name, own row.
+_BLANK_NAME = "COALESCE(champion_name, '') = ''"
+_REPAIR_SQL = {}
+for _m in _VALID_MODES:
+    _tbl = f"{_m.lower()}_player_stats"
+    _REPAIR_SQL[_m] = (
+        f"SELECT DISTINCT champion_id FROM {_tbl} WHERE {_BLANK_NAME} AND champion_id > 0",
+        f"UPDATE {_tbl} SET champion_name = ? WHERE {_BLANK_NAME} AND champion_id = ?",
+        f"UPDATE {_tbl} SET is_local_player = 1 WHERE puuid = ? AND COALESCE(is_local_player, 0) = 0",
+    )
+
 # -- Lookup helpers ------------------------------------------------------------
 
 def _load_item_map() -> dict:
@@ -290,12 +303,45 @@ def _ensure_schema() -> None:
                     if stmt:
                         conn.execute(stmt)
             _raw_docs.ensure_schema(conn)
+            _fill_blank_champion_names(conn)
             conn.commit()
             _log.debug("postgame_stats DB schema OK (%s)", _DB_PATH)
         except Exception as exc:  # noqa: BLE001
             _log.error("postgame_stats schema error: %s", exc)
         finally:
             conn.close()
+
+
+def _fill_blank_champion_names(conn: sqlite3.Connection) -> None:
+    """Fill the blank champion names of stored rows from their champion id."""
+    for blanks_sql, fill_sql, _own_sql in _REPAIR_SQL.values():
+        for (champ_id,) in conn.execute(blanks_sql).fetchall():
+            name = champion_name_by_key(champ_id)
+            if name:
+                cur = conn.execute(fill_sql, (name, champ_id))
+                _log.info("postgame: named %d stored row(s) %s", cur.rowcount, name)
+
+
+def _update_own_rows(puuid: str) -> None:
+    """Set the local flag on every stored row that carries this puuid."""
+    with _db_lock:
+        conn = _get_conn()
+        try:
+            for _blanks_sql, _fill_sql, own_sql in _REPAIR_SQL.values():
+                conn.execute(own_sql, (puuid,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _flag_stored_own_rows(puuid: str) -> None:
+    """Flag the stored rows that carry the operator's own puuid (best effort)."""
+    if not puuid:
+        return
+    try:
+        _update_own_rows(puuid)
+    except sqlite3.Error as exc:
+        _log.warning("postgame: stored own rows not flagged: %s", exc)
 
 
 def _save_raw_document(match_id, kind: str, doc) -> None:
@@ -368,7 +414,9 @@ def _s(stats: dict, *keys, default=0):
             try:
                 return int(v)
             except (ValueError, TypeError, OverflowError):
-                return v
+                # A container cannot be bound to a column: treat as missing.
+                if isinstance(v, str):
+                    return v
     return default
 
 
@@ -383,6 +431,77 @@ def _int(v, default: int = 0) -> int:
     if not math.isfinite(f):
         return default
     return int(f)
+
+
+def _champion_name(player: dict) -> str:
+    """Return the display name of a player's champion, or an empty string."""
+    # S144-T-3084: the LCU sends championId alone, and a payload name can be the
+    # DDragon id ("MonkeyKing"); every reader of the column keys on the display name.
+    champ_id = _int(player.get("championId") or player.get("champion_id"))
+    by_id = champion_name_by_key(champ_id) if champ_id > 0 else ""
+    obj = player.get("champion")
+    names = (by_id, player.get("championName"), player.get("champion_name"),
+             obj.get("name") if isinstance(obj, dict) else "")
+    return next((n for n in names if n and isinstance(n, str)), "")
+
+
+def _ident(value: object) -> str:
+    """Return an account id as text, or an empty string when it names nobody."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    text = str(value).strip()
+    return "" if text == "0" else text
+
+
+def _player_ids(obj: object) -> set[tuple[str, str]]:
+    """Return the account ids an LCU player or summoner object carries."""
+    if not isinstance(obj, dict):
+        return set()
+    return {(key, _ident(obj.get(key))) for key in ("puuid", "summonerId") if _ident(obj.get(key))}
+
+
+def _local_player(eog: dict, teams: list) -> dict | None:
+    """Return the operator's own player entry, or None when it is not certain."""
+    # Account ids first: the TFT block flags all 8 players (S135 N13), so a
+    # flag counts only when exactly one player carries it.
+    players = [p for team in teams for p in _dict_players(team)]
+    own = _player_ids(eog.get("localPlayer"))
+    hits = [p for p in players if own & _player_ids(p)]
+    if not hits:
+        hits = [p for p in players if p.get("isLocalPlayer") or p.get("is_local_player")]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _with_local_player(eog: dict, summoner: object) -> dict:
+    """Return a copy of the block that names the LCU summoner as its local player."""
+    ids = dict(_player_ids(summoner))
+    return {**eog, "localPlayer": ids} if ids else eog
+
+
+def _verdict(value: object) -> str:
+    """Return WIN or LOSS for a payload win flag, or an empty string for neither."""
+    word = str(value).strip().lower()
+    if word in {"win", "1", "true"}:
+        return "WIN"
+    return "LOSS" if word in {"fail", "loss", "0", "false"} else ""
+
+
+def _team_result(team: dict, player: dict) -> str:
+    """Return a player's WIN / LOSS, or an empty string when the payload has none."""
+    # S144-T-3086: the LCU block says isWinningTeam and match history says win;
+    # reading "win" alone stored every end-of-game player as a LOSS. A stats
+    # WIN of 0 alone is not a loss: the LCU marks a loser with LOSE.
+    raw = player.get("stats")
+    stats = raw if isinstance(raw, dict) else {}
+    own = stats.get("win")
+    if isinstance(own, bool):
+        return _verdict(own)
+    if _verdict(stats.get("WIN")) == "WIN":
+        return "WIN"
+    if _verdict(stats.get("LOSE")) == "WIN":
+        return "LOSS"
+    return _verdict(team.get("isWinningTeam")) or _verdict(team.get("win"))
+
 
 def _parse_player(player: dict, team_result: str,
                   team_comp: list, enemy_comp: list,
@@ -404,24 +523,17 @@ def _parse_player(player: dict, team_result: str,
     tag_line   = player.get("tagLine") or player.get("riotIdTagline") or ""
     puuid      = player.get("puuid") or ""
     champ_id   = _s(player, "championId", "champion_id", default=0)
-    # Audit cycle 10 (P2-W1-app-B): the previous one-liner parsed as
-    # `(A or B or C) if isinstance(champion, dict) else ""` - whenever the
-    # "champion" key was absent (match-history-adapted shape and most EOG
-    # shapes) the else-branch discarded championName and every DB row got
-    # an empty champion_name (indexed column - champion queries broke).
-    _champ_obj = player.get("champion")
-    champ_name = (player.get("championName") or
-                  player.get("champion_name") or
-                  (_champ_obj.get("name", "") if isinstance(_champ_obj, dict) else "") or
-                  "")
-    position   = player.get("selectedPosition") or player.get("teamPosition") or ""
+    champ_name = _champion_name(player)
+    position   = (player.get("selectedPosition") or player.get("teamPosition") or
+                  player.get("detectedTeamPosition") or "")
     is_local   = int(bool(player.get("isLocalPlayer") or player.get("is_local_player")))
 
-    # Items (stat keys: ITEM0..ITEM6  or  item0..item6)
-    items = []
-    for i in range(7):
-        iid = _s(stats, f"ITEM{i}", f"item{i}", default=0)
-        items.append((iid, item_map.get(iid, "") if iid else ""))
+    # Items (stat keys: ITEM0..ITEM6  or  item0..item6, else the player's list)
+    item_ids = [_s(stats, f"ITEM{i}", f"item{i}", default=0) for i in range(7)]
+    if not any(item_ids):
+        listed = [_int(v) for v in _as_list(player.get("items"))[:7]]
+        item_ids = listed + [0] * (7 - len(listed))
+    items = [(iid, item_map.get(iid, "") if iid else "") for iid in item_ids]
 
     # Summoner spells (player-level, not stats)
     sp1_id = _s(player, "spell1Id", "SPELL1", "summoner1Id", default=0)
@@ -434,7 +546,7 @@ def _parse_player(player: dict, team_result: str,
     # Runes - try player.perks first (cleaner), then stats.PERK*
     perks = player.get("perks") or {}
     if isinstance(perks, dict):
-        perk_ids  = perks.get("perkIds") or perks.get("perk_ids") or []
+        perk_ids  = _as_list(perks.get("perkIds") or perks.get("perk_ids"))
         perk_pri  = _int(perks.get("perkStyle") or perks.get("perkPrimaryStyle") or 0)
         perk_sub  = _int(perks.get("perkSubStyle") or perks.get("perkSecondaryStyle") or 0)
     else:
@@ -467,8 +579,8 @@ def _parse_player(player: dict, team_result: str,
         "is_local_player":    is_local,
         "position":           position,
         # KDA
-        "kills":              _s(stats, "KILLS", "kills"),
-        "deaths":             _s(stats, "DEATHS", "deaths"),
+        "kills":              _s(stats, "CHAMPIONS_KILLED", "KILLS", "kills"),
+        "deaths":             _s(stats, "NUM_DEATHS", "DEATHS", "deaths"),
         "assists":            _s(stats, "ASSISTS", "assists"),
         "level":              _s(stats, "CHAMPION_LEVEL", "champLevel", "level"),
         "cs":                 _s(stats, "MINIONS_KILLED", "minionsKilled", "cs"),
@@ -479,15 +591,17 @@ def _parse_player(player: dict, team_result: str,
         "dmg_magic":          _s(stats, "MAGIC_DAMAGE_DEALT_TO_CHAMPIONS", "magicDamageDealtToChampions"),
         "dmg_true":           _s(stats, "TRUE_DAMAGE_DEALT_TO_CHAMPIONS", "trueDamageDealtToChampions"),
         "dmg_total_all":      _s(stats, "TOTAL_DAMAGE_DEALT", "totalDamageDealt"),
-        "dmg_to_obj":         _s(stats, "DAMAGE_DEALT_TO_OBJECTIVES", "damageDealtToObjectives"),
-        "dmg_to_turrets":     _s(stats, "DAMAGE_DEALT_TO_TURRETS", "damageDealtToTurrets"),
+        "dmg_to_obj":         _s(stats, "TOTAL_DAMAGE_DEALT_TO_OBJECTIVES", "DAMAGE_DEALT_TO_OBJECTIVES",
+                                 "damageDealtToObjectives"),
+        "dmg_to_turrets":     _s(stats, "TOTAL_DAMAGE_DEALT_TO_TURRETS", "DAMAGE_DEALT_TO_TURRETS",
+                                 "damageDealtToTurrets"),
         "dmg_taken":          _s(stats, "TOTAL_DAMAGE_TAKEN", "totalDamageTaken"),
         "dmg_healed":         _s(stats, "TOTAL_HEAL", "totalHeal", "totalHealsOnTeammates"),
         # Vision
         "vision_score":       _s(stats, "VISION_SCORE", "visionScore"),
-        "wards_placed":       _s(stats, "WARDS_PLACED", "wardsPlaced"),
-        "wards_killed":       _s(stats, "WARDS_KILLED", "wardsKilled"),
-        "ctrl_wards_bought":  _s(stats, "SIGHT_WARDS_BOUGHT_IN_GAME", "controlWardsPlaced", "visionWardsBoughtInGame"),
+        "wards_placed":       _s(stats, "WARD_PLACED", "WARDS_PLACED", "wardsPlaced"),
+        "wards_killed":       _s(stats, "WARD_KILLED", "WARDS_KILLED", "wardsKilled"),
+        "ctrl_wards_bought":  _s(stats, "VISION_WARDS_BOUGHT_IN_GAME", "controlWardsPlaced", "visionWardsBoughtInGame"),
         # Objectives
         "turrets_killed":     _s(stats, "TURRETS_KILLED", "turretKills"),
         "inhibs_killed":      _s(stats, "INHIBITOR_KILLS", "inhibitorKills"),
@@ -581,7 +695,8 @@ def _save_eog(eog: dict, game_mode: str, item_map: dict, rune_map: dict) -> None
         # Some versions have players directly under the EOG block
         players_raw = eog.get("players") or eog.get("allPlayers") or []
         if players_raw:
-            teams = [{"teamId": 100, "win": "Win", "players": players_raw}]
+            # No team entry, so no team verdict: each player's own stats decide.
+            teams = [{"teamId": 100, "players": players_raw}]
 
     if not teams:
         _log.warning("postgame: no teams data in EOG block for match %s", match_id)
@@ -610,13 +725,10 @@ def _save_eog(eog: dict, game_mode: str, item_map: dict, rune_map: dict) -> None
     team_champs = {}  # teamId -> [champion names]
     for team in teams:
         tid = _int(team.get("teamId", 100), 100)
-        champs = [p.get("championName") or p.get("champion", {}).get("name", "?")
-                  if isinstance(p.get("champion"), dict) else
-                  p.get("championName") or "?"
-                  for p in _dict_players(team)]
-        team_champs[tid] = champs
+        team_champs[tid] = [_champion_name(p) or "?" for p in _dict_players(team)]
 
     all_team_ids = list(team_champs.keys())
+    local_player = _local_player(eog, teams)
 
     with _db_lock:
         conn = _get_conn()
@@ -638,8 +750,6 @@ def _save_eog(eog: dict, game_mode: str, item_map: dict, rune_map: dict) -> None
             # Insert player rows
             for team in teams:
                 tid     = _int(team.get("teamId", 100), 100)
-                win_str = str(team.get("win", "")).lower()
-                result  = "WIN" if win_str in ("win", "1", "true") else "LOSS"
                 players = _dict_players(team)
 
                 enemy_ids = [t for t in all_team_ids if t != tid]
@@ -650,9 +760,10 @@ def _save_eog(eog: dict, game_mode: str, item_map: dict, rune_map: dict) -> None
 
                 for player in players:
                     row = _parse_player(
-                        player, result, team_comp, enemy_comp,
+                        player, _team_result(team, player), team_comp, enemy_comp,
                         item_map, rune_map, mode
                     )
+                    row["is_local_player"] = int(player is local_player)
                     row["match_id"]  = match_id
                     row["game_mode"] = mode
                     row["team_id"]   = tid
@@ -885,7 +996,7 @@ class PostgameCollector:
             except asyncio.CancelledError:
                 return
             except Exception as exc:  # noqa: BLE001
-                _log.debug("PostgameCollector async tick: %s", exc)
+                _log.error("PostgameCollector async tick failed: %s", exc, exc_info=True)
 
     def _capture_after_trigger(self, game_mode: str) -> None:
         """One trigger cycle: poll for EOG phase, capture when seen, fall
@@ -956,9 +1067,11 @@ class PostgameCollector:
             # Live Client state). A TFT block is never saved as an SR match
             # and never pins the LoL rewind writer.
             return self._capture_tft_eog(doc_hint=eog)
-        self._publish_game_end_pin(eog, mode_hint=game_mode)
+        summoner = self._publish_game_end_pin(eog, mode_hint=game_mode)
         self._attach_moment_marks(eog)
-        _save_eog(eog, game_mode, _ITEM_MAP, _RUNE_MAP)
+        block = _with_local_player(eog, summoner)
+        _save_eog(block, game_mode, _ITEM_MAP, _RUNE_MAP)
+        _flag_stored_own_rows(dict(_player_ids(summoner)).get("puuid", ""))
         _save_raw_document(eog.get("gameId"), "eog", eog)
         # Best-effort: try to get item timeline from match history
         self._try_fetch_timeline(str(eog.get("gameId") or ""), game_mode)
@@ -1141,7 +1254,7 @@ class PostgameCollector:
         st = self._tft_state()
         summoner = self._lcu_get("/lol-summoner/v1/current-summoner")
         puuid = summoner.get("puuid") if isinstance(summoner, dict) else None
-        if not isinstance(puuid, str) or not puuid:
+        if not isinstance(puuid, str) or not puuid.strip():
             return None
         doc = self._lcu_get(_tft_placement.history_path(
             puuid, count or self._TFT_HISTORY_COUNT))
@@ -1263,12 +1376,13 @@ class PostgameCollector:
                 _log.debug("postgame: TFT idle tick failed: %s", exc)
 
     def _publish_game_end_pin(self, eog: dict, summoner=None,
-                              mode_hint: str = "") -> None:
+                              mode_hint: str = "") -> dict | None:
         """Y-01 (external reference M): hand the just-ended gameId to the
         rewind live writer through its pin file - the NON-frozen seam, since
         app/_game_lifecycle.py is frozen and does not know the gameId when it
         schedules the writer. Also carries the live Riot ID (LEDGER 357
-        FUTURE). Best-effort: a failure here must never cost the capture."""
+        FUTURE). Best-effort: a failure here must never cost the capture.
+        Returns the summoner it read, so the capture needs no second GET."""
         try:
             if summoner is None:
                 summoner = self._lcu_get("/lol-summoner/v1/current-summoner")
@@ -1298,6 +1412,7 @@ class PostgameCollector:
             on_game_end_if_enabled(eog.get("gameId") or eog.get("game_id"))
         except Exception as exc:  # noqa: BLE001
             _log.debug("postgame: item-tape persist not scheduled: %s", exc)
+        return summoner if isinstance(summoner, dict) else None
 
     def _attach_moment_marks(self, eog: dict, game_length_s=None) -> None:
         """RM-638 (X-38, external reference C): attach the in-game "mark this
@@ -1387,7 +1502,9 @@ class PostgameCollector:
                               "trigger - no live-writer pin",
                               adapted.get("gameId"))
                 raw_mode = adapted.get("gameMode") or game.get("gameMode") or game_mode
-                _save_eog(adapted, raw_mode, _ITEM_MAP, _RUNE_MAP)
+                block = _with_local_player(adapted, summoner)
+                _save_eog(block, raw_mode, _ITEM_MAP, _RUNE_MAP)
+                _flag_stored_own_rows(dict(_player_ids(summoner)).get("puuid", ""))
                 _save_raw_document(game.get("gameId"), "match", game)
                 return True
         except Exception as exc:  # noqa: BLE001
@@ -1429,7 +1546,7 @@ class PostgameCollector:
         events = []
         for frame in frames:
             if isinstance(frame, dict):
-                events.extend(frame.get("events") or [])
+                events.extend(_as_list(frame.get("events")))
 
         item_events = [
             ev for ev in events
@@ -1480,13 +1597,14 @@ class PostgameCollector:
                 "gameName":     pinfo.get("gameName") or "",
                 "tagLine":      pinfo.get("tagLine") or "",
                 "puuid":        pinfo.get("puuid") or "",
+                "summonerId":   pinfo.get("summonerId") or 0,
             }
 
         # Build team win map
         team_wins = {}
         for t in teams_raw:
             tid = _int(t.get("teamId") or 100, 100)
-            team_wins[tid] = (str(t.get("win") or "").lower() == "win")
+            team_wins[tid] = t.get("win")
 
         # Group participants by team
         by_team = {}
@@ -1495,13 +1613,15 @@ class PostgameCollector:
             pid  = p.get("participantId") or 0
             ident = id_map.get(pid, {})
 
-            stats = p.get("stats") or {}
+            raw_stats = p.get("stats")
+            stats = raw_stats if isinstance(raw_stats, dict) else {}
             # LCU match history uses camelCase stats
             player_entry = {
                 "summonerName": ident.get("summonerName") or "",
                 "gameName":     ident.get("gameName") or "",
                 "tagLine":      ident.get("tagLine") or "",
                 "puuid":        ident.get("puuid") or "",
+                "summonerId":   ident.get("summonerId") or 0,
                 "championId":   p.get("championId") or 0,
                 "championName": p.get("championName") or "",
                 "teamId":       tid,
@@ -1524,7 +1644,7 @@ class PostgameCollector:
         for tid, players in by_team.items():
             teams_out.append({
                 "teamId":  tid,
-                "win":     "Win" if team_wins.get(tid) else "Fail",
+                "win":     team_wins.get(tid),
                 "players": players,
             })
 

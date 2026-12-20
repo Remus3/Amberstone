@@ -386,11 +386,10 @@ def compute_target_stats_from_items(enemy_items_by_player: list[list],
     # 4-tuple per enemy: (armor, mr, max_hp, bonus_hp). Without the base
     # layer max_hp == bonus_hp == item HP (legacy parity).
     per_enemy: list[tuple[float, float, float, float]] = []
-    enemy_i = -1
-    for items in enemy_items_by_player:
+    for enemy_i, items in enumerate(enemy_items_by_player):
+        # A junk row is no enemy, but it keeps its slot in enemy_champions.
         if not isinstance(items, (list, tuple)):
             continue
-        enemy_i += 1
         a, m, hp = 0.0, 0.0, 0.0
         for iid in items:
             key = _item_id(iid)
@@ -505,40 +504,68 @@ def _single_team(players: list[dict]) -> str | None:
     return teams.pop() if len(teams) == 1 else None
 
 
+def full_riot_id(row: dict) -> str:
+    """Return a player's full "name#tag" Riot ID, lowercased, or "".
+
+    ``riotId`` outranks the split name and tag, which outrank a tagged
+    ``riotIdGameName`` or ``summonerName``. Anything but one ``#`` between two
+    non-empty halves is not a full ID. Riot IDs are unique regardless of case.
+    """
+    game_name = _as_str(row.get("riotIdGameName"))
+    for value in (_as_str(row.get("riotId")),
+                  f"{game_name}#{_as_str(row.get('riotIdTagLine'))}",
+                  game_name,
+                  _as_str(row.get("summonerName"))):
+        name, _, tag = value.partition("#")
+        if name and tag and "#" not in tag:
+            return value.lower()
+    return ""
+
+
+def active_player_rows(liveclient_data: object) -> list[dict]:
+    """Return the roster rows that can be the active player, in roster order.
+
+    The ONE matcher behind :func:`active_player_team`,
+    ``dashboard.routes_state._resolve_my_champion``,
+    ``dashboard._liveclient._operator_row`` and the mode coaches: two copies
+    drifted once (S144-T-3304). When both sides carry a full Riot ID it
+    decides alone, so a row whose ID names somebody else is never returned
+    (S144-T-3328). Otherwise an equal ``summonerName`` wins, then the game
+    name. More than one row means the name is ambiguous, and the caller must
+    not take the first. Empty on anything unusable; never raises.
+    """
+    if not isinstance(liveclient_data, dict):
+        return []
+    ap = _as_dict(liveclient_data.get("activePlayer"))
+    me_name = _as_str(ap.get("summonerName") or ap.get("riotIdGameName")
+                      or ap.get("riotId"))
+    if not me_name:
+        return []
+    roster = [p for p in _as_list(liveclient_data.get("allPlayers"))
+              if isinstance(p, dict)]
+
+    me_id = full_riot_id(ap)
+    if me_id:
+        exact = [p for p in roster if full_riot_id(p) == me_id]
+        if exact:
+            return exact
+        roster = [p for p in roster if not full_riot_id(p)]
+
+    same_name = [p for p in roster if _as_str(p.get("summonerName")) == me_name]
+    if same_name:
+        return same_name
+    game_names = {me_name, me_name.partition("#")[0]} - {""}
+    return [p for p in roster
+            if _as_str(p.get("riotIdGameName") or p.get("summonerName")) in game_names]
+
+
 def active_player_team(liveclient_data: dict) -> str | None:
     """Return ORDER / CHAOS for the active player so we can exclude
     their team from enemy lists.
 
-    s144 true-audit: an EXACT full Riot ID match (a roster ``riotId`` or
-    ``summonerName`` equal to the active player's ``riotId`` /
-    ``summonerName``) wins first. Only without one does the game-name match
-    run, and if game-name matches sit on BOTH teams (a shared game name with a
-    different tag) the answer is None, never the first one found. A team that
-    is not a non-empty string is None too.
+    s144 true-audit: the rows come from :func:`active_player_rows` (full Riot
+    ID first, then name). If they sit on BOTH teams (a shared game
+    name with a different tag) the answer is None, never the first one found.
+    A team that is not a non-empty string is None too.
     """
-    if not isinstance(liveclient_data, dict):
-        return None
-    ap = _as_dict(liveclient_data.get("activePlayer"))
-    me_name = _as_str(ap.get("summonerName") or ap.get("riotIdGameName"))
-    if not me_name:
-        return None
-    me_full = {me_name, _as_str(ap.get("riotId"))}
-    me_full.discard("")
-    roster = [p for p in _as_list(liveclient_data.get("allPlayers"))
-              if isinstance(p, dict)]
-
-    exact = [p for p in roster
-             if _as_str(p.get("riotId")) in me_full
-             or _as_str(p.get("summonerName")) in me_full]
-    if exact:
-        return _single_team(exact)
-
-    by_game_name = []
-    for p in roster:
-        # Match on either summonerName or composed riotId
-        rid = _as_str(p.get("riotIdGameName") or p.get("summonerName"))
-        if not rid:
-            continue
-        if rid == me_name or me_name.startswith(rid + "#") or rid == me_name.split("#", 1)[0]:
-            by_game_name.append(p)
-    return _single_team(by_game_name)
+    return _single_team(active_player_rows(liveclient_data))

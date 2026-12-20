@@ -433,3 +433,66 @@ def test_submit_while_call_in_flight_does_not_consume_trigger(tmp_path, monkeypa
     c.submit_state({"hp_pct": 20})
     assert c._last_submitted_state == {"hp_pct": 20}
     assert len(spawned) == 1
+
+
+# --------------------------------------------------------------------------
+# S144-Q-542 - an equal signature never keeps a status or a lost write up
+# --------------------------------------------------------------------------
+
+_SAME = {"champion": "Jinx", "hp_pct": 50}
+_OTHER = {"champion": "Jinx", "hp_pct": 20}
+
+
+def _coach_replies(tmp_path, monkeypatch, *replies):
+    """Return a coach whose model calls give ``replies``; the cache misses."""
+    left = list(replies)
+
+    def _create(**_kw):
+        reply = left.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return types.SimpleNamespace(
+            content=[types.SimpleNamespace(type="text", text=reply)],
+            usage=_usage(900, 40))
+
+    client = types.SimpleNamespace(messages=types.SimpleNamespace(create=_create))
+    c, _ = _make(tmp_path, monkeypatch, client=client)
+    _stub_ds(monkeypatch)
+    return c, left
+
+
+def test_a_state_seen_before_a_failed_call_is_coached_again(tmp_path, monkeypatch):
+    c, left = _coach_replies(tmp_path, monkeypatch, "Immediate: freeze",
+                             RuntimeError("upstream"), "Immediate: freeze")
+    c._run_safe(dict(_SAME))
+    c._run_safe(dict(_OTHER))
+    assert _artifact(c)["immediate"] == "(coach paused)"
+    c._run_safe(dict(_SAME))
+    assert left == []
+    assert _artifact(c)["immediate"] == "freeze"
+
+
+def test_a_state_whose_advice_was_not_written_is_coached_again(tmp_path, monkeypatch):
+    c, left = _coach_replies(tmp_path, monkeypatch, "Immediate: freeze",
+                             "Immediate: freeze")
+    real, held = cmod.atomic_write_text, [True]
+
+    def _write(path, text):
+        if held:
+            raise PermissionError("held by a reader")
+        real(path, text)
+
+    monkeypatch.setattr(cmod, "atomic_write_text", _write)
+    c._run_safe(dict(_SAME))
+    assert not c.data_file.exists()
+    held.clear()
+    c._run_safe(dict(_SAME))
+    assert left == []
+    assert _artifact(c)["immediate"] == "freeze"
+
+
+def test_an_unchanged_state_still_costs_one_call(tmp_path, monkeypatch):
+    c, left = _coach_replies(tmp_path, monkeypatch, "Immediate: freeze", "unused")
+    c._run_safe(dict(_SAME))
+    c._run_safe(dict(_SAME))
+    assert left == ["unused"]

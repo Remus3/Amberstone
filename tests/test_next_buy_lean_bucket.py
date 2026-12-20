@@ -100,7 +100,9 @@ def _allgamedata(champ: str, enemies, game_mode: str = "CLASSIC") -> dict:
         },
         "allPlayers": (
             [_player(champ, "ORDER")]
-            + [_player(e, "CHAOS") for e in enemies]
+            # A mirror pick is two players, never two rows with one name.
+            + [{**_player(e, "CHAOS"), "summonerName": f"Foe {e}"}
+               for e in enemies]
         ),
         "gameData": {"gameTime": 900.0, "gameMode": game_mode},
     }

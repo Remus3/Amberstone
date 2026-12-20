@@ -19,6 +19,7 @@ import pytest
 
 from dashboard import routes_lobby_aux as rla
 from tests._module_view import this_thread_only
+from tests._tracked_db import tracked_db
 
 
 class _StubHandler:
@@ -260,7 +261,7 @@ _COLS = ("match_id", "team_id", "puuid", "champion_id", "champion_name",
 
 
 def _db(path=":memory:", with_champion_id=True):
-    c = sqlite3.connect(str(path))
+    c = tracked_db(str(path))
     cols = [n for n in _COLS if with_champion_id or n != "champion_id"]
     ddl = ", ".join(f"{n} TEXT" if n in ("match_id", "puuid", "champion_name")
                     else f"{n} INTEGER" for n in cols)

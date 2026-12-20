@@ -38,7 +38,9 @@ EXIT CODES (RM-510; see `exit_code()`):
     1   at least one match row ended 'fail', or an account lookup / ids page
         returned None WITHOUT a throttle (a failed call; an empty ids page
         is the end of the history, not a failure). Hard wins. Same contract
-        as tools/ladder_role_scout.py.
+        as tools/ladder_role_scout.py. Also an account list (the roster or
+        the ladder file) that cannot be read: one line names it and nothing
+        is fetched.
 """
 from __future__ import annotations
 
@@ -54,6 +56,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from core import polled_json                                    # noqa: E402
 from core import replay_roster as rr                            # noqa: E402
 from core import riot_api                                       # noqa: E402
+from core.jsonl_append import open_log_sink                     # noqa: E402
 from core.riot_retry import fetch_unthrottled                   # noqa: E402
 
 log = logging.getLogger("timeline_ingest")
@@ -138,7 +141,7 @@ def _stored_partial_match(dest: Path):
     """The match half of an on-disk file whose timeline is null, else None."""
     try:
         blob = json.loads(dest.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if isinstance(blob, dict) and blob.get("match") and not blob.get("timeline"):
         return blob["match"]
@@ -188,13 +191,69 @@ def ingest_match(match_id: str, dest_dir: Path, retry_partial: bool = False) -> 
     return "ok" if timeline else "partial"
 
 
+def _ladder_problem(blob: object) -> str:
+    """Why *blob* is not a usable ladder file, or "" when it is one."""
+    roles = blob.get("roles") if isinstance(blob, dict) else None
+    if not isinstance(roles, dict):
+        return "needs a JSON object with a 'roles' object"
+    for rows in roles.values():
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            return "each role needs a list of account objects"
+        if not all(isinstance(r.get("riot_id") or "", str) for r in rows):
+            return "each riot_id needs to be text"
+    return ""
+
+
+def _ladder_accounts(path: Path) -> list:
+    """(riot_id, name, tag) for each ladder account, an account once.
+
+    A row with no NAME#TAG id is skipped. A UTF-8 BOM (a PowerShell 5.1 save)
+    is accepted. A file that cannot be opened stays an OSError.
+
+    Raises:
+        ValueError: the file is not JSON, is nested too deep to parse or has
+            the wrong shape.
+
+    """
+    try:
+        blob = json.loads(path.read_text(encoding="utf-8-sig"))
+        problem = _ladder_problem(blob)
+    except RecursionError:
+        problem = "nested too deep to read"
+    if problem:
+        raise ValueError(problem)
+    seen, ids = set(), []
+    for rows in blob["roles"].values():
+        for r in rows:
+            rid = r.get("riot_id") or ""
+            if "#" in rid and rid.lower() not in seen:
+                seen.add(rid.lower())
+                name, _, tag = rid.partition("#")
+                ids.append((rid, name, tag))
+    return ids
+
+
+def _accounts(source: str) -> list | None:
+    """(riot_id, name, tag) for one --source, or None after naming a bad file."""
+    roster = source == "roster"
+    path = rr.default_roster_path() if roster else Path("data/ladder_role_mains.json")
+    try:
+        if roster:
+            return [(e.riot_id, e.name, e.tag) for e in rr.load_roster()]
+        return _ladder_accounts(path)
+    except (OSError, ValueError) as exc:
+        print(f"cannot read the account list {path}: {exc}", flush=True)
+        return None
+
+
 def _other_ingest_running() -> bool:
     """True when a sibling RC ingest process holds the rate budget."""
     try:
         import subprocess
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             "(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+             "(Get-CimInstance Win32_Process -Filter "
+             "\"Name='python.exe' OR Name='pythonw.exe'\" | "
              "Where-Object { $_.CommandLine -like '*replay_roster_pull*' -or "
              "$_.CommandLine -like '*ladder_role_scout*' } | "
              "Measure-Object).Count"],
@@ -227,9 +286,7 @@ def main(argv=None) -> int:
 
     level = logging.WARNING if args.quiet else logging.INFO
     if args.log_file:
-        sink = Path(args.log_file)
-        sink.parent.mkdir(parents=True, exist_ok=True)
-        stream = sink.open("a", encoding="utf-8", newline="\n", buffering=1)
+        stream = open_log_sink(Path(args.log_file))
         sys.stdout = stream
         sys.stderr = stream
         logging.basicConfig(level=level, stream=stream,
@@ -241,19 +298,9 @@ def main(argv=None) -> int:
         print("waiting: another RC ingest holds the rate budget", flush=True)
         time.sleep(60)
 
-    if args.source == "roster":
-        ids = [(e.riot_id, e.name, e.tag) for e in rr.load_roster()]
-    else:
-        blob = json.loads(Path("data/ladder_role_mains.json").read_text(
-            encoding="utf-8"))
-        seen, ids = set(), []
-        for rows in blob["roles"].values():
-            for r in rows:
-                rid = r.get("riot_id") or ""
-                if "#" in rid and rid.lower() not in seen:
-                    seen.add(rid.lower())
-                    name, _, tag = rid.partition("#")
-                    ids.append((rid, name, tag))
+    ids = _accounts(args.source)
+    if ids is None:
+        return 1
 
     dest = timelines_dir(args.root)
     dest.mkdir(parents=True, exist_ok=True)

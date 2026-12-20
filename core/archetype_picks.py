@@ -63,12 +63,15 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TypeVar
 
 from core.ds_onhit_ap_roster import load_onhit_ap_roster
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 from core.polled_json import atomic_write_text
 from core.ds_support_route_overrides import load_support_route_overrides
+
+_Row = TypeVar("_Row")
 
 _log = logging.getLogger("rc.archetype_picks")
 
@@ -216,8 +219,11 @@ _AP_ASSASSIN_IDS: frozenset[str] = frozenset({
 
 _DS_DIR = _DATA_DIR / "daemon_slayer"
 # champion-key (+ stripped variants) -> "ad" | "ap"; built from the active
-# patch's champions.json, cached per process. None until first load.
+# patch's champions.json. None until first load. Rebuilt when current.txt
+# names another patch than the one it was built from (S144-Q-236).
 _DAMAGE_AXIS_CACHE: Optional[dict[str, str]] = None
+# (patch, map) the axis cache was built from; set with it under _AXIS_LOCK.
+_AXIS_BUILT: Built = None
 _AXIS_LOCK = threading.Lock()
 
 # DSP3 Cluster-A ARAM archetype-override table (built by
@@ -242,13 +248,25 @@ def _axis_from_distribution(dd: dict) -> Optional[str]:
     return None
 
 
+# A patch token is joined onto _DS_DIR, so a separator, a drive colon or a
+# parent reference would point the read elsewhere; it is refused (same set as
+# core/build_planner/champ_kit_data.py and core/aram_item_interaction.py,
+# RM-2017). The pointer is read utf-8-sig: a PowerShell 5.1 -Encoding UTF8
+# write leaves a BOM that a plain utf-8 read keeps inside the token, so
+# champions.json went "missing".
+_PATCH_FORBIDDEN = ("/", "\\", ":", "..")
+
+
 def _resolve_ds_patch() -> Optional[str]:
-    """Active DS patch from ``data/daemon_slayer/current.txt`` (or ``None``)."""
+    """Active DS patch from ``data/daemon_slayer/current.txt`` (blank / refused -> ``None``)."""
     try:
-        txt = (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
-        return txt or None
-    except Exception:  # noqa: BLE001 - missing file -> no axis data
+        txt = (_DS_DIR / "current.txt").read_text(encoding="utf-8-sig").strip()
+    # UnicodeDecodeError is a ValueError, not an OSError (RM-291A).
+    except (OSError, ValueError):
         return None
+    if not txt or any(bad in txt for bad in _PATCH_FORBIDDEN):
+        return None
+    return txt
 
 
 def _load_damage_axes() -> dict[str, str]:
@@ -257,13 +275,19 @@ def _load_damage_axes() -> dict[str, str]:
     Keys mirror ``_load_champion_tags`` (display name, DDragon id, apostrophe /
     space stripped variants) so a caller passing either form resolves.
     Fail-soft to ``{}`` (no correction) on any read/parse error.
+
+    A map built from another patch than current.txt names now is rebuilt
+    with no reset call; while that rebuild fails or backs off, and while the
+    pointer is unreadable, the map already loaded is served (S144-Q-236).
     """
-    global _DAMAGE_AXIS_CACHE
+    global _DAMAGE_AXIS_CACHE, _AXIS_BUILT
     with _AXIS_LOCK:
-        if _DAMAGE_AXIS_CACHE is not None:
-            return _DAMAGE_AXIS_CACHE
+        loaded = _DAMAGE_AXIS_CACHE
+        if still_current(loaded, _AXIS_BUILT, _resolve_ds_patch):
+            return loaded
+        fallback = loaded if loaded is not None else {}
         if not _AXIS_GATE.should_attempt():
-            return {}
+            return fallback
         out: dict[str, str] = {}
         patch = _resolve_ds_patch()
         if not patch:
@@ -272,7 +296,7 @@ def _load_damage_axes() -> dict[str, str]:
                     "archetype_picks: %s unreadable - no axis correction",
                     _DS_DIR / "current.txt",
                 )
-            return {}
+            return fallback
         path = _DS_DIR / patch / "champions.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
@@ -294,13 +318,14 @@ def _load_damage_axes() -> dict[str, str]:
         except FileNotFoundError:
             if _AXIS_GATE.record_failure():
                 _log.warning("archetype_picks: %s missing - no axis correction", path)
-            return {}
+            return fallback
         except Exception as exc:  # noqa: BLE001 - fail-soft, defaults stay tag-based
             if _AXIS_GATE.record_failure():
                 _log.warning("archetype_picks: damage-axis load failed: %s", exc)
-            return {}
+            return fallback
         _AXIS_GATE.record_success()
         _DAMAGE_AXIS_CACHE = out
+        _AXIS_BUILT = (patch, out)
         return out
 
 
@@ -309,14 +334,15 @@ def kit_damage_axis(champion: str) -> Optional[str]:
     ``None`` when unknown / a genuine hybrid. Public for tests + diagnostics."""
     if not champion:
         return None
-    return _load_damage_axes().get(champion)
+    return _by_champion(_load_damage_axes(), champion)
 
 
 def _invalidate_axis_cache() -> None:
-    """Drop the axis cache so the next read re-pulls (patch refresh / tests)."""
-    global _DAMAGE_AXIS_CACHE
+    """Drop the axis cache so the next read re-pulls (test seam; a flip needs no call)."""
+    global _DAMAGE_AXIS_CACHE, _AXIS_BUILT
     with _AXIS_LOCK:
         _DAMAGE_AXIS_CACHE = None
+        _AXIS_BUILT = None
         _AXIS_GATE.reset()
 
 
@@ -369,7 +395,7 @@ def aram_archetype_override(champion: str) -> Optional[str]:
     """
     if not champion:
         return None
-    return _load_aram_overrides().get(champion)
+    return _by_champion(_load_aram_overrides(), champion)
 
 
 def axis_correct_archetype(champion: str, primary: str, tags: list[str]) -> str:
@@ -486,12 +512,19 @@ def champion_name_by_key(key) -> str:
         return _KEY_NAME_CACHE.get(str(key), "")
 
 
+def _with_casefold_keys(ids: dict[str, str]) -> dict[str, str]:
+    """Add each key casefolded: Match-V5 and the LCU serve "FiddleSticks"."""
+    # The exact forms go last, so none of them is ever remapped.
+    return {key.casefold(): cid for key, cid in ids.items()} | ids
+
+
 def canonical_champion_id(name: str) -> str:
     """Resolve any champion name-form to its canonical DDragon id.
 
     Accepts a Live Client display name ("Tahm Kench", "Nunu & Willump",
     "Wukong"), a canonical DDragon id ("TahmKench", "MonkeyKing"), or an
-    apostrophe / space stripped variant ("KaiSa"); returns the canonical
+    apostrophe / space stripped variant ("KaiSa"), or any of those in
+    another casing (the Match-V5 "FiddleSticks"); returns the canonical
     DDragon id ("TahmKench", "MonkeyKing", "Kaisa"). Returns the input
     unchanged when unknown, so a canonical id passes through and an
     unresolved name fail-softs to a 0.0 downstream score. Built from
@@ -536,8 +569,14 @@ def canonical_champion_id(name: str) -> str:
                     _log.warning("archetype_picks: id map load failed: %s", exc)
                 return name
             _ID_GATE.record_success()
-            _ID_CACHE = m
-        return _ID_CACHE.get(name, name)
+            _ID_CACHE = _with_casefold_keys(m)
+        return _ID_CACHE.get(name) or _ID_CACHE.get(str(name).casefold(), name)
+
+
+def _by_champion(table: dict[str, _Row], champion: str) -> _Row | None:
+    """Return the row for ``champion`` as written, else under its DDragon id."""
+    row = table.get(champion)
+    return table.get(canonical_champion_id(champion)) if row is None else row
 
 
 def default_for_champion(champion: str) -> tuple[str, str]:
@@ -550,7 +589,7 @@ def default_for_champion(champion: str) -> tuple[str, str]:
     """
     if not champion:
         return ("carry", "bruiser")
-    tags = _load_champion_tags().get(champion) or []
+    tags = _by_champion(_load_champion_tags(), champion) or []
     if not tags:
         return ("carry", "bruiser")
     primary = tag_to_archetype(tags[0])

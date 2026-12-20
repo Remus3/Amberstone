@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -204,8 +205,10 @@ class DegradedDbTests(unittest.TestCase):
         routes_draft_elo._reset_caches()
 
     def test_db_failure_returns_503(self):
+        # A DATABASE error is the 503; any other exception is a 500
+        # (S144-T-2715, tests/test_routes_draft_elo_true_audit_s144t676.py).
         with patch("dashboard.routes_draft_elo._compute",
-                   side_effect=RuntimeError("db missing")):
+                   side_effect=sqlite3.OperationalError("db missing")):
             h = _RouteHarness("ally=1,2,3,4,5&enemy=10,20,30,40,50")
             routes_draft_elo._serve_draft_elo(h)
         self.assertEqual(h.sent_status, 503)

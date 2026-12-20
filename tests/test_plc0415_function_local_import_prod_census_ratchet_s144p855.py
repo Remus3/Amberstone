@@ -45,6 +45,16 @@ Re-pinned at the s182 Comp Book merge: ``dashboard/routes_tft.py`` 27 -> 26 (the
 
 Re-pinned at the s197 true-audit landing to the merged tree: 1266 findings in 325 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-Q-236 (queue cycle 535): the ``under_if`` split 203 -> 202. ``dashboard/routes_ds_knobs.py`` ``_get_snapshot`` now
+imports ``DataSnapshot`` past its patch-flip check instead of under ``if _SNAPSHOT is None``; the file's count is unchanged.
+S144-Q-488 (queue cycle 546): +1, 1267 findings. ``tools/replay_pickban_validate.py`` ``_current_patch`` imports
+``is_patch_name`` in the function for the reason its ``_write_report`` gives (a script run has tools/ on sys.path);
+``from`` 1019 -> 1020, ``in_function`` 1266 -> 1267, ``tools`` 202 -> 203.
+RM-2090: +1, 1269 findings in 326 files. ``tools/precommit_gate.py`` ``_blocks_bare_py`` imports ``bare_py_command``
+only on a Claude Bash call that names a .py file, so a git hook never depends on it.
+S144-R-92: -1, 1267 findings. ``tft/tft_vision_reader.py`` ``_extract`` no longer imports ``moon_proxy``.
+S144-R-93: +1, 1268 findings. ``tft/tft_live_analysis.py`` ``_reader_table`` imports the reader in the function, as
+``_reader_pace`` beside it does: an absent reader leaves the gate unrated.
 """
 from __future__ import annotations
 
@@ -76,7 +86,6 @@ _CENSUS = {
     'agents/_supervisor_http.py': 34,
     'agents/agent1_lead/scheduler.py': 1,
     'agents/agent2_backend/ws_server.py': 2,
-    'agents/agent5_ui/champion_fallback.py': 2,
     'agents/agent7_context/input_parser.py': 1,
     'agents/agent7_context/warm_session.py': 2,
     'agents/daemon_slayer/_hsp_amp.py': 2,
@@ -108,7 +117,7 @@ _CENSUS = {
     'coach_integration/archetype_dispatch.py': 3,
     'coach_integration/enemy_stats.py': 2,
     'coaches/_adaptation_common.py': 1,
-    'coaches/_base_coach.py': 15,  # S144-P-1105: the dead :2999 reader def
+    'coaches/_base_coach.py': 15,
     'coaches/adaptation_hint_cli.py': 7,
     'coaches/aram_coach.py': 23,
     'coaches/aram_team_analyzer.py': 4,
@@ -133,6 +142,7 @@ _CENSUS = {
     'core/cc_blended_ehp_context.py': 1,
     'core/cc_conditional_impact_context.py': 1,
     'core/champ_select_advisor_deterministic.py': 3,
+    'core/champion_fallback.py': 2,
     'core/daemon_slayer_client.py': 10,
     'core/data_retention.py': 4,
     'core/death_recap.py': 4,
@@ -185,7 +195,7 @@ _CENSUS = {
     'core/vision_profiles.py': 8,
     'core/vision_routing.py': 8,
     'core/vision_template_match.py': 6,
-    'core/vision_tesseract.py': 18,
+    'core/vision_tesseract.py': 20,
     'core/vision_tracker.py': 2,
     'core/vod_retention.py': 4,
     'core/ward_producer.py': 1,
@@ -225,7 +235,7 @@ _CENSUS = {
     'dashboard/routes_ds_statcheck.py': 3,
     'dashboard/routes_ds_sweep.py': 3,
     'dashboard/routes_last_match.py': 2,
-    'dashboard/routes_loadout.py': 11,
+    'dashboard/routes_loadout.py': 10,
     'dashboard/routes_lobby_aux.py': 1,
     'dashboard/routes_metrics.py': 2,
     'dashboard/routes_moon_sync.py': 1,
@@ -234,11 +244,11 @@ _CENSUS = {
     'dashboard/routes_post_game_wpa.py': 1,
     'dashboard/routes_recordings.py': 1,
     'dashboard/routes_replay_events.py': 1,
-    'dashboard/routes_spike_curve.py': 8,
+    'dashboard/routes_spike_curve.py': 3,
     'dashboard/routes_spike_markers.py': 2,
     'dashboard/routes_sr_draft.py': 2,
     'dashboard/routes_sr_user_builds.py': 3,
-    'dashboard/routes_state.py': 27,
+    'dashboard/routes_state.py': 28,
     'dashboard/routes_team_context.py': 6,
     'dashboard/routes_tft.py': 25,
     'dashboard/routes_vision_calibrator.py': 1,
@@ -267,8 +277,9 @@ _CENSUS = {
     'ops/launcher/service_host.py': 19,
     'ops/launcher/updater.py': 4,
     'ops/loop/adjudicator.py': 1,
-    'ops/loop/executor.py': 5,
+    'ops/loop/executor.py': 6,
     'ops/loop/interrupt.py': 1,
+    'ops/loop/lane_run_ledger.py': 1,
     'ops/loop/proc_tree.py': 10,
     'ops/loop/slots.py': 1,
     'ops/loop/winmutex.py': 2,
@@ -279,8 +290,6 @@ _CENSUS = {
     'role_profiles.py': 1,
     'scripts/build_carry_benchmarks.py': 1,
     'scripts/build_champ_kda.py': 1,
-    'scripts/build_champion_benchmarks.py': 1,
-    'scripts/db_size_monitor.py': 1,
     'scripts/extract_champion_profiles.py': 1,
     'scripts/fetch_cdragon_pbe.py': 1,
     'scripts/fetch_tft_icons.py': 1,
@@ -292,17 +301,17 @@ _CENSUS = {
     'tft/cv/layout.py': 1,
     'tft/cv/ocr_fields.py': 11,
     'tft/rounds/ground_truth.py': 1,
-    'tft/tft_coach_engine.py': 13,
+    'tft/tft_coach_engine.py': 12,
     'tft/tft_data.py': 3,
     'tft/tft_final_board.py': 6,
-    'tft/tft_live_analysis.py': 16,
+    'tft/tft_live_analysis.py': 17,
     'tft/tft_ocr_reader.py': 9,
     'tft/tft_placement.py': 2,
     'tft/tft_roll_odds.py': 2,
     'tft/tft_scouting.py': 5,
     'tft/tft_standalone.py': 5,
     'tft/tft_state_reader.py': 11,
-    'tft/tft_vision_reader.py': 6,
+    'tft/tft_vision_reader.py': 5,
     'tools/backfill_home_items_from_rewind.py': 1,
     'tools/backup_irreplaceable.py': 1,
     'tools/bootstrap_env_check.py': 2,
@@ -317,7 +326,6 @@ _CENSUS = {
     'tools/champion_loadout_validate_meta.py': 2,
     'tools/ci_watchdog.py': 3,
     'tools/compare_101qq_vs_ddragon.py': 1,
-    'tools/cost_health_watchdog.py': 1,
     'tools/desktop_e2e/harness.py': 1,
     'tools/desktop_e2e/rails.py': 1,
     'tools/ds_block_scanner.py': 2,
@@ -362,6 +370,7 @@ _CENSUS = {
     'tools/moon_sync_poller.py': 1,
     'tools/outbound_reciprocity_check.py': 2,
     'tools/phase_watcher.py': 6,
+    'tools/precommit_gate.py': 1,
     'tools/progress_watch.py': 3,
     'tools/rc_facts.py': 10,
     'tools/recover_match_via_match_v5.py': 1,
@@ -370,7 +379,7 @@ _CENSUS = {
     'tools/replay_build_order_validate.py': 4,
     'tools/replay_laning_verdict_validate.py': 5,
     'tools/replay_matchup_validate.py': 3,
-    'tools/replay_pickban_validate.py': 1,
+    'tools/replay_pickban_validate.py': 2,
     'tools/replay_roster_pull.py': 1,
     'tools/rofl_archiver.py': 1,
     'tools/run_packaged_smoke.py': 1,
@@ -392,35 +401,37 @@ _CENSUS = {
     'vision_server/__init__.py': 1,
     'vision_server/_config.py': 1,
     'vision_server/_frame.py': 8,
-    'vision_server/_inference.py': 7,
+    'vision_server/_inference.py': 6,
     'vision_server/_reap.py': 3,
     'vision_server/_stats.py': 1,
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1266  # s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
-_FILES = 325
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_TOTAL = 1262  # S144-T-2862: -1 tools/cost_health_watchdog.py percentile; s185 C48: -1 dashboard/builders.py; s185 C55 merge: +2 from C56 (dashboard/server.py tls_pair_paths, dashboard/_phase3_local.py kda_trends)
+_FILES = 324
 _TOP_DIRS = {
     '<root>': 21,
-    'agents': 118,
+    'agents': 116,
     'app': 17,
     'coach_integration': 27,
     'coaches': 101,
-    'core': 237,
-    'dashboard': 274,
+    'core': 241,
+    'dashboard': 269,
     'game_reader': 9,
     'lcu': 20,
     'lib': 8,
     'modes': 10,
-    'ops': 94,
-    'scripts': 14,
-    'tft': 93,
-    'tools': 202,
-    'vision_server': 21,
+    'ops': 96,
+    'scripts': 12,
+    'tft': 92,
+    'tools': 203,
+    'vision_server': 20,
 }
+# s144 S144-Q-544: under_if 202 -> 205 (three coaches import the stamp writer once the write landed).
 _SPLITS = {
-    "import": 247, "from": 1019, "relative": 60, "in_function": 1266, "method": 288, "nested": 5,
-    "async": 15, "under_try": 632, "under_if": 203, "multiline": 40,
+    "import": 245, "from": 1017, "relative": 60, "in_function": 1262, "method": 288, "nested": 5,
+    "async": 15, "under_try": 621, "under_if": 197, "multiline": 40,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

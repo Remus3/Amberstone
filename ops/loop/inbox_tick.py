@@ -193,10 +193,29 @@ def _iso_now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def _write_at_end(path: Path, data: bytes) -> None:
+    """Append `data`, first ending a half-written last line (S144-P-1373)."""
+    with path.open("a+b") as fh:
+        if fh.seek(0, 2):
+            fh.seek(-1, 2)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        fh.write(data)
+
+
+def _end_torn_line(path: Path) -> None:
+    """End a half-written last line, under the kit's ledger lock."""
+    # close() needs it: the kit's own append does not check, so a done row would
+    # join the half and the order would stay open (S144-P-1373). Queueing does
+    # not: the kit's mark_seen writes the queued row again when it cannot be read.
+    if path.exists():
+        with fleet_inbox.ledger_lock(path):
+            _write_at_end(path, b"")
+
+
 def _append(path: Path, doc: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="ascii", newline="\n") as fh:
-        fh.write(json.dumps(doc) + "\n")
+    _write_at_end(path, (json.dumps(doc) + "\n").encode("ascii"))
 
 
 def _atomic_text(path: Path, text: str) -> None:
@@ -214,7 +233,7 @@ def _jsonl(path: Path) -> list:
     for line in raw.splitlines():
         try:
             doc = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(doc, dict):
             out.append(doc)
@@ -238,10 +257,11 @@ def _naive(dt: datetime) -> datetime:
 
 def load_roster(root) -> tuple[dict, set]:
     """(participants {code: inbox Path}, retired codes) from the gitignored
-    per-host config. Absent / unreadable -> ({}, set()); codes never logged."""
+    per-host config. Absent / unreadable -> ({}, set()); codes never logged.
+    utf-8-sig: a hand-saved (BOM) config is read, not dropped (S144-P-1285)."""
     try:
-        data = json.loads((Path(root) / CONFIG_REL).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads((Path(root) / CONFIG_REL).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return {}, set()
     if not isinstance(data, dict):
         return {}, set()
@@ -294,8 +314,9 @@ def load_agreement(root, *, participants, retired, now) -> tuple:
     if not path.exists():
         return None, "no_agreement"
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        # utf-8-sig: a hand-saved (BOM) record is judged, not disarmed (S144-P-1285)
+        record = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return None, "malformed:json"
     return validate_agreement(record, participants=participants, retired=retired, now=now)
 
@@ -322,7 +343,7 @@ def _take_lock(root: Path, clock=time.time) -> bytes | None:
                 continue  # gone (another fire dropped or broke it): retry O_EXCL
             try:
                 ts = float(json.loads(seen.decode("ascii")).get("ts", 0))
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError, RecursionError):
                 try:
                     ts = lock.stat().st_mtime
                 except OSError:
@@ -406,10 +427,10 @@ _SEND_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}-from-" + CODE
 def _raw_agreement(root: Path):
     """The agreement record as written, read ONLY for MAIN's inbox path (a
     lookup, not an arming check: a channel reply is the operator's standing
-    carve-out). None when absent or unreadable."""
+    carve-out). None when absent or unreadable; a BOM record is read (S144-P-1285)."""
     try:
-        data = json.loads((Path(root) / AGREEMENT_REL).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads((Path(root) / AGREEMENT_REL).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -709,6 +730,7 @@ def close(root, note, outcome="done", clock=time.time, *, wait_s=CLOSE_WAIT_S,
     if not claim:
         raise LockHeld(f"{LOCK_REL.as_posix()} held by another fire for {wait_s} s")
     try:
+        _end_torn_line(root / WORK_REL)
         return [fleet_inbox.mark_work_done(root, row, outcome=outcome, clock=clock)
                 for row in fleet_inbox.pending_work(root) if row.get("note") == name]
     finally:
@@ -742,7 +764,7 @@ def _decode_line(chunk: bytes):
 def _legacy_doc(text: str):
     try:
         doc = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if isinstance(doc, dict) and "op" not in doc and "state" in doc:
         return doc

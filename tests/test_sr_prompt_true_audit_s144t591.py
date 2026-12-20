@@ -33,6 +33,7 @@ import json
 import logging
 import math
 import re
+import time
 
 import pytest
 
@@ -176,6 +177,8 @@ def test_no_field_can_smuggle_an_unmarked_role_marker():
 
 def _vision(tmp_path, monkeypatch, payload) -> str:
     p = tmp_path / "vision_state.json"
+    if isinstance(payload, dict):
+        payload = {"t_now": time.time(), **payload}   # the writer always stamps it
     p.write_text(json.dumps(payload), encoding="utf-8")
     monkeypatch.setattr(sp, "_VISION_STATE_PATH", p)
     return sp._vision_tracker_locs()
@@ -213,7 +216,8 @@ def test_vision_bool_missing_for_is_untracked(tmp_path, monkeypatch):
 
 def test_vision_nan_missing_for_is_untracked(tmp_path, monkeypatch):
     p = tmp_path / "vision_state.json"
-    p.write_text('{"enemies": {"Zed": {"missing_for_s": NaN}}}', encoding="utf-8")
+    p.write_text(f'{{"t_now": {time.time()}, "enemies": {{"Zed": {{"missing_for_s": NaN}}}}}}',
+                 encoding="utf-8")
     monkeypatch.setattr(sp, "_VISION_STATE_PATH", p)
     assert sp._vision_tracker_locs() == "Zed untracked"
 

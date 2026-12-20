@@ -116,7 +116,7 @@ def test_plus_is_not_read_as_a_space():
 
 def test_vision_state_nan_is_served_as_null():
     h = _H("/api/vision-state")
-    with mock.patch.object(rd, "read_json", return_value={
+    with mock.patch.object(rd, "load_vision_state", return_value={
             "enemies": [{"x": float("nan"), "age": float("inf")}], "ok": 1}):
         rd._serve_vision_state(h)
     assert h.status == 200

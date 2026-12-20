@@ -23,6 +23,10 @@ old module:
 * S144-T-1375 - the docstring named the retired DS port 8893 (DS is :8860) and
   the HZ-B2 summary counted champions under a "variants" key no payload has.
 
+* S144-P-1328 - the shrink check skipped a table it could not read, so a table
+  saved with a BOM, locked or corrupt was replaced by a partial sweep without
+  --allow-shrink. Only a missing table has no baseline now.
+
 Every test stubs the generators and redirects the data dirs to tmp_path; no
 engine, network or real table is touched.
 """
@@ -190,8 +194,84 @@ def test_no_existing_table_has_no_shrink_baseline(env):
     assert sorted(_snapshot(env["out"])) == sorted(_table_names())
 
 
-def test_unreadable_existing_table_reads_as_no_baseline(env):
+# --------------------------------------------------------------------------- #
+# S144-P-1328 - only a MISSING table has no baseline
+# --------------------------------------------------------------------------- #
+# A table on disk that exists but cannot be counted (S144-P-1328).
+_UNCOUNTABLE = [
+    pytest.param(b"{not json", "JSONDecodeError", id="not-json"),
+    pytest.param(b"\xff\xfe{\x00}\x00", "UnicodeDecodeError", id="utf-16"),
+    pytest.param(b"[" * 100000 + b"]" * 100000, "RecursionError", id="too-deep"),
+    pytest.param(b"[1, 2]", "no build_orders object", id="list"),
+    pytest.param(b'{"build_orders": null}', "no build_orders object", id="null-rows"),
+]
+
+
+@pytest.mark.parametrize(("raw", "why"), _UNCOUNTABLE)
+def test_uncountable_existing_table_is_refused(env, raw, why, capsys):
+    (env["out"] / "build_orders_aram.json").write_bytes(raw)
+    before = _snapshot(env["out"])
+    mod = _load()
+    rc = _code(lambda: _run(mod))
+    assert _snapshot(env["out"]) == before
+    assert rc == mod.EXIT_SHRINK
+    err = capsys.readouterr().err
+    assert "build_orders_aram.json" in err
+    assert why in err
+    assert "delete it" in err
+
+
+def test_locked_existing_table_is_refused(env, monkeypatch, capsys):
+    real = Path.read_bytes
+
+    def locked(self):
+        if self.name == "build_order_variants_sr.json":
+            raise PermissionError("locked")
+        return real(self)
+
+    before = _snapshot(env["out"])
+    mod = _load()
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_bytes", locked)
+        rc = mod.main([])
+    assert _snapshot(env["out"]) == before
+    assert rc == mod.EXIT_SHRINK
+    err = capsys.readouterr().err
+    assert "build_order_variants_sr.json" in err
+    assert "PermissionError" in err
+
+
+def test_allow_shrink_replaces_an_uncountable_table(env):
     (env["out"] / "build_orders_aram.json").write_bytes(b"{not json")
+    mod = _load()
+    assert mod.main(["--allow-shrink"]) == 0
+    aram = json.loads((env["out"] / "build_orders_aram.json").read_text("utf-8"))
+    assert mod.count_nonempty_orders(aram) == 240
+
+
+@pytest.mark.parametrize("name", list(_table_names()))
+def test_bom_table_is_counted_so_a_shrink_is_refused(env, name, capsys):
+    path = env["out"] / name
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    kind = "b2" if "variants" in name else "b1"
+    env[kind] = lambda c, m: _full_payload(
+        c, m, keep=60 if name.endswith(f"_{m.lower()}.json") else None)
+    before = _snapshot(env["out"])
+    mod = _load()
+    rc = _code(lambda: _run(mod))
+    assert _snapshot(env["out"]) == before
+    assert rc == mod.EXIT_SHRINK
+    err = capsys.readouterr().err
+    assert name in err
+    assert "120" in err
+    assert "240" in err
+
+
+def test_zero_order_table_is_a_readable_baseline(env):
+    # What a dead-engine run left behind before S144-T-1369: a real table with
+    # no orders. A regen repairs it without a flag.
+    (env["out"] / "build_orders_aram.json").write_bytes(
+        json.dumps(_full_payload(_ROSTER, "ARAM", empty=True)).encode("ascii"))
     mod = _load()
     assert mod.main([]) == 0
     aram = json.loads((env["out"] / "build_orders_aram.json").read_text("utf-8"))

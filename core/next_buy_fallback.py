@@ -43,7 +43,7 @@ so a cross-mode leak is a real defect class.
 
 ENEMY LEAN (RM-164) - each champion's row carries THREE orders, "ad_heavy" /
 "balanced" / "ap_heavy". Reading only "balanced" threw away a real signal: 71
-of 173 SR champions, 71 of 173 ARAM and 67 of 173 Arena have a lean bucket
+of 173 SR champions, 71 of 173 ARAM and 65 of 173 Arena have a lean bucket
 that differs from balanced, and for Alistar on SR the divergence is at the
 OPENING slot (3143 Randuin's Omen, armor, vs 2504 Kaenic Rookern). The caller
 already holds the enemy roster, so ``fallback_build_ids`` / ``fallback_build``

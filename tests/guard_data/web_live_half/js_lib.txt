@@ -1,13 +1,13 @@
 # Live-half digests for web/js/lib/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-6cc31499b099a7a78bff5477981ce076dbb64b033e05d5c3d9df63c4c96e182c  web/js/lib/bench_cohort.js
+7e514152a2dc9f0db26809f815774a8a37c09b5e0438f62675b746fe9bd4aaad  web/js/lib/bench_cohort.js
 
 fdcb1d787a85f99617ba8c67f53ff050aedee3c8970caa4d253fd20fd0b2f350  web/js/lib/champion_tags.js
 
 7565dc8ca50f7cbfdf822eb074de9113c8fd72aee28dc9833cfdc66db3bc9d51  web/js/lib/combat_mode.js
 
-f4d14263a30bbd26ebf2ddfb88f4e46f02f5d81286238154dadb3d0f42a9bb78  web/js/lib/condense.js
+f82bfcef7639ea137c976421b71b0da0508ba66978a64d62c63c109269e61be3  web/js/lib/condense.js
 
 7f611c02300cab0e6cc1747bfb68a970314fc8de56587a27fdac250870ff317b  web/js/lib/cs_adaptation.js
 
@@ -17,63 +17,65 @@ a5975910e67c012a14063898070544e4204eb2d223c8a535ef147d718b7ef60f  web/js/lib/ded
 
 aafe77c3c44d51d6d517bce6b3291f4cd422c0f2344bdb2f246e7cde12ac8d6d  web/js/lib/ds_queue_mode.js
 
-3dbd17f0c4665a465246edf648de99d2c64c637bd26ce8b4dff6c5ba1ffeccc8  web/js/lib/escape_layers.js
+5dbc42cda63638b2dfe981bbe034de23d7a552eb17b3f5340570df537f51d294  web/js/lib/escape_layers.js
 
-d3e1672b5ced1abd8a887d6d87f19dadb7b44534f9da50a48c6fc9616052ea27  web/js/lib/guarded_fetch.js
+6615bcbc6f5c7bf0e3d1ef766aba6ed4430607c9b1aca2f8783d897af9b8bcc9  web/js/lib/guarded_fetch.js
 
-0f1f6985ce7a72567c504f3968bc1c34e6a48c9bd17286248e11b6ea0bb751f6  web/js/lib/header_pill_say.js
+b837703d08382c90ec39bbef57552b6e28707cf8494f75e04025c7cc6f28803a  web/js/lib/header_pill_say.js
 
-5b073321743ab3d49415d3221c4eb2e92cc2e95336b1494ab59c3bba3c00d85c  web/js/lib/health_dot_text.js
+4d5430373be67b20ed6cf6176ae00ce04a58e4352ce7189acf06f6c00c00485f  web/js/lib/health_dot_text.js
 
-898d8b42d836609c33a7baab7695bb00cac19790ba3fb13e758600613f932792  web/js/lib/helpers.js
+0ba0d149943b0e3887c25831924947e46ddcceb87246b087e42992c0cdaf75e9  web/js/lib/helpers.js
 
-9e891a159e740ac55b60bc5a6ab7be9c7c97b5e3ecb6cd0ddeb63e42ffbfdba4  web/js/lib/idempotent_render.js
+2d91cffddce62038a6595139e1b564f7fd075c9d0bc460dd3a234b1d77a126ab  web/js/lib/idempotent_render.js
 
-3ad33575c4cbd33ac1822fe1288a298bab144b49d861ac133944b1328f99841c  web/js/lib/item_overrides.js
+9a40193146c0db39653b6d6a6a1c1cce59d357c0c3fa23f556d0c6b665a79eef  web/js/lib/item_overrides.js
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-6810355e366dc576303d381e605a8f0bbd526c15d9d0c2b61a72a6ae27b9a5f0  web/js/lib/items_index.js
+f2ab37624521437cae63a4da1aeb6460addb3a829e86f8304f294e00abcad43f  web/js/lib/items_index.js
 
-cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
+64c3a65447b368d97d631bf64c545ffd2bbc3202435b924e3453e2f366d2ad30  web/js/lib/live_directive_gate.js
 
 ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/local_cell.js
 
-77a3612f5d8c0dfe84f8a9f11c9a592a3f2fe570be84ed3799bcefb09dd26d22  web/js/lib/lol_descriptions.js
+6b229d22d917327bca0cd9b2117b8ca47a69efe3dd4e2001b978266b702e01b7  web/js/lib/lol_descriptions.js
 
 a6c48b3fdf399e1de9dc6a3b820810638f0cfc32c76918666db39967acc521ef  web/js/lib/match_family.js
 
-18e29432f9b45a704bd72bf1fc36aa217eb0bb7c722d0dd68d62929e7b6ec350  web/js/lib/mode_words.js
+504e4ffb83a5327450061f491af386df415f194e455f4e1137b7a3e810829467  web/js/lib/mode_words.js
 
-0bf6b850e377b08dd9d1835a190abe74262b5d4b3f03155e807df29dddbceb27  web/js/lib/next_buy_model.js
+7929c49c59d9a83b6229c9e7d7a33c5fd6c3a55c6e55ab275b3b2158c8edf9d5  web/js/lib/next_buy_model.js
 
 ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/overlay_hotkeys.js
 
-24e08528561b1a65a8b7e94929f4078c188749002e8c1dee8c8660f006529742  web/js/lib/overlay_idle.js
+64967a6d6429e610d611bf10a01af9cbb21df10cc82f7313802c3418756b9034  web/js/lib/overlay_idle.js
 
-31b02487b0a6687724d32dbafb46a20f64f1d90d6ad1eabf680dda8c5f6b9df2  web/js/lib/overlay_item_radial.js
+ee52ecb5ce9394f0f0fdd0fcd99b501934ae70c85321d8bd0c79a749bac4eb5d  web/js/lib/overlay_item_radial.js
 
-59ffc4350d11cec2dbce5da495544a7b9e365bb53b1c01ebf0ef8b51135a145b  web/js/lib/overlay_layout.js
+b76ee1a9107e51fb6bbad84db8cc6be44b61c96c661e4eba65e60a5fab86468e  web/js/lib/overlay_layout.js
 
-086bb9496d63c89d75089706c9b4960dc1b53a14a7f2b1ffc9db10711fae07d2  web/js/lib/overlay_phase.js
+a0fe2b9f21ca96efdf546805efd379a893dc215ae36e4a7b5ebae5c97c4886f5  web/js/lib/overlay_phase.js
 
 b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/overlay_priority.js
 
 37fd8f2cb2b98585b623b20aa2f3b9c065cb3430b0d5ab0f6be9804263e37d50  web/js/lib/overlay_settings.js
 
-fcb8318d985e9371a77a02457f2cf2f2c822b27ce10da784e0575c1ac3932c68  web/js/lib/overlay_tft.js
+d0a7f4755b022d424992a741abc2c2c73aad4ab21e898fe8a3ced04742bb0dbb  web/js/lib/overlay_tft.js
 
-cbc522a44d50e06e3df0fcb87b3aacea422897840534a9bc3cbf47a4f4615474  web/js/lib/overlay_tft_comps.js
+2e5c105f1cd258d99b11d5953aa937922cc1b599e497329b59801ef2d313d928  web/js/lib/overlay_tft_comps.js
 
-7aaccad7203994d1bd42d679cf4f86b6a473215fcb5f44fd13b95ab8d5161317  web/js/lib/overlay_tooltip.js
+e70e145a47162a8348327a7d2e99ead4789208f19746a622bc263fe8fffb0a72  web/js/lib/overlay_tooltip.js
 
 b1e30c295421c0aa5a881c7d0582c53e3d1d14eff77825beb3bea686b4b30396  web/js/lib/queue_names.js
 
-861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
+ef7b4f155f0a66e5520ff60130dd5b0814ca48bd6f3490c2721ba0f447409097  web/js/lib/roster_score_tip.js
 
-bd8debb378116acebdc6bb0036370d07d0103e447340449fc96f6435a36f0142  web/js/lib/state.js
+6589a395b1119397a83e54bc1aa5f44f2229b7f3340c9f73343706f16adb3139  web/js/lib/scorer_units.js
 
-374fa046fc2abced5a4861713abfdd1ab53ab0591a38fdb743953505e8bf5b8f  web/js/lib/state_schema.js
+027d85ecab379195b522243390cdf4ecf091003d2ad67a2420bcd4b83c634a3c  web/js/lib/state.js
+
+c1f17bae91c2ef4f574ec33f75b0710486a2e4c2ed173c3316bce413cca06733  web/js/lib/state_schema.js
 
 58f8c4fe363b134fe4bb96148e8b59dfdc2328138653d1cffeb616b3b6ff3d13  web/js/lib/status.js
 
@@ -81,5 +83,5 @@ bd8debb378116acebdc6bb0036370d07d0103e447340449fc96f6435a36f0142  web/js/lib/sta
 
 5eaa4ed6713f0e46a1daf5a11fdd4f0386649a66773a41a10850730656b21358  web/js/lib/theme.js
 
-db1e73a359534a76dfb82bd0c4bb27e9edf9b83d2a4767a42a449e15d263fe90  web/js/lib/tooltip_wrap.js
+e50c04ad4154c616252ec85e0eb8e8fb15d0f5f54cdaa56f89e2240c95cdbe94  web/js/lib/tooltip_wrap.js
 

@@ -153,6 +153,9 @@ non-repo research brief; the deferred research may extend the vocabulary).
 Selection:
 - GREEN (strong) = the highest of the 6 relative axes -> its high word.
 - RED (weak) = the lowest of the 6 relative axes -> its low word.
+- Amended 2026-12-19 (S144-U-1081): the green axis must read above 50 and the
+  red one below it, and vision is never named in ARAM or Arena. A slot with
+  nothing to name is left out.
 - YELLOW (neutral) = the more pronounced SHAPE axis (versatility else
   consistency) -> a playstyle descriptor. Never a weakness: a one-trick reads low
   on versatility by choice (`player_gpi.py:64-67`), so shape axes are barred from

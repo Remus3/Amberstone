@@ -18,11 +18,14 @@ MAX_TOP_COST_UNITS units of the top cost. Tier weight = 1 per breakpoint of 2
 or more reached (a one-unit unique trait adds no weight).
 
 For each trait T with a breakpoint >= 2, in name order:
-  1. seed the board with T's units (cost desc, api asc) up to T's highest
-     breakpoint reachable within board_size;
+  1. seed the board with T's units (cost desc, api asc) until T reaches its
+     highest breakpoint within min(board_size, T's unit families). The bound
+     ignores the top-cost cap, so when the cap refuses a holder the seed may
+     stop between breakpoints (the extra holder adds no tier of T);
   2. fill each free slot greedily with the unit of largest tier-weight gain;
-     ties go to the unit that adds to more traits already on the board,
-     then to the higher cost, then to the lower api;
+     ties go to the unit that adds to more board traits that are still
+     below their top breakpoint, then to the higher cost, then to the lower
+     api;
   3. score = tier weights + PRIMARY_WEIGHT * the primary trait's own tiers
      + COST_WEIGHT * sum of costs (the seed trait is the comp's identity, so
      a deep vertical is not outranked by a board of many two-unit splashes).
@@ -35,6 +38,11 @@ size B, the seeds cost O(T * B * U * k) and the dedupe O(T^2 * B). A
 160-unit, 64-trait, six-tier set solves well under the time bound pinned by
 tests/test_tft_engine_solver_s182.py. No clock, no randomness, no I/O: same
 SetData in, same list out, whatever the order of the input rows.
+
+INPUTS: the public readers never raise on a bad argument. An object that is
+not a comps.SetData answers {} / [] / False; solve() answers [] unless
+board_size and limit are positive ints (a bool is not one); trait_targets()
+reads any iterable of apis except text and mappings (S144-T-2738..2740).
 """
 from __future__ import annotations
 
@@ -67,6 +75,18 @@ class _Cand:
     traits: frozenset
 
 
+def _is_count(value: object) -> bool:
+    """True for a positive int that is not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _is_api_iterable(units: object) -> bool:
+    """True for an iterable of apis: not text, not a mapping (S144-T-2738)."""
+    if isinstance(units, (str, bytes, bytearray, Mapping)):
+        return False
+    return isinstance(units, Iterable)
+
+
 def unit_family(name: object) -> str:
     """Return a display name's unit family: lower case, "(Variant)" left out."""
     if not isinstance(name, str):
@@ -77,8 +97,10 @@ def unit_family(name: object) -> str:
 def trait_tiers(setdata: comps.SetData) -> dict:
     """Map each trait to its distinct breakpoints >= MIN_TIER, ascending.
 
-    A trait with no such breakpoint is left out.
+    A trait with no such breakpoint is left out; {} for a non-SetData.
     """
+    if not isinstance(setdata, comps.SetData):
+        return {}
     out = {}
     for trait in sorted(setdata.trait_breakpoints):
         bps = setdata.trait_breakpoints[trait]
@@ -182,11 +204,14 @@ def trait_targets(units: Iterable, setdata: comps.SetData,
 
     Only breakpoints >= MIN_TIER count. count = distinct unit families holding
     the trait; breakpoint = the highest one reached. Order: the primary trait
-    first, then count desc, breakpoint desc, name.
+    first, then count desc, breakpoint desc, name. units = any iterable of
+    apis; text, a mapping, a non-iterable or a non-SetData answers [].
     """
+    if not isinstance(setdata, comps.SetData) or not _is_api_iterable(units):
+        return []
     tiers = trait_tiers(setdata)
     holders: dict = {}
-    for api in units if isinstance(units, (list, tuple)) else ():
+    for api in units:
         info = setdata.units.get(api) if isinstance(api, str) else None
         if info is None:
             continue
@@ -229,9 +254,11 @@ def solve(setdata: comps.SetData, *, board_size: int = BOARD_SIZE,
           limit: int = SOLVER_LIMIT) -> list[dict]:
     """Return up to `limit` UNTESTED comps of exactly `board_size` shop units.
 
-    [] when the set data carries no breakpoint >= MIN_TIER.
+    [] when the set data carries no breakpoint >= MIN_TIER, or when
+    board_size or limit is not a positive int (a bool is not one).
     """
-    if not isinstance(setdata, comps.SetData) or board_size < 1 or limit < 1:
+    if not (isinstance(setdata, comps.SetData) and _is_count(board_size)
+            and _is_count(limit)):
         return []
     roster = _roster(setdata)
     all_tiers = trait_tiers(setdata)

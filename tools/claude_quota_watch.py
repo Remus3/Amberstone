@@ -11,6 +11,7 @@ Run by scheduled task RC-ClaudeQuotaWatch (see docs/OPERATIONS.md).
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -20,7 +21,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core import operator_notify  # noqa: E402 - needs the repo root on sys.path
+from core import operator_notify, polled_json  # noqa: E402 - needs the repo root on sys.path
 
 # Account identities are OPERATOR data, not repo data: they differ per install
 # and one of them is a personal address, so they are read from the environment
@@ -56,10 +57,48 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
 
 def _load_state() -> dict:
+    # A too-deep record raises RecursionError, not ValueError (CPython 3.14), and
+    # a record that is not an object would break state.get below: both read as
+    # no state, as an unreadable file always has (S144-P-1303).
     try:
-        return json.loads(STATE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        state = json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
         return {}
+    return state if isinstance(state, dict) else {}
+
+
+# The `teamclaude status --json` reply is read through the two helpers below:
+# every shape surprise in it, like a missing account or quota, reads as None.
+# This runs under pythonw from a scheduled task, where a traceback is silent
+# and the run is simply lost (S144-P-1303).
+def _account_a(data: object) -> dict | None:
+    """Return account A's row of the reply, or None."""
+    accounts = data.get("accounts", []) if isinstance(data, dict) else None
+    if not isinstance(accounts, list):
+        return None
+    for acct in accounts:
+        if not isinstance(acct, dict):
+            continue
+        org = acct.get("orgName", "")
+        if acct.get("name") == ACCT_A or (isinstance(org, str) and org.startswith(ACCT_A)):
+            return acct
+    return None
+
+
+def _primary_quota(data: object) -> tuple[float, object] | None:
+    """Return (unified7d, unified7dReset) of account A, or None."""
+    acct = _account_a(data)
+    q = (acct.get("quota") or {}) if acct is not None else None
+    wk = q.get("unified7d") if isinstance(q, dict) else None
+    if isinstance(wk, bool) or not isinstance(wk, (int, float)):
+        return None
+    try:
+        wk = float(wk)
+    except OverflowError:  # an int past the float range is no fraction
+        return None
+    if not math.isfinite(wk * 100):  # round() of an infinite percent raises
+        return None
+    return wk, q.get("unified7dReset")
 
 
 def main() -> None:
@@ -72,18 +111,13 @@ def main() -> None:
                              text=True, errors="replace", timeout=30,
                              creationflags=CREATE_NO_WINDOW, check=False).stdout
         data = json.loads(out)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         return
 
-    acct = next((a for a in data.get("accounts", [])
-                 if a.get("name") == ACCT_A or a.get("orgName", "").startswith(ACCT_A)), None)
-    if not acct:
+    quota = _primary_quota(data)
+    if quota is None:
         return
-    q = acct.get("quota") or {}
-    wk = q.get("unified7d")
-    reset = q.get("unified7dReset")
-    if wk is None:
-        return
+    wk, reset = quota
 
     state = _load_state()
     if wk >= THRESHOLD and state.get("alerted_reset") != reset:
@@ -98,8 +132,20 @@ def main() -> None:
             app_id=operator_notify.WINDOWS_TERMINAL_APP_ID,
         )
         state["alerted_reset"] = reset
-        STATE.parent.mkdir(parents=True, exist_ok=True)
-        STATE.write_text(json.dumps(state), encoding="utf-8", newline="\n")
+        _save_state(state)
+
+
+# The toast has already fired, so an unrecorded reset means the next run toasts
+# again, as an unreadable state file always has. A traceback here would be
+# silent under pythonw. OSError covers a .config path that is a file or a locked
+# state file; RecursionError covers a state record nested deep enough to load
+# but not to dump (CPython 3.14, S144-P-1305).
+def _save_state(state: dict) -> None:
+    """Record the state atomically; a write fault leaves it unrecorded."""
+    try:
+        polled_json.atomic_write_text(STATE, json.dumps(state))
+    except (OSError, ValueError, RecursionError):
+        return
 
 
 if __name__ == "__main__":

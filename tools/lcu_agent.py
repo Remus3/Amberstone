@@ -1630,7 +1630,8 @@ def _load_ingest_state() -> None:
                      gid, source)
             if migrated:
                 _save_ingest_state()
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, AttributeError, RecursionError) as exc:
+        # AttributeError: not a JSON object. RecursionError: nested too deep.
         log.error("[ingest-state] load failed (continuing fresh): %s", exc)
 
 

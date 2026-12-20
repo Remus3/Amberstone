@@ -459,13 +459,16 @@ def test_icon_type_comes_from_the_bytes_and_non_images_are_never_served(env):
 
 
 def test_scouting_digest_passthrough_and_fail_soft(env):
+    # S144-T-2735: the digest's game id rides beside `available` (None here).
     assert _get("/api/tft/scouting").json() == {"ok": True, "available": False,
-                                                 "age_s": None, "scouting": None}
+                                                 "age_s": None, "game_id": None,
+                                                 "scouting": None}
     doc = {"schema": tft_scouting.SCHEMA, "status": "ready", "game_id": "1",
            "updated_at": time.time() - 5.0, "opponents": [{"slot": 2, "status": "ready"}]}
     tft_scouting.ARTIFACT_PATH.write_text(json.dumps(doc), encoding="ascii")
     body = _get("/api/tft/scouting").json()
     assert body["available"] is True and body["scouting"]["opponents"][0]["slot"] == 2
+    assert body["game_id"] == "1"
     assert 4.0 <= body["age_s"] < 60.0
     tft_scouting.ARTIFACT_PATH.write_text(json.dumps({**doc, "schema": "other"}), encoding="ascii")
     assert _get("/api/tft/scouting").json()["available"] is False

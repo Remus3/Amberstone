@@ -6,6 +6,12 @@ First consumer of the per-spell CC duration registry seeded at ENGINE
 registry size is computed at import - trust the live
 ``_PER_SPELL_CC_DURATIONS`` value, not this prose.
 
+Its direct callers are ``agents/daemon_slayer/ehp.py``,
+``core/cc_blended_ehp_context.py``,
+``core/cc_conditional_impact_context.py``,
+``core/enemy_cc_threat_context.py`` and
+``dashboard/routes_cc_conditional_pressure.py``.
+
 ENGINE 1.32.0 (2026-05-22) seam: ``compute_cc_pressure(champion, mode)``
 walks the registry, picks max-rank base durations per registered spell,
 applies the ARAM tenacity multiplier through
@@ -22,9 +28,7 @@ gains an optional kwarg that folds probability-weighted conditional CC
 contributions (from the ``cc_conditional`` registry shipped at ENGINE
 1.37.0 as a forward-marker seam) into the aggregate. The default
 ``include_conditional=False`` preserves byte-identical 1.37.0 behavior
-for the 4 existing consumers (engine ``compute_ehp`` cc_blended_ehp
-math + coach prompt ``enemy_cc_threat_line`` + DS scorer
-``compute_hybrid`` + dashboard threat-balance route). When True,
+for every caller that does not pass the flag. When True,
 conditional contributions ALSO flow through
 ``ehp.effective_cc_duration`` so the ARAM tenacity math seam stays
 unified between unconditional + conditional axes. The conditional
@@ -35,7 +39,7 @@ total appears in ``total_cc_seconds`` so a single caller sees one
 number.
 
 Empty result (``total_cc_seconds=0.0`` + empty ``spells`` tuple) for:
-  * champion not in registry (44 of 172 champs at 1.31.0; 128 absent)
+  * champion not in registry
   * registry has no spell entries for the champion (defensive)
   * champion is blank / None (still returns the empty result; never
     raises - the helper is fail-soft to match aram_tenacity_context's
@@ -71,7 +75,6 @@ from .ability_dps import _PER_SPELL_CC_DURATIONS
 from .cc_conditional import (
     ConditionalCcEntry,
     get_conditional_entries,
-    get_total_conditional_cc_seconds,
 )
 from .ehp import effective_cc_duration
 
@@ -125,8 +128,7 @@ class CcPressureResult:
 
     ``tenacity_mult`` is the multiplier applied: 1.0 outside ARAM /
     KIWI; the ``aramTenacity`` value from ``champions.json`` in
-    ARAM / KIWI mode (1.0 default for the 155 non-modified champs;
-    1.10 / 1.20 for the 17 modified assassins at 16.10.1).
+    ARAM / KIWI mode (1.0 for a champion with no modifier).
 
     ``conditional_cc_seconds`` (ENGINE 1.38.0) is the post-tenacity
     probability-weighted total from the ``cc_conditional`` registry
@@ -155,8 +157,7 @@ def _load_tenacity_map() -> Dict[str, float]:
     """Read patch + champions.json once; return {champion_name: tenacity_mult}.
 
     Mirrors ``core/aram_tenacity_context._load_tenacity_map`` exactly so
-    the two modules share the same patch-data source (single registry
-    of the 17 modified-tenacity champs at 16.10.1). Default-1.0 champs
+    the two modules share the same patch-data source. Default-1.0 champs
     are intentionally omitted; a missing entry signals "no modifier".
 
     Fail-soft on missing files / malformed JSON / unexpected shapes:
@@ -259,10 +260,10 @@ def compute_cc_pressure(
     When ``include_conditional=True`` (ENGINE 1.38.0), the conditional
     CC registry is ALSO consulted: each entry's max-rank duration is
     multiplied by its operator-tunable midpoint probability via
-    ``get_total_conditional_cc_seconds(champion, apply_probability=True)``,
-    then post-tenacity-applied via ``effective_cc_duration`` and folded
-    into ``total_cc_seconds``. The same probability-weighted post-
-    tenacity total is exposed separately via
+    ``_conditional_credit_seconds``, then post-tenacity-applied via
+    ``effective_cc_duration`` and folded into ``total_cc_seconds`` (a
+    coexisting slot credits the MAX of its two values). The same
+    probability-weighted post-tenacity total is exposed separately via
     ``conditional_cc_seconds`` for transparency, alongside the ordered
     ``conditional_entries`` tuple. The default
     ``include_conditional=False`` preserves byte-identical 1.37.0
@@ -302,8 +303,8 @@ def compute_cc_pressure(
     # ---------------- conditional axis (ENGINE 1.38.0) ----------------
     # The conditional registry path is gated behind include_conditional
     # so the default produces byte-identical output to ENGINE 1.37.0
-    # for the 4 existing consumers. When True, the probability-weighted
-    # raw sum is also passed through ``effective_cc_duration`` so the
+    # for callers that do not pass it. When True, each entry's probability-
+    # weighted credit is also passed through ``effective_cc_duration`` so the
     # tenacity math seam is unified across both axes.
     #
     # ENGINE 1.55.0 (wave 18 schema lift, 2026-05-24) - same-spell-

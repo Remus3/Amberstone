@@ -57,8 +57,8 @@ Data page of their own -> fail-soft, that ability just gets no record.
 NOT a live dependency: an OFFLINE patch-refresh tool, the SAME contract as
 ``daemon_slayer_abilities_extract.py`` + ``daemon_slayer_wiki_stats_extract.py``.
 The DS engine reads the committed sidecar JSON, never the network. Absent sidecar
--> current behavior. INERT until a consumer opts in (no wiring this run - data
-only, no ENGINE bump, no DS restart).
+-> the pre-sidecar behavior. Read through ``DataSnapshot`` by ``ability_dps.py``
+and ``recharge_ledger.py``; a re-extract can move served numbers.
 
 Run from any host that reaches the alias:
   $env:LOCALAPPDATA/Programs/Python/Python314/python.exe tools/daemon_slayer_wiki_ability_extract.py            # current.txt patch

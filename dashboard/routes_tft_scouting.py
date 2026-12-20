@@ -9,6 +9,14 @@ ONLY place the route is registered, so a DISTRIBUTION bundle
 tft/tft_scouting.py, and dashboard/routes_tft.py skips it on ImportError. The
 operator's own box is unchanged: routes_tft.py splices `routes()` into its GET
 table when this imports.
+
+Reply: {"ok", "available", "age_s", "game_id", "scouting"}. `game_id` is the
+digest's own game id (a non-blank string, else None) lifted beside
+`available`, so a consumer can refuse a digest written for another game
+(S144-T-2735, the route half of S144-R-106 (d)): the file outlives the game
+it was written for. The digest is read bounded (DIGEST_MAX_BYTES, S144-T-2734)
+and a stamp more than FUTURE_STAMP_TOLERANCE_S ahead of the clock has no known
+age (S144-T-2736) rather than reading as fresh.
 """
 from __future__ import annotations
 
@@ -24,6 +32,18 @@ from tft import tft_scouting
 
 log = logging.getLogger("rc.web_dashboard")
 
+# The writer's digest measured 11.8 KB (indent=1, 2026-10-25); a file past this
+# cap is not a digest the writer produced and is never loaded whole.
+DIGEST_MAX_BYTES = 1 << 20
+# A stamp this far ahead of the clock means the wall clock stepped back since
+# the write; its age is unknown, not zero.
+FUTURE_STAMP_TOLERANCE_S = 5.0
+
+
+def _unavailable() -> dict:
+    return {"ok": True, "available": False, "age_s": None,
+            "game_id": None, "scouting": None}
+
 
 def _num(v: object) -> float | None:
     """Return `v` as a finite non-bool number, else None."""
@@ -33,22 +53,45 @@ def _num(v: object) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _game_id(v: object) -> str | None:
+    """Return the digest's game id when it is a non-blank string, else None."""
+    return v if isinstance(v, str) and v.strip() else None
+
+
+def _read_bounded(path: Path) -> bytes | None:
+    """At most DIGEST_MAX_BYTES of `path`, or None past the cap (OSError propagates)."""
+    with path.open("rb") as fh:
+        raw = fh.read(DIGEST_MAX_BYTES + 1)
+    return None if len(raw) > DIGEST_MAX_BYTES else raw
+
+
 def build_scouting(now: float | None = None) -> dict:
-    """Return the scouting slice's published digest, as is."""
+    """Return the scouting slice's published digest, as is, with its game id and age."""
     now = time.time() if now is None else now
     path = Path(tft_scouting.ARTIFACT_PATH)
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        raw = _read_bounded(path)
     except FileNotFoundError:
-        return {"ok": True, "available": False, "age_s": None, "scouting": None}
-    except (OSError, ValueError) as exc:
+        return _unavailable()
+    except OSError as exc:
         log.warning("api/tft/scouting: digest unreadable: %s", exc)
-        return {"ok": True, "available": False, "age_s": None, "scouting": None}
+        return _unavailable()
+    if raw is None:
+        log.warning("api/tft/scouting: digest over %d bytes, not read", DIGEST_MAX_BYTES)
+        return _unavailable()
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
+        log.warning("api/tft/scouting: digest unreadable: %s", exc)
+        return _unavailable()
     if not isinstance(doc, dict) or doc.get("schema") != tft_scouting.SCHEMA:
-        return {"ok": True, "available": False, "age_s": None, "scouting": None}
+        return _unavailable()
     updated = _num(doc.get("updated_at"))
-    age = round(max(0.0, now - updated), 3) if updated is not None else None
-    return {"ok": True, "available": True, "age_s": age, "scouting": doc}
+    age = None
+    if updated is not None and updated - now <= FUTURE_STAMP_TOLERANCE_S:
+        age = round(max(0.0, now - updated), 3)
+    return {"ok": True, "available": True, "age_s": age,
+            "game_id": _game_id(doc.get("game_id")), "scouting": doc}
 
 
 def routes(guard: Callable, send_json: Callable) -> list:

@@ -97,6 +97,7 @@ _FIXED = (
     "tools/ci_impact_selector.py",
     "tools/ci_watchdog.py",
     "tools/claude_quota_watch.py",
+    "tools/dependabot_lock_check.py",
     "tools/dev_cli.py",
     "tools/drift_guard.py",
     "tools/gated_b29_window_parity.py",

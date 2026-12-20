@@ -407,7 +407,7 @@ def test_f8_warning_message_names_the_type_not_the_text(tmp_path, caplog, monkey
     def _raise(*_a, **_kw):
         raise OSError("do-not-log")
 
-    monkeypatch.setattr(rns, "_append_row", _raise)
+    monkeypatch.setattr(rns, "append_lines", _raise)
     assert _log("NA1_1", _narr(), path=tmp_path / "s.jsonl") is None
     (w,) = _warns(caplog)
     assert "do-not-log" not in w.getMessage()

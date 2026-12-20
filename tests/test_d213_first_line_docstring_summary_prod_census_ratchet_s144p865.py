@@ -73,7 +73,6 @@ _CENSUS = {
     'agents/agent4_coach_mentor/cold_streak_detector.py': 6,
     'agents/agent4_coach_mentor/insight_detector.py': 6,
     'agents/agent4_coach_mentor/ui_applier.py': 5,
-    'agents/agent5_ui/champion_fallback.py': 9,
     'agents/agent7_context/input_parser.py': 11,
     'agents/agent7_context/ui_feedback.py': 5,
     'agents/agent7_context/warm_session.py': 14,
@@ -211,6 +210,7 @@ _CENSUS = {
     'coaches/_adaptation_common.py': 2,
     'coaches/_arena_item_advisor.py': 16,
     'coaches/_base_coach.py': 14,
+    'coaches/_live_client_fields.py': 2,
     'coaches/adaptation_hint.py': 1,
     'coaches/adaptation_hint_aggregates.py': 10,
     'coaches/adaptation_hint_champion.py': 8,
@@ -218,15 +218,15 @@ _CENSUS = {
     'coaches/adaptation_hint_digest.py': 3,
     'coaches/adaptation_hint_session.py': 5,
     'coaches/adaptation_hint_temporal.py': 11,
-    'coaches/aram_coach.py': 13,
+    'coaches/aram_coach.py': 14,
     'coaches/aram_team_analyzer.py': 1,
     'coaches/arena_coach.py': 10,
     'coaches/brawl_coach.py': 3,
     'coaches/champ_pool_recommender.py': 11,
     'coaches/champ_select_coach.py': 12,
     'coaches/experimental_builder.py': 14,
-    'coaches/feedback.py': 2,
-    'coaches/loadout_resolver.py': 11,
+    'coaches/feedback.py': 3,
+    'coaches/loadout_resolver.py': 14,
     'coaches/replay_coach.py': 7,
     'coaches/rune_pages.py': 6,
     'coaches/sr_coach.py': 1,
@@ -235,13 +235,13 @@ _CENSUS = {
     'coaches/tft_coach.py': 3,
     'coaches/voice_coach.py': 1,
     'conftest.py': 1,
-    'core/aftergame_summary.py': 6,
+    'core/aftergame_summary.py': 8,
     'core/anthropic_client.py': 3,
     'core/anthropic_key.py': 3,
     'core/anvil_shadow.py': 10,
     'core/aram_action_rule.py': 3,
     'core/aram_balance_context.py': 15,
-    'core/aram_coach_shadow.py': 9,
+    'core/aram_coach_shadow.py': 8,
     'core/aram_comp_verdict.py': 10,
     'core/aram_deterministic_coach.py': 13,
     'core/aram_fight_risk.py': 6,
@@ -251,8 +251,8 @@ _CENSUS = {
     'core/archetype_mismatch.py': 16,
     'core/archetype_picks.py': 22,
     'core/arena_action_rule.py': 3,
-    'core/arena_augment_playline.py': 5,
-    'core/arena_coach_shadow.py': 10,
+    'core/arena_augment_playline.py': 6,
+    'core/arena_coach_shadow.py': 9,
     'core/arena_deterministic_coach.py': 10,
     'core/arena_target_rule.py': 2,
     'core/augment_external_source.py': 18,
@@ -283,6 +283,7 @@ _CENSUS = {
     'core/cc_threat.py': 4,
     'core/champ_select_advisor_deterministic.py': 9,
     'core/champ_select_shadow.py': 4,
+    'core/champion_fallback.py': 9,
     'core/champion_info_overrides.py': 3,
     'core/champion_movespeed.py': 9,
     'core/claude_project.py': 3,
@@ -295,9 +296,9 @@ _CENSUS = {
     'core/coaching_timestamps.py': 2,
     'core/cohort_baseline.py': 7,
     'core/comp_coverage.py': 7,
-    'core/config_validator.py': 5,
+    'core/config_validator.py': 6,
     'core/corpus_hygiene.py': 6,
-    'core/cost_tracker.py': 13,
+    'core/cost_tracker.py': 17,
     'core/daemon_slayer_client.py': 46,
     'core/daemon_slayer_resolver.py': 10,
     'core/damage_mix.py': 8,
@@ -305,7 +306,7 @@ _CENSUS = {
     'core/data_retention.py': 10,
     'core/death_patterns_loader.py': 8,
     'core/death_recap.py': 9,
-    'core/decision_detector.py': 26,
+    'core/decision_detector.py': 34,
     'core/defensive_picks.py': 11,
     'core/det_coach_shadow.py': 3,
     'core/disk_guard.py': 8,
@@ -325,12 +326,12 @@ _CENSUS = {
     'core/ds_coach_shadow.py': 4,
     'core/ds_onhit_ap_roster.py': 5,
     'core/ds_patch_resolver.py': 5,
-    'core/ds_scaling_hint.py': 3,
+    'core/ds_scaling_hint.py': 4,
     'core/ds_snapshot_cache.py': 2,
     'core/ds_support_route_overrides.py': 4,
     'core/duration_winrate.py': 4,
     'core/edge_watcher.py': 4,
-    'core/enemy_aware_stats.py': 10,
+    'core/enemy_aware_stats.py': 12,
     'core/enemy_cc_threat_context.py': 4,
     'core/event_callouts.py': 26,
     'core/event_patterns.py': 14,
@@ -347,7 +348,7 @@ _CENSUS = {
     'core/http_head_deadline.py': 3,
     'core/http_host_gate.py': 12,
     'core/hud_settings.py': 7,
-    'core/hz_build_shadow.py': 7,
+    'core/hz_build_shadow.py': 6,
     'core/hz_choice_shadow.py': 6,
     'core/item_wpa.py': 10,
     'core/laning_cv_overrides.py': 7,
@@ -374,11 +375,11 @@ _CENSUS = {
     'core/log_rotation.py': 13,
     'core/log_scrub.py': 7,
     'core/log_setup.py': 2,
-    'core/loopback_http.py': 4,
+    'core/loopback_http.py': 5,
     'core/macro_context.py': 9,
     'core/macro_decision_tree.py': 11,
     'core/macro_response.py': 7,
-    'core/macro_response_shadow.py': 7,
+    'core/macro_response_shadow.py': 6,
     'core/match_db.py': 11,
     'core/match_metrics.py': 11,
     'core/math_core.py': 10,
@@ -398,7 +399,7 @@ _CENSUS = {
     'core/next_buy_fallback.py': 9,
     'core/obj_participation.py': 4,
     'core/objective_playbook.py': 8,
-    'core/objective_playbook_shadow.py': 7,
+    'core/objective_playbook_shadow.py': 6,
     'core/obs_frame_source.py': 10,
     'core/obs_publisher.py': 18,
     'core/obs_recorder.py': 10,
@@ -406,7 +407,7 @@ _CENSUS = {
     'core/op_score_shape.py': 4,
     'core/opening_tendency.py': 9,
     'core/operator_identity.py': 7,
-    'core/operator_notify.py': 5,
+    'core/operator_notify.py': 6,
     'core/ops_panels.py': 11,
     'core/patch_impact.py': 7,
     'core/perf_curve.py': 7,
@@ -422,7 +423,7 @@ _CENSUS = {
     'core/post_game_score.py': 17,
     'core/precomputed_anvil_advisor.py': 5,
     'core/precomputed_build_coach.py': 9,
-    'core/precomputed_laning_coach.py': 17,
+    'core/precomputed_laning_coach.py': 19,
     'core/precomputed_replay_narrative.py': 10,
     'core/pro_match_index.py': 6,
     'core/prom_metrics.py': 3,
@@ -431,6 +432,7 @@ _CENSUS = {
     'core/queue_modes.py': 4,
     'core/rank_tier_bench.py': 14,
     'core/rank_tier_source.py': 16,
+    'core/ranked_seasons.py': 2,
     'core/raw_documents.py': 6,
     'core/recycle_bin.py': 5,
     'core/relay_age.py': 3,
@@ -442,14 +444,14 @@ _CENSUS = {
     'core/replay_seek.py': 10,
     'core/resolved_wr.py': 5,
     'core/resource_manager.py': 3,
-    'core/riot_api.py': 29,
-    'core/riot_api_cache.py': 10,
+    'core/riot_api.py': 30,
+    'core/riot_api_cache.py': 13,
     'core/riot_retry.py': 2,
     'core/rofl_archive.py': 31,
     'core/rofl_stats_backfill.py': 10,
     'core/role_bracket_bench.py': 7,
     'core/rune_wpa.py': 10,
-    'core/runtime_paths.py': 3,
+    'core/runtime_paths.py': 4,
     'core/safe_coach_output.py': 2,
     'core/screen_grab.py': 5,
     'core/self_cast_log.py': 16,
@@ -460,7 +462,7 @@ _CENSUS = {
     'core/skill_wpa.py': 7,
     'core/skins.py': 4,
     'core/smoothed_rates.py': 4,
-    'core/smoothed_rates_101qq.py': 21,
+    'core/smoothed_rates_101qq.py': 25,
     'core/snowball_elasticity.py': 8,
     'core/sr_aram_worker.py': 3,
     'core/sr_schedule.py': 4,
@@ -470,7 +472,7 @@ _CENSUS = {
     'core/tft_worker.py': 5,
     'core/theme.py': 1,
     'core/tls_policy.py': 3,
-    'core/version.py': 2,
+    'core/version.py': 3,
     'core/vision_atlas_precompute.py': 17,
     'core/vision_fusion.py': 6,
     'core/vision_profiles.py': 23,
@@ -478,14 +480,14 @@ _CENSUS = {
     'core/vision_routing.py': 12,
     'core/vision_server_argv.py': 2,
     'core/vision_template_match.py': 15,
-    'core/vision_tesseract.py': 17,
+    'core/vision_tesseract.py': 20,
     'core/vision_token.py': 4,
     'core/vision_tracker.py': 5,
     'core/vod_alignment.py': 3,
-    'core/vod_retention.py': 6,
+    'core/vod_retention.py': 9,
     'core/ward_cue.py': 3,
     'core/ward_events.py': 9,
-    'core/ward_producer.py': 9,
+    'core/ward_producer.py': 11,
     'core/zoi_capability.py': 5,
     'core/zoi_field.py': 6,
     'core/zoi_influence.py': 11,
@@ -505,7 +507,7 @@ _CENSUS = {
     'dashboard/_idempotency.py': 11,
     'dashboard/_json_flags.py': 3,
     'dashboard/_lcu_inprocess.py': 10,
-    'dashboard/_liveclient.py': 10,
+    'dashboard/_liveclient.py': 12,
     'dashboard/_matchers.py': 1,
     'dashboard/_party_mains.py': 10,
     'dashboard/_phase3_local.py': 1,
@@ -543,20 +545,20 @@ _CENSUS = {
     'dashboard/routes_draft_score.py': 9,
     'dashboard/routes_ds_combo.py': 7,
     'dashboard/routes_ds_knobs.py': 11,
-    'dashboard/routes_ds_matchup.py': 5,
-    'dashboard/routes_ds_profile.py': 11,
-    'dashboard/routes_ds_relscore.py': 11,
+    'dashboard/routes_ds_matchup.py': 6,
+    'dashboard/routes_ds_profile.py': 13,
+    'dashboard/routes_ds_relscore.py': 13,
     'dashboard/routes_ds_shape.py': 3,
     'dashboard/routes_ds_skill_order.py': 14,
     'dashboard/routes_ds_statcheck.py': 10,
-    'dashboard/routes_ds_sweep.py': 12,
-    'dashboard/routes_duo_synergy.py': 12,
+    'dashboard/routes_ds_sweep.py': 15,
+    'dashboard/routes_duo_synergy.py': 15,
     'dashboard/routes_duration_winrate.py': 3,
     'dashboard/routes_events.py': 4,
     'dashboard/routes_history.py': 5,
     'dashboard/routes_item_wpa.py': 6,
     'dashboard/routes_last_match.py': 12,
-    'dashboard/routes_loadout.py': 10,
+    'dashboard/routes_loadout.py': 11,
     'dashboard/routes_lobby_aux.py': 17,
     'dashboard/routes_loop_control.py': 14,
     'dashboard/routes_loop_monitor.py': 11,
@@ -610,7 +612,7 @@ _CENSUS = {
     'game_reader/__init__.py': 2,
     'game_reader/mode_router.py': 5,
     'game_reader/poller.py': 11,
-    'game_reader/snapshot_normalizer.py': 13,
+    'game_reader/snapshot_normalizer.py': 20,
     'item_advisor.py': 6,
     'lcu/__init__.py': 1,
     'lcu/champ_select_shape.py': 13,
@@ -648,7 +650,7 @@ _CENSUS = {
     'mc/server.py': 11,
     'mission_control.py': 1,
     'modes/shared_vision.py': 6,
-    'modules/cache_engine.py': 2,
+    'modules/cache_engine.py': 3,
     'moon_vision_server.py': 1,
     'ops/audit/boot_utility_preview_diff.py': 1,
     'ops/audit/ds_latency_probe.py': 1,
@@ -685,7 +687,7 @@ _CENSUS = {
     'ops/audit/p3c24_b1b_sweep.py': 1,
     'ops/audit/p3c24_token_equiv.py': 1,
     'ops/audit/p6g4_regen.py': 3,
-    'ops/audit/p7_arena_boots_regen.py': 5,
+    'ops/audit/p7_arena_boots_regen.py': 4,
     'ops/launcher/__init__.py': 1,
     'ops/launcher/first_run.py': 30,
     'ops/launcher/service_host.py': 37,
@@ -716,6 +718,7 @@ _CENSUS = {
     'ops/loop/scratch_root.py': 1,
     'ops/loop/slots.py': 5,
     'ops/loop/steer.py': 8,
+    'ops/loop/subagent_cli.py': 1,
     'ops/loop/usage_cause.py': 7,
     'ops/loop/winmutex.py': 2,
     'ops/migrate/e_move_helpers.py': 5,
@@ -734,12 +737,14 @@ _CENSUS = {
     'scripts/audit_api_surface.py': 3,
     'scripts/audit_ddragon_items.py': 3,
     'scripts/build_carry_benchmarks.py': 1,
-    'scripts/build_champion_benchmarks.py': 1,
+    'scripts/build_champ_kda.py': 1,
+    'scripts/build_champion_benchmarks.py': 2,
     'scripts/build_spell_cast_rates.py': 2,
     'scripts/cache_ddragon_assets.py': 5,
     'scripts/champion_drift_alerts.py': 5,
     'scripts/data_commit_prefix.py': 1,
-    'scripts/data_pipeline.py': 9,
+    'scripts/data_pipeline.py': 8,
+    'scripts/db_size_monitor.py': 2,
     'scripts/discover_champion_codes.py': 7,
     'scripts/download_aram_icons.py': 1,
     'scripts/fetch_cdragon_pbe.py': 1,
@@ -755,8 +760,8 @@ _CENSUS = {
     'scripts/prune_synthetic_matches.py': 3,
     'scripts/repair_match_db_column_types.py': 1,
     'scripts/repair_tft_match_rows.py': 14,
-    'scripts/retrofill_match_metrics.py': 2,
-    'scripts/rewind_catchup.py': 17,
+    'scripts/retrofill_match_metrics.py': 9,
+    'scripts/rewind_catchup.py': 19,
     'scripts/rewind_dedup_children.py': 6,
     'scripts/rewind_scraper.py': 2,
     'scripts/rewind_timeline_backfill.py': 4,
@@ -790,10 +795,10 @@ _CENSUS = {
     'tft/sources/__init__.py': 1,
     'tft/sources/eog_file.py': 11,
     'tft/sources/tft_log.py': 10,
-    'tft/tft_coach_engine.py': 14,
+    'tft/tft_coach_engine.py': 15,
     'tft/tft_data.py': 5,
     'tft/tft_final_board.py': 12,
-    'tft/tft_live_analysis.py': 15,
+    'tft/tft_live_analysis.py': 17,
     'tft/tft_ocr_reader.py': 8,
     'tft/tft_placement.py': 15,
     'tft/tft_prompt.py': 4,
@@ -807,8 +812,8 @@ _CENSUS = {
     'tools/anvil_shadow_probe.py': 4,
     'tools/aram_item_interaction_precompute.py': 5,
     'tools/aram_raw_replay.py': 1,
-    'tools/aram_shadow_report.py': 16,
-    'tools/arena_shadow_report.py': 12,
+    'tools/aram_shadow_report.py': 15,
+    'tools/arena_shadow_report.py': 13,
     'tools/ascii_escape_py.py': 2,
     'tools/ascii_rule.py': 7,
     'tools/atlas_fonts.py': 5,
@@ -818,10 +823,10 @@ _CENSUS = {
     'tools/bootstrap_env_check.py': 1,
     'tools/bot_merge_check.py': 4,
     'tools/build_amberstone_app_mock.py': 3,
-    'tools/build_cohort_baseline.py': 1,
+    'tools/build_cohort_baseline.py': 2,
     'tools/build_icons.py': 1,
     'tools/build_installer.py': 2,
-    'tools/build_installer_license.py': 9,
+    'tools/build_installer_license.py': 10,
     'tools/build_order_coverage.py': 5,
     'tools/build_portable.py': 19,
     'tools/build_python_embed.py': 3,
@@ -849,7 +854,7 @@ _CENSUS = {
     'tools/console_flash_control.py': 3,
     'tools/console_flash_detector.py': 2,
     'tools/cost_health_watchdog.py': 10,
-    'tools/credential_history_scan.py': 5,
+    'tools/credential_history_scan.py': 11,
     'tools/credential_patterns.py': 6,
     'tools/daemon_slayer_abilities_extract.py': 15,
     'tools/daemon_slayer_build_orders_generate.py': 7,
@@ -859,13 +864,13 @@ _CENSUS = {
     'tools/daemon_slayer_pickban_targets_generate.py': 13,
     'tools/daemon_slayer_wiki_ability_extract.py': 16,
     'tools/daemon_slayer_wiki_stats_extract.py': 22,
-    'tools/ddragon_mirror_refresh.py': 11,
+    'tools/ddragon_mirror_refresh.py': 13,
     'tools/desktop_e2e/__init__.py': 1,
-    'tools/desktop_e2e/backend.py': 2,
+    'tools/desktop_e2e/backend.py': 5,
     'tools/desktop_e2e/harness.py': 2,
     'tools/desktop_e2e/rails.py': 1,
     'tools/desktop_e2e/smoke.py': 1,
-    'tools/det_coach_shadow_report.py': 21,
+    'tools/det_coach_shadow_report.py': 19,
     'tools/dev_cli.py': 2,
     'tools/drift_guard.py': 6,
     'tools/ds_allyamp_build.py': 1,
@@ -899,7 +904,7 @@ _CENSUS = {
     'tools/ds_threatrange_build.py': 1,
     'tools/ds_unmapped_key_prefilter.py': 1,
     'tools/ds_waveclear_build.py': 2,
-    'tools/ds_wiki_staleness_check.py': 24,
+    'tools/ds_wiki_staleness_check.py': 25,
     'tools/ds_windup_offset_compare.py': 2,
     'tools/ds_zonecontrol_build.py': 1,
     'tools/edit_lint_check.py': 4,
@@ -967,6 +972,7 @@ _CENSUS = {
     'tools/gated_y01_chain_report.py': 2,
     'tools/gen_archmap.py': 3,
     'tools/gen_state_schema.py': 1,
+    'tools/hand_saved_text.py': 2,
     'tools/hotfix_kaisa_aram_ashe_sr_item263.py': 1,
     'tools/hotfix_ranged_only_melee_loadouts.py': 1,
     'tools/hotfix_sibling_pollution_item269.py': 1,
@@ -976,7 +982,7 @@ _CENSUS = {
     'tools/hotkey_listener.py': 15,
     'tools/hz_mismatch_diagnose.py': 19,
     'tools/hz_shadow_arena_contamination.py': 6,
-    'tools/hz_shadow_report.py': 19,
+    'tools/hz_shadow_report.py': 18,
     'tools/ignored_prune_manifest.py': 4,
     'tools/inbox_responder.py': 8,
     'tools/inbox_responder_exec.py': 12,
@@ -993,13 +999,13 @@ _CENSUS = {
     'tools/laning_verdict_information_probe.py': 7,
     'tools/lcu_agent.py': 28,
     'tools/lcu_push_watcher.py': 11,
-    'tools/live_benchmark_band_report.py': 3,
+    'tools/live_benchmark_band_report.py': 2,
     'tools/live_flip_watcher.py': 6,
     'tools/live_write_tracer.py': 7,
     'tools/liveclient_relay.py': 7,
     'tools/liveclient_shape_audit.py': 4,
     'tools/logger_leak_census.py': 1,
-    'tools/macro_response_shadow_report.py': 13,
+    'tools/macro_response_shadow_report.py': 12,
     'tools/md_guard_selector.py': 23,
     'tools/migrate_abilities_nested_hp_s223.py': 2,
     'tools/migrate_abilities_unit_variants_s224.py': 1,
@@ -1014,9 +1020,9 @@ _CENSUS = {
     'tools/p3_ascii_sweep.py': 3,
     'tools/package_portable.py': 1,
     'tools/perf/fake_game_loop.py': 2,
-    'tools/perf/process_inventory.py': 4,
-    'tools/perf/release_qa.py': 4,
-    'tools/perf/sampler.py': 6,
+    'tools/perf/process_inventory.py': 5,
+    'tools/perf/release_qa.py': 6,
+    'tools/perf/sampler.py': 11,
     'tools/perf/soak.py': 6,
     'tools/perseus_recall.py': 3,
     'tools/perseus_sync.py': 1,
@@ -1027,23 +1033,23 @@ _CENSUS = {
     'tools/progress_watch.py': 18,
     'tools/pseudo_screen_overlay.py': 2,
     'tools/pytest_guard.py': 2,
-    'tools/ratchet_rules_union.py': 26,
+    'tools/ratchet_rules_union.py': 29,
     'tools/rc_facts.py': 54,
     'tools/recover_match_via_match_v5.py': 5,
     'tools/regen_arena_laning_table.py': 4,
     'tools/regen_ranged_marksman_builds_item213.py': 4,
     'tools/repair_mojibake.py': 1,
-    'tools/repair_spend_ledger.py': 7,
+    'tools/repair_spend_ledger.py': 9,
     'tools/repin_subagent_cli.py': 4,
     'tools/replay_build_order_validate.py': 14,
     'tools/replay_chain_watch.py': 1,
     'tools/replay_laning_verdict_validate.py': 12,
-    'tools/replay_matchup_validate.py': 10,
-    'tools/replay_pickban_validate.py': 3,
+    'tools/replay_matchup_validate.py': 11,
+    'tools/replay_pickban_validate.py': 4,
     'tools/replay_roster_pull.py': 3,
     'tools/replay_session.py': 1,
     'tools/repo_insights.py': 2,
-    'tools/rewrite_sha_citations.py': 3,
+    'tools/rewrite_sha_citations.py': 6,
     'tools/rm_id_registry.py': 8,
     'tools/rofl_archiver.py': 6,
     'tools/rofl_dedupe.py': 2,
@@ -1055,25 +1061,26 @@ _CENSUS = {
     'tools/session_checklist.py': 8,
     'tools/session_intent.py': 1,
     'tools/session_steer.py': 2,
-    'tools/shadow_archive_split.py': 6,
-    'tools/sibling_name_sweep.py': 39,
+    'tools/shadow_archive_split.py': 7,
+    'tools/shadow_jsonl.py': 3,
+    'tools/sibling_name_sweep.py': 42,
     'tools/sibling_sweep_ci.py': 6,
     'tools/slice_orchestrator.py': 2,
     'tools/slot_bucket_audit.py': 5,
     'tools/spec_watch.py': 2,
-    'tools/start_daemon_slayer.py': 5,
     'tools/stamp_version.py': 4,
+    'tools/start_daemon_slayer.py': 5,
     'tools/start_ds_matchdb_mcp.py': 4,
     'tools/stop_claim_gate.py': 522,
     'tools/strip_em_dashes.py': 4,
     'tools/strip_smart_quotes.py': 2,
     'tools/strip_u2500.py': 2,
-    'tools/text_first_guard.py': 3,
+    'tools/text_first_guard.py': 4,
     'tools/tft_cv_accuracy.py': 9,
-    'tools/timeline_ingest.py': 3,
+    'tools/timeline_ingest.py': 4,
     'tools/truth_gate.py': 7,
-    'tools/unresolved_token_scan.py': 5,  # S144-P-1104: a dead generator def dropped
-    'tools/upstream_drift_check.py': 12,
+    'tools/unresolved_token_scan.py': 5,
+    'tools/upstream_drift_check.py': 15,
     'tools/vision_atlas_validate.py': 6,
     'tools/web_ascii_sweep.py': 6,
     'vision_server/__init__.py': 4,
@@ -1098,9 +1105,21 @@ _FROZEN_ROWS = {
 # s185 C55 merge: +3 from C56 (core/dashboard_origin.py and dashboard/_phase3_local.py
 # module docstrings, tools/hotkey_listener.py _dash_headers); re-derived on the merged
 # C54 + C56 tree by this file's measure.
-_OWNERS = {'Module': 933, 'FunctionDef': 6444, 'ClassDef': 335, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7649, 'r"""': 86}
-_COLUMNS = {0: 933, 4: 6366, 8: 436}
+# s144 true-audit cycle 672: +1 (core/runtime_paths.py _absolute_folder, a raw
+# function docstring at column 4).
+# s144 S144-T-2708..2711: +7 (five tools/perf/sampler.py functions,
+# core/loopback_http.py _checked_timeout, core/riot_api_cache.py _cap_bytes;
+# all plain FunctionDef docstrings).
+# S144-R-236: +2 core/ranked_seasons.py (module, season_window).
+# S144-R-247: +1 core/riot_api.py (get_match documents want_puuid).
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_OWNERS = {'Module': 941, 'FunctionDef': 6558, 'ClassDef': 336, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7770, 'r"""': 88}
+# s144 S144-T-2703: +1 (tools/perf/process_inventory.py parse_ports, a plain
+# FunctionDef docstring at column 4).
+# S144-T-2899: +1 (tools/build_installer_license.py main gained a second
+# paragraph, a plain FunctionDef docstring at column 4).
+_COLUMNS = {0: 941, 4: 6467, 8: 450}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1180,9 +1199,12 @@ def test_census_totals():
     # s144 lane/repo S144-P-1129: +1 tools/rc_facts.py (rc_version_label, added by S144-P-1125).
     # s144 lane/repo S144-P-1197: -1 tools/ci_watchdog.py (its dead escalation payload helper removed).
     # s144 lane/repo S144-P-1216: -1 tools/regen_arena_laning_table.py (its dead shipped-roster helper removed).
+    # s144 lane/true-audit S144-T-2728: +2 tools/perf/release_qa.py (new budget() docstring;
+    # judge_ready's grew a Raises paragraph), re-derived.
     # s144 S144-Q-430: +201 tools/stop_claim_gate.py, the lane/queue S144-Q gate
     # rows' new function docstrings (repo style D212), moved on purpose.
     # s144 S144-Q-431: +2 tools/census_pins_for.py (module + _run docstrings).
+    # s144 true-audit cycle 672: +1 core/runtime_paths.py (_absolute_folder).
     # s144 S144-Q-437: +3 tools/stop_claim_gate.py (_paren_closed_here,
     # _assigned_in_scope, _func_closed_line; repo style D212), on purpose.
     # s144 S144-Q-428: +10 tools/stop_claim_gate.py: +5 inherited from
@@ -1222,15 +1244,51 @@ def test_census_totals():
     # D212), on purpose.
     # s197 landing: +3 from lane uiux, kept on purpose (repo style D212):
     # dashboard/builders_last_match.py 1, dashboard/builders_lcu_enrich.py 2.
-    assert sum(_CENSUS.values()) == 7735
-    assert len(_CENSUS) == 1033
+    # s144 S144-T-2697..2701: +2 core/riot_api_cache.py (_finite_real,
+    # RiotApiCache._decode; repo style D212), on purpose.
+    # s144 S144-T-2703: +1 tools/perf/process_inventory.py (parse_ports
+    # gained a Raises section for DOC501; repo style D212), on purpose.
+    # s144 S144-T-2708..2711: +5 tools/perf/sampler.py (check_schedule,
+    # _is_sample_row, and parse_pid / load_jsonl / main gained a second
+    # paragraph or a Raises section), +1 core/loopback_http.py and +1
+    # core/riot_api_cache.py (_checked_timeout and _cap_bytes gained the
+    # Raises section DOC501 asked for); repo style D212, on purpose.
+    # S144-T-2866..2870: +4 tools/credential_history_scan.py (load_baseline,
+    # _diff_target_path, _chunks, _scan_added docstrings); D212 on purpose.
+    # S144-T-2899: +1 tools/build_installer_license.py (main gained a second
+    # paragraph); D212 on purpose.
+    # s144 S144-Q-255: +2 tools/ratchet_rules_union.py (_attribute_rebinds,
+    # _unbind; repo style D212), on purpose.
+    # s144 S144-Q-479: +1 tools/ratchet_rules_union.py (_patch_call; repo
+    # style D212), on purpose.
+    # s144 S144-Q-236 (queue cycle 537): +1 core/arena_augment_playline.py
+    # (_rows; repo style D212), on purpose.
+    # RM-2222: +1 ops/loop/subagent_cli.py (its module docstring; repo
+    # style D212), on purpose.
+    # s144 lane/repo S144-P-1308: -3: seven report tools gave up their own JSONL reader (-8), the shared
+    # tools/shadow_jsonl.py holds it (+3), two arena_shadow_report.py docstrings gained Raises sections (+2).
+    # s144 lane/repo S144-P-1311: +2, the new tools/hand_saved_text.py (module and read_hand_saved docstrings).
+    # s144 lane/repo S144-P-1328: -1 ops/audit/p7_arena_boots_regen.py (its own table counter gave way to p6g4's).
+    # s144 lane/repo S144-P-1330: +1 tools/upstream_drift_check.py (load_alerts gained a Raises section).
+    # s144 lane/repo S144-P-1331: +2 tools/upstream_drift_check.py (_read_state and load_sentinel name what they raise).
+    # s144 lane/repo S144-P-1332: +1 scripts/rewind_catchup.py (load_state gained a docstring).
+    # s144 lane/repo S144-P-1349: +1 tools/ds_wiki_staleness_check.py (_read_prior_report); S144-P-1350: +2
+    # tools/ddragon_mirror_refresh.py (_parse_json, read_index).
+    # s144 lane/repo S144-P-1351: +1 tools/build_cohort_baseline.py (_sidecar_players); S144-P-1352: +1
+    # scripts/build_champ_kda.py (_champ_name_index); S144-P-1353: +2 tools/repair_spend_ledger.py
+    # (_read_json, _repaired_day).
+    # S144-P-1380: -5, the five core/*_shadow.py _append_line copies gave way to core/jsonl_append.py.
+    # S144-P-1392: -1, scripts/data_pipeline.py cmd_all has a one-line docstring now.
+    # S144-P-1395: +1, scripts/rewind_catchup.py window_start_ms.
+    assert sum(_CENSUS.values()) == 7858
+    assert len(_CENSUS) == 1040
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 522
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 273
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2085
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 254
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2110
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 275
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2126
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 256
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2157
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1286,7 +1344,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7735
+    assert total == 7858
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

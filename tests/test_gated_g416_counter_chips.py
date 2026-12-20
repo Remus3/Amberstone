@@ -209,10 +209,13 @@ def test_detail_only_difference_is_detail_lag():
     assert g.EXIT["DETAIL_LAG"] == 3
 
 
-def test_repaint_signature_ignores_hint_detail():
+def test_repaint_signature_holds_every_drawn_hint_field():
+    # S144-U-1071 / RM-1664: it held criterion and satisfied only, so a chip
+    # kept its old words when the detail changed alone.
     sig = AM_JS[AM_JS.index("const sig = JSON.stringify({"):]
     sig = sig[:sig.index("});")]
-    assert "h.criterion" in sig and "h.satisfied" in sig and "h.detail" not in sig
+    for field in ("criterion", "satisfied", "severity", "label", "detail"):
+        assert f"h.{field}" in sig, field
 
 
 def test_retain_guard_returns_before_the_counter_row():

@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from core.jsonl_append import append_lines
 from core.loopback_http import open_local
 
 logger = logging.getLogger("rc.vision")
@@ -258,8 +259,7 @@ def _log_fusion_shadow(cv_reads) -> None:
         # as null (a bare NaN token is not JSON) and a cycle cannot raise.
         rec = _json_safe(rec)
         line = json.dumps(rec, ensure_ascii=True, allow_nan=False, default=str) + "\n"
-        with path.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(line)
+        append_lines(path, line)
     except Exception as exc:  # noqa: BLE001 - shadow lane must never raise
         logger.debug("fusion shadow log failed: %s", exc)
 

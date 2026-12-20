@@ -91,6 +91,7 @@ const ITEMS_NOTE = Object.freeze({
   computed: "* computed from component data, not seen yet",
   none: "no item data yet",
 });
+const NO_ITEMS_TEXT = "No item data yet";
 export const INFERRED_TEXT = "INFERRED";
 export const COMPUTED_MARK = "*";
 // S144-U-889: what each starred item's "*" means, for a screen reader. The
@@ -217,6 +218,8 @@ function _rowModel(comp, selectedId) {
     .filter(Boolean);
   const id = _str(comp.comp_id);
   const carried = _carryItems(carry);
+  const carryParts = [carryName || DASH];
+  if (carryName && cost !== null) carryParts.push("(" + cost + "-cost)");
   return {
     comp_id: id,
     label: _str(comp.label) || DASH,
@@ -227,7 +230,8 @@ function _rowModel(comp, selectedId) {
     sample_note: sample.note,
     // S144-U-834: the shop cost as TFT names it ("4-cost", the overlay twin's
     // word), never "(4g)", which read as the sample line's "g" for games.
-    carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "-cost)") : DASH,
+    carry_text: carryParts.join(" "),
+    carry_parts: carryParts,
     items: carried.items,
     item_names: carried.item_names,
     item_calc: carried.item_calc,
@@ -346,19 +350,20 @@ function _setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
-// S144-U-839: a line of parts joined by " - " paints one .tcb-seg span per
-// part (the dash ends the part before it), joined by plain spaces, so the
-// text reads exactly as the joined string while the line breaks only between
-// parts: "... - insufficient sample" never loses "sample" to the next line.
+// S144-U-839: a line of parts paints one .tcb-seg span per part, joined by
+// plain spaces, so the text reads exactly as the joined string while the line
+// breaks only between parts: "... - insufficient sample" never loses "sample"
+// to the next line. `end` (" -", ",", " +" or "") closes every part but the
+// last. S144-U-1020: names too, so "Vanguard 2" and "Lux (Coven)" stay whole.
 // Rebuilt only when the text changes, like _setText.
-function _setSegments(el, bits) {
-  const text = bits.join(" - ");
+function _setSegments(el, bits, end) {
+  const text = bits.join(end + " ");
   if (el.textContent === text) return;
   const doc = el.ownerDocument;
   el.textContent = "";
   bits.forEach((bit, i) => {
     if (i) el.appendChild(doc.createTextNode(" "));
-    el.appendChild(_el(doc, "span", "tcb-seg", i < bits.length - 1 ? bit + " -" : bit));
+    el.appendChild(_el(doc, "span", "tcb-seg", i < bits.length - 1 ? bit + end : bit));
   });
 }
 
@@ -440,9 +445,16 @@ function _buildRow(doc, comp_id) {
   // and a clipped words span after the item says " computed". Built once per
   // row and painted in place; mark and words are empty and hidden on an
   // observed item, so its text reads as before.
+  // S144-U-1020: the item, its words and its comma are one .tcb-seg, so the
+  // line breaks only between items. S144-U-1021: .tcb-items holds the three
+  // slots, hidden as one when the carry has no item at all.
   const itemSlots = [];
+  const itemsList = _el(doc, "span", "tcb-items");
+  itemsVal.appendChild(itemsList);
   for (let i = 0; i < 3; i += 1) {
-    if (i) itemsVal.appendChild(doc.createTextNode(", "));
+    if (i) itemsList.appendChild(doc.createTextNode(" "));
+    const seg = _el(doc, "span", "tcb-seg");
+    itemsList.appendChild(seg);
     const it = _el(doc, "span", "tcb-item");
     const name = _el(doc, "span", "tcb-item-name", DASH);
     const mark = _el(doc, "span", "tcb-item-mark", "");
@@ -451,7 +463,8 @@ function _buildRow(doc, comp_id) {
     it.append(name, mark);
     const words = _el(doc, "span", "tcb-sr tcb-item-words", "");
     words.hidden = true;
-    itemsVal.append(it, words);
+    seg.append(it, words);
+    if (i < 2) seg.appendChild(doc.createTextNode(","));
     itemSlots.push({ name, mark, words });
   }
   // the items note, " (<note>)": its leading star (the key) is aria-hidden too
@@ -484,7 +497,7 @@ function _buildRow(doc, comp_id) {
   li.append(top, snip, detail);
   return {
     li, badge, srcSr, label, inf, sample, toggle, pick, snip, detail,
-    carryVal, itemsVal, itemSlots, itemsNote, noteOpen, noteMark, noteText,
+    carryVal, itemsList, itemSlots, itemsNote, noteOpen, noteMark, noteText,
     stageVals, traitsVal, foot,
   };
 }
@@ -511,13 +524,13 @@ function _paintRow(parts, r, filter, open) {
       _dropAttr(b, "data-tt");
     }
   }
-  _setText(parts.label, r.label);
+  _setSegments(parts.label, r.label.split(" + "), " +");
   _setHidden(parts.inf, !r.inferred);
   _setAttr(parts.inf, "title", r.basis_text || "inferred trait data");
   const sampleBits = [r.sample_text];
   if (r.top4_text) sampleBits.push(r.top4_text);
   if (r.sample_note) sampleBits.push(r.sample_note);
-  _setSegments(parts.sample, sampleBits);
+  _setSegments(parts.sample, sampleBits, " -");
   _setAttr(parts.sample, "data-untested", r.sample_text === "UNTESTED" ? "1" : "0");
   _setText(parts.pick, r.is_selected ? "Selected" : "Select");
   _setAttr(parts.pick, "aria-pressed", r.is_selected ? "true" : "false");
@@ -525,8 +538,8 @@ function _paintRow(parts, r, filter, open) {
     (r.is_selected ? "Selected comp: " : "Select comp: ") + r.label);
   _setAttr(li, "data-selected", r.is_selected ? "1" : "0");
   // the carry snippet is the one detail a collapsed row keeps on screen
-  _setText(parts.snip, r.carry_text === DASH ? DASH : "Carry: " + r.carry_text);
-  _setText(parts.carryVal, r.carry_text);
+  _setSegments(parts.snip, r.carry_text === DASH ? [DASH] : ["Carry:", ...r.carry_parts], "");
+  _setSegments(parts.carryVal, r.carry_parts, "");
   for (let i = 0; i < parts.itemSlots.length; i += 1) {
     const slot = parts.itemSlots[i];
     const calc = r.item_calc[i] === true;
@@ -538,17 +551,21 @@ function _paintRow(parts, r, filter, open) {
     _setHidden(slot.words, !calc);
   }
   // the note reads " (<note>)"; a leading "*" key is its own aria-hidden span
-  const note = r.items_note;
+  // S144-U-1021: no item at all reads "No item data yet", not "-, -, -".
+  const none = r.item_names.every((n) => n === DASH);
+  _setHidden(parts.itemsList, none);
+  const note = none ? NO_ITEMS_TEXT : r.items_note;
   const keyed = note.startsWith(COMPUTED_MARK);
   // every part is empty as well as hidden when there is no note, so the
   // value's text is the items alone, as before
-  _setText(parts.noteOpen, note ? " (" : "");
+  _setText(parts.noteOpen, note && !none ? " (" : "");
   _setText(parts.noteMark, keyed ? COMPUTED_MARK : "");
   _setHidden(parts.noteMark, !keyed);
-  _setText(parts.noteText, note ? (keyed ? note.slice(COMPUTED_MARK.length) : note) + ")" : "");
+  _setText(parts.noteText, note
+    ? (keyed ? note.slice(COMPUTED_MARK.length) : note) + (none ? "" : ")") : "");
   _setHidden(parts.itemsNote, !note);
-  for (const [key] of STAGES) _setText(parts.stageVals[key], r.stages[key].join(", "));
-  _setText(parts.traitsVal, r.traits.length ? r.traits.join(", ") : DASH);
+  for (const [key] of STAGES) _setSegments(parts.stageVals[key], r.stages[key], ",");
+  _setSegments(parts.traitsVal, r.traits.length ? r.traits : [DASH], ",");
   const foot = [];
   if (r.three_star.length) foot.push("3-star targets: " + r.three_star.join(", "));
   if (r.merged_text) foot.push(r.merged_text);

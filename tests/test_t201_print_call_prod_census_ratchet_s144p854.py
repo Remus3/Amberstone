@@ -19,7 +19,7 @@ What the sites are, so a reader does not have to re-derive them:
   separately so a new print in an importable module cannot hide inside the big tools / scripts counts.
 - No frozen file and neither cross-repo byte-pinned file carries a row. The packaging-owned ``ops/launcher`` tree
   carries three files (``service_host.py`` 2, ``update_cycle.py`` 2, ``updater.py`` 1): counted only.
-- ``tools/dev_cli.py`` (35), ``scripts/rewind_catchup.py`` (34) and a handful of replay validators at 31 carry the
+- ``tools/dev_cli.py`` (35), ``scripts/rewind_catchup.py`` (36) and a handful of replay validators at 31 carry the
   most.
 
 The sites are counted, not converted, on purpose: a CLI tool's stdout is its interface (other tools and the
@@ -38,6 +38,10 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 2173 findings in 329 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-R-240 added one ``print`` to ``tools/ladder_role_scout.py``: 2174 findings, still 329 files.
+S144-R-239 added one ``print`` to ``tools/build_rank_baselines.py``: 2175 findings, still 329 files.
+S144-Q-547 added one ``print`` to ``tools/mine_event_patterns.py``: 2176 findings, still 329 files.
+S144-Q-551 added one ``print`` to ``tools/ladder_role_scout.py``: 2177 findings, still 329 files.
 """
 from __future__ import annotations
 
@@ -136,13 +140,13 @@ _CENSUS = {
     "scripts/audit_api_surface.py": 2,
     "scripts/audit_ddragon_items.py": 16,
     "scripts/build_carry_benchmarks.py": 5,
-    "scripts/build_champ_kda.py": 6,
-    "scripts/build_champion_benchmarks.py": 8,
+    "scripts/build_champ_kda.py": 7,
+    "scripts/build_champion_benchmarks.py": 5,
     "scripts/build_spell_cast_rates.py": 5,
     "scripts/cache_ddragon_assets.py": 2,
     "scripts/champion_drift_alerts.py": 7,
     "scripts/data_pipeline.py": 2,
-    "scripts/db_size_monitor.py": 10,
+    "scripts/db_size_monitor.py": 2,
     "scripts/discover_champion_codes.py": 23,
     "scripts/download_aram_icons.py": 15,
     "scripts/extract_champion_profiles.py": 1,
@@ -152,7 +156,7 @@ _CENSUS = {
     "scripts/fetch_tft_icons.py": 8,
     "scripts/install_hooks.py": 5,
     "scripts/merge_refresh_builds.py": 7,
-    "scripts/postmortem_analyze.py": 6,
+    "scripts/postmortem_analyze.py": 7,
     "scripts/precommit_msg_check.py": 5,
     "scripts/precommit_pycompile.py": 7,
     "scripts/probe_missing_codes.py": 9,
@@ -160,7 +164,7 @@ _CENSUS = {
     "scripts/repair_match_db_column_types.py": 8,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/retrofill_match_metrics.py": 13,
-    "scripts/rewind_catchup.py": 34,
+    "scripts/rewind_catchup.py": 36,
     "scripts/rewind_dedup_children.py": 9,
     "scripts/rewind_scraper.py": 22,
     "scripts/rewind_timeline_backfill.py": 10,
@@ -183,12 +187,12 @@ _CENSUS = {
     "tools/bootstrap_env_check.py": 28,
     "tools/bot_merge_check.py": 1,
     "tools/build_amberstone_app_mock.py": 3,
-    "tools/build_cohort_baseline.py": 7,
+    "tools/build_cohort_baseline.py": 8,
     "tools/build_installer.py": 5,
     "tools/build_order_coverage.py": 3,
     "tools/build_portable.py": 5,
     "tools/build_python_embed.py": 4,
-    "tools/build_rank_baselines.py": 10,
+    "tools/build_rank_baselines.py": 12,
     "tools/build_third_party_notices.py": 3,
     "tools/bytecode_hygiene.py": 8,
     "tools/calibrate_vision.py": 6,
@@ -245,7 +249,7 @@ _CENSUS = {
     "tools/ds_threatrange_build.py": 6,
     "tools/ds_unmapped_key_prefilter.py": 4,
     "tools/ds_waveclear_build.py": 6,
-    "tools/ds_wiki_staleness_check.py": 9,
+    "tools/ds_wiki_staleness_check.py": 10,
     "tools/ds_windup_offset_compare.py": 5,
     "tools/ds_zonecontrol_build.py": 6,
     "tools/freeze_witness.py": 5,
@@ -321,7 +325,7 @@ _CENSUS = {
     "tools/hz_shadow_report.py": 13,
     "tools/ignored_prune_manifest.py": 7,
     "tools/inbox_responder_runner.py": 5,
-    "tools/ladder_role_scout.py": 13,
+    "tools/ladder_role_scout.py": 15,
     "tools/lane_doc_sections.py": 1,
     "tools/lane_usage_median.py": 3,
     "tools/laning_verdict_information_probe.py": 22,
@@ -336,7 +340,7 @@ _CENSUS = {
     "tools/md_guard_selector.py": 4,
     "tools/migrate_abilities_nested_hp_s223.py": 8,
     "tools/migrate_abilities_unit_variants_s224.py": 7,
-    "tools/mine_event_patterns.py": 10,
+    "tools/mine_event_patterns.py": 11,
     "tools/moon_sync_poller.py": 3,
     "tools/objective_playbook_shadow_report.py": 14,
     "tools/ocr_shadow_report.py": 5,
@@ -356,7 +360,7 @@ _CENSUS = {
     "tools/ratchet_rules_union.py": 11,
     "tools/rc_facts.py": 4,
     "tools/recover_match_via_match_v5.py": 6,
-    "tools/regen_arena_laning_table.py": 25,
+    "tools/regen_arena_laning_table.py": 26,
     "tools/repair_mojibake.py": 23,
     "tools/repair_spend_ledger.py": 10,
     "tools/repin_subagent_cli.py": 1,
@@ -365,13 +369,13 @@ _CENSUS = {
     "tools/replay_laning_verdict_validate.py": 31,
     "tools/replay_matchup_validate.py": 31,
     "tools/replay_pickban_validate.py": 12,
-    "tools/replay_roster_pull.py": 17,
+    "tools/replay_roster_pull.py": 18,
     "tools/replay_session.py": 5,
     "tools/repo_insights.py": 3,
     "tools/rewrite_sha_citations.py": 6,
     "tools/rm_id_registry.py": 1,
     "tools/rofl_archiver.py": 31,
-    "tools/rofl_dedupe.py": 13,
+    "tools/rofl_dedupe.py": 7,
     "tools/run_packaged_smoke.py": 29,
     "tools/run_phase2_perf.py": 22,
     "tools/sanitize_agent6_reports.py": 10,
@@ -386,7 +390,7 @@ _CENSUS = {
     "tools/strip_smart_quotes.py": 18,
     "tools/strip_u2500.py": 13,
     "tools/tft_cv_accuracy.py": 11,
-    "tools/timeline_ingest.py": 10,
+    "tools/timeline_ingest.py": 11,
     "tools/truth_gate.py": 2,
     "tools/unresolved_token_scan.py": 3,
     "tools/upstream_drift_check.py": 3,
@@ -395,18 +399,19 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 7,
 }
 
-_TOTAL = 2173
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_TOTAL = 2170
 _FILES = 329
 _TOP_DIRS = {
-    "tools": 1485, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
+    "tools": 1489, "scripts": 321, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
 _LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 39, "in_function": 2134, "method": 2, "nested": 2, "main_guard": 8,
-    "file_kw": 303, "flush_kw": 45, "no_args": 62, "multiline": 424,
+    "module_level": 38, "in_function": 2132, "method": 2, "nested": 2, "main_guard": 7,
+    "file_kw": 311, "flush_kw": 50, "no_args": 58, "multiline": 432,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

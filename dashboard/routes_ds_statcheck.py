@@ -40,7 +40,8 @@ for v1.  The sandbox knobs are the TARGET (enemy) stats only.
 Patch flips (S144-Q-236): the memoized DS snapshot is rebuilt when
 ``data/daemon_slayer/current.txt`` names another patch, and the 300 s response
 cache is keyed by the patch the pointer named when the request began, so a DS
-extract is served without an RC restart.
+extract is served without an RC restart. While that rebuild fails the old
+snapshot still answers, but the answer is not cached (S144-T-3193).
 
 Input shape (S144-T-2200, S144-T-2202, S144-T-2203): ``champion`` must be
 1-32 ASCII letters / digits (every DS champion key is; anything else is the
@@ -61,7 +62,8 @@ Fail-soft contract mirrors the sibling routes:
   * 200 ok=false "unknown item" when a well-formed item id is not in the
         snapshot (S144-T-2199: the engine raises the same KeyError, which
         used to read "unknown champion")
-  * 503 when the engine import/compute throws an unexpected error
+  * 503 when the engine import/compute throws an unexpected error, a KeyError
+        / ValueError on a champion the snapshot carries included (S144-T-3194)
   * 500 fixed ``{"ok": false, "error": "internal error"}`` when the payload
         holds a non-finite number or a non-JSON value (every reply is dumped
         with ``allow_nan=False``, S144-R-37); such a payload is never cached
@@ -324,6 +326,27 @@ def _has_unknown_item(snap: object, items: tuple[str, ...]) -> bool:
     return False
 
 
+def _has_champion(snap: object, champion: str) -> bool:
+    """Return True when the snapshot is known to carry ``champion``."""
+    # S144-T-3194: the engine raises KeyError / ValueError for its own faults
+    # too, so a miss is only a miss when the snapshot lacks the champion.
+    champions = getattr(snap, "champions", None)
+    return isinstance(champions, dict) and champion in champions
+
+
+def _cacheable(snap: object, patch: str | None, targets: dict) -> bool:
+    """Return True when an answer may be cached under ``patch``."""
+    # S144-T-3193: while a rebuild for a new patch fails, the old snapshot
+    # answers but ``patch`` names the new one, so a cached answer would outlive
+    # the rebuild. A snapshot that names no patch was assigned from outside.
+    served = getattr(snap, "patch", None)
+    if patch is not None and served is not None and served != patch:
+        return False
+    # S144-T-3195: a "default" target is the 0.0 of a failed enemy-stat curve.
+    return (targets["armor_source"] != "default"
+            and targets["mr_source"] != "default")
+
+
 def _curve_value(es: object, name: str) -> float | None:
     """Read one finite enemy-curve stat; None when absent or not a finite number."""
     try:
@@ -422,7 +445,10 @@ def _serve_ds_statcheck(handler: Any) -> None:
             _send(handler, 400, {"ok": False, "error": "champion required"})
             return
 
-        mode = _first(qs, "mode").upper() or "SR"
+        # S144-T-3197: ASCII before folding - str.upper() maps the long s
+        # U+017F to "S", so a non-ASCII "<long s>r" used to pass as SR.
+        mode_raw = _first(qs, "mode")
+        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
         if mode not in _SUPPORTED_MODES:
             # RM-1330 shape: a fixed line, never the caller's value; the
             # engine is not called and nothing is cached.
@@ -450,8 +476,9 @@ def _serve_ds_statcheck(handler: Any) -> None:
         # S144-T-2201: the champion is keyed as given - the engine lookup is
         # case-sensitive, so a cached "Ahri" answer was served to "ahri",
         # which cold is an engine miss.
+        patch = _cache_patch()
         ckey = (
-            _cache_patch(),
+            patch,
             champion,
             mode,
             tuple(sorted(items)),
@@ -495,7 +522,14 @@ def _serve_ds_statcheck(handler: Any) -> None:
                 target_max_hp=(hp if hp is not None else 0.0),
                 target_bonus_hp=(bonus_hp if bonus_hp is not None else 0.0),
             )
-        except (KeyError, ValueError) as exc:
+        except Exception as exc:  # noqa: BLE001
+            if (not isinstance(exc, (KeyError, ValueError))
+                    or _has_champion(snap, champion)):
+                log.warning("api/ds-statcheck compute: %s: %s",
+                            type(exc).__name__, scrub_log(str(exc)))
+                _send(handler, 503,
+                      {"ok": False, "error": "DS engine compute failed"})
+                return
             # unknown champion name (engine lookup miss) - fail soft, not 503.
             # RM-835: `detail` was str(exc)[:120] and nothing was logged; it
             # is a fixed line now and the cause goes to the log, scrubbed.
@@ -506,11 +540,6 @@ def _serve_ds_statcheck(handler: Any) -> None:
             log.info("api/ds-statcheck lookup miss: %s: %s",
                      type(exc).__name__, scrub_log(str(exc)))
             _send(handler, 200, _UNKNOWN_CHAMPION)
-            return
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/ds-statcheck compute: %s: %s",
-                        type(exc).__name__, scrub_log(str(exc)))
-            _send(handler, 503, {"ok": False, "error": "DS engine compute failed"})
             return
 
         stats = _shape_stats(res)
@@ -542,7 +571,8 @@ def _serve_ds_statcheck(handler: Any) -> None:
         # outer guard's fixed 500, and is never cached - a strict dump at the
         # send alone would have replayed that 500 on every hit for the TTL.
         raw = _dumps(payload)
-        _cache_put(ckey, now, payload)
+        if _cacheable(snap, patch, targets):
+            _cache_put(ckey, now, payload)
         _send_raw(handler, 200, raw)
     except Exception as exc:  # noqa: BLE001
         # Outer guard mirrors the sibling routes: a handler exception must
@@ -570,15 +600,18 @@ def _send(handler: Any, code: int, body: dict) -> None:
 
 
 def _send_raw(handler: Any, code: int, raw: bytes) -> None:
+    # S144-T-3196: an OSError here is a client that has gone. end_headers()
+    # flushes to the socket, so it can raise too; a second reply cannot reach
+    # the client either, so the request ends here.
     handler.send_response(code)
     handler.send_header("Content-Type", "application/json")
     handler.send_header("Content-Length", str(len(raw)))
     handler.send_header("Cache-Control", "no-store")
-    handler.end_headers()
     try:
+        handler.end_headers()
         handler.wfile.write(raw)
-    except Exception:  # noqa: BLE001
-        pass
+    except OSError as exc:
+        log.debug("api/ds-statcheck: client gone: %s", type(exc).__name__)
 
 
 def _equals(path: str) -> Callable[[str], bool]:

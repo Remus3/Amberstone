@@ -33,6 +33,9 @@ Safety:
   - HALT sentinel kills the loop instantly.
   - Frozen-file refusal (touches_frozen) AND the headless tool whitelist keep
     fixes off the CLAUDE.md frozen list + off behavior-change surfaces.
+  - Gate-path refusal (touches_gate, S144-Q-130): a fix may not edit the hook
+    bodies, the CI definitions or the vendored kit that judge it. Both
+    refusals read the pushed branch, not the working tree.
   - 2-strike per-run-id escalation; max 3 PR creations / 24h hard cap.
   - Headless claude runs in the dedicated worktree `resolve_worktree()`
     names (env RC_CI_WATCHDOG_WORKTREE, else RC-CIWatchdog beside the
@@ -107,6 +110,10 @@ def resolve_worktree(env=None, repo_root=None) -> Path:
 
 WORKTREE = resolve_worktree()
 REPO = "Remus3/Amberstone"
+# S144-Q-529: every ref a plan step reads is spelled in full. Git tries
+# refs/tags/<name> before refs/heads/ and refs/remotes/, and a fetch brings
+# tags along, so a tag named like the branch would be read in its place.
+_MAIN_REF = "refs/remotes/origin/main"
 POLL_LIMIT = 5
 MAX_ATTEMPTS = 2
 MAX_PR_PER_24H = 3
@@ -138,7 +145,16 @@ _CLAUDE_ALLOWED_TOOLS = (
     *(f"Bash(git {verb}:*)" for verb in _CLAUDE_GIT_VERBS),
     "Bash(python -m py_compile:*)", "Bash(pytest:*)",
 )
-_CLAUDE_DISALLOWED_TOOLS = ("Write", "Bash(git push:*)")
+# S144-Q-130: the gates that judge a fix are not the fixer's to edit - the
+# tracked hook bodies (core.hooksPath is the tracked dir, so they run on the
+# child's commit and on land_commit), the CI the PR self-gate reads, and the
+# vendored fleet kit (FLEET-COMMON item 11). touches_gate is the hard check,
+# run on the pushed branch; the Edit deny below is defence in depth only.
+_GATE_PREFIXES = (".githooks/", ".github/", "ops/fleet_kit/")
+_CLAUDE_DISALLOWED_TOOLS = (
+    "Write", "Bash(git push:*)",
+    *(f"Edit({prefix}**)" for prefix in _GATE_PREFIXES),
+)
 # Context the executor writes into the worktree for claude to Read.
 _CONTEXT_FILE = ".ci_watchdog_context.md"
 
@@ -330,6 +346,28 @@ def touches_frozen(changed_files: list[str]) -> list[str]:
     return sorted(norm & FROZEN_FILES)
 
 
+def touches_gate(changed_files: list[str]) -> list[str]:
+    """Return the paths in ``changed_files`` under a ``_GATE_PREFIXES`` folder."""
+    # Normalised as touches_frozen does. The prefix match ignores case, as NTFS
+    # does, so a new path in another case that lands in a hook folder is still
+    # caught. Empty means the fix leaves every gate alone.
+    norm = {_strip_dot_prefix(f.strip().replace("\\", "/")) for f in changed_files}
+    return sorted(p for p in norm if p.casefold().startswith(_GATE_PREFIXES))
+
+
+def _guard_refusal(changed: list[str]) -> dict | None:
+    """Return the escalation for a fix that touches a frozen file or a gate."""
+    frozen = touches_frozen(changed)
+    if frozen:
+        return {"action": "escalate", "changed": changed,
+                "reason": "fix touches frozen file(s): " + ", ".join(frozen)}
+    gates = touches_gate(changed)
+    if gates:
+        return {"action": "escalate", "changed": changed,
+                "reason": "fix touches gate path(s): " + ", ".join(gates)}
+    return None
+
+
 def branch_name(run_id: int) -> str:
     """The per-run ci-fix branch the headless fix is committed onto."""
     return f"ci-fix/{run_id}"
@@ -369,6 +407,7 @@ def plan_dispatch(run_id: int, head_sha: str, *, worktree: Path = WORKTREE,
     """
     wt = str(worktree)
     branch = branch_name(run_id)
+    fix_ref = f"refs/heads/{branch}"
     subject, land_body = land_message(run_id, head_sha)
     instr = (
         f"Read {_CONTEXT_FILE} - it holds the failing CI step log tail and the "
@@ -395,16 +434,21 @@ def plan_dispatch(run_id: int, head_sha: str, *, worktree: Path = WORKTREE,
                   "closed without a GitHub merge (kit v13/v14 ORDER section 4).")
     return [
         ("fetch", ["git", "-C", wt, "fetch", "origin", "--prune"]),
-        ("reset", ["git", "-C", wt, "reset", "--hard", "origin/main"]),
-        ("branch", ["git", "-C", wt, "checkout", "-B", branch, "origin/main"]),
+        ("reset", ["git", "-C", wt, "reset", "--hard", _MAIN_REF]),
+        ("branch", ["git", "-C", wt, "checkout", "-B", branch, _MAIN_REF]),
         ("gather_log", ["gh", "run", "view", str(run_id), "--repo", repo,
                         "--log-failed"]),
         ("gather_diff", ["git", "-C", wt, "show", head_sha]),
         ("claude_fix", claude),
         # RM-830: quotepath off, so the frozen guard reads real names.
+        # S144-Q-130: the guards read what is PUSHED - the branch tip, not the
+        # working tree (a change committed then reverted in the tree was
+        # pushed unseen) - and with renames off, so a moved file names its
+        # old path too.
         ("diff_names", ["git", "-C", wt, "-c", "core.quotepath=false", "diff",
-                        "--name-only", "origin/main"]),
-        ("push", ["git", "-C", wt, "push", "-u", "origin", branch]),
+                        "--no-renames", "--name-only", _MAIN_REF, fix_ref]),
+        ("push", ["git", "-C", wt, "push", "-u", "origin",
+                  f"{fix_ref}:{fix_ref}"]),
         ("pr_create", ["gh", "pr", "create", "--repo", repo, "--base", "main",
                        "--head", branch,
                        "--title", f"ci(fix): auto-fix red CI run {run_id}",
@@ -421,14 +465,15 @@ def plan_dispatch(run_id: int, head_sha: str, *, worktree: Path = WORKTREE,
         # kit refuses a Claude / bot author or committer), verify the pushed
         # range with fleet_identity, fast-forward main (never forced), close PR.
         ("land_fetch", ["git", "-C", wt, "fetch", "origin", "--prune"]),
-        ("land_head", ["git", "-C", wt, "rev-parse", "origin/main"]),
+        ("land_head", ["git", "-C", wt, "rev-parse", _MAIN_REF]),
         ("land_branch", ["git", "-C", wt, "checkout", "-B",
-                         land_branch_name(run_id), "origin/main"]),
-        ("land_squash", ["git", "-C", wt, "merge", "--squash", branch]),
+                         land_branch_name(run_id), _MAIN_REF]),
+        ("land_squash", ["git", "-C", wt, "merge", "--squash", fix_ref]),
         ("land_commit", ["git", "-C", wt, "commit", "-m", subject, "-m", land_body]),
         ("land_verify", ["python", str(_KIT_DIR / "fleet_identity.py"), "check",
-                         "origin/main..HEAD"]),
-        ("land_push", ["git", "-C", wt, "push", "origin", "HEAD:main"]),
+                         f"{_MAIN_REF}..HEAD"]),
+        ("land_push", ["git", "-C", wt, "push", "origin",
+                       "HEAD:refs/heads/main"]),
         ("pr_close", ["gh", "pr", "close", branch, "--repo", repo, "--delete-branch",
                       "--comment", close_note]),
     ]
@@ -706,16 +751,16 @@ def execute_dispatch(run_id: int, head_sha: str, *, arm: bool,
         return {"action": "escalate", "reason": _first_escalate_line(fix_out),
                 "detail": (fix_out or "")[:2000]}
 
-    # 4. frozen-file guard BETWEEN the fix and any push (defense in depth vs the
-    #    whitelist) - refuse + escalate rather than land a frozen-file edit
+    # 4. frozen-file and gate-path guards BETWEEN the fix and any push (defense
+    #    in depth vs the whitelist) - refuse + escalate rather than land an
+    #    edit to a frozen file or to a gate that judges the fix (S144-Q-130)
     _, names_out = runner("diff_names", steps["diff_names"])
     changed = [ln.strip() for ln in (names_out or "").splitlines() if ln.strip()]
     if not changed:
         return {"action": "no_change", "detail": "headless fix produced no edits"}
-    frozen = touches_frozen(changed)
-    if frozen:
-        return {"action": "escalate", "changed": changed,
-                "reason": "fix touches frozen file(s): " + ", ".join(frozen)}
+    refusal = _guard_refusal(changed)
+    if refusal:
+        return refusal
 
     # 5. push -> open PR (the self-gate + local landing follow in steps 6-7)
     rc, out = runner("push", steps["push"])

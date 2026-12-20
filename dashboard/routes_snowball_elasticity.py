@@ -32,6 +32,10 @@ arm (S144-T-1039): a client gone mid-response (an OSError from the socket) is
 logged at debug and dropped, never answered a second time.
 
 Failure modes (a raw exception string is NEVER sent to the client):
+  - the core answers without ok True (the history db exists but cannot be
+    read) -> 503 with the core's fixed-text payload, never cached, so the
+    next request asks the core again (S144-T-3062: it used to be a 200
+    "no games" kept for 5 minutes)
   - any fault (the compute raising, a non-dict payload, a payload that is not
     strict JSON) -> 500 {"ok": false, "error": "internal error - see logs"}
     through dashboard._errors.send_error: the cause logged once with its type
@@ -92,19 +96,20 @@ def _encode(payload: dict) -> bytes:
     return json.dumps(payload, allow_nan=False).encode("utf-8")
 
 
-def _build(t0: float) -> bytes:
-    """The 200 body for one request; raises on any fault (never cached)."""
+def _build(t0: float) -> tuple[int, bytes]:
+    """The (status, body) of a request; raises on any fault (never cached)."""
     now = time.monotonic()
     cached = _cache_get(now)
     if cached is not None:
         cached["cached"] = True
         cached["elapsed_ms"] = _elapsed_ms(t0)
-        return _encode(cached)
+        return (200, _encode(cached))
 
     result = snowball_elasticity.compute_snowball_elasticity()
     if not isinstance(result, dict):
         raise TypeError(
             f"compute returned {type(result).__name__}, not dict")
+    answered = result.get("ok") is True
     cacheable = dict(result)
     cacheable.pop("cached", None)
     cacheable.pop("elapsed_ms", None)
@@ -114,8 +119,9 @@ def _build(t0: float) -> bytes:
     # Encoded before anything is cached (S144-T-1041): a body that is not
     # strict JSON raises into the fixed 500 and is never stored.
     body = _encode(payload)
-    _cache_put(now, cacheable)
-    return body
+    if answered:
+        _cache_put(now, cacheable)
+    return (200 if answered else 503, body)
 
 
 def _reply(h, status: int, body: bytes) -> None:
@@ -150,11 +156,11 @@ def _serve_snowball_elasticity(h) -> None:
     """GET /api/snowball-elasticity handler."""
     t0 = time.perf_counter()
     try:
-        body = _build(t0)
+        status, body = _build(t0)
     except Exception as exc:  # noqa: BLE001 - every fault is the fixed 500
         _send_last_resort(h, exc)
         return
-    _reply(h, 200, body)
+    _reply(h, status, body)
 
 
 def _reset_caches() -> None:

@@ -92,6 +92,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from tools.hand_saved_text import read_hand_saved
+
 TOOL = "gated_g417_onhit_render"
 PANE_ID = "am-build-body"
 NASHOR_ID = "3115"
@@ -345,7 +347,7 @@ def grade(state: dict, dom: dict, state_ts: float, preview: dict,
 
 
 def _load(path: str) -> dict:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(read_hand_saved(Path(path)))
     if not isinstance(data, dict):
         raise ValueError(f"{Path(path).name}: not a JSON object")
     return data
@@ -388,7 +390,7 @@ def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return run(args)
-    except (ValueError, KeyError, TypeError, OSError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, RecursionError) as exc:
         print(f"REFUSED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 

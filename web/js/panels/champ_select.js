@@ -51,7 +51,8 @@ import {
 // on its history/PGR surfaces; the cc-pairing backend stays). Only the DS
 // skill-order card remains here (B21 KEEP).
 import {
-  renderDsSkillOrderForChampSelect, setDsSkillOrderScheduler,
+  getCachedDsSkillOrder, renderDsSkillOrder, renderDsSkillOrderForChampSelect,
+  setDsSkillOrderScheduler,
 } from './ds_skill_order.js';
 
 // -- LCU command helper (used by champ-select + build chooser) ------
@@ -554,24 +555,60 @@ function _csvWrWho(champNm, payload) {
   return routed || cell;
 }
 
+// S144-U-969: the slot paints only "62%" or "--"; what it measures lived
+// in its title, which a screen reader does not read on a plain span. The
+// visually hidden sibling that follows it (.csv-enemy-wr-sr, built beside
+// the slot in _csvRenderTeam) speaks the same facts, and the painted "--"
+// is aria-hidden so it is not read as "dash dash". The slot's own text
+// stays the painted figure; its S144-U-968 band word still reads first.
+function _csvWrSrFor(el) {
+  const sr = el.nextElementSibling;
+  return (sr && sr.classList.contains("csv-enemy-wr-sr")) ? sr : null;
+}
+
 function _csvWrSlotApply(el, payload, champNm, stale) {
   if (!el) return;
+  const sr = _csvWrSrFor(el);
   const n = payload && payload.ok ? (payload.sample_n | 0) : 0;
   if (!payload || !payload.ok || n <= 0) {
+    const who = _csvWrWho(champNm, payload) || "this champion";
     el.textContent = "--";
     el.className = "csv-enemy-wr-slot is-new";
-    el.title = "no games vs " + (_csvWrWho(champNm, payload) || "this champion")
-             + " in last " + _CSV_WR_DAYS + "d";
+    el.setAttribute("aria-hidden", "true");
+    // A failed fetch with nothing kept settles a null payload: that
+    // record is unavailable, not empty, so neither the title nor the
+    // spoken sibling says "no games" (S144-U-970 for the title). It says
+    // "fetch failed", never "refresh failed": that marks a kept rate.
+    el.title = payload
+      ? "no games vs " + who + " in last " + _CSV_WR_DAYS + "d"
+      : "your record vs " + who + " unavailable - fetch failed";
+    if (sr) {
+      sr.textContent = payload
+        ? "No games against " + who + " in the last " + _CSV_WR_DAYS + " days"
+        : "Your record against " + who + " is unavailable right now";
+    }
     return;
   }
   const wr = payload.wr_pct | 0;
+  const who = _csvWrWho(champNm, payload);
+  const days = payload.days | 0;
+  const wins = payload.wins | 0;
+  const losses = payload.losses | 0;
   el.textContent = wr + "%";
   el.className = "csv-enemy-wr-slot " + _csvPrTint(wr)
                + (stale ? " is-stale" : "");
-  el.title = "your record vs " + _csvWrWho(champNm, payload)
-           + " - last " + (payload.days | 0) + "d ("
-           + (payload.wins | 0) + "W " + (payload.losses | 0) + "L)"
+  el.removeAttribute("aria-hidden");
+  el.title = "your record vs " + who
+           + " - last " + days + "d ("
+           + wins + "W " + losses + "L)"
            + (stale ? " - last known, refresh failed" : "");
+  if (sr) {
+    sr.textContent = ", your win rate against " + who + ": "
+                   + wins + (wins === 1 ? " win, " : " wins, ")
+                   + losses + (losses === 1 ? " loss, " : " losses, ")
+                   + "last " + days + (days === 1 ? " day" : " days")
+                   + (stale ? " (last known, refresh failed)" : "");
+  }
 }
 
 function _csvWrSlotFetch(champId, champNm, el) {
@@ -773,14 +810,20 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     // this enemy. First child so every enemy icon stays aligned.
     // QA 2026-07-03 slice A (A4): fed per-champion by /api/personal-vs
     // via _csvWrSlotFetch (the aggregate lifetime-record fetch is gone).
+    // S144-U-969: the spoken sibling goes in right after the slot, and
+    // both are in the cell before the fetch, because a cached answer
+    // paints synchronously and finds the sibling by position.
     if (isEnemyList && opts && opts.withWinRate) {
       const wrSlot = document.createElement("span");
       wrSlot.className = "csv-enemy-wr-slot";
+      const wrSr = document.createElement("span");
+      wrSr.className = "csv-enemy-wr-sr";
+      li.appendChild(wrSlot);
+      li.appendChild(wrSr);
       if (cid) {
         wrSlot.dataset.champId = String(cid);
         _csvWrSlotFetch(cid, champLabel, wrSlot);
       }
-      li.appendChild(wrSlot);
     }
 
     const icon = document.createElement("div");
@@ -1073,11 +1116,6 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
     : "";
 
   let extraHtml = "";
-  if (mode === "aram") {
-    // The comp-verdict fetch fires below, once the chooser variants and
-    // the active selection resolve (RM-850).
-    extraHtml = _csvBenchHtml(cs);
-  }
   // Archetype-pick UI removed (LEDGER 823 root cause): the option-button
   // picker let operators write user_cs picks into the shared committed
   // data/cs_archetype_picks.json that the build-order precompute reads, so
@@ -1093,7 +1131,8 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // list of sets + replaces by-uid (does NOT wipe other RC- sets), so
   // 4 variant sets coexist in the dropdown. Debounced via last-push key
   // so we only re-push when the variant set actually changes.
-  _csvMaybePushBuildsToLCU(myName, mode, variants);
+  // S144-U-959: never from the ?ui_mock=1 preview (fixture builds).
+  if (!_csvRenderIsPreview()) _csvMaybePushBuildsToLCU(myName, mode, variants);
   // Operator (2026-05-23): summoner spell strip. Selection mirrors the
   // current default variant's summoners (first row); click pushes to
   // LCU via the set_summoner_spell agent route (slot 1 = D, slot 2 = F).
@@ -1142,8 +1181,14 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // override is DISCARDED whenever the active build changes to a different
   // buildId (do not carry, do not restore later).
   _csvFetchRunePages(myName, mode || "sr");
-  const _runeModel = _CSV_RUNEPAGES_CACHE[`${myName}|${mode || "sr"}`]
-    || { pages: [], builds: [] };
+  const _loadoutKey = `${myName}|${mode || "sr"}`;
+  const _runeModel = _CSV_RUNEPAGES_CACHE[_loadoutKey] || { pages: [], builds: [] };
+  // S144-U-1105: the build list and the rune pages keep their room until
+  // their answer lands.
+  const _buildsDue = myCid && _csvWaiting({ id: "csv-builds-body" }, _loadoutKey,
+    _CSV_USER_CACHE[_loadoutKey]);
+  const _runesDue = myCid && _csvWaiting({ id: "csv-rune-side" }, _loadoutKey,
+    _CSV_RUNEPAGES_CACHE[_loadoutKey]);
   const _activeSel = _csvActiveBuildSelection(myName, mode, variants);
   const _activeBuildId = _activeSel ? _activeSel.composedKey : "";
   if (mode === "aram") {
@@ -1153,8 +1198,11 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
     // RM-850: it carries the chooser variants + the active variant's bare
     // key, so the engine can recommend a VARIANT and a chooser click
     // (which re-renders) re-requests.
-    _csvFetchCompVerdict(cs, variants,
-      (_activeSel && _activeSel.variant && _activeSel.variant.key) || "");
+    const _activeSelKey =
+      (_activeSel && _activeSel.variant && _activeSel.variant.key) || "";
+    _csvFetchCompVerdict(cs, variants, _activeSelKey);
+    // After the ask, so the banner reads the question it is about.
+    extraHtml = _csvBenchHtml(cs, _activeSelKey);
   }
   _CSV_RUNE_OVERRIDE = _csvRuneOverrideOnBuildChange(
     _CSV_RUNE_OVERRIDE, myName, _activeBuildId);
@@ -1162,13 +1210,17 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   const _selPageId = _csvSelectedRunePageId(
     myName, _activeBuildId, _runeModel.builds, _runeDefaults, _CSV_RUNE_OVERRIDE);
   const runeSideHtml = _csvRuneSidePanelHtml(
-    myName, _activeBuildId, _runeModel.pages, _runeModel.builds, _selPageId);
+    myName, _activeBuildId, _runeModel.pages, _runeModel.builds, _selPageId,
+    _runesDue ? _csvRowsDue(mode) : 0);
   // item 1 Phase 6: render-driven push of the followed rune page. Latch-deduped
   // (one push per champ+pageId across re-render ticks) with a single deferred
   // re-assert so a saved-default/override lands AFTER the frozen RuneWriter's
   // one-shot enter push (last-writer-wins). No-ops until the rune-page model
-  // fetch lands (empty builds -> no pushPageId match).
-  _csvPushFollowedRune(myName, _activeBuildId, mode, { reassert: true });
+  // fetch lands (empty builds -> no pushPageId match). S144-U-959: never
+  // from the ?ui_mock=1 preview; a side-panel pick there still pushes.
+  if (!_csvRenderIsPreview()) {
+    _csvPushFollowedRune(myName, _activeBuildId, mode, { reassert: true });
+  }
   const buildsHtml = `
     <div class="csv-builds-row">
       <div class="csv-builds" data-champion="${myName || ""}" data-mode="${mode || "sr"}">
@@ -1176,7 +1228,8 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
           <div class="csv-builds-title">${buildsTitle}</div>
         </div>
         <div class="csv-builds-body" id="csv-builds-body">
-          ${_csvBuildVariantRowsHtml(variants, _savedSel.variantKey, _savedSel.runeKey)}
+          ${_buildsDue ? _csvBuildsRoomHtml(mode)
+            : _csvBuildVariantRowsHtml(variants, _savedSel.variantKey, _savedSel.runeKey)}
         </div>
         ${seqHtml}
       </div>
@@ -1198,6 +1251,11 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
     return;
   }
 
+  // S144-U-1105: the style chip stands under the name, so the name moved up
+  // when it landed. Until then an unpainted chip keeps its line.
+  const _chipDue = myCid && _csvWaiting({ id: "arch-chip" }, myName,
+    _csvResolveArchetype(myName).key);
+
   // s214 v2: LOCKED state sits to the LEFT of the champion icon now
   // (per operator follow-up). Pre-s214v2 it was centered below; pre-
   // s214 it was inline-right inside .csv-mypick-text. New layout:
@@ -1211,7 +1269,8 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
       <div class="csv-mypick-icon ${iconCls}" id="csv-mypick-icon">${iconHtml}</div>
       <div class="csv-mypick-text">
         <div class="csv-mypick-name" id="csv-mypick-name">${escHtml(myLabel)}</div>
-        ${archetypeChipHtml(_csvResolveArchetype(myName).key)}
+        ${_chipDue ? '<span class="csv-build-badge csv-archetype-chip" style="visibility:hidden">-</span>'
+          : archetypeChipHtml(_csvResolveArchetype(myName).key)}
       </div>
     </div>
     ${lockBtnHtml}
@@ -1297,6 +1356,12 @@ function _csvRenderSuggestions(cs, myCid, myName, mode) {
   // (profile / knobs / stat-check move to the Builds view - slice C).
   setDsSkillOrderScheduler(_csvScheduleRender);
   renderDsSkillOrderForChampSelect(cs);
+  const skills = document.getElementById("csv-sugg-ds-skill-order");
+  const champ = resolveChampNames([myCid])[0];
+  if (skills && champ) {
+    _csvDrawCard(skills, champ, getCachedDsSkillOrder(champ, "SR"),
+      _CSV_ROOM.skills, renderDsSkillOrder);
+  }
 }
 
 // S144-U-627: the three draft-recommendation fetches (pickban-recs,
@@ -1467,6 +1532,82 @@ function _csvFetchTeamDamage(teamIds, onLoad) {
     _CSV_TDMG_FAIL, key, url, _CSV_TDMG_TTL_MS, onLoad);
 }
 
+// S144-U-1104: a part of the Assessment card that waits for its answer is
+// drawn with the room of its full self and reads "loading...", so nothing
+// under it moves when the answer lands. `what` names the question: a lock in
+// the draft asks a new one, and an answer already here (payload) ends the
+// wait. With no answer after _CSV_WAIT_MS the part reads as it did before, a
+// retry never brings the word back, and the answer is drawn when it lands.
+const _CSV_WAIT_MS = 15 * 1000;   // lib/guarded_fetch.js GUARDED_TIMEOUT_MS
+const _CSV_WAIT_WORD = '<span class="csv-wait">loading...</span>';
+const _CSV_WAIT_FROM = new Map(); // `${block id}|${what}` -> when first asked
+
+function _csvWaiting(block, what, payload) {
+  if (payload) return false;
+  const key = `${block.id}|${what}`;
+  const now = performance.now();
+  if (!_CSV_WAIT_FROM.has(key)) {
+    _CSV_WAIT_FROM.set(key, now);
+    setTimeout(_csvScheduleRender, _CSV_WAIT_MS + 100);
+  }
+  return now - _CSV_WAIT_FROM.get(key) < _CSV_WAIT_MS;
+}
+
+// Draw a part through its own renderer, with the `room` payload while it
+// waits (web/css/panels/draft_score.css hides all but the title and the word).
+function _csvDrawCard(block, what, payload, room, draw) {
+  const wait = _csvWaiting(block, what, payload);
+  draw(block, wait ? room : payload);
+  const word = block.querySelector(".csv-wait");
+  if (!wait) {
+    block.removeAttribute("aria-busy");
+    if (word) word.remove();
+    return;
+  }
+  block.setAttribute("aria-busy", "true");
+  if (!word) {
+    block.insertAdjacentHTML("beforeend", _CSV_WAIT_WORD);
+  }
+}
+
+// What each part draws to take its room: all its rows, and the line counts of
+// a usual answer.
+const _CSV_ROOM = {
+  counters: { counters: Array(5).fill({ champId: 0, name: "-", note: "-" }) },
+  draft: {
+    ok: true, contributing: 4,
+    layers: ["matchup", "synergy", "damage_balance", "scaling", "base_wr"].map(
+      (name) => ({ name, weight: 0.2, sub_score: 0.5, n: 10,
+        contributed: name !== "scaling" })),   // the route has no scaling data
+  },
+  build: {
+    champion: "-", games: 10, baseline_win_rate: 0.5, confidence: "ok",
+    items: [1, 2, 3, 4, 5, 6].map((id) => ({
+      item_id: id, name: "Rapid Firecannon", games: 10, adj_win_rate: 0.5,
+      lift: id === 1 ? 0.05 : -0.05 })),
+    most_common_build: [2, 3, 4, 5],
+  },
+  skills: { ok: true, max_order: ["Q", "W", "E"], ult_levels: [6, 11, 16] },
+  gap: { applies: true, verdict:
+    "Enemy comp tanky (2); itemize anti-tank (%max-HP / armor pen)." },
+};
+
+// S144-U-1105: the same for the My Pick card, whose body is rebuilt whole by
+// every render. How many rows wait is what most champions get (172 counted in
+// data/champion_loadouts.json): two build paths in SR (144), three in ARAM
+// (168) and Arena (165); two rune pages in SR (136), three in ARAM (80) and
+// Arena (155). Another count moves what stands under it once, a row each.
+// The rows have classes of their own, so nothing takes one for a real build.
+const _csvRowsDue = (mode) => (mode === "aram" || mode === "arena" ? 3 : 2);
+
+function _csvBuildsRoomHtml(mode) {
+  const path = '<div class="csv-path-due"><div class="csv-build-path-label">-</div>'
+    + `<div class="csv-build-path-items">${'<div class="csv-build-path-item"></div>'.repeat(6)}</div></div>`;
+  return '<div aria-busy="true"><div class="csv-builds-due">'
+    + '<div class="csv-build-collapsed-head"><span class="csv-builds-due-title">-</span></div>'
+    + `<div class="csv-build-path-list">${path.repeat(_csvRowsDue(mode))}</div></div>${_CSV_WAIT_WORD}</div>`;
+}
+
 // Same indirection pattern as _csvCounterFetch so the snapshot harness can
 // swap in a stubbed fetch (see the ui_mock test hook at the bottom).
 let _csvTeamDamageFetch = _csvFetchTeamDamage;
@@ -1532,10 +1673,15 @@ function _csvRenderCounterPicks(cs) {
   const excludeIds = Array.from(excl).filter((x) => x > 0);
   const role = _csvResolveRole(cs);
   const data = _csvCounterFetch(role, enemyIds, excludeIds, _csvScheduleRender);
+  _csvDrawCard(box, `${role}|${enemyIds}|${excludeIds}`, data,
+    _CSV_ROOM.counters, _csvDrawCounterPicks);
+}
+
+function _csvDrawCounterPicks(box, data) {
   const counters = (data && Array.isArray(data.counters)) ? data.counters : [];
   if (!counters.length) {
-    // Keep the panel visible with a quiet placeholder while the first
-    // fetch lands (or when the enemy comp has no known counters yet).
+    // Keep the panel visible with a quiet placeholder when the enemy comp
+    // has no known counters yet, or the route gave no answer.
     box.hidden = false;
     box.innerHTML = `<div class="csv-counter-head">PICK INTO THIS COMP</div>`
                   + `<div class="csv-sugg-empty">no counter data for this comp yet</div>`;
@@ -1748,12 +1894,23 @@ function _csvWireLockButton(scope) {
 
 // HTML for the ARAM bench strip (up to 10 horizontal champion cells).
 // Click fires lcu bench_swap which bypasses the 5s client-side cooldown.
-function _csvBenchHtml(cs) {
+function _csvBenchHtml(cs, activeVariant) {
   const bench = (cs && Array.isArray(cs.bench)) ? cs.bench.slice(0, 10) : [];
   // Deterministic comp-verdict banner sits at the top of the bench strip
   // in both the empty and populated branches (it can recommend a STAY or
   // a VARIANT swap even when the bench is empty).
-  const verdictHtml = _csvCompVerdictHtml();
+  // S144-U-1105: until its verdict lands the banner holds its room. The
+  // route is asked only once three allies are known (_csvFetchCompVerdict).
+  const verdict = _csvCompVerdictNow(cs, activeVariant);
+  const named = ((cs && cs.my_team) || [])
+    .filter((p) => _csChampName(p && p.championId)).length;
+  const verdictHtml = (named >= 3
+      && _csvWaiting({ id: "comp-verdict" }, _CSV_COMPVERDICT.want, verdict))
+    ? (_csvCompVerdictHtml(_CSV_COMPVERDICT.data)   // the last one's room
+      || _csvCompVerdictHtml({ ok: true, confidence: "low", reason:
+        "Comp has no hard engage, but no bench champ or variant fixes it - stay." }))
+      .replace("<div ", '<div aria-busy="true" ').replace(/<\/div>\s*$/, `${_CSV_WAIT_WORD}</div>`)
+    : _csvCompVerdictHtml(verdict);
   if (!bench.length) {
     return `
       <div class="csv-bench">
@@ -1764,7 +1921,6 @@ function _csvBenchHtml(cs) {
   }
   // When the verdict recommends a swap, highlight the matching bench cell
   // (case-insensitive alnum-normalized name match against swap_to).
-  const verdict = _CSV_COMPVERDICT.data;
   // S144-U-712: the same recommendation read the banner uses.
   const swapTarget = (verdict && verdict.ok && _csvVerdictRec(verdict) === "swap")
     ? _csvNormChampName(_csvStr(verdict.swap_to)) : "";
@@ -1853,7 +2009,7 @@ function _csvComputeSig(cs, mode, myCid, myName) {
   const teamSig = (t) => (t || []).map((p) => {
     if (!p) return "_";
     const pos = (typeof p.assignedPosition === "string") ? p.assignedPosition : "";
-    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}:${pos}`;
+    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}:${pos}:${_csvStr(p.summonerName)}`;
   }).join(",");
   const mySpells = _csvMySummoners(cs, findLocalCell(cs)).join(",");
   // DS cache key folds in the resolved archetype primary alongside mode
@@ -1912,6 +2068,10 @@ function _csvComputeSig(cs, mode, myCid, myName) {
     // RM-1202: the Arena pane renders cs.augments, so a new offer, a new
     // round or a filled slot must clear the gate too.
     _csvAugSig(cs.augments),
+    // S144-U-1068 / -1070: the Arena roster and the ARAM bench are drawn too,
+    // and either can change while both teams stay the same.
+    `teams:${JSON.stringify(Array.isArray(cs.arena_teams) ? cs.arena_teams : [])}`,
+    `bench:${JSON.stringify(Array.isArray(cs.bench) ? cs.bench : [])}`,
     `spells:${mySpells}`,
     `ds:${dsKey}|usr:${userKey}|arch:${archKey}|adapt:${adaptCount}|ccbe:${ccBlendedCount}|ccp:${ccCondCount}|pbw:${pbwCount}|cnt:${counterCount}`,
     verdictKey,
@@ -2083,14 +2243,28 @@ const _CSV_ADAPT_FAIL     = Object.create(null);  // S144-U-628
 const _CSV_COMPVERDICT = { key: "", data: null, want: "" };
 const _CSV_COMPVERDICT_INFLIGHT = {};
 const _CSV_COMPVERDICT_FAIL = {};    // {key: {at, fails}} - S144-U-629
+const _CSV_COMPVERDICT_SEEN = new Map();  // key -> its answer, S144-U-1113
 
 // Store a verdict that answered for `key`, unless a newer render has since
 // asked for another key.
 function _csvCompVerdictLand(key, data) {
+  _CSV_COMPVERDICT_SEEN.set(key, data);
   if (key !== _CSV_COMPVERDICT.want) return;
   _CSV_COMPVERDICT.data = data;
   _CSV_COMPVERDICT.key = key;
   _csvScheduleRender();
+}
+
+// S144-U-1113: the kept verdict, if it is about the champion, team and bench
+// on screen; else null. One that asked for the build that is now picked is
+// done. A verdict asked about another build of the same comp still holds.
+function _csvCompVerdictNow(cs, activeVariant) {
+  const { key, data } = _CSV_COMPVERDICT;
+  const comp = _csvCompVerdictKey(cs);
+  if (!data || !(key === comp || key.startsWith(`${comp}|`))) return null;
+  const done = _csvVerdictRec(data) === "variant"
+    && _csvStr(data.variant_to).trim() === activeVariant;
+  return done ? null : data;
 }
 
 // RM-850: the chooser rows reduced to the fields the engine reads
@@ -2142,7 +2316,15 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
   const key = isMock
     ? _csvCompVerdictKey(cs)
     : _csvCompVerdictKey(cs, variantRows, activeVariant);
-  if (key === _CSV_COMPVERDICT.key && _CSV_COMPVERDICT.data) return;
+  if (key === _CSV_COMPVERDICT.key && _CSV_COMPVERDICT.data) {
+    _CSV_COMPVERDICT.want = key;
+    return;
+  }
+  if (_CSV_COMPVERDICT_SEEN.has(key)) {
+    Object.assign(_CSV_COMPVERDICT,
+      { key, data: _CSV_COMPVERDICT_SEEN.get(key), want: key });
+    return;
+  }
   if (isMock) {
     _CSV_COMPVERDICT.want = key;
     _csvGuardedOnceFetch(_CSV_COMPVERDICT_INFLIGHT, _CSV_COMPVERDICT_FAIL, key,
@@ -2198,8 +2380,7 @@ function _csvVerdictRec(data) {
   const rec = raw.trim().toLowerCase();
   return _CSV_VERDICT_RECS.has(rec) ? rec : "";
 }
-function _csvCompVerdictHtml() {
-  const data = _CSV_COMPVERDICT.data;
+function _csvCompVerdictHtml(data) {
   if (!data || !data.ok) return "";
   // S144-U-712: only a known recommendation draws a banner (an absent one
   // still reads STAY), and only a known confidence level draws its chip and
@@ -2354,7 +2535,8 @@ function _csvRenderDraftScore(cs) {
   // the participant corpus these layers read.
   fetchDraftScore(allyIds, enemyIds, null, _csvScheduleRender);
   const payload = getCachedDraftScore(allyIds, enemyIds, null);
-  renderDraftScore(block, payload);
+  _csvDrawCard(block, `${allyIds}|${enemyIds}`, payload, _CSV_ROOM.draft,
+    renderDraftScore);
 }
 
 // QA 2026-07-03 slice A (B19): the cooldown-watch renderer was removed
@@ -2493,6 +2675,7 @@ function _csvRenderTeamAnalysis(cs) {
 // failure back-off, at most 3 scheduled retries per key).
 const _CSV_CAPGAP_CACHE = {};
 const _CSV_CAPGAP_INFLIGHT = {};
+const _CSV_CAPGAP_LAST = new Map();   // `${champion}|${mode}` -> had a gap
 const _CSV_CAPGAP_FAIL = {};    // {key: {at, fails}} - S144-U-629
 
 // ?ui_mock=1 Champ Select fixtures by ?mode= value - the ONE map. main.js
@@ -2554,7 +2737,8 @@ function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
       // null (flag OFF / no gap) -> store `false` so the `in` guard above
       // treats the key as resolved and we stop refetching it.
       _CSV_CAPGAP_CACHE[key] = data.capability_gap || false;
-      if (_CSV_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
+      // S144-U-1105: "no gap" ends the wait too.
+      try { cb && cb(); } catch (_) {}
     });
 }
 
@@ -2621,6 +2805,18 @@ function _csvRenderCapabilityGap(cs) {
   const mode = _csvDsModeFor(_csvDetectMode(cs));
   _csvFetchCapabilityGap(myChamp, enemyNames, mode, _csvScheduleRender);
   const payload = _csvGetCachedCapabilityGap(myChamp, enemyNames, mode);
+  // S144-U-1105: every locked enemy asks again, so the line left and came back.
+  // It keeps its room while it waits if this pick's last answer had a gap, or,
+  // with no answer yet, from three enemies on (65 percent of 200 stored SR
+  // rosters had one at three, 90 at five; a gap once there rarely leaves).
+  const key = _csvCapgapKey(myChamp, enemyNames, mode);
+  const who = `${myChamp}|${mode}`;
+  if (key in _CSV_CAPGAP_CACHE) {
+    _CSV_CAPGAP_LAST.set(who, !!payload);
+  } else if (_CSV_CAPGAP_LAST.has(who) ? _CSV_CAPGAP_LAST.get(who) : enemyNames.length >= 3) {
+    _csvDrawCard(block, key, null, _CSV_ROOM.gap, _csvRenderCapabilityGapBlock);
+    return;
+  }
   _csvRenderCapabilityGapBlock(block, payload);
 }
 
@@ -2650,7 +2846,8 @@ function _csvRenderPersonalBuild(cs) {
   const mode = _csvDetectMode(cs);
   fetchPersonalBuild(champ, mode, _csvScheduleRender);
   const payload = getCachedPersonalBuild(champ, mode);
-  renderPersonalBuild(block, payload);
+  _csvDrawCard(block, `${champ}|${mode}`, payload, _CSV_ROOM.build,
+    renderPersonalBuild);
 }
 
 // QA 2026-07-03 slice A (B12): the ally CC-pairing card was removed from
@@ -2835,9 +3032,19 @@ function _csvResolveArchetype(champion) {
 // agent (apply_item_sets_batch, lcu_agent.py L1031+) replaces
 // each variant by-uid, leaving other RC- sets intact. Debounced via a
 // last-push key so re-renders during the same champ-select session
-// don't re-PUT the same payload. NOOP in mock mode (LCU agent returns
-// "no summoner" - swallowed).
+// don't re-PUT the same payload. Never called for a ?ui_mock=1 render
+// (S144-U-959, _csvRenderIsPreview below).
 const _CSV_LAST_PUSH_KEY = { value: "" };
+// S144-U-959: true while the page runs the ?ui_mock=1 preview. Under it
+// main.js _csResolveLcu hands every render the FIXTURE session, even while a
+// real champ select is up, and the LCU agent's item-set writes need only a
+// logged-in client (no champ select). So a render-driven push from the
+// preview wrote the fixture's builds into the operator's account and wiped
+// their other RC- sets. The render calls the auto-push helpers only when
+// this is false; a click (a user act) still pushes.
+function _csvRenderIsPreview() {
+  return !!(document && document.body && document.body.dataset.uiMock === "1");
+}
 // Swap-wipe latch (2026-07-17): champion|mode scope of the last
 // delete_stale_rc_item_sets wipe. Separate from the push latch (which
 // also keys on itemSig) so a swap to a BUILD-LESS champion still wipes
@@ -3367,9 +3574,13 @@ function _csvFetchUserVariants(champion, mode) {
         _CSV_USER_INFLIGHT[key] = false;
         const bv = (data && data.build_variants) || {};
         _CSV_USER_CACHE[key] = Array.isArray(bv[key]) ? bv[key] : [];
-        if (_CSV_USER_CACHE[key].length) _csvScheduleRender();
+        _csvScheduleRender();   // S144-U-1105: an empty answer ends the wait too
       })
-      .catch(() => { _CSV_USER_INFLIGHT[key] = false; _CSV_USER_CACHE[key] = []; });
+      .catch(() => {
+        _CSV_USER_INFLIGHT[key] = false;
+        _CSV_USER_CACHE[key] = [];
+        _csvScheduleRender();
+      });
     return;
   }
   // item 186: dedupFetch coalesces with item_build.js's parallel POSTs
@@ -3396,8 +3607,9 @@ function _csvFetchUserVariants(champion, mode) {
       // forever for champions/modes with no user variants saved.
       const variants = Array.isArray(data.variants) ? data.variants : [];
       _CSV_USER_CACHE[key] = variants;
-      // s209 v2: rAF-coalesced - see _csvScheduleRender.
-      if (variants.length) _csvScheduleRender();
+      // s209 v2: rAF-coalesced - see _csvScheduleRender. S144-U-1105: an
+      // empty list renders too, it ends the wait.
+      _csvScheduleRender();
     });
 }
 
@@ -3432,7 +3644,7 @@ function _csvFetchRunePages(champion, mode) {
       const pages  = Array.isArray(data.pages)  ? data.pages  : [];
       const builds = Array.isArray(data.builds) ? data.builds : [];
       _CSV_RUNEPAGES_CACHE[key] = { pages, builds };
-      if (pages.length) _csvScheduleRender();
+      _csvScheduleRender();   // S144-U-1105: no pages ends the wait too
     });
 }
 
@@ -3652,18 +3864,21 @@ function _csvBuildSeqStripHtml(champion, dsMode, archetype, enemies, variants) {
     // Guard: tests/snapshot_panels/test_champ_select_build_order_failed_s144u945.py.
     fetchBuildOrder(champion, dsMode, archetype, _csvScheduleRender, enemies,
       _csvScheduleRender);
+    // S144-U-1105: the line stands in the room of six item chips, all the route
+    // plans, so a good answer moves nothing. Every locked enemy asks again.
+    const line = (msg) => `
+        <span class="csv-boseq-tag">ORDERED SEQUENCE</span>
+        <span class="csv-boseq-due">
+          <span class="csv-boseq-chips">${"<i></i>".repeat(6)}</span>
+          <span class="csv-boseq-msg">${msg}</span>
+        </span>
+      </div>`;
     if (buildOrderFailed(champion, dsMode, archetype, enemies)) {
       return `
-      <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="failed">
-        <span class="csv-boseq-tag">ORDERED SEQUENCE</span>
-        <span class="csv-boseq-msg">build order unavailable right now</span>
-      </div>`;
+      <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="failed">${line("build order unavailable right now")}`;
     }
     return `
-      <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="loading">
-        <span class="csv-boseq-tag">ORDERED SEQUENCE</span>
-        <span class="csv-boseq-msg">computing...</span>
-      </div>`;
+      <div class="csv-builds-seq" id="csv-builds-seq" data-bo-state="loading">${line("computing...")}`;
   }
   const order = Array.isArray(data.order) ? data.order : [];
   if (!order.length) {
@@ -3736,7 +3951,9 @@ function _csvMarkSeqAgainstVariant(scope, itemIds) {
 // (B3, so the operator can still see what the rec was after going situational)
 // - and the selectedPageId carries the green is-selected highlight
 // INDEPENDENTLY. The header holds a Save-as-default button (B4).
-function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId) {
+// S144-U-1105: `due` is the number of pages to keep room for while the
+// answer is out, 0 once it is here.
+function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId, due) {
   const list = Array.isArray(pages) ? pages : [];
   const seen = Object.create(null);
   const opts = [];
@@ -3757,6 +3974,13 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId)
         <button type="button" class="csv-rune-save-default" id="csv-rune-save-default"
                 title="Save this rune page as the default for the selected build">Save as default</button>
       </div>`;
+  if (due) {
+    return `
+    <div class="csv-rune-side" ${sideAttrs}>
+      ${headHtml}
+      <div class="csv-rune-side-list" aria-busy="true">${'<div class="csv-rune-side-due"></div>'.repeat(due)}<span class="csv-wait">loading...</span></div>
+    </div>`;
+  }
   if (!opts.length) {
     return `
     <div class="csv-rune-side" ${sideAttrs}>
@@ -3792,8 +4016,9 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId)
       <div class="${cls}" data-page-id="${escHtml(pid)}" role="button" tabindex="0"
            aria-pressed="${isSelected ? "true" : "false"}" aria-label="${escHtml(label)}"${ttAttr}>
         ${icon ? `<img class="csv-rune-side-icon" src="${escHtml(icon)}" onerror="this.style.display='none'" alt="">` : '<span class="csv-rune-side-icon"></span>'}
-        <span class="csv-rune-side-name">${escHtml(ks)}${treeTxt ? ` <span class="csv-rune-side-tree">${escHtml(treeTxt)}</span>` : ""}</span>
+        <span class="csv-rune-side-name">${escHtml(ks)}</span>
         ${star}
+        ${treeTxt ? `<span class="csv-rune-side-tree">${escHtml(treeTxt)}</span>` : ""}
       </div>`;
   }).join("");
   return `
@@ -4194,6 +4419,9 @@ function _csvWireBuildVariants(scope) {
           : null;
         _csvApplyLoadout(champion, variantKey, mode,
                          overrideSummoners, null, null);
+        // S144-U-1113: as a path row does, so the rune pages and the comp
+        // verdict follow the build just picked.
+        _csvScheduleRender();
       }
     });
     if (!row.classList.contains("csv-build-row-collapsed")) {
@@ -4344,11 +4572,16 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
       ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
       : "?";
     const lockCls = _csvArenaCellLocked(c, rows) ? "locked" : "hovering";
+    // S144-U-1066: the label ("You", "Ally 2") is on the my_team row of the
+    // same cell, as the lock is. Never their_team: it counts its own "Ally <n>".
+    const row = (Array.isArray(cs.my_team) ? cs.my_team : [])
+      .find((p) => p && Number.isInteger(c.cellId) && p.cellId === c.cellId);
+    const summ = _csvStr(c.summonerName) || _csvStr(row && row.summonerName);
     return `<div class="csv-duo-cell ${lockCls}${isMe ? " is-me" : ""}">
       <div class="csv-duo-cell-icon">${img}</div>
       <div class="csv-duo-cell-tag">${isMe ? "ME" : "ALLY"}</div>
       <div class="csv-duo-cell-name">${nm}</div>
-      <div class="csv-duo-cell-summ">${escHtml((c.summonerName || "").slice(0, 22)) || "-"}</div>
+      <div class="csv-duo-cell-summ">${escHtml(summ.slice(0, 22)) || "-"}</div>
     </div>`;
   };
 

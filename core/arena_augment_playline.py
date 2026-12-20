@@ -69,6 +69,16 @@ HARDENING (s144 true-audit cycle 350, S144-T-1059..1063)
     ``_PATCH_FORBIDDEN`` rule as the other DS readers in core/), survives a
     RecursionError, and treats a table without an ``augments`` list as a
     failed load (warned, not cached) rather than a silent empty success.
+
+PATCH FLIPS (S144-Q-236)
+    The augment table records the DS patch it was built from and is rebuilt
+    when current.txt names another patch (core/ds_snapshot_cache.py), so a DS
+    extract is seen without an RC restart; the name index records the rows it
+    was derived from and is re-derived when they change. An unreadable, blank
+    or refused pointer, a failed load of the new patch's table, or the gate's
+    backoff keeps serving the table already loaded (warned once per failure
+    streak). A table or index assigned from outside (the test seam) is served
+    as set.
 """
 from __future__ import annotations
 
@@ -76,9 +86,11 @@ import itertools
 import json
 import logging
 import re
+import threading
 import time
 from pathlib import Path
 
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 
 _DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
@@ -121,6 +133,12 @@ _MIN_REAL_WORDS = 2
 
 _ROWS_CACHE: list[dict] | None = None
 _INDEX_CACHE: dict[str, dict] | None = None
+# S144-Q-236: (patch, rows) _ROWS_CACHE was built from and (rows, index)
+# _INDEX_CACHE was derived from. Each is set with its global under _CACHE_LOCK,
+# so a patch flip rebuilds the table and a new table re-derives the index.
+_ROWS_BUILT: Built = None
+_INDEX_BUILT: tuple[list, dict] | None = None
+_CACHE_LOCK = threading.Lock()
 # RM-443: a failed load (unreadable patch pointer or augment table) is NOT
 # cached - retried after the gate's backoff, warned once per failure streak
 # (core/failed_load_gate.py).
@@ -129,12 +147,15 @@ _log = logging.getLogger(__name__)
 
 
 def reset_cache() -> None:
-    """Drop the memoised augment table (used by tests and patch rollovers)."""
-    global _ROWS_CACHE, _INDEX_CACHE, _last_warn_at
-    _ROWS_CACHE = None
-    _INDEX_CACHE = None
-    _last_warn_at = None
-    _ROWS_GATE.reset()
+    """Drop the table, index and build records (a patch flip needs none)."""
+    global _ROWS_CACHE, _INDEX_CACHE, _ROWS_BUILT, _INDEX_BUILT, _last_warn_at
+    with _CACHE_LOCK:
+        _ROWS_CACHE = None
+        _INDEX_CACHE = None
+        _ROWS_BUILT = None
+        _INDEX_BUILT = None
+        _last_warn_at = None
+        _ROWS_GATE.reset()
 
 
 def _warn_fallback(exc: BaseException) -> None:
@@ -171,20 +192,14 @@ def _resolve_patch() -> str | None:
     return patch
 
 
-def _rows() -> list[dict]:
-    """The active patch's augment rows; ``[]`` fail-soft."""
-    global _ROWS_CACHE
-    if _ROWS_CACHE is not None:
-        return _ROWS_CACHE
-    if not _ROWS_GATE.should_attempt():
-        return []
-    patch = _resolve_patch()
+def _load_rows(patch: str | None) -> list[dict] | None:
+    """``patch``'s augment rows, or None after recording a failed load."""
     if not patch:
         if _ROWS_GATE.record_failure():
             _log.warning(
                 "arena_augment_playline: DS patch pointer unreadable, blank "
                 "or not a single directory name")
-        return []
+        return None
     try:
         raw = (_DS_DIR / patch / _AUGMENT_FILE).read_text(encoding="utf-8-sig")
         doc = json.loads(raw)
@@ -193,7 +208,7 @@ def _rows() -> list[dict]:
     except (OSError, ValueError, RecursionError) as exc:
         if _ROWS_GATE.record_failure():
             _log.warning("arena_augment_playline: augment table load failed: %s", exc)
-        return []
+        return None
     loaded = doc.get("augments") if isinstance(doc, dict) else None
     if not isinstance(loaded, list):
         # A table with no augments list is a failed load, not a valid empty
@@ -201,11 +216,33 @@ def _rows() -> list[dict]:
         if _ROWS_GATE.record_failure():
             _log.warning(
                 "arena_augment_playline: augment table has no augments list")
-        return []
-    rows = [r for r in loaded if isinstance(r, dict)]
-    _ROWS_GATE.record_success()
-    _ROWS_CACHE = rows
-    return rows
+        return None
+    return [r for r in loaded if isinstance(r, dict)]
+
+
+def _rows() -> list[dict]:
+    """The active patch's augment rows; ``[]`` fail-soft.
+
+    S144-Q-236: rows built from another patch than current.txt names are
+    rebuilt; while that rebuild fails (or the pointer is unreadable) the
+    loaded rows are served. Rows assigned from outside are served as set.
+    """
+    global _ROWS_CACHE, _ROWS_BUILT
+    with _CACHE_LOCK:
+        loaded = _ROWS_CACHE
+        if still_current(loaded, _ROWS_BUILT, _resolve_patch):
+            return loaded
+        fallback = loaded if loaded is not None else []
+        if not _ROWS_GATE.should_attempt():
+            return fallback
+        patch = _resolve_patch()
+        rows = _load_rows(patch)
+        if rows is None:
+            return fallback
+        _ROWS_GATE.record_success()
+        _ROWS_CACHE = rows
+        _ROWS_BUILT = (patch, rows)
+        return rows
 
 
 def _norm(value: object) -> str:
@@ -217,12 +254,20 @@ def _load_index() -> dict[str, dict]:
 
     apiName is written first and never overwritten, so a display name that
     happens to normalise onto another row's apiName cannot shadow it.
+
+    S144-Q-236: the index is served only while the rows it was derived from
+    are the ones ``_rows()`` returns, so a patch flip re-derives it. An index
+    assigned from outside is served as set.
     """
-    global _INDEX_CACHE
-    if _INDEX_CACHE is not None:
-        return _INDEX_CACHE
-    index: dict[str, dict] = {}
+    global _INDEX_CACHE, _INDEX_BUILT
+    with _CACHE_LOCK:
+        cached, built = _INDEX_CACHE, _INDEX_BUILT
+    if cached is not None and (built is None or built[1] is not cached):
+        return cached
     rows = _rows()
+    if cached is not None and built is not None and built[0] is rows:
+        return cached
+    index: dict[str, dict] = {}
     for row in rows:
         key = _norm(row.get("apiName"))
         if key and key not in index:
@@ -233,8 +278,10 @@ def _load_index() -> dict[str, dict]:
             index[key] = row
     # RM-443: memoise only a projection of a LOADED table; a failed row load
     # is not cached, so neither is the empty index built from it.
-    if _ROWS_CACHE is not None:
-        _INDEX_CACHE = index
+    with _CACHE_LOCK:
+        if rows is _ROWS_CACHE:
+            _INDEX_CACHE = index
+            _INDEX_BUILT = (rows, index)
     return index
 
 

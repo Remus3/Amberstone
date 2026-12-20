@@ -26,12 +26,24 @@ these two routes for real. /api/state is refused (a quiet stream: no state
 tick re-renders the page), time moves with Playwright's clock. Text-first:
 hit counts, the card's hidden flag, the chip's state attribute and its win
 rate text. No pixels. Synthetic payloads only (RM-906).
+S144-Q-524: every step waits for the answer it asked for, not a fixed time,
+the "held" cases keep each answer back 1500 ms, and one forced render inside
+the back-off must ask nothing.
 """
+import contextlib
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    render_champ_select,
+    settle_answers,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
+
+_HOLD_MS = 1500
 
 _SCORE = {
     "ok": True, "score": 54.4, "confidence": "MED", "band": [42.0, 58.0],
@@ -56,14 +68,23 @@ _ELO = {
     "top_contributions": [],
 }
 
+
+def _render_elo(page):
+    """Make Active Match draw the chip once more from the payload it has, the
+    way a landed champion index does (the listener draws in this call)."""
+    page.evaluate(
+        "document.dispatchEvent(new CustomEvent('rc:champs-ready'))")
+
+
 _PANELS = {
     "score": {
         "query": "/?ui_mock=1&mode=sr#champ-select",
         "api": "draft-score**",
         "body": _SCORE,
+        "render": render_champ_select,
         "paint": """() => {
           const h = document.getElementById('csv-draft-score');
-          if (!h || h.hidden) return null;
+          if (!h || h.hidden || h.hasAttribute('aria-busy')) return null;
           const s = h.querySelector('.ds-draft-score');
           return s ? s.textContent.trim() : '';
         }""",
@@ -73,6 +94,7 @@ _PANELS = {
         "query": "/?ui_mock=1&mode=sr#active-match",
         "api": "draft-elo**",
         "body": _ELO,
+        "render": _render_elo,
         "paint": """() => {
           const d = document.getElementById('am-draft-elo');
           if (!d || d.dataset.deState !== 'ready') return null;
@@ -84,22 +106,26 @@ _PANELS = {
 }
 
 
-def _run(mock_server, pw_browser, panel, first, steps):
-    """Open the panel's page with its route answered `first` ("ok" | "fail"
-    | "neterr" | "hang") on the first ask and good after, move the clock by
-    each step (ms) and read the hit count after each. Returns
-    (reads, paint)."""
+@contextlib.contextmanager
+def _open(mock_server, pw_browser, panel, answer, hold_ms):
+    """The panel's page with its route's nth ask answered by answer(n) ->
+    "ok" | "fail" | "neterr" | "hang", every answer but a hung one kept back
+    hold_ms, once the first ask is settled. Yields (page, hits, settle,
+    advance): advance(ms) moves the clock and waits for the answers."""
     spec = _PANELS[panel]
+    part = f"/api/{spec['api'][:-2]}"
     mock_server._store["data"] = {}
     hits = [0]
-    parked = []
+    parked = {}
 
     def _answer(route, _request):
         hits[0] += 1
-        verdict = first if hits[0] == 1 else "ok"
+        verdict = answer(hits[0])
         if verdict == "hang":
-            parked.append(route)  # never fulfilled: a hung request
+            parked[hits[0] - 1] = route  # a hung request
             return
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if verdict == "neterr":
             route.abort("failed")
             return
@@ -116,13 +142,25 @@ def _run(mock_server, pw_browser, panel, first, steps):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     # S144-U-659 (RM-1506): an f-string matcher, never a bare subscript;
     # "api" is the tail of the glob "**/api/<tail>".
     page.route(f"**/api/{spec['api']}", _answer)
     page.route("**/api/state", lambda route, _request: route.abort())
-    reads = []
+
+    def _settle(quiet_ms=100):
+        settle_answers(page, part, parked, quiet_ms)
+
+    def _advance(ms):
+        # 1 s slices, so each timer's promise chain settles before the next
+        # one is due.
+        for _ in range(ms // 1000):
+            page.clock.run_for(1000)
+            _settle(quiet_ms=20)
+        _settle()
+
     try:
         page.goto(mock_server.url + spec["query"],
                   wait_until="domcontentloaded", timeout=15_000)
@@ -130,25 +168,34 @@ def _run(mock_server, pw_browser, panel, first, steps):
             if hits[0] >= 1:
                 break
             page.wait_for_timeout(100)
-        page.wait_for_timeout(500)
-        reads.append(hits[0])
-        for step in steps:
-            # 1 s slices, so each timer's promise chain settles before the
-            # next one is due.
-            for _ in range(step // 1000):
-                page.clock.run_for(1000)
-                page.wait_for_timeout(20)
-            page.wait_for_timeout(500)
-            reads.append(hits[0])
-        paint = page.evaluate(spec["paint"])
+        _settle()
+        yield page, hits, _settle, _advance
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, list(parked.values()))
     assert not errors, errors[:3]
-    return reads, paint
 
 
-_CASES = [(p, k) for p in ("score", "elo") for k in ("fail", "neterr", "hang")]
+def _run(mock_server, pw_browser, panel, first, steps, hold_ms=0):
+    """Answer the panel's first ask `first` and every later one good, move
+    the clock by each step (ms), render once more after the first, and read
+    the hit count after each. Returns (reads, paint)."""
+    spec = _PANELS[panel]
+    with _open(mock_server, pw_browser, panel,
+               lambda n: first if n == 1 else "ok", hold_ms) as opened:
+        page, hits, settle, advance = opened
+        reads = [hits[0]]
+        for step in steps:
+            advance(step)
+            if not reads[1:]:
+                spec["render"](page)
+                settle()
+            reads.append(hits[0])
+        return reads, page.evaluate(spec["paint"])
+
+
+_CASES = [(p, k, h) for p in ("score", "elo") for k in ("fail", "neterr", "hang")
+          for h in (0, _HOLD_MS)]
+_CASE_IDS = [f"{p}-{k}-held" if h else f"{p}-{k}" for p, k, h in _CASES]
 
 
 @pytest.fixture(scope="module")
@@ -160,10 +207,10 @@ def _get(measured, mock_server, pw_browser, case):
     # One page load per case, kept even when it raised, so a red case costs
     # one load, not one per test.
     if case not in measured:
-        panel, first = case
+        panel, first, hold_ms = case
         try:
             measured[case] = _run(mock_server, pw_browser, panel, first,
-                                  steps=(5_000, 30_000))
+                                  steps=(5_000, 30_000), hold_ms=hold_ms)
         except Exception as exc:  # noqa: BLE001 - re-raised per test below
             measured[case] = exc
     if isinstance(measured[case], Exception):
@@ -171,7 +218,7 @@ def _get(measured, mock_server, pw_browser, case):
     return measured[case]
 
 
-@pytest.mark.parametrize("case", _CASES, ids=[f"{p}-{k}" for p, k in _CASES])
+@pytest.mark.parametrize("case", _CASES, ids=_CASE_IDS)
 def test_a_failed_or_hung_first_answer_is_held_off(
         measured, mock_server, pw_browser, case):
     reads, _paint = _get(measured, mock_server, pw_browser, case)
@@ -180,7 +227,7 @@ def test_a_failed_or_hung_first_answer_is_held_off(
         f"{case}: asked again inside the 15 s window: {reads}")
 
 
-@pytest.mark.parametrize("case", _CASES, ids=[f"{p}-{k}" for p, k in _CASES])
+@pytest.mark.parametrize("case", _CASES, ids=_CASE_IDS)
 def test_the_key_is_asked_again_and_paints_without_a_draft_change(
         measured, mock_server, pw_browser, case):
     reads, paint = _get(measured, mock_server, pw_browser, case)
@@ -189,10 +236,35 @@ def test_the_key_is_asked_again_and_paints_without_a_draft_change(
     assert paint == _PANELS[case[0]]["want"], (case, paint)
 
 
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
+def test_a_failed_score_ask_nudges_its_own_caller_once(
+        mock_server, pw_browser, hold_ms):
+    """Champ select also renders again for its other panels, so the score
+    cases above pass with this card's own nudge taken out. Here the caller
+    is the test and the draft is one the page never asks for."""
+    nudges = "window.__s144q524Nudges"
+    with _open(mock_server, pw_browser, "score",
+               lambda n: "ok" if n == 1 else "fail", hold_ms) as opened:
+        page, hits, settle, advance = opened
+        page.evaluate("""async () => {
+          const m = await import('/js/panels/draft_score.js');
+          window.__s144q524Nudges = 0;
+          m.fetchDraftScore([1, 2, 3, 4, 5], null, null,
+                            () => { window.__s144q524Nudges += 1; });
+        }""")
+        settle()
+        reads = [(hits[0], page.evaluate(nudges))]
+        for ms in (5_000, 15_000, 20_000):
+            advance(ms)
+            reads.append((hits[0], page.evaluate(nudges)))
+    assert reads == [(2, 0), (2, 0), (2, 1), (2, 1)], reads
+
+
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
 @pytest.mark.parametrize("panel", ["score", "elo"])
 def test_a_healthy_route_is_asked_once_and_paints(
-        mock_server, pw_browser, panel):
+        mock_server, pw_browser, panel, hold_ms):
     reads, paint = _run(mock_server, pw_browser, panel, "ok",
-                        steps=(25_000,))
+                        steps=(25_000,), hold_ms=hold_ms)
     assert reads == [1, 1], reads
     assert paint == _PANELS[panel]["want"], paint

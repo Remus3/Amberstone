@@ -36,20 +36,20 @@ import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
 import { requestView } from '../lib/state.js';
 // s220 PGR S2: phases-that-mattered (WPA decomposition of the timeline).
-import { fetchAndRenderPhases, clearPhases } from './post_game_phases.js';
+import { fetchAndRenderPhases, clearPhases, waitPhases } from './post_game_phases.js';
 import { matchFamily } from '../lib/match_family.js';
 // Item 275 PGR S2: "your build, graded by your career" - career item-WPA
 // + skill-WPA chips on this match's actual loadout.
-import { renderPgrBuildWpa } from './pgr_build_wpa.js';
+import { renderPgrBuildWpa, waitPgrBuildWpa } from './pgr_build_wpa.js';
 // PGR reframe S3: win-prob "phases that mattered" graph (inline SVG of the
 // team win-probability curve over game time). Consumes /api/post-game-wpa.
-import { renderPgrWinprob, clearWinprob } from './pgr_winprob.js';
+import { renderPgrWinprob, clearWinprob, waitWinprob } from './pgr_winprob.js';
 // PGR reframe S4: lane / role comparison (operator vs same-role enemy,
 // final stats). Consumes the /api/last-match roster already in hand.
 import { renderPgrLaneCompare } from './pgr_lane_compare.js';
 // PGR reframe S5: descriptive loadout strip (mode-aware runes/augments +
 // summoner spells). Consumes enriched.runes / arena_augments / spells.
-import { renderPgrLoadout } from './pgr_loadout.js';
+import { renderPgrLoadout, waitPgrLoadout } from './pgr_loadout.js';
 // Task 7 (spec 7.2): PGR player-snapshot adapter. Presentational-only
 // component (Task 5); _buildPgrSnapshotModel assembles its model
 // client-side from the last-match `m` + the /api/post-game-rubric
@@ -60,6 +60,7 @@ import { releaseBody } from '../lib/helpers.js';
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 // S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
 import { foldedModeWord } from '../lib/mode_words.js';
+import { rosterScoreTip } from '../lib/roster_score_tip.js';
 
 // Numeric summoner-spell id -> DDragon filename. Covers SR + ARAM common
 // set and the Arena (CHERRY) pair. Source: DDragon summoner.json
@@ -161,6 +162,22 @@ let _lastData = null;
 // an empty state), so a failed live fetch knows whether the view still
 // shows the index.html "loading..." placeholder.
 let _lmPainted = false;
+// S144-U-1088: request generations. A /api/last-match answer renders unless a
+// newer request's answer already has (_reviewShown), so a good answer still
+// lands when the newer request fails. Only the newest render's grade may paint
+// the snapshot card. So a slow answer for the game before never lands on the
+// new one. _gradeFor is the match id whose grade the card shows, null when it
+// shows none.
+// Guard: tests/snapshot_panels/test_pgr_late_answer_never_repaints_s144u1088.py.
+// S144-U-1089: _gradeData is that grade's answer, null when there was none. A
+// request that fails (refused, a 5xx, a body that is not JSON, a review that
+// names an error instead of a game) says nothing about the game, so the review and the grade on the page stay.
+// Guard: tests/snapshot_panels/test_pgr_failed_refresh_keeps_review_s144u1089.py.
+let _reviewGen = 0;
+let _reviewShown = 0;
+let _gradeGen = 0;
+let _gradeFor = null;
+let _gradeData = null;
 
 // s-PGR-S2 (#9 augments): id -> {name, icon_url, rarity} from
 // /api/dictionary/augments (the patch-versioned cherry_augments
@@ -515,6 +532,8 @@ export function fetchAndRenderLastMatch() {
   try { _b = parseInt(localStorage.getItem("rc-pgr-baseline") || "20", 10); } catch (_) {}
   if (isNaN(_b)) _b = 20;
   _b = Math.max(5, Math.min(50, _b));
+  const gen = ++_reviewGen;
+  if (!_lmPainted) _showWaiting();
   // Item 183 + C3: UI scale v2.1 audit ritual short-circuit. When the
   // dev mock toggle is on AND ?mode=sr|aram|arena|tft|brawl is present, render the
   // local fixture instead of the live /api/last-match feed - so pages
@@ -525,20 +544,59 @@ export function fetchAndRenderLastMatch() {
     if (mockUrl) {
       _lmMockLoad(mockUrl)
         .then((data) => {
-          if (data) renderLastMatch(data);
-          else _liveFetch(_b);
+          if (data) _renderAnswer(data, gen);
+          else _liveFetch(_b, gen);
         });
       return;
     }
   }
-  _liveFetch(_b);
+  _liveFetch(_b, gen);
 }
 
-function _liveFetch(_b) {
+// S144-U-1100: until the first answer every part above the tabs is drawn with
+// the room of its full self and reads "loading...", so the tabs do not drop as
+// the answers land. Guard:
+// tests/snapshot_panels/test_pgr_keeps_its_place_s144u1100.py.
+function _showWaiting() {
+  const card = document.getElementById("pgr-snapshot-card");
+  if (card) renderPlayerSnapshot(card, _emptyPgrSnapshotModel("loading..."));
+  const wrap = document.getElementById("lm-takeaway");
+  const text = document.getElementById("lm-takeaway-text");
+  if (wrap && text) {
+    text.textContent = "loading...";
+    wrap.setAttribute("aria-busy", "true");
+    wrap.hidden = false;
+  }
+  const rank = document.getElementById("lm-rank-select");
+  _renderRankCompare(rank ? rank.value : "");
+  waitPgrBuildWpa();
+  waitPgrLoadout();
+  // S144-U-1101: and the two panels above the AI Analysis lists.
+  waitPhases();
+  waitWinprob();
+}
+
+function _renderAnswer(data, gen) {
+  if (gen < _reviewShown) return;
+  _reviewShown = gen;
+  renderLastMatch(data);
+}
+
+function _liveFetch(_b, gen) {
   fetch(`/api/last-match?baseline=${_b}`, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((data) => renderLastMatch(data))
+    .then((r) => r.json().then((data) => {
+      // S144-U-1089: a store that could not be read answers with a 5xx, or a
+      // 200 that finds nothing and names an error; a real "no match" names
+      // none. With no game on the page the message still says why it is empty.
+      const failed = r.status >= 500 || !!(data && !data.found && data.error);
+      if (failed && _lastData && _lastData.found) {
+        console.warn(`[last-match] fetch failed: HTTP ${r.status}`);
+        return;
+      }
+      _renderAnswer(data, gen);
+    }))
     .catch((err) => {
+      if (gen !== _reviewGen) return;
       // Surface in console; leave any pre-existing rendered state in place.
       // S144-U-944: with nothing painted yet (a refused connection or a body
       // that is not JSON on the first visit) the view would read
@@ -553,6 +611,7 @@ function _liveFetch(_b) {
 function renderLastMatch(data) {
   _lastData = data;
   _lmPainted = true;
+  _gradeGen += 1;
   // RM-616 / s134 QA D4: the newest game was TFT - render its own card and
   // hide the LoL body, instead of a stale other-mode match.
   if (data && data.found && data.kind === "tft") {
@@ -686,6 +745,9 @@ function _renderRankCompare(tier) {
   const avg = tierData[modeKey] || tierData.SR;
   if (!avg) { set({}); _setEmpty(true); return; }
   _setEmpty(false);
+  // S144-U-1100: the averages are per mode, so none is shown before the first
+  // answer names the mode.
+  if (!_lmPainted) { set({}); return; }
   set({
     "lm-rank-kda":    avg.kda.toFixed(1),
     "lm-rank-vision": String(avg.vision),
@@ -740,6 +802,7 @@ function _setTakeaway(qr) {
   const labelEl = document.getElementById("lm-takeaway-label");
   const textEl = document.getElementById("lm-takeaway-text");
   if (!wrap || !labelEl || !textEl) return;
+  wrap.removeAttribute("aria-busy");
   const pick = _pickTakeaway(qr || {});
   if (!pick) {
     wrap.hidden = true;
@@ -807,7 +870,7 @@ function _setMeta(m, historyCount, enriched) {
   if (!meta) return;
   const parts = [_modeWord(m, enriched), _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
-    parts.push(`baseline - ${historyCount} prior games`);
+    parts.push(`baseline - ${historyCount} prior game${historyCount === 1 ? "" : "s"}`);
   }
   meta.textContent = parts.filter(Boolean).join(" - ");
 }
@@ -1037,7 +1100,15 @@ function _setTeamComp(enriched, family) {
   const metaFor = (r) =>
     ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
-  const tcRow = (r) => _renderTcRow(r, metaFor(r), hasAug);
+  // S144-U-1078: the tooltip names the list the rank was counted in.
+  const tipFor = (r) => rosterScoreTip(metaFor(r), {
+    size: (sideOf(r) === mySide ? ally : enemy).length,
+    arena: !!arena,
+    others: !!arena && sideOf(r) !== mySide,
+    place: arena ? arena.place[sideOf(r)] : 0,
+    teams: arena ? arena.nTeams : 0,
+  });
+  const tcRow = (r) => _renderTcRow(r, metaFor(r), hasAug, tipFor(r));
   allyList.innerHTML  = ally.map(tcRow).join("")  || `<li class="lm-tc-empty">-</li>`;
   enemyList.innerHTML = (arena ? arena.withLabels(enemy, tcRow) : enemy.map(tcRow).join(""))
     || `<li class="lm-tc-empty">-</li>`;
@@ -1079,7 +1150,7 @@ function _setTeamComp(enriched, family) {
   }
 }
 
-function _renderTcRow(r, sm, showAug) {
+function _renderTcRow(r, sm, showAug, tip) {
   // Resolve championId -> name via CHAMPS.byId (async-hydrated by items_index.js)
   const slug = (CHAMPS && CHAMPS.byId && CHAMPS.byId[String(r.champion_id)]) || "";
   const portrait = slug ? `/icons/champions/${slug}.png` : "";
@@ -1099,19 +1170,18 @@ function _renderTcRow(r, sm, showAug) {
   }).join("");
   // s220: score / MVP-SVP cell, left of level. The single best player
   // per side shows MVP (won) / SVP (lost); everyone else shows their
-  // lobby rank. Underlying score + factors live in the hover tooltip.
+  // rank on that side. Underlying score + factors live in the hover tooltip.
   // s220 PGR S3: cell stacks the badge/rank text + the numeric 0-100
   // score, so each row shows its score directly instead of hiding it
   // inside the tooltip (aggregator G pattern).
   const m = sm || { badge: "", rank: 0, score: 0 };
-  const sVal = (typeof m.score === "number") ? m.score.toFixed(1) : "0.0";
   const sNum = (typeof m.score === "number") ? Math.round(m.score) : 0;
   const scoreCell = m.badge
-    ? `<div class="lm-tc-score" data-kind="${m.badge.toLowerCase()}" data-tt="${m.badge === "MVP" ? "MVP - best on the winning side" : "SVP - best on the losing side"} (overall score ${sVal}/100)">
+    ? `<div class="lm-tc-score" data-kind="${m.badge.toLowerCase()}" data-tt="${tip}">
          <span class="lm-tc-score-badge">${m.badge}</span>
          <span class="lm-tc-score-value">${sNum}</span>
        </div>`
-    : `<div class="lm-tc-score" data-kind="rank" data-tt="Lobby rank by overall score ${sVal}/100 - blend of KDA, damage, gold, CS, vision, tanked">
+    : `<div class="lm-tc-score" data-kind="rank" data-tt="${tip}">
          <span class="lm-tc-score-badge">#${m.rank || "-"}</span>
          <span class="lm-tc-score-value">${sNum}</span>
        </div>`;
@@ -1198,32 +1268,55 @@ function _setHeroRoleGrade(m) {
     if (valueEl) valueEl.textContent = "-";
     if (tierEl)  tierEl.textContent = "-";
     _setRubricComponents(null);
+    _gradeFor = null;
+    _gradeData = null;
     if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
     return;
   }
-  const url = `/api/post-game-rubric?match_id=${encodeURIComponent(matchId)}`;
-  fetch(url, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((data) => {
-      if (!data || !data.ok) {
-        _setRubricComponents(null);
-        if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
-        return;
-      }
-      const score = Math.round(Number(data.total_score) || 0);
-      const grade = String(data.percentile_grade || "-");
-      const role  = String(data.role || "-");
-      if (roleEl)  roleEl.textContent  = role;
-      if (valueEl) valueEl.textContent = String(score);
-      if (tierEl)  tierEl.textContent  = grade;
-      if (wrap)    wrap.dataset.tier   = grade;
-      _setRubricComponents(data);
-      if (cardEl) renderPlayerSnapshot(cardEl, _buildPgrSnapshotModel(m, data));
-    })
-    .catch((err) => {
-      try { console.warn("[post-game-rubric] fetch failed:", err); } catch (_) {}
+  // S144-U-1088: another game's grade never stands under this one while its
+  // own is on the way; a repaint of the same game keeps the grade it has.
+  const gen = _gradeGen;
+  if (_gradeFor !== matchId) {
+    _gradeFor = null;
+    _gradeData = null;
+    if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel("loading..."));
+  }
+  const paint = (data) => {
+    if (!data || !data.ok) {
       _setRubricComponents(null);
       if (cardEl) renderPlayerSnapshot(cardEl, _emptyPgrSnapshotModel());
+      return;
+    }
+    const score = Math.round(Number(data.total_score) || 0);
+    const grade = String(data.percentile_grade || "-");
+    const role  = String(data.role || "-");
+    if (roleEl)  roleEl.textContent  = role;
+    if (valueEl) valueEl.textContent = String(score);
+    if (tierEl)  tierEl.textContent  = grade;
+    if (wrap)    wrap.dataset.tier   = grade;
+    _setRubricComponents(data);
+    if (cardEl) renderPlayerSnapshot(cardEl, _buildPgrSnapshotModel(m, data));
+  };
+  const url = `/api/post-game-rubric?match_id=${encodeURIComponent(matchId)}`;
+  fetch(url, { headers: { "Accept": "application/json" } })
+    .then((r) => {
+      if (r.status >= 500) throw (releaseBody(r), new Error(`HTTP ${r.status}`));
+      return r.json();
+    })
+    .then((data) => {
+      if (gen !== _gradeGen) return;
+      _gradeFor = matchId;
+      // Kept only once it has drawn, so an answer that cannot be drawn is
+      // never drawn again by the catch below.
+      _gradeData = null;
+      paint(data);
+      if (data && data.ok) _gradeData = data;
+    })
+    .catch((err) => {
+      if (gen !== _gradeGen) return;
+      _gradeFor = matchId;
+      try { console.warn("[post-game-rubric] fetch failed:", err); } catch (_) {}
+      paint(_gradeData);
     });
 }
 
@@ -1317,11 +1410,11 @@ function _pgrInferMode(m) {
 // (see player_snapshot.js's model contract docstring) so the card's
 // existing empty-state rendering (the "-" sentinel, reserved height)
 // applies unchanged.
-function _emptyPgrSnapshotModel() {
+function _emptyPgrSnapshotModel(label = "No grade yet") {
   return {
     header: { name: null, rank_tier: null, rank_lp: null, level: null,
               streak: null, champion_id: null, result: null },
-    dial: { value: 0, band: "poor", label: "No grade yet" },
+    dial: { value: 0, band: "poor", label },
     minis: [], bars: [], tags: [],
     profile_ref: { mode: null, window: null, match_id: null },
     confidence: "insufficient", sample_n: 0, empty: true,
@@ -1356,12 +1449,13 @@ function _emptyPgrSnapshotModel() {
 // `m.kp_pct` (this last-match payload's own team-kills-derived field,
 // source_truth - see _setStatsGrid's identical use of m.kp_pct).
 //
-// tags: exactly 3, derived from the rubric's 5 components - the
-// strongest saturation -> a "strong" tag, the weakest -> a "weak" tag,
-// plus a neutral role tag (rubric.role, e.g. "BOTTOM"/"JUNGLE"). This
-// is the brief's suggested v1 heuristic (rubric-based tag mapping was
-// otherwise unclear) - simple, deterministic, and grounded entirely in
-// the rubric payload already in hand.
+// tags: 1 to 3, derived from the rubric's 5 components - the strongest
+// saturation -> a "strong" tag, the weakest -> a "weak" tag, plus a
+// neutral role tag (rubric.role, e.g. "ADC"/"JG").
+// S144-U-1079: a saturation of _PGR_MEDIAN is the role's median game, so
+// the strong tag needs an axis above it and the weak tag one below it. The
+// rubric grades a game with no lane roles as a mid laner's; there the card
+// claims no role, strength or weakness.
 const _PGR_AXIS_TAG = {
   kda: "Sharp Combat", cs_per_min: "Strong Farm",
   obj_participation: "Objective Focus", vision: "Vision Control",
@@ -1373,17 +1467,44 @@ const _PGR_AXIS_TAG_WEAK = {
   dpm: "Low Damage",
 };
 
+const _PGR_MEDIAN = 50;
+
+// Game modes on the "sr" family that send no lane role: 0 of the 29 URF, 4
+// Nexus Blitz and 1 Practice Tool games in data/rewind_history.db hold one
+// (nor do the 2081 ARAM and 134 Arena games).
+const _PGR_NO_ROLE_GAME_MODES = Object.freeze(
+  ["URF", "ARURF", "NEXUSBLITZ", "PRACTICETOOL"]);
+
+function _pgrHasLaneRole(m, enriched) {
+  return _reviewFamily(m, enriched) === "sr"
+    && !_PGR_NO_ROLE_GAME_MODES.includes(
+      _modeText(enriched && enriched.game_mode).toUpperCase());
+}
+
+// S144-U-1087: rubric components a family's map gives the player nothing to
+// do about: no ward in ARAM; no ward, minion wave, tower or neutral objective
+// in Arena. They have no score ("-"), where they read a measured 0. The same
+// list as the Home card's, core/player_gpi.py unplayed_axes (farming is
+// cs_per_min here).
+const _PGR_UNPLAYED = Object.freeze({
+  aram: Object.freeze(["vision"]),
+  arena: Object.freeze(["cs_per_min", "obj_participation", "vision"]),
+});
+
 function _buildPgrSnapshotModel(m, rubric) {
   const match = m || {};
   const enriched = match.enriched || null;
   const comps = (rubric && rubric.components) || {};
   const weights = (rubric && rubric.weights_used) || {};
+  const unplayed = _PGR_UNPLAYED[_reviewFamily(match, enriched)] || [];
+  const sat = (comp, weight) => (unplayed.includes(comp)
+    ? null : _pgrSaturation(comps, weights, comp, weight));
 
-  const satCs   = _pgrSaturation(comps, weights, "cs_per_min", "cs_per_min");
-  const satKda  = _pgrSaturation(comps, weights, "kda", "kda");
-  const satObj  = _pgrSaturation(comps, weights, "obj_participation", "obj_participation");
-  const satDpm  = _pgrSaturation(comps, weights, "dpm", "damage_per_min");
-  const satVis  = _pgrSaturation(comps, weights, "vision", "vision_score");
+  const satCs   = sat("cs_per_min", "cs_per_min");
+  const satKda  = sat("kda", "kda");
+  const satObj  = sat("obj_participation", "obj_participation");
+  const satDpm  = sat("dpm", "damage_per_min");
+  const satVis  = sat("vision", "vision_score");
   // S144-U-729: COMBAT is the mean of its GRADED halves only; null when
   // neither KDA nor DPM was graded.
   const combatHalves = [satKda, satDpm].filter((s) => s !== null);
@@ -1425,9 +1546,10 @@ function _buildPgrSnapshotModel(m, rubric) {
   ];
 
   // S144-U-729: only GRADED axes (non-null saturation) can name the strong
-  // or weak tag; with none graded both slots are omitted (the card
-  // contract: "a slot is omitted, never invented").
-  const axisScores = [
+  // or weak tag; a slot with no axis to name is omitted (the card contract:
+  // "a slot is omitted, never invented").
+  const hasRole = _pgrHasLaneRole(match, enriched);
+  const axisScores = !hasRole ? [] : [
     ["kda", satKda], ["cs_per_min", satCs], ["obj_participation", satObj],
     ["vision", satVis], ["dpm", satDpm],
   ].filter((pair) => pair[1] !== null);
@@ -1437,15 +1559,14 @@ function _buildPgrSnapshotModel(m, rubric) {
     if (pair[1] > strongest[1]) strongest = pair;
     if (pair[1] < weakest[1]) weakest = pair;
   }
-  const roleTag = String((rubric && rubric.role) || "").trim();
-  const neutralTag = { label: roleTag || "This Match", tone: "neutral" };
-  const tags = strongest
-    ? [
-      { label: _PGR_AXIS_TAG[strongest[0]] || "Balanced", tone: "strong" },
-      neutralTag,
-      { label: _PGR_AXIS_TAG_WEAK[weakest[0]] || "Balanced", tone: "weak" },
-    ]
-    : [neutralTag];
+  const roleTag = hasRole ? String((rubric && rubric.role) || "").trim() : "";
+  const tags = [{ label: roleTag || "This Match", tone: "neutral" }];
+  if (strongest && strongest[1] > _PGR_MEDIAN) {
+    tags.unshift({ label: _PGR_AXIS_TAG[strongest[0]], tone: "strong" });
+  }
+  if (weakest && weakest[1] < _PGR_MEDIAN) {
+    tags.push({ label: _PGR_AXIS_TAG_WEAK[weakest[0]], tone: "weak" });
+  }
 
   const hasRubric = !!(rubric && rubric.ok);
   return {
@@ -2320,8 +2441,16 @@ function _setEmptyState(errMsg) {
   });
   // Task 7 (spec 7.2): clear the player-snapshot card alongside the
   // legacy chips it folds in - no stale card on the no-data path.
+  _gradeFor = null;
+  _gradeData = null;
   const snapshotCard = document.getElementById("pgr-snapshot-card");
   if (snapshotCard) renderPlayerSnapshot(snapshotCard, _emptyPgrSnapshotModel());
+  // S144-U-1100: no game, so the parts that only speak of one leave the page.
+  _setTakeaway(null);
+  renderPgrBuildWpa(null);
+  renderPgrLoadout(null);
+  clearPhases();
+  clearWinprob();
   ["lm-tc-ally-mvp", "lm-tc-enemy-mvp"].forEach((id) => {
     const c = document.getElementById(id);
     if (c) { c.hidden = true; c.dataset.kind = ""; c.innerHTML = ""; }

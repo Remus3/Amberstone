@@ -109,7 +109,6 @@ _CENSUS = {
     "tools/inbox_responder_runner.py": 6,
     "tools/replay_build_order_validate.py": 1,
     "tools/replay_session.py": 2,
-    "tools/rewrite_sha_citations.py": 1,
     "tools/sibling_name_sweep.py": 1,
     "vision_server/_frame.py": 5,
 }
@@ -200,8 +199,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 138
-    assert len(_CENSUS) == 63
+    assert sum(_CENSUS.values()) == 137
+    assert len(_CENSUS) == 62
 
 
 def test_every_site_is_one_quoted_annotation():
@@ -225,8 +224,8 @@ def test_every_site_is_one_quoted_annotation():
         whole["whole" if is_whole else "nested"] += 1
         if not has_future:
             no_future.append(rel)
-    assert dict(roles_seen) == {"return": 59, "param": 46, "assign": 33}
-    assert dict(whole) == {"whole": 129, "nested": 9}
+    assert dict(roles_seen) == {"return": 58, "param": 46, "assign": 33}
+    assert dict(whole) == {"whole": 128, "nested": 9}
     assert no_future == [_NO_FUTURE_FILE]
 
 

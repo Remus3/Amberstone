@@ -14,12 +14,24 @@ sweep used: data/daemon_slayer/build_orders/<patch>/build_orders_sr.json.
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 DS_DATA = ROOT / "data" / "daemon_slayer"
-PATCH = (DS_DATA / "current.txt").read_text(encoding="utf-8").strip()
+# A patch directory name: core.ds_patch_resolver's _PATCH_RE, restated here so
+# this path-run script needs no sys.path insert (a test pins the two equal).
+_PART = r"(?:0|[1-9][0-9]{0,2})"
+_PATCH_RE = re.compile(rf"{_PART}\.{_PART}(?:\.{_PART})?")
+# utf-8-sig: a BOM'd pointer kept U+FEFF through strip() and the catalog path
+# missed on a good patch. PATCH is joined into two paths below, so anything
+# but one patch name ("", "../x", "16.22.1/..") is refused before any read
+# (S144-Q-491).
+PATCH = (DS_DATA / "current.txt").read_text(encoding="utf-8-sig").strip()
+if _PATCH_RE.fullmatch(PATCH) is None:
+    _MSG = f"g5_pool_probe: current.txt does not name one patch: {PATCH!r}"
+    raise SystemExit(_MSG)
 ITEMS = json.loads((DS_DATA / PATCH / "items.json").read_text(encoding="utf-8"))["data"]
 
 LOLMATH_FAVORED = [

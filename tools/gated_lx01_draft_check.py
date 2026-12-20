@@ -113,6 +113,9 @@ LOG_PATTERNS = {
 }
 _LOG_TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
 _CLOCK_TS = re.compile(r"^(\d{2}:\d{2}:\d{2})\.\d{3} ")
+# RM-2215: an epoch second between 1970-01-01 and 3000-01-01 (UTC). Windows refuses
+# most times outside it with OSError, Linux converts them, so the check is explicit.
+_EPOCH_MAX_S = 32_503_680_000.0
 _DAY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.log")
 _SSL = ssl.create_default_context()
 _SSL.check_hostname = False
@@ -139,9 +142,10 @@ def parse_when(s: Any) -> Optional[float]:
         return float(t) if len(t) <= 12 else None
     try:
         d = datetime.fromisoformat(t.replace("Z", "+00:00"))
-        return d.timestamp() if d.tzinfo else d.astimezone().timestamp()
+        ts = d.timestamp() if d.tzinfo else d.astimezone().timestamp()
     except (ValueError, OSError, OverflowError):  # OSError: a year Windows cannot localise
         return None
+    return ts if 0 <= ts < _EPOCH_MAX_S else None
 
 
 def _in(t: Optional[float], since: Optional[float], until: Optional[float]) -> bool:
@@ -304,7 +308,7 @@ def load_tape(path: Path) -> dict:
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         try:
             d = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(d, dict):
             continue

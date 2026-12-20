@@ -89,7 +89,6 @@ _CENSUS = {
     "coaches/arena_coach.py": 1,
     "coaches/rune_pages.py": 1,
     "coaches/tft_coach.py": 3,
-    "core/aftergame_summary.py": 1,
     "core/aram_action_rule.py": 1,
     "core/aram_comp_verdict.py": 2,
     "core/aram_deterministic_coach.py": 1,
@@ -232,7 +231,6 @@ _CENSUS = {
     "dashboard/routes_spike_markers.py": 2,
     "dashboard/routes_sr_draft.py": 6,
     "dashboard/routes_state.py": 3,
-    "dashboard/routes_static.py": 3,
     "dashboard/routes_summspell_wpa.py": 1,
     "dashboard/routes_tft.py": 9,
     "dashboard/routes_vision_calibrator.py": 8,
@@ -241,7 +239,7 @@ _CENSUS = {
     "docs/_rsc_score/calibrate.py": 1,
     "docs/_rsc_score/calibrate_rep.py": 1,
     "game_reader/poller.py": 11,
-    "game_reader/snapshot_normalizer.py": 7,
+    "game_reader/snapshot_normalizer.py": 6,
     "item_advisor.py": 7,
     "lcu/draft_log.py": 1,
     "lcu/lcu_client.py": 4,
@@ -285,7 +283,6 @@ _CENSUS = {
     "ops/rc_supervisor.py": 1,
     "performance_tracker.py": 19,
     "role_profiles.py": 1,
-    "scripts/build_champion_benchmarks.py": 1,
     "scripts/data_pipeline.py": 1,
     "scripts/discover_champion_codes.py": 3,
     "scripts/fetch_cdragon_pbe.py": 1,
@@ -295,7 +292,6 @@ _CENSUS = {
     "scripts/patch_champion.py": 1,
     "scripts/probe_missing_codes.py": 3,
     "scripts/repair_tft_match_rows.py": 7,
-    "scripts/retrofill_match_metrics.py": 3,
     "scripts/rewind_scraper.py": 2,
     "scripts/team_planner_sync.py": 3,
     "scripts/tft_patch_delta.py": 4,
@@ -316,6 +312,7 @@ _CENSUS = {
     "tft/tft_final_board.py": 1,
     "tft/tft_live_analysis.py": 24,
     "tft/tft_ocr_reader.py": 5,
+    "tft/tft_pbe_data.py": 1,
     "tft/tft_prompt.py": 3,
     "tft/tft_scouting.py": 3,
     "tft/tft_standalone.py": 8,
@@ -399,7 +396,7 @@ _CENSUS = {
     "tools/screen_agent.py": 3,
     "tools/session_checklist.py": 1,
     "tools/session_steer.py": 1,
-    "tools/sibling_name_sweep.py": 9,
+    "tools/sibling_name_sweep.py": 7,
     "tools/sibling_sweep_ci.py": 1,
     "tools/slot_bucket_audit.py": 1,
     "tools/stop_claim_gate.py": 375,
@@ -419,11 +416,11 @@ _CENSUS = {
 # Exact shape splits over the 1543 sites.
 _ASYNC = 3
 _METHODS = 179
-_NESTED = 174
-_PRIVATE_NAME = 1364
-_PUBLIC_NAME = 175
+_NESTED = 169
+_PRIVATE_NAME = 1357
+_PUBLIC_NAME = 172
 _PUBLIC_MODULE_LEVEL_PRIVATE = 18
-_RETURNS_VALUE = 1312
+_RETURNS_VALUE = 1307
 _GENERATORS = 37
 _DECORATED = 25
 
@@ -528,8 +525,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1539
-    assert len(_CENSUS) == 348
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 1529
+    assert len(_CENSUS) == 345
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -585,7 +583,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 1539
+    assert total == 1529
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_nested == _NESTED
@@ -609,7 +607,7 @@ def test_the_ann202_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 1539
+    assert len(found) == 1529
 
 
 def test_probe_flags_the_unannotated_private_def_but_not_the_near_misses():

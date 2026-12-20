@@ -67,6 +67,11 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SOURCE_DIRS = ("app", "coaches", "core", "dashboard", "game_reader", "lcu",
@@ -202,9 +207,9 @@ def _load_one(f: Path) -> tuple[dict | None, str]:
     try:
         if f.stat().st_size > MAX_CAPTURE_BYTES:
             return None, "too large"
-        text = f.read_text(encoding="utf-8")
+        text = read_hand_saved(f)
     except UnicodeDecodeError:
-        return None, "not UTF-8"
+        return None, "not UTF-8 or UTF-16 text"
     except OSError:
         return None, "unreadable"
     try:

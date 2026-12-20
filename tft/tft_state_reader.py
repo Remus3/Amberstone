@@ -6,6 +6,7 @@ else the round clock (observed round starts from the standalone per-round
 file, S134), with the time table as the last fallback.
 """
 import json
+import math
 import ssl
 import logging
 import urllib.request
@@ -172,7 +173,8 @@ class RoundClock:
         schedule's PvE rounds. ``opening``: the write still carries the
         start-of-game placeholders (tft_standalone ``_round_state``).
         """
-        if not table:
+        t = _finite(t)  # S144-T-2926: one NaN start poisoned every later call
+        if not table or t is None:
             return
         hp = tuple(hp) if hp else None
         if hp and not any(isinstance(h, (int, float)) and not isinstance(h, bool)
@@ -313,6 +315,7 @@ class TftStateReader:
         try: raw=self._fetch()
         except Exception as e: logger.debug("TFT API: %s",e); return None  # noqa: BLE001
         if not raw or not isinstance(raw,dict): return None
+        raw = _clean_envelope(raw)  # S144-T-2924: a drifted field never raises
         gd=raw.get("gameData",{})
         if "TFT" not in gd.get("gameMode",""): return None
         # RM-840: a set id in the live game data (if :2999 carries one -
@@ -378,8 +381,8 @@ class TftStateReader:
         # lacks rows (1-4, x-7) and names no plain carousel, so counting
         # starts against it would drift: other sets keep the table.
         if obs is not None and tbl is _TIME_TO_ROUND_SET18:
-            clock.note_start(obs[0], obs[1], tbl, skip, hp=obs[2], pve=sched.pve,
-                             opening=bool(sa) and sa.get("opening") is True)
+            self._note_round_start(raw, obs, sched,
+                                   opening=bool(sa) and sa.get("opening") is True)
         self._last_level=lv
         if (sa is not None and tbl is _TIME_TO_ROUND_SET18 and gt <= _MISSED_GAP_S
                 and not clock.has_start(str(sa.get("game_id") or ""))):
@@ -461,7 +464,7 @@ class TftStateReader:
                 if (me.get("health") or me.get("tftHP")) and 0 < float(me.get("health") or me.get("tftHP") or 0) <= 100
                 else ocr_hp  # fallback to OCR hp if API has none
             ),"is_dead":me.get("isDead",False),
-            "interest":0,"streak":k-d,"kills":k,"deaths":d,
+            "interest":0,"streak":0, "streak_known": False,"kills":k,"deaths":d,
             "stage":stage,"round":rnd,"stage_round":sr,
             "round_event":rf["round_event"],"is_pve":rf["is_pve"],"is_carousel":rf["is_carousel"],
             "is_god_round":rf["is_god_round"],"tempo_note":rf["tempo_note"],
@@ -473,6 +476,36 @@ class TftStateReader:
             "xp_current":0,"xp_needed":0,"xp_remaining":0,"variant":variant,
             "data_source":"live_client"}
         _apply_standalone(out, raw)  # S134 P0: standalone-client board/standing
+        return self._apply_streak(out, sa)
+
+    def _note_round_start(self, raw: dict, obs: tuple, sched: "RoundSchedule",
+                          *, opening: bool) -> None:
+        """Hand one observed per-round write to the round clock and the streak."""
+        game, t, hp = obs
+        streak = getattr(self, "_round_streak", None)
+        if streak is None:
+            streak = self._round_streak = RoundStreak()
+        start = game, t, tuple(h if isinstance(h, (int, float)) else None for h in hp)
+        if streak.is_extra_write(start):
+            return
+        table, skip = _TIME_TO_ROUND_SET18, _no_planning_rounds(sched)
+        # the round that began at the last start, as the clock places it
+        last = (None if streak.start is None
+                else self._round_clock.round_at(streak.start, table))
+        self._round_clock.note_start(game, t, table, skip, hp=hp, pve=sched.pve,
+                                     opening=opening)
+        if opening or not sched.pve:  # no round played yet / no schedule to read
+            streak.reset()
+        # a carousel has no start of its own, so ``last`` is never one
+        streak.note_start(start, _local_health(raw), pvp=last not in sched.pve)
+
+    def _apply_streak(self, out: dict, sa: "dict | None") -> dict:
+        """Return ``out`` with the run and the rounds won / lost, when known."""
+        streak = getattr(self, "_round_streak", None)
+        if (streak is not None and sa is not None
+                and streak.known_at(str(sa.get("game_id") or ""), out["game_time_s"])):
+            out.update(streak=streak.run, streak_known=True,
+                       kills=streak.won, deaths=streak.lost)
         return out
 
 
@@ -512,6 +545,8 @@ def _observed_round_start(raw):
     t = st.get("game_length_s")
     if isinstance(t, bool) or not isinstance(t, (int, float)) or t < 0:
         return None
+    if not math.isfinite(t):
+        return None  # S144-T-2926: NaN / Infinity is no round start
     players = raw.get("allPlayers") if isinstance(raw.get("allPlayers"), list) else []
     hp = tuple(p.get("health") for p in players if isinstance(p, dict))
     return str(st.get("game_id") or ""), float(t), hp
@@ -535,6 +570,10 @@ def _apply_standalone(out: dict, raw) -> None:
         # S136 T9: True only when the per-round file is POSITIVELY this game's
         # (tft_standalone.eog_matches_game); the coach prompt gates on it.
         out["eog_match"] = st.get("eog_match") is True
+        # S144-R-100: which clock game_time_s came from, and in which game, so
+        # a change of source inside one game is not read as a restarted game.
+        out["clock_basis"] = st.get("clock_basis")
+        out["game_id"] = str(st.get("game_id") or "")
         local = st.get("local") if isinstance(st.get("local"), dict) else {}
         board = [u for u in (local.get("board") or []) if isinstance(u, dict)]
         if board:
@@ -562,6 +601,91 @@ def _apply_standalone(out: dict, raw) -> None:
             out["alive_others"] = out["dead_others"] = None
     except Exception as e:  # noqa: BLE001
         logger.debug("standalone TFT overlay: %s", e)
+
+
+# -- the local player's win / loss run (S144-R-90) -------------------------------
+# The standalone source carries no round record (its ``scores`` are zeros), and a
+# :2999 kills - deaths is a running difference, not a streak. The health at each
+# observed round start does tell: a drop since the last start is a lost round, no
+# drop a won one. The outcome of a round is read at the NEXT start, so the run is
+# one round behind the screen.
+#
+# The per-round file is also rewritten when a player is eliminated. Over two
+# recorded s136 games that extra write landed 25-40 s after the round start, with
+# a player newly dead and the local fight not always settled (36, 33, 26 HP: one
+# loss), and the next start came 47-72 s after the round start. It is no start.
+_ROUND_MIN_S = 45.0
+
+
+def _dead_rows(lobby: tuple) -> frozenset:
+    """Return the positions whose health is known and gone."""
+    return frozenset(i for i, h in enumerate(lobby) if h is not None and h <= 0)
+
+
+class RoundStreak:
+    """The local player's win / loss run in one game; ``run`` 0 = unknown."""
+
+    def __init__(self) -> None:
+        """Start with nothing known."""
+        self.reset()
+
+    def reset(self, game: "str | None" = None) -> None:
+        """Forget the run and the last start; ``game`` is the one now played."""
+        self._game, self.start = game, None
+        self._local, self._lobby = None, ()
+        self.run = self.won = self.lost = 0
+
+    def is_extra_write(self, start: tuple) -> bool:
+        """Tell an elimination write from a round start (game, t, healths)."""
+        game, t, lobby = start
+        return (self.start is not None and game == self._game
+                and 1.0 <= t - self.start < _ROUND_MIN_S
+                and not _dead_rows(lobby) <= _dead_rows(self._lobby))
+
+    def note_start(self, start: tuple, local: "float | None", *, pvp: bool) -> None:
+        """Score the round that ended here; ``pvp`` is what the schedule calls it."""
+        game, t, lobby = start
+        gap = None if self.start is None or game != self._game else t - self.start
+        if gap is not None and abs(gap) < 1.0:
+            return  # the same write read again
+        if gap is None or not 0 < gap <= _MISSED_GAP_S:
+            self.reset(game)
+        elif pvp and not self._nobody_lost(lobby) and not (
+                self._local is not None and self._local <= 0):  # already out
+            if local is None or self._local is None or gap < _ROUND_MIN_S:
+                self.reset(game)  # an outcome that cannot be read breaks the run
+            else:
+                self._score(won=local >= self._local)
+        self.start, self._local, self._lobby = t, local, lobby
+
+    def _nobody_lost(self, lobby: tuple) -> bool:
+        """Return True when no health fell: a PvP round always has a loser."""
+        return (len(lobby) == len(self._lobby)
+                and None not in lobby and None not in self._lobby
+                and all(now >= was
+                        for now, was in zip(lobby, self._lobby, strict=True)))
+
+    def _score(self, *, won: bool) -> None:
+        """Extend the run, or start a new one of length 1."""
+        if won:
+            self.won, self.run = self.won + 1, max(self.run, 0) + 1
+        else:
+            self.lost, self.run = self.lost + 1, min(self.run, 0) - 1
+
+    def known_at(self, game: str, t: float) -> bool:
+        """Return True while the run is this game's and no start was missed."""
+        return (self.run != 0 and game == self._game
+                and t - self.start <= _MISSED_GAP_S)
+
+
+def _local_health(raw: dict) -> "float | None":
+    """Return the local row's health in a synthesized raw dict, None if unread."""
+    name = (raw.get("activePlayer") or {}).get("summonerName")
+    for p in raw.get("allPlayers") or []:
+        if name and isinstance(p, dict) and p.get("summonerName") == name:
+            hp = p.get("health")
+            return hp if isinstance(hp, (int, float)) else None
+    return None
 
 
 # -- round schedule per resolved set (RM-855) ----------------------------------
@@ -658,3 +782,90 @@ def round_schedule(set_number=None, *, root=None) -> RoundSchedule:
         _last_schedule = (sched.set_number, sched.label)
         logger.info("TFT round schedule: set %s -> %s", sched.set_number, sched.label)
     return sched
+
+
+# -- envelope hygiene (S144-T-2924..2926) ---------------------------------------
+# The :2999 allgamedata envelope is input RC does not author. Before this pass
+# one field of the wrong shape (gameData or activePlayer null, scores a list,
+# gameMode or gameTime null, level Infinity, kills a string, health "abc", an
+# item name that is no string) raised out of TftStateReader.read();
+# core/tft_worker.py logged "read error" and published NOTHING for that poll, so
+# a drifted field silenced TFT coaching for as long as it stayed drifted.
+# read() hands _parse a _clean_envelope COPY (the fetched dict is never mutated)
+# in the shape it reads: an unreadable gameData is {} (read() then says "no
+# game"), a non-string gameMode / mapTerrain / mapName is dropped, gameTime is
+# a finite float >= 0 (else 0.0, the old missing-key default), a level outside
+# the tactician range 1-11 (or a bool, or a fraction) is dropped so the reader
+# keeps its last level with level_known False, kills / deaths are ints (else 0),
+# an unreadable health / tftHP is None (the OCR fallback), an unreadable item is
+# dropped, and a non-ASCII queueId string is dropped (isdigit() is True for a
+# superscript two, which int() refuses).
+_MAX_TFT_LEVEL = 11  # Set 18's roll odds run to 11 (tft_data.tier_odds_for_set)
+
+
+def _finite(value: object) -> float | None:
+    """Return ``value`` as a finite float (number or numeric string), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        f = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _clean_player(p: dict) -> dict:
+    """Return a copy of one allPlayers row whose scores and health _parse can read."""
+    q = dict(p)
+    sc = p.get("scores")
+    sc = dict(sc) if isinstance(sc, dict) else {}
+    for key in ("kills", "deaths"):
+        n = _finite(sc.get(key, 0))
+        sc[key] = int(n) if n is not None else 0
+    q["scores"] = sc
+    for key in ("health", "tftHP"):
+        if q.get(key) is not None and _finite(q[key]) is None:
+            q[key] = None
+    items = p.get("items")
+    items = items if isinstance(items, list) else []
+    q["items"] = [it for it in items if _readable_item(it)]
+    return q
+
+
+def _readable_item(it: object) -> bool:
+    """Return True for an item _parse can name: a string or a dict holding one."""
+    if isinstance(it, dict):
+        it = it.get("displayName") or it.get("name")
+    return isinstance(it, str)
+
+
+def _clean_envelope(raw: object) -> dict:
+    """Return a copy of a :2999 envelope with each field _parse reads in shape."""
+    if not isinstance(raw, dict):
+        return {}
+    out = dict(raw)
+    gd = raw.get("gameData")
+    gd = dict(gd) if isinstance(gd, dict) else {}
+    for key in ("gameMode", "mapTerrain", "mapName"):
+        if key in gd and not isinstance(gd[key], str):
+            del gd[key]
+    qid = gd.get("queueId")
+    if isinstance(qid, str) and not qid.isascii():
+        del gd["queueId"]
+    if "gameTime" in gd:  # a missing key stays missing (_parse reads 0)
+        gt = _finite(gd["gameTime"])
+        gd["gameTime"] = gt if gt is not None and gt >= 0 else 0.0
+    out["gameData"] = gd
+    ap = raw.get("activePlayer")
+    ap = dict(ap) if isinstance(ap, dict) else {}
+    lv = _finite(ap.get("level"))
+    if lv is None or not lv.is_integer() or not 1 <= lv <= _MAX_TFT_LEVEL:
+        ap.pop("level", None)
+    else:
+        ap["level"] = int(lv)
+    out["activePlayer"] = ap
+    players = raw.get("allPlayers")
+    if isinstance(players, list):
+        out["allPlayers"] = [_clean_player(p) if isinstance(p, dict) else p
+                             for p in players]
+    return out

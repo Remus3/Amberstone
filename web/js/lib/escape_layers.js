@@ -72,6 +72,16 @@
 // (event.repeat) close nothing and are consumed here, ahead of every
 // bubble-phase handler, so the main.js chain and the Replay player stand down
 // on them too and a hold cannot walk the layer stack and then exit zen.
+//
+// S144-T-3129: one bad layer never costs the others. A layer whose isOpen()
+// or el() throws, or whose element cannot be measured, reads as closed
+// everywhere here. Before, its throw ended the Escape pick before the press
+// was consumed: nothing closed and the page's own chain exited zen.
+// S144-T-3131: a key that belongs to an IME composition (the Escape that
+// cancels it, key "Process" but code "Escape") is the input method's: it
+// closes nothing here and is not consumed.
+// The browser half of both, and of S144-T-3130 / 3132 / 3133 / 3134 below:
+// tests/snapshot_panels/test_escape_layers_true_audit_s144t3129.py.
 
 const _layers = [];
 let _bound = false;
@@ -125,12 +135,19 @@ function _onBeforeToggle(e) {
 // positioned element and to a flex or grid item; anywhere else, and as
 // "auto", the context paints at z 0. Every rule here was measured against
 // elementsFromPoint in headless Chromium 147; container-type was measured
-// to create NO context there and is left out.
+// to create NO context there and is left out. S144-T-3133: transform-style
+// and -webkit-mask-box-image create one too, and will-change was swept over
+// every property Chromium 147 knows; it keeps a -webkit- alias as written, so
+// the prefix is dropped before the lookup. s201 re-sweep on headless
+// Chromium 160 (the suite's browser): will-change:z-index no longer forms a
+// context and the offset shorthand now does.
 const _GRID_FLEX = /^(inline-)?(flex|grid)$/;
 const _WILL_CHANGE = new Set([
   "transform", "translate", "rotate", "scale", "opacity", "filter",
   "backdrop-filter", "perspective", "clip-path", "mask", "mask-image",
-  "isolation", "mix-blend-mode", "z-index", "position", "contain",
+  "isolation", "mix-blend-mode", "position", "contain", "offset",
+  "offset-path", "offset-position", "transform-style", "view-transition-name",
+  "box-reflect", "mask-box-image", "mask-box-image-source",
 ]);
 const _isSet = (v) => !!v && v !== "none";
 
@@ -155,8 +172,10 @@ export function stackingZ(cs, parentCs) {
     || /\b(layout|paint|strict|content)\b/.test(contain)
     || cs.contentVisibility === "auto" || cs.contentVisibility === "hidden"
     || _isSet(cs.viewTransitionName) || _isSet(cs.webkitBoxReflect)
-    || _isSet(cs.offsetPath)
-    || String(cs.willChange || "").split(",").some((p) => _WILL_CHANGE.has(p.trim()))
+    || _isSet(cs.offsetPath) || cs.transformStyle === "preserve-3d"
+    || _isSet(cs.webkitMaskBoxImageSource)
+    || String(cs.willChange || "").split(",")
+      .some((p) => _WILL_CHANGE.has(p.trim().replace(/^-webkit-/, "")))
   );
   return forms ? (z === null ? 0 : z) : null;
 }
@@ -227,6 +246,19 @@ function _follows(a, b) {
   return !!(a && b && (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING));
 }
 
+// S144-T-3129: one layer's state, { node, boxed }, or null when it is closed,
+// when isOpen() or el() throws, or when its element cannot be measured.
+// `boxed` is null for a layer whose el() gives no element.
+function _openState(layer, hasBox) {
+  try {
+    if (!layer.isOpen()) return null;
+    const node = layer.el();
+    return { node, boxed: node ? !!hasBox(node) : null };
+  } catch (_) {
+    return null;
+  }
+}
+
 // Pure: the [{ layer, node }] that may take an Escape, in registration
 // order. A layer takes part when isOpen() says so (a throw reads as closed)
 // and, RM-1365, when its element is rendered: `hasBox(node)` false drops
@@ -241,12 +273,8 @@ function _follows(a, b) {
 export function openEntries(layers, hasBox) {
   const out = [];
   for (const layer of layers) {
-    let isOpen = false;
-    try { isOpen = !!layer.isOpen(); } catch (_) { isOpen = false; }
-    if (!isOpen) continue;
-    const node = layer.el();
-    if (node && !hasBox(node)) continue;
-    out.push({ layer, node });
+    const st = _openState(layer, hasBox);
+    if (st && st.boxed !== false) out.push({ layer, node: st.node });
   }
   return out;
 }
@@ -263,14 +291,13 @@ export function openEntries(layers, hasBox) {
 export function strandedLayers(layers, hasBox) {
   const out = [];
   for (const layer of layers) {
-    let isOpen = false;
-    try { isOpen = !!layer.isOpen(); } catch (_) { isOpen = false; }
-    if (!isOpen) continue;
-    const node = layer.el();
-    if (node && !hasBox(node)) { out.push(layer); continue; }
-    let anchor = null;
-    try { anchor = typeof layer.anchor === "function" ? layer.anchor() : null; } catch (_) { anchor = null; }
-    if (anchor && !hasBox(anchor)) out.push(layer);
+    const st = _openState(layer, hasBox);
+    if (!st) continue;
+    if (st.boxed === false) { out.push(layer); continue; }
+    try {
+      const anchor = typeof layer.anchor === "function" ? layer.anchor() : null;
+      if (anchor && !hasBox(anchor)) out.push(layer);
+    } catch (_) { /* no usable anchor: it adds nothing */ }
   }
   return out;
 }
@@ -339,13 +366,17 @@ function _topmostOpen() {
 //   refocus (Escape, a keyboard press on the close button) focus that was
 //   inside the modal, or on the body, goes back to the opener when it is
 //   still connected and rendered; otherwise focus inside the modal is
-//   dropped, so it never sits on a display:none control. A pointer close
+//   dropped, so it never sits on a display:none control (S144-T-3132: also
+//   when the opener is rendered but takes no focus, e.g. disabled while the
+//   modal was up). A pointer close
 //   passes no refocus: focus parked on the opener would take the next
 //   Space from the Replay player (the RM-1321 reasoning).
 // - Tab / Shift+Tab, while the TOPMOST open layer (the Escape paint order
 //   above) is a `modal: true` one, cycle that modal's own rendered
 //   controls; from outside it (the body) the next Tab enters it. A layer
-//   painted over the modal is not held by it.
+//   painted over the modal is not held by it. S144-T-3130: a control that
+//   takes no focus (visibility: hidden, inert, a disabled fieldset) is
+//   stepped over; focus() on it did nothing, so Tab used to stick there.
 // Guard: tests/snapshot_panels/test_modal_focus_open_close.py.
 const _openers = new WeakMap();
 
@@ -368,7 +399,7 @@ export function modalClosing(root, refocus) {
   if (refocus === true && (inside || onBody) && opener && opener.isConnected
       && _hasBox(opener) && typeof opener.focus === "function") {
     opener.focus();
-    return;
+    if (document.activeElement === opener) return;
   }
   if (inside && typeof ae.blur === "function") ae.blur();
 }
@@ -393,6 +424,8 @@ export function modalClosing(root, refocus) {
 // whose overflow is not visible. That over-clips an absolute layer whose
 // containing block sits outside such an ancestor; no registered layer is in
 // that case. Guard: tests/snapshot_panels/test_lobby_popup_closes_on_scroll.py.
+// S144-T-3134: a bounding rect includes the CSS zoom, the client sizes do
+// not, so they are scaled by the element's own zoom.
 const _shown = new WeakMap();
 
 // Pure: the area of `rect` left inside every rect in `clips` (0 when none).
@@ -420,9 +453,10 @@ function _clipRects(node) {
     const cs = getComputedStyle(a);
     if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
     const r = a.getBoundingClientRect();
-    const left = r.left + a.clientLeft;
-    const top = r.top + a.clientTop;
-    out.push({ left, top, right: left + a.clientWidth, bottom: top + a.clientHeight });
+    const z = a.currentCSSZoom > 0 ? a.currentCSSZoom : 1;
+    const left = r.left + a.clientLeft * z;
+    const top = r.top + a.clientTop * z;
+    out.push({ left, top, right: left + a.clientWidth * z, bottom: top + a.clientHeight * z });
   }
   return out;
 }
@@ -435,9 +469,11 @@ export function armScrollAway(name) {
   if (typeof document === "undefined") return;
   const layer = _layers.find((l) => l && l.name === name);
   if (!layer) return;
-  const node = layer.el();
-  if (node && _hasBox(node)) _shown.set(layer, _shownArea(node));
-  else _shown.delete(layer);
+  _shown.delete(layer);
+  try {
+    const node = layer.el();
+    if (node && _hasBox(node)) _shown.set(layer, _shownArea(node));
+  } catch (_) { /* not measurable: its first scroll measures it */ }
 }
 
 function _onScroll(e) {
@@ -483,22 +519,31 @@ function _tabbables(root) {
     .filter((el) => el.tabIndex >= 0 && _hasBox(el));
 }
 
+// S144-T-3131: keyCode 229 marks a key the input method took.
+function _imeKey(e) {
+  return e.isComposing === true || e.keyCode === 229;
+}
+
 function _onModalTab(e) {
-  if (e.key !== "Tab" || e.defaultPrevented) return;
+  if (e.key !== "Tab" || e.defaultPrevented || _imeKey(e)) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const top = _topmostOpen();
   if (!top || top.layer.modal !== true || !top.node) return;
   e.preventDefault();
   const list = _tabbables(top.node);
   const ae = document.activeElement;
-  const next = trapIndex(list.length, list.indexOf(ae), e.shiftKey);
-  if (next >= 0) list[next].focus();
-  else if (ae && ae !== document.body && !top.node.contains(ae) && ae.blur) ae.blur();
+  let i = list.indexOf(ae);
+  for (let tries = list.length; tries > 0; tries--) {
+    i = trapIndex(list.length, i, e.shiftKey);
+    list[i].focus();
+    if (document.activeElement === list[i]) return;
+  }
+  if (ae && ae !== document.body && !top.node.contains(ae) && ae.blur) ae.blur();
 }
 
 function _onEscape(e) {
   if (e.key !== "Escape" && e.code !== "Escape") return;
-  if (e.defaultPrevented) return;
+  if (e.defaultPrevented || _imeKey(e)) return;
   if (e.repeat) { e.preventDefault(); return; }
   const top = _topmostOpen();
   if (!top) return;

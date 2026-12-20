@@ -31,6 +31,8 @@ for _p in (str(_ROOT), str(_TOOLS)):
 
 import replay_build_order_validate as gate  # noqa: E402
 
+from tests._tracked_db import tracked_db
+
 
 # ----------------------------------------------------------------- schema helpers
 # Copied locally (mirrors the primary file) so this file never depends on the
@@ -38,7 +40,7 @@ import replay_build_order_validate as gate  # noqa: E402
 def _full_schema() -> str:
     return (
         "CREATE TABLE matches (match_id TEXT, game_mode TEXT, has_timeline INTEGER, "
-        "game_creation_ts INTEGER);"
+        "game_creation_ts INTEGER, queue_id INTEGER DEFAULT 420);"
         "CREATE TABLE participants (match_id TEXT, participant_id INTEGER, team_id INTEGER, "
         "champion_name TEXT, win INTEGER, item0 INTEGER, item1 INTEGER, item2 INTEGER, "
         "item3 INTEGER, item4 INTEGER, item5 INTEGER, item6 INTEGER);"
@@ -48,14 +50,14 @@ def _full_schema() -> str:
 
 
 def _make_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(_full_schema())
     return conn
 
 
 def _add_match(conn, mid="M1", ts=1000):
     conn.execute(
-        "INSERT INTO matches VALUES (?, 'CLASSIC', 1, ?)", (mid, ts))
+        "INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES (?, 'CLASSIC', 1, ?)", (mid, ts))
 
 
 def _ins(conn, mid, pid, team, champ, win, items):
@@ -91,7 +93,7 @@ def _lookup_cells(at_cell, as_cell):
 # A missing/renamed column or a missing table -> extract_build_rows /
 # first_recommended_purchase_min return [] / None, never raise.
 def test_extract_build_rows_missing_column_is_empty():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     # participants table is MISSING item6 (renamed/dropped) -> the gate's SELECT
     # of item0..item6 raises sqlite3.OperationalError, which must be swallowed.
     conn.executescript(
@@ -103,12 +105,12 @@ def test_extract_build_rows_missing_column_is_empty():
 
 
 def test_extract_build_rows_missing_table_is_empty():
-    conn = sqlite3.connect(":memory:")  # no participants table at all
+    conn = tracked_db()  # no participants table at all
     assert gate.extract_build_rows(conn, "M1") == []
 
 
 def test_first_purchase_min_missing_column_is_none():
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     # timeline_events is MISSING item_id -> SELECT raises -> None.
     conn.executescript(
         "CREATE TABLE timeline_events (match_id TEXT, timestamp_ms INTEGER, "
@@ -119,7 +121,7 @@ def test_first_purchase_min_missing_column_is_none():
 
 
 def test_first_purchase_min_missing_table_is_none():
-    conn = sqlite3.connect(":memory:")  # no timeline_events table
+    conn = tracked_db()  # no timeline_events table
     assert gate.first_recommended_purchase_min(
         conn, "M1", 1, frozenset({"2"})) is None
 
@@ -297,7 +299,7 @@ def _seed_multirow_db(db_path):
     for i, (mid, pid, team, champ, win, items) in enumerate(rows):
         if pid == 1:  # one match row per mid; insert the match once
             conn.execute(
-                "INSERT INTO matches VALUES (?, 'CLASSIC', 1, ?)", (mid, 1000 - i))
+                "INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES (?, 'CLASSIC', 1, ?)", (mid, 1000 - i))
         _ins(conn, mid, pid, team, champ, win, items)
     conn.commit()
     conn.close()

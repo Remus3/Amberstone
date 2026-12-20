@@ -25,6 +25,8 @@ const RN = {
   reset: el("rn-reset"),
   staleness: document.querySelector('.staleness[data-for="right-now"]'),
 };
+// S144-U-981: write a line's words only when they change (a same-words write still swaps its text node every tick).
+const _put = (n, w) => { if (n.textContent !== w) n.textContent = w; };
 
 // -- Panel renderers -------------------------------------------------
 
@@ -208,7 +210,11 @@ function _hideEmptyStatRows() {
 function renderStats(p) {
   if (!p) return;
   const $ = id => el(id);
-  const setv = (id, v) => { const e = $(id); if (e) e.textContent = v == null || v === "" ? "-" : v; };
+  // S144-U-980: write only changed words (every tick re-set ~90 plain-text spans).
+  const setv = (id, v) => {
+    const e = $(id), t = v == null || v === "" ? "-" : String(v);
+    if (e && e.textContent !== t) e.textContent = t;
+  };
   // LANING PHASE
   // Level row: "Ln - need X xp"
   if (p.level != null && p.xp_to_next != null) {
@@ -510,7 +516,7 @@ function renderRightNow(payload) {
       ? (liveStrategy || safe(p.immediate) || "-")
       : (safe(p.pregame) || safe(p.immediate) || "-");
     RN.immediate.classList.toggle("is-pregame", !hasLiveRound && !!safe(p.pregame));
-    RN.immediate.textContent = imm;
+    _put(RN.immediate, imm);
   } else {
     RN.immediate.classList.remove("is-pregame");
     // DEAD-state rewrite (see top of function) replaces p.immediate with a
@@ -518,16 +524,15 @@ function renderRightNow(payload) {
     const immText = overriddenImmediate !== null
       ? overriddenImmediate
       : (safe(p.immediate) || safe(p.pregame) || "-");
-    RN.immediate.textContent = immText;
+    _put(RN.immediate, immText);
   }
-  RN.risk.textContent   = safe(p.risk) || "-";
-  RN.fight.textContent  = safe(p.fight_rule) || "-";
+  _put(RN.risk, safe(p.risk) || "-");
+  _put(RN.fight, safe(p.fight_rule) || "-");
   // Reset item: if the text has a "(Ng)" price tag, color-code by
   // whether the current gold clears it. "Dark Seal + boots (950g)".
   if (RN.reset) {
     const resetTxt = safe(p.reset_item) || "-";
-    const mg = /\((\d+)\s*g\)/.exec(resetTxt);
-    RN.reset.textContent = resetTxt;
+    const mg = /\((\d+)\s*g\)/.exec(resetTxt);  // S144-U-981: words written once, below (Arena: the target)
     RN.reset.classList.remove("can-afford", "short-gold");
     if (mg && typeof p.gold === "number") {
       const need = +mg[1];
@@ -538,11 +543,11 @@ function renderRightNow(payload) {
   // (who to focus) since that's the single highest-value per-fight datum.
   if (arena) {
     const tgt = safe(p.target_priority);
-    RN.reset.textContent = tgt || safe(p.anvil_advice) || "-";
-    RN.reset.parentElement.firstElementChild.textContent = "Target";
+    _put(RN.reset, tgt || safe(p.anvil_advice) || "-");
+    _put(RN.reset.parentElement.firstElementChild, "Target");
   } else {
-    RN.reset.textContent = safe(p.reset_item) || "-";
-    RN.reset.parentElement.firstElementChild.textContent = "Base";
+    _put(RN.reset, safe(p.reset_item) || "-");
+    _put(RN.reset.parentElement.firstElementChild, "Base");
   }
   // RC2 P3.6 dashboard condensation: collapse the supporting KV rows
   // (Watch / Fight / Base) that paint the "-" no-data sentinel in

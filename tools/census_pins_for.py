@@ -6,21 +6,44 @@ edited tools/stop_claim_gate.py moved pins the merger's gated suite then
 found red (q487 repaired ten). Add the files this prints to the Tier-1 run.
 
 A census / ratchet file is a ``test_*.py`` under ``tests/`` or
-``agents/daemon_slayer/tests/`` whose stem holds ``census`` or ``ratchet``.
-It is selected when:
+``agents/daemon_slayer/tests/`` whose stem holds ``census`` or ``ratchet``, or
+one with a ``_TREE_PINS``, ``_FOLDER_PINS`` or ``_PATH_PINS`` row: some
+whole-tree counts, and some lists of files, sit in a file named after something
+else (S144-P-1381, S144-P-1382). It is selected when:
 
 - NAMED: it carries a touched path as a whole quoted literal
   (``"tools/build_shell.py"``), the row that moves when that file's count moves;
 - RULE: the touched path is Python and a ruff code's count in it moved
   against the merge base (``ruff check --isolated --preview --select ALL``,
   plus a ``D203,D213`` pass for the rules ALL drops as incompatible),
-  and the file carries that code as a stem token (``test_plr2004_...``) or a
-  quoted literal (``"PLR2004"``). A new finding in a file a census does not
-  name yet is a new row, which that census refuses.
+  and the file carries that code as a stem token (``test_plr2004_...``), a
+  quoted literal (``"PLR2004"``), one of a comma-joined literal
+  (``"W391,E228"``) or the family it selects (``_RULE = "ASYNC"``). A new
+  finding in a file a census does not name yet is a new row, which that
+  census refuses;
+- TREE: it counts something over the whole tree without ruff, so neither test
+  above can see it, and a function or statement the change touched holds a
+  token of what it counts (``_TREE_PINS``, S144-P-1360);
+- FOLDER: it takes the names of the files one folder holds, and the change adds
+  or deletes a file that listing sees, Python or not (``_FOLDER_PINS``,
+  S144-P-1382). An edit inside a file moves no name;
+- PATH: it filters the paths of the whole tree, and the change adds or deletes a
+  file at a path that can turn it red, such as a ``requirements.txt`` in a new
+  folder (``_PATH_PINS``, S144-P-1382).
 
-It errs wide on purpose: an extra file costs seconds, a missed one ships a
-red census. Not claimed: a pin computed some other way (a byte size, an AST
-shape) without naming the path is not found; the gated suite still runs.
+NAMED and RULE err wide on purpose: an extra file costs seconds, a missed one
+ships a red census. TREE is narrower, because all of its censuses together
+take about a quarter of an hour. Its tokens are chosen by hand from what each
+detector looks for, so it is a filter and not a proof: an edit that moves a
+count without one of them in the code it touched is missed, for example a call
+under a name bound elsewhere. A pin over files that are not Python and are not
+named (a byte size) is not found at all, nor is a page or a config whose named
+files must exist when one of them is deleted, nor a floor on the number of files
+that a deletion breaks. In a file with neither word in its
+name only a count, a baseline with entries, a list of .py files, a listing of one
+folder or a filter over the paths is looked for: a ban on source text with no
+entries or an exact set of other names is not found (S144-P-1382). The gated
+suite still runs.
 
 Usage:
     python tools/census_pins_for.py [--base main] [--no-rules] [--why] [PATH ...]
@@ -31,9 +54,12 @@ With no PATH, the paths changed since the merge base of ``--base`` and HEAD
 from __future__ import annotations
 
 import argparse
+import ast
+import difflib
 import json
 import re
 import shutil
+import string
 import subprocess
 import sys
 from collections import Counter
@@ -57,12 +83,378 @@ _RUFF_ARGS = (
 # ALL drops one rule of each incompatible pair (D203 / D211, D212 / D213), and
 # the repo pins a census on the dropped side too, so a second pass selects them.
 _RULE_PASSES = ("ALL", "D203,D213")
+# A literal of two or more codes, and a name assigned one bare family.
+_JOINED_CODES = re.compile(r"""(["'])([A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)+)\1""")
+_FAMILY = re.compile(r"""(?<![=!<>])=\s*(["'])([A-Z]{2,})\1""")
+
+_OPENS = r"open|ZipFile|close\("
+_WRITERS = (
+    r"open|write_text|TemporaryFile|FileHandler|basicConfig|TextIOWrapper|csv|"
+    r"newline|linesep|mode|sys\.(?:__)?std"
+)
+_SPAWNS = (
+    r"subprocess|Popen|check_output|check_call|communicate|create_subprocess|"
+    r"\b(?:run|call)\("
+)
+_HANDLERS = r"FileHandler|basicConfig|_open\b"
+# Any edit can turn it red (a name renamed, a cite reworded, a warning made).
+_EVERY_EDIT = r""
+# Census file -> the source it counts. A census that reads the git index
+# without ruff needs a row (tests/test_pins_for_tree_totals_s144p1360.py), and so
+# does a count or a list of files in a file with neither word in its name
+# (tests/test_pins_for_counts_by_other_names_s144p1381.py).
+_TREE_PINS = {
+    "test_archive_extraction_census_s144p341.py": r"extract|unpack_archive",
+    "test_contextmanager_generator_return_ratchet_s144p310.py": r"contextmanager",
+    "test_core_module_without_production_referrer_ratchet_s144p892.py": _EVERY_EDIT,
+    "test_dangling_guard_name_cite_ratchet_s144p1119.py": _EVERY_EDIT,
+    "test_dangling_py_cite_ratchet_s144p273.py": _EVERY_EDIT,
+    "test_dangling_symbol_cite_ratchet_s144p277.py": _EVERY_EDIT,
+    "test_docstring_unintended_escape_ratchet_s144p482.py": r"\\",
+    "test_ds_unread_claims_s144d642.py": (  # a DS reader, registry or unread-claim prose
+        r"daemon_slayer|DataSnapshot|_per_spell_cc|_ability_amp_overrides|summoners|enemy_runes|"
+        r"dsp_live_consumers|ability_dps|FORWARD-MARKER|NOTHING consumes|no production consumer"
+    ),
+    "test_dynamic_load_census_s144p342.py": (
+        r"importlib|import_module|__import__|spec_from|SourceFileLoader|runpy|"
+        r"reload\(|\bimp\b|load_(?:source|module)"
+    ),
+    "test_dynamic_sql_site_ratchet_s144p324.py": r"(?i)execute|sql",
+    "test_env_numeric_parse_ratchet_s144p366.py": r"(?i)env",
+    "test_environ_write_census_s144p339.py": r"(?i)env",
+    "test_file_open_lifetime_census_s144p355.py": _OPENS,
+    "test_get_event_loop_ratchet_s144p307.py": r"get_event_loop",
+    "test_lock_acquire_release_census_s144p351.py": r"(?i)lock|acquire|release",
+    "test_machine_state_mutator_census_s144p344.py": (
+        # Stems, as that census would count the whole words in this file too.
+        r"(?i)kill|terminate|_exit|send_signal|schtask|\bwmi|SetValue|"
+        r"(?:Create|Delete|Save|Load)Key|DeleteValue|EnvironmentVariable|"
+        r"\breg\b|\bset[x]|\bnets|powercf|icacl|takeow|bcdedi|"
+        r"-(?:Process|Service|ScheduledTask|ExecutionPolicy|MpPreference|"
+        r"NetFirewallRule|NetAdapter|ItemProperty)"
+    ),
+    "test_messages_create_timeout_ratchet_s144p1138.py": (
+        r"messages|tracked_anthropic|with_options"
+    ),
+    "test_network_call_timeout_ratchet_s144p301.py": (
+        r"urlopen|create_connection|HTTPS?Connection|requests|httpx|(?i:session)"
+    ),
+    "test_os_open_fd_lifetime_census_s144p350.py": _OPENS,
+    "test_path_text_io_encoding_census_s144p372.py": r"read_text|write_text",
+    "test_popen_lifecycle_census_s144p347.py": (
+        r"Popen|communicate|terminate|\.wait\(|\.kill\("
+    ),
+    "test_process_global_mutator_census_s144p338.py": (
+        r"chdir|umask|putenv|unsetenv|add_dll|signal|setitimer|atexit|"
+        r"setdefaulttimeout|setrecursion|setswitch|settrace|setprofile|"
+        r"audithook|stack_size|filterwarnings|simplefilter|disable\(|"
+        r"captureWarnings|setLoggerClass|LogRecordFactory|setlocale|add_type|"
+        r"faulthandler|\bgc\.|seed\(|set_event_loop|tracemalloc|sys\.std|"
+        r"excepthook|unraisablehook|_https_context|socket\.|time\.sleep|"
+        r"sys\.modules"
+    ),
+    "test_production_assert_census_s144p439.py": r"\bassert\b",
+    "test_removed_stdlib_api_ratchet_s144p314.py": (
+        r"utcnow|utcfromtimestamp|coroutine|event_loop_policy|EventLoopPolicy|"
+        r"find_loader|get_loader|getdefaultlocale|getargspec|\bast\b|\bimp\b"
+    ),
+    "test_sleep_under_lock_census_s144p357.py": r"(?i)sleep",
+    "test_socket_lifetime_census_s144p348.py": r"socket|create_connection",
+    "test_source_line_cites_ratchet_s144p100.py": r"(?i)\.\w+:\d|\blines? \d",
+    "test_sqlite_connection_lifetime_census_s144p345.py": (
+        r"connect|sqlite|clos(?:e|ing)\(|open_ro|open_db|_conn\b"
+    ),
+    "test_stale_patch_target_ratchet_s144p309.py": _EVERY_EDIT,
+    "test_stdlib_file_handler_tree_ratchet_s144p453.py": _HANDLERS,
+    "test_subprocess_no_window_census_s144p334.py": _SPAWNS,
+    "test_subprocess_text_encoding_census_s144p374.py": _SPAWNS,
+    "test_subprocess_text_input_newline_census_s144p1059.py": _SPAWNS,
+    "test_subprocess_timeout_ratchet_s144p302.py": _SPAWNS,
+    "test_test_code_text_io_encoding_census_s144p434.py": r"read_text|write_text",
+    "test_text_mode_writer_newline_tree_ratchet_s144p243.py": _WRITERS,
+    "test_text_open_and_shellout_census_s144p433.py": (
+        _WRITERS + r"|create_subprocess|popen|system\("
+    ),
+    "test_text_writer_lf_ratchet_rm481_s144p279.py": _WRITERS,
+    "test_thread_daemon_census_s144p336.py": r"Thread|Timer|daemon",
+    "test_thread_loop_survival_census_s144p359.py": _EVERY_EDIT,
+    "test_thread_pool_census_s144p337.py": r"ThreadPool|max_workers|_POOL",
+    "test_tls_noverify_census_s144p313.py": (
+        r"CERT_NONE|unverified|check_hostname|\bssl\b"
+    ),
+    "test_timing_bounds_use_budget_u5.py": r"(?i)wait|timeout|elapsed|monotonic|perf_counter|time\(",
+    "test_tracked_db_s144q525.py": r":memory:",
+    "test_tracked_py_compile_warning_zero_ratchet_s144p331.py": _EVERY_EDIT,
+    "test_tree_log_sink_lf_ratchet_s144p201.py": _HANDLERS + r"|open|newline",
+    "test_tree_removal_census_s144p343.py": (
+        r"rmtree|rmdir|removedirs|unlink|remove\("
+    ),
+    "test_tree_text_writer_lf_ratchet_s144p90.py": _WRITERS,
+    "test_unbounded_blocking_wait_census_s144p437.py": (
+        r"\b(?:get|join|result|wait)\(\s*\)|communicate"
+    ),
+    "test_unclosed_open_read_ratchet_s144p594.py": r"open\(",
+    "test_unreferenced_task_ratchet_s144p107.py": r"create_task|ensure_future",
+    "test_unsafe_call_census_s144p316.py": (
+        r"system|popen|pickle|marshal|shelve|yaml|\beval\b|\bexec\b|shell"
+    ),
+    "test_untracked_todo_marker_ratchet_s144p322.py": r"TODO|FIXME|HACK",
+    "test_urlopen_response_lifetime_census_s144p349.py": r"urlopen|open_local",
+    "test_variable_mode_open_census_s144p373.py": _WRITERS,
+    "test_wallclock_wait_loop_census_s144p363.py": r"\btime\b|\bwhile\b",
+    "test_wildcard_bind_census_s144p333.py": (
+        r"(?i)0\.0\.0\.0|::|0:0|host|addr|bind|listen|serve|tcpsite|datagram|"
+        r"\brun\(|(?<![\"'])(?:\"\s*\"|'\s*')(?![\"'])"  # an empty host is any
+    ),
+    "test_win32_handle_lifetime_census_s144p352.py": (
+        r"OpenProcess|CreateFileW|CreateMutexW|CreateJobObject|Toolhelp32|"
+        r"CloseHandle|_win_open|_win_create"
+    ),
+    "test_winreg_key_lifetime_census_s144p354.py": (
+        r"winreg|OpenKey|CreateKey|ConnectRegistry|CloseKey"
+    ),
+    "test_xml_parser_import_census_s144p442.py": r"\bxml|lxml",
+    "test_zero_reference_defs_census_s144p498.py": _EVERY_EDIT,
+    # Files named after something else. A token is a part of the name looked for,
+    # or spells it apart, where the whole name here would count as one more use.
+    "test_adr005_adr006_claims_s144p967.py": (
+        r"riotgames|urlopen|urllib\.request|requests\.|httpx|aiohttp"
+    ),
+    "test_adr012_adr013_claims_s144p976.py": r"precomputed_laning",
+    "test_adr016_claims_s144p979.py": r"ReplayBuffer|vod_retent",
+    "test_ascii_source_sweep.py": r"[^\x00-\x7f]|U\+[0-9A-F]{4}",
+    "test_atomic_write_guard_rm258_rm261.py": r"replace|\.tmp\b|with_suffix|with_name",
+    "test_burst_test_symbol_cites_s144d33.py": r"magic_burst",
+    "test_ci_yml_line_cites_s144p1075.py": r"ci\.yml",
+    "test_cite_by_symbol_doc_claims_s144p921.py": r"SHARED_SHA256|CHANNEL_PIN",
+    "test_coach_settings_keys_s144p1240.py": (
+        r"(?i)coach_settings|\bcfg\b|_num\(|_config_enabled|_load_obs_config|"
+        r"locate_ffmpeg|disabled_coaches"
+    ),
+    "test_control_endpoint_membership_rm296c.py": r"lcu-cmd",
+    "test_cost_health_watchdog_vision_lever_s144p58.py": (
+        r"extract_vision|GameVisionReader|acquire_vision|vision_calls|VISION_RATE"
+    ),
+    "test_crit_chance_overrides_live_text_s144d383.py": r"\.86|\b86|8\.6",
+    "test_dashboard_route_comment_cites_s144p986.py": r"routes_loop_contr",
+    "test_docs_api_error_shapes_s144d66.py": r"RC_DASH_TOKEN",
+    "test_docs_ds_arena_trinket_s134d11.py": (
+        r"(?i:arena_trinket)|_filter_candidates|inject_ids|defensive_only"
+    ),
+    "test_docs_ds_calibration_pipeline_s134d12.py": r"log_ds_run|ds_calibrat",
+    "test_ds_patch_fallback_resolver_s144q234.py": (
+        r"""["']\d{1,3}\.\d{1,3}\.\d{1,3}["']"""
+    ),
+    "test_ds_live_route_gate.py": r"(?i)skip|require_live_engine",
+    "test_engine_line_cites_closing_rm1053_s144d81.py": (
+        r"\.py\W+(?:(?:around|near|at)\s+)?(?:lines?|ln|L)?\W*\d|"
+        r"daemon_slayer\.\w+:\d"
+    ),
+    "test_engine_line_cites_repo_wide_s144d33.py": r"\.py:\d",
+    "test_external_sources_example_keys_s144p1248.py": r"external_source",
+    "test_frozen_file_list_contract.py": r"# arch:|frozen=yes",
+    "test_gated_g237_lband_shadow.py": r"live-bench|live_benchmark_ban",
+    "test_gated_g241_ocr_native.py": r"grab_nativ",
+    "test_item_survival_registries_live_text_s144d368.py": r"omnivamp",
+    "test_lane_worktrees_example_keys_s144p1254.py": r"lane_worktrees\.json",
+    "test_laning_verdict_flip_retired.py": r"precomputed_laning",
+    "test_live_first_cache_population_rm295c.py": r"\b_LOADED(?:_AT)?\b",
+    "test_loop_config_notes_doc_claims_s144p927.py": r"config(?:\.dry)?\.json",
+    "test_mode_provenance_notes_rm329.py": r"MODE_MAP_ID|maps id",
+    "test_no_app_py_module_refs_s144p1206.py": (
+        r"\bapp\.py|sr_aram_work|POLL_INTERVAL_S|BACKOFF_M"
+    ),
+    "test_no_hardcoded_home_path.py": r"(?i)users[\\/]",
+    "test_pins_for_folder_listings_s144p1382.py": r"(?:glob|iterdir|listdir|scandir)\(",
+    "test_pins_for_index_paths_s144p1382.py": (
+        r"repo_files\(|tracked_relpaths\(|ls-files|rglob\(|os\.walk\("
+    ),
+    "test_prod_line_cites_gitignore_masterplan_s144p1063.py": (
+        r"(?i)gitignore|master[-_ ]plan"
+    ),
+    "test_r70_symbol_cites_s144d33.py": r"magic_burst",
+    "test_rm2118_unique_commit_tmpfile_and_delivery.py": r"inbox_deliver",
+    "test_rune_procs_prose_live_text_s144d397.py": r"compute_rune_proc|8021",
+    "test_skins_chromas_doc_claims_s144p937.py": (
+        r"refresh_cdragon|selected_skin|chromas_f|skins_f"
+    ),
+    "test_target_state_caller_p1l4.py": r"compute_target_stats",
+    "test_test_only_modules_baseline_s144p233.py": r"import|\.py\b",
+    "test_tft_engine_guards.py": r"ENGINE_NAME|(?i:aug[u]r)",
+    "test_tft_gt_source_order_parity_s144q28.py": r"\bGT_SOURCE",
+    "test_tls_floor_rm752.py": r"SSLContext|server_context|client_context",
+    "test_tls_policy_true_audit_s144t1769.py": (
+        r"(?:min|max)imum_version|set_ciphers|PROTOCOL_(?:TLS|SSL)"
+    ),
+    "test_token_stays_on_loopback_s197.py": r"X-RC-Token|urlopen",
+    "test_tracked_eof_newline_s144p326.py": _EVERY_EDIT,
+    "test_wa9_runtime_state_root_s185c45a.py": (
+        r"open|write_text|write_bytes|os\.replace|mkdir|sqlite3|FileHandler|"
+        r"json\.dump|atomic_write|runtime_path"
+    ),
+    "test_wr_denominator_consistency.py": (  # a win-named numerator, then a slash
+        r"resolved_w|(?is:(?<![a-z])(?:wins?|won|lw)(?![a-z]).*/)"
+    ),
+    "test_writer_inventory_cites_s144p49.py": r"coaching_data_loc",
+}
+
+_DS_PATCH = r"data/daemon_slayer/[^/]+/"
+_DDRAGON_PATCH = r"data/meta_build/ddragon/[^/]+/"
+# Test file -> the whole path of a file whose arrival or departure moves the
+# listing it reads (tests/test_pins_for_folder_listings_s144p1382.py). Letter case
+# and a name that is the suffix alone are handled as in _PATH_PINS below.
+_FOLDER_PINS: dict[str, str] = {
+    "test_adr017_adr018_claims_s144p980.py": r"\.githooks/[^/]+|tft/engine/[^/]*\.py",
+    "test_adr_index_matches_adrs_s144p917.py": r"docs/adr/ADR-[^/]*\.md",
+    "test_burst_off_axis_live_text_s144d382.py": _DS_PATCH + r"champions\.json",
+    "test_champion_ally_reach_live_text_s144d381.py": (
+        _DS_PATCH + r"champion_abilities\.json"
+    ),
+    "test_champion_profiles_schema_s144p1156.py": r"data/champion_profiles/[^/]*\.json",
+    "test_dashboard_css_panel_imports_parity.py": r"web/css/panels/[^/]*\.css",
+    "test_docs_ds_sidecar_consumers_s144d631.py": (
+        r"agents/daemon_slayer/[^/]*\.py|data/daemon_slayer/[^/]+/cdragon_ability_ratios\.json"
+    ),
+    "test_docs_ds_module_coverage_s144d71.py": r"agents/daemon_slayer/[^/]*\.py",
+    "test_ds_32xxxx_map11_label_tests_s144d338.py": (  # two files it must find
+        r"agents/daemon_slayer/tests/test_fimbulwinter_shield_r129\.py|"
+        r"tests/test_build_order_map_legality\.py"
+    ),
+    "test_ds_feed_index.py": r"data/daemon_slayer/\d+\.\d+\.\d+/.+",  # names the folders too
+    "test_engine_line_cites_closing_rm1053_s144d81.py": (
+        r"agents/daemon_slayer/[^/]*\.py"
+    ),
+    "test_enemy_runes_grievous_wounds_s144d403.py": _DDRAGON_PATCH + r"item\.json",
+    "test_guard_data_split_rc2.py": r"tests/guard_data/.+",
+    "test_headless_prompts_no_disabled_plugins.py": r"tools/[^/]*headless[^/]*\.md",
+    "test_item_proc_hp_registries_live_text_s144d374.py": (
+        _DS_PATCH + r"items_meraki\.json"
+    ),
+    "test_item_resist_ally_grant_live_text_s144d378.py": (
+        _DS_PATCH + r"items_meraki\.json"
+    ),
+    "test_lane_progress_v7.py": r"ops/fleet_kit/[^/]+",
+    "test_lane_widget_script_covers_the_dir.py": r"lane-widget/test/[^/]*\.test\.js",
+    "test_loop_module_root_resolution.py": r"ops/loop/[^/]*\.py",
+    "test_no_bot_push_or_ui_merge.py": r"\.github/workflows/[^/]*\.ya?ml",
+    "test_patch_16_23_1_rm2126.py": _DDRAGON_PATCH + r".+",
+    "test_patch_16_24_1_s186.py": _DDRAGON_PATCH + r".+",
+    "test_rc_shell_test_script_covers_the_dir_rm212.py": (
+        r"rc-shell/test/[^/]*\.test\.js"
+    ),
+    "test_rm835_dashboard_reply_scrub.py": r"agents/_?supervisor[^/]*\.py",
+    "test_routes_ban_suggestions_true_audit.py": r"data/icons/champions/[^/]+",
+    "test_routes_ds_matchup_profile_mode_s144q60.py": r"web/js/panels/[^/]*\.js",
+    "test_rune_hsp_resist_shield_live_text_s144d386.py": (
+        _DDRAGON_PATCH + r"runesReforged\.json"
+    ),
+    "test_security_policy_claims_s144p910.py": r"\.github/ci/requirements-[^/]*\.txt",
+    "test_shadow_jsonl_shared_reader_s144p1308.py": r"tools/[^/]*_shadow_report\.py",
+    "test_shadow_logs_share_one_append_s144p1380.py": r"core/[^/]*_shadow\.py",
+    "test_skill_probe_recipes.py": r"tools/[^/]*\.md",
+    "test_summoners_live_text_s144d405.py": _DDRAGON_PATCH + r"summoner\.json",
+    "test_tests_readme_wave_map_rm722.py": r"tests/test_p2w[^/]*\.py",
+    "test_tft_rounds_store.py": r"tft/rounds/[^/]*\.py",
+    "test_ws3_ws4_shadow_test_leak_rm872.py": r"data/champion_profiles/[^/]*\.json",
+}
+
+# The test trees small enough to lose their last file, and one test module.
+_SMALL_TEST_TREE = (
+    r"(?:agents/agent3_testing/suite|tools/tests|oss/win32_atomic_io/tests)/"
+)
+_TEST_MODULE = r"(?:.+/)?(?:test_[^/]*|[^/]*_test)\.py"
+# A test module outside the trees both tests of the trees already know.
+_NEW_TEST_TREE = (
+    # "Tests/" is a tree of its own where letter case counts.
+    r"(?!(?-i:(?:tests|agents/daemon_slayer/tests)/|" + _SMALL_TEST_TREE + "))"
+    + _TEST_MODULE
+)
+# A page in any folder of docs/: the dated ones have to keep a page each.
+_DOCS_FOLDER_PAGE = r"docs/.+/[^/]*\.md"
+# Test file -> the whole paths, anywhere in the tree, of the files whose arrival
+# or departure can turn it red (tests/test_pins_for_index_paths_s144p1382.py).
+# Letter case is ignored, as a file name match does on Windows. A name can be the
+# suffix alone (".orig"), so a suffix is written after ".*" and not after ".+".
+_PATH_PINS: dict[str, tuple[str, ...]] = {
+    "test_adr003_adr004_claims_s144p970.py": (r"tools/bridge_watcher.*",),
+    "test_adr012_adr013_claims_s144p976.py": (  # the deleted families
+        r"core/(?:bridge|lessons_).*",
+        r"tools/(?:bridge|lessons)_.*",
+        r"dashboard/(?:routes_bridge|(?:routes_health_peer|routes_lessons|_bridge_log)\.py).*",
+        r"docs/BRIDGE\.md|ops/RC-BridgeWatcher\.xml",
+        r"data/daemon_slayer/laning_scenarios/[^/]+/[^/]+\.json",  # one must stay
+    ),
+    "test_agents_doc_claims_s144p922.py": (r"agents/agent\d_\w+/.+",),
+    "test_artifact_patch_marker_guard.py": (_DS_PATCH + r"[^/]*\.json",),
+    "test_asset_fileset_y11.py": (  # outside the two folders that are served
+        # "web/CSS/" is not a served folder, so their names keep their letter case.
+        r"web/(?!(?-i:css/.*\.css|js/.*\.js)$).*\.(?:css|js)",
+    ),
+    "test_ci_collects_orphan_suite_trees.py": (
+        _NEW_TEST_TREE,
+        _SMALL_TEST_TREE + _TEST_MODULE,  # each has to keep one
+    ),
+    "test_ci_watchdog_plan_doc_claims_s144p925.py": (r"tests/test_ci_watchdog\w*\.py",),
+    "test_codeql_config_pinned_s144p900.py": (
+        r"docs/_archive/.+\.(?:pyw?|pyi|jsx?|tsx?|[mc][jt]s)",
+        r".+\.(?:pyw|pyi|jsx|tsx|[mc]ts)",  # no push glob covers these
+    ),
+    "test_ddragon_archive_retention_rm489.py": (_DDRAGON_PATCH + r".+",),
+    "test_dependabot_config_covers_every_manifest_s144p897.py": (
+        r"(?:.+/)?(?:requirements[^/]*\.(?:in|txt)|pyproject\.toml|package\.json)",
+    ),
+    "test_docs_ds_coach_dispatch_s144d03.py": (r"Share/.+",),
+    "test_docs_subdir_md_script_cites_s144p292.py": (_DOCS_FOLDER_PAGE,),
+    "test_empty_test_packages_rm722.py": (  # a package left with no test
+        r"(?:agents/daemon_slayer/)?tests/.+/[^/]+",
+    ),
+    "test_fleet_kit_v15.py": (r"(?:.+/)?fleet_suite_gate\.py",),
+    "test_gitattributes_prose_claims_s144p918.py": (
+        r".*\.(?:bat|cmd)",
+        r"data/meta_build/.*\.html",
+    ),
+    "test_loop_config_notes_relocated.py": (r"ops/loop/config[^/]*\.json",),
+    "test_md_relative_link_targets_s144p294.py": (_DOCS_FOLDER_PAGE,),
+    "test_notice_asset_dirs_rm2231.py": (r".*\.(?:png|jpe?g|webp|gif|bmp)",),
+    "test_notice_prose_claims_s144p920.py": (
+        r"ops/audit/lolmath_ds_sweep/.+",
+        r".*_augment_stats\.json",
+        r"data/tft/.+",
+    ),
+    "test_rm713_a_remainder_archive.py": (
+        r"docs/_archive/[^/]*\.bat",
+        r"tools/.*GATE_PROBE.*",
+    ),
+    "test_run_packaged_smoke_launcher_pkg6.py": (  # "build" apart: it is a module name too
+        r"(?:.+/)?(?:dist|buil[d])/.+",
+    ),
+    "test_skip_condition_hygiene.py": (
+        _NEW_TEST_TREE,
+        _SMALL_TEST_TREE + r".*\.py",  # each has to keep one
+    ),
+    "test_tft_icon_cache.py": (
+        r"data/tft/.+",
+        r"tft/.*\.(?:png|jpe?g|gif|webp|bmp|tex|dds)",
+    ),
+    "test_tft_setdata_runtime_cache_s182.py": (
+        r"data/tft/.+",
+        r"data/meta/(?:.+/)?tft_set19_[^/]*\.json",
+    ),
+    "test_tracked_merge_leftovers_s144p325.py": (
+        r".*(?:\.(?:orig|rej|bak|swp|swo)|~)",
+        r"(?:.+/)?(?:\.DS_Store|Thumbs\.db|desktop\.ini)",
+    ),
+    # One over MAX_TRACKED_PATH_CHARS: the tests of this table hold it to that name.
+    "test_tracked_path_length_rm422.py": (r"(?s:.{130,})",),
+}
 
 
 def is_pin_file(path: Path) -> bool:
-    """Say whether ``path`` is a ``test_*.py`` whose stem says census or ratchet."""
+    """Say whether ``path`` is a ``test_*.py`` named census / ratchet or with a row."""
     if path.suffix != ".py" or not path.name.startswith("test_"):
         return False
+    if any(path.name in table for table in (_TREE_PINS, _FOLDER_PINS, _PATH_PINS)):
+        return True
     return any(token in path.stem for token in _PIN_TOKENS)
 
 
@@ -88,7 +480,7 @@ def named_pins(rel: str, files: Iterable[Path]) -> list[Path]:
 
 
 def rule_pins(codes: set[str], files: Iterable[Path]) -> dict[Path, set[str]]:
-    """Map each file pinning one of ``codes`` (stem token or quoted) to them."""
+    """Map each file pinning one of ``codes`` (module docstring, RULE) to them."""
     picked: dict[Path, set[str]] = {}
     if not codes:
         return picked
@@ -96,7 +488,12 @@ def rule_pins(codes: set[str], files: Iterable[Path]) -> dict[Path, set[str]]:
     quoted = re.compile(r"""(["'])(""" + alternation + r")\1")
     for path in files:
         hits = {code for code in codes if code.lower() in path.stem.split("_")}
-        hits.update(match.group(2) for match in quoted.finditer(_read(path)))
+        text = _read(path)
+        hits.update(match.group(2) for match in quoted.finditer(text))
+        for match in _JOINED_CODES.finditer(text):
+            hits.update(codes.intersection(re.split(r"\s*,\s*", match.group(2))))
+        families = {match.group(2) for match in _FAMILY.finditer(text)}
+        hits.update(code for code in codes if code.rstrip(string.digits) in families)
         if hits:
             picked[path] = hits
     return picked
@@ -120,6 +517,73 @@ def rule_delta(base_text: str, head_text: str, rel: str) -> set[str]:
     before, after = rule_counts(base_text, rel), rule_counts(head_text, rel)
     moved = before.keys() | after.keys()
     return {code for code in moved if before[code] != after[code]}
+
+
+def _touched_spans(text: str, changed: set[int]) -> set[int]:
+    """Widen ``changed`` (1-based lines of ``text``) to the definitions around it."""
+    # A statement or function is taken whole, a class only when its header
+    # changed, and a text that does not parse is taken whole.
+    if not changed:
+        return set()
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return set(range(1, len(text.split("\n")) + 1))
+    lines = set(changed)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.stmt):
+            continue
+        decorators = getattr(node, "decorator_list", [])
+        start = min([node.lineno, *(d.lineno for d in decorators)])
+        whole = range(start, (node.end_lineno or start) + 1)
+        is_class = isinstance(node, ast.ClassDef)
+        seen = range(start, node.body[0].lineno) if is_class else whole
+        if not changed.isdisjoint(seen):
+            lines.update(whole)
+    return lines
+
+
+def changed_source(base_text: str, head_text: str) -> str:
+    """Return the definitions and statements that differ, from both texts."""
+    base, head = base_text.split("\n"), head_text.split("\n")
+    old: set[int] = set()
+    new: set[int] = set()
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, base, head).get_opcodes():
+        if tag != "equal":
+            old.update(range(i1 + 1, i2 + 1))
+            new.update(range(j1 + 1, j2 + 1))
+    picked = [base[n - 1] for n in sorted(_touched_spans(base_text, old))]
+    picked += [head[n - 1] for n in sorted(_touched_spans(head_text, new))]
+    # A change to empty lines only (a blank line at the end) is a change too.
+    return "\n".join(picked) + "\n" if picked else ""
+
+
+def tree_pins(source: str, files: Iterable[Path]) -> list[Path]:
+    """Return the files that count, over the whole tree, something in ``source``."""
+    if not source:
+        return []
+    return [
+        path for path in files
+        if path.name in _TREE_PINS and re.search(_TREE_PINS[path.name], source)
+    ]
+
+
+def folder_pins(rel: str, files: Iterable[Path]) -> list[Path]:
+    """Return the files that take the names in a folder ``rel`` sits in."""
+    return [
+        path for path in files
+        if path.name in _FOLDER_PINS
+        and re.fullmatch(_FOLDER_PINS[path.name], rel, re.IGNORECASE)
+    ]
+
+
+def path_pins(rel: str, files: Iterable[Path]) -> list[Path]:
+    """Return the files that watch, over the whole tree, a path such as ``rel``."""
+    return [
+        path for path in files
+        if any(re.fullmatch(row, rel, re.IGNORECASE)
+               for row in _PATH_PINS.get(path.name, ()))
+    ]
 
 
 def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> str:
@@ -156,9 +620,10 @@ def merge_base(base: str, root: Path) -> str:
 def changed_paths(base: str, root: Path) -> list[str]:
     """List paths changed since the merge base with ``base``, untracked included."""
     ref = merge_base(base, root)
-    diff = _git(root, "diff", "--name-only", "--no-renames", ref)
-    untracked = _git(root, "ls-files", "--others", "--exclude-standard")
-    return sorted({line for line in (diff + untracked).splitlines() if line})
+    # -z: without it git puts a name with a non-ASCII character in quotes.
+    diff = _git(root, "diff", "--name-only", "--no-renames", "-z", ref)
+    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    return sorted({rel for rel in (diff + untracked).split("\0") if rel})
 
 
 def _base_text(rel: str, ref: str, root: Path) -> str:
@@ -167,6 +632,12 @@ def _base_text(rel: str, ref: str, root: Path) -> str:
         return _git(root, "show", f"{ref}:{rel}")
     except RuntimeError:
         return ""
+
+
+def _came_or_went(rel: str, ref: str, root: Path) -> bool:
+    """Say whether ``rel`` is at ``ref`` or on disk, but not both."""
+    at_ref = bool(_git(root, "ls-tree", "--name-only", ref, "--", rel))
+    return at_ref != (root / rel).is_file()
 
 
 def select(
@@ -179,10 +650,22 @@ def select(
     for rel in paths:
         for path in named_pins(rel, files):
             reasons.setdefault(path, set()).add(f"named {rel}")
-        head = root / rel
-        if not rules or not rel.endswith(".py") or not head.is_file():
+        if not rules:
             continue
-        codes = rule_delta(_base_text(rel, ref, root), _read(head), rel)
+        listing, watching = folder_pins(rel, files), path_pins(rel, files)
+        if (listing or watching) and _came_or_went(rel, ref, root):
+            for path in listing:
+                reasons.setdefault(path, set()).add(f"lists the folder of {rel}")
+            for path in watching:
+                reasons.setdefault(path, set()).add(f"watches the path {rel}")
+        if not rel.endswith(".py"):
+            continue
+        head = root / rel
+        base_text = _base_text(rel, ref, root)
+        head_text = _read(head) if head.is_file() else ""
+        for path in tree_pins(changed_source(base_text, head_text), files):
+            reasons.setdefault(path, set()).add(f"counts over the tree, {rel}")
+        codes = rule_delta(base_text, head_text, rel) if head_text else set()
         for path, hits in rule_pins(codes, files).items():
             why = reasons.setdefault(path, set())
             why.update(f"rule {code} moved in {rel}" for code in hits)
@@ -200,7 +683,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("paths", nargs="*", help="repo-relative paths")
     parser.add_argument("--base", default="main", help="merge-base ref (main)")
     parser.add_argument("--root", default=str(REPO_ROOT), help="repo root")
-    parser.add_argument("--no-rules", action="store_true", help="skip the ruff half")
+    parser.add_argument("--no-rules", action="store_true", help="named pins only")
     parser.add_argument("--why", action="store_true", help="append the reasons")
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
@@ -210,7 +693,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     picked = select(paths, root=root, base=args.base, rules=not args.no_rules)
     # LF only, so `$(python tools/census_pins_for.py)` in Git Bash reads clean paths.
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(newline="\n")
+        # A changed path can hold a letter the code page of a pipe lacks.
+        sys.stdout.reconfigure(newline="\n", errors="backslashreplace")
     for rel, why in picked.items():
         line = f"{rel}  # {'; '.join(why)}" if args.why else rel
         sys.stdout.write(line + "\n")

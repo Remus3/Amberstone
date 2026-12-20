@@ -50,6 +50,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from core.loopback_http import open_local
@@ -79,6 +80,11 @@ EOG_MAX_BYTES = 1 << 22
 # A TFT game runs ~35-45 min; a game clock the file reports past this (or
 # negative, or junk) is not one to serve or anchor a round on.
 MAX_GAME_LENGTH_S = 3 * 3600
+# What ``gameTime`` was read from (``rc_standalone["clock_basis"]``). The
+# process age includes the load screen, so the served clock falls by about a
+# minute when the first matching per-round file takes over (S144-R-100).
+CLOCK_PROCESS_AGE = "process_age"
+CLOCK_ROUND_FILE = "round_file"
 _PROC_CACHE_TTL_S = 3.0
 LCU_RELAY_URL = "http://127.0.0.1:8889/latest-lcu"
 LCU_RELAY_MAX_AGE_S = 20.0
@@ -92,6 +98,9 @@ CLIENT_LOG_MAX_AGE_S = 300.0
 CLIENT_LOG_READ_CAP = 8 << 20
 # The 2 Hz callers share one read per this interval.
 CLIENT_LOG_MIN_INTERVAL_S = 0.5
+# A log that exists but cannot be opened for a moment (a scanner holds it)
+# keeps the last state this long; past it the log says nothing.
+CLIENT_LOG_HOLD_S = 10.0
 _CLIENT_LOG_HEADER = 64          # rotation fingerprint ("Log file open, <time>")
 _CLIENT_LOG_MAX_CARRY = 1 << 16  # an unterminated line longer than this is dropped
 _CLIENT_LOG_EVENTS = re.compile(
@@ -110,7 +119,8 @@ _proc_cache: dict = {"ts": 0.0, "running": False, "create_time": None}
 # never logged or served.
 _CLIENT_LOG_EMPTY = {"header": None, "offset": 0, "carry": b"", "read_ts": None,
                      "verdict": None, "lobby_state": "", "game_id": "",
-                     "summoner_id": None, "caught_up": False, "fresh": False}
+                     "summoner_id": None, "caught_up": False, "fresh": False,
+                     "requeued": False, "ok_ts": None}
 _client_log: dict = dict(_CLIENT_LOG_EMPTY)
 # (game id, index, basis) already logged by _note_local: one line per game and
 # outcome, not one per 2 Hz tick.
@@ -119,6 +129,9 @@ _local_logged: set = set()
 # served (_round_state) and when (epoch s) - what current_game_id names once
 # the LCU snapshot has left the game and carries no id.
 _last_live: dict = {"game_id": "", "seen": 0.0}
+# kind -> monotonic time of its last WARNING (_note_fault)
+_FAULT_WARN_EVERY_S = 300.0
+_fault_warned: dict = {}
 
 
 def _reset_caches_for_tests() -> None:
@@ -126,8 +139,24 @@ def _reset_caches_for_tests() -> None:
         _proc_cache.update({"ts": 0.0, "running": False, "create_time": None})
         _local_logged.clear()
         _last_live.update({"game_id": "", "seen": 0.0})
+        _fault_warned.clear()
         _client_log.clear()
         _client_log.update(_CLIENT_LOG_EMPTY)
+
+
+def _note_fault(kind: str, exc: Exception) -> None:
+    """Log a fault that costs the live match, as a WARNING once per window."""
+    # DEBUG between warnings. Names the exception class only: its text can
+    # carry a player's name or a path.
+    now = time.monotonic()
+    with _cache_lock:
+        last = _fault_warned.get(kind)
+        warn = last is None or now - last >= _FAULT_WARN_EVERY_S
+        if warn:
+            _fault_warned[kind] = now
+    _log.log(logging.WARNING if warn else logging.DEBUG,
+             "standalone TFT %s failed (%s): no live TFT data this tick",
+             kind, type(exc).__name__)
 
 
 # -- process detection ---------------------------------------------------------
@@ -162,7 +191,7 @@ def _refresh_proc_cache() -> None:
         running = GAME_IMAGE in snap
         create_time = snap.get(GAME_IMAGE) if running else None
     except Exception as exc:  # noqa: BLE001
-        _log.debug("standalone TFT process probe failed: %s", exc)
+        _note_fault("process probe", exc)
         running, create_time = False, None
     with _cache_lock:
         _proc_cache.update({"ts": now, "running": running,
@@ -219,7 +248,8 @@ def read_eog(now: float | None = None, max_age_s: float = EOG_MAX_AGE_S):
     try:
         p = eog_stats_path()
         st = p.stat()
-        if now - st.st_mtime > max_age_s:
+        if abs(now - st.st_mtime) > max_age_s:
+            # stale, or stamped as far in the future (the clock was set back)
             return None
         if st.st_size > EOG_MAX_BYTES:
             _log.debug("standalone TFT: per-round file above the %d byte cap; "
@@ -276,6 +306,9 @@ def _client_log_scan(buf: bytes) -> None:
             name = m["lobby"].decode("ascii")
             st["lobby_state"] = name
             st["verdict"] = name == "InGame"
+            if name == "Matchmaking":
+                # the next match is another game: the id held is the last one's
+                st["requeued"] = True
         elif m["url"] is not None:
             url = m["url"]
             if _REMOTE_URL.match(url):
@@ -286,6 +319,7 @@ def _client_log_scan(buf: bytes) -> None:
                 st["verdict"] = None
         else:
             st["game_id"] = m["gid"].decode("ascii")
+            st["requeued"] = False
             pm = _CLIENT_LOG_PLAYER.search(m["creds"] or b"")
             st["summoner_id"] = (_lp.real_id(pm.group(1).decode("ascii")) or None
                                  if pm else None)
@@ -313,8 +347,8 @@ def _client_log_read(now: float) -> None:
             _client_log_reset(head)
         elif len(head) > len(hdr):
             st["header"] = head
-        st["fresh"] = (0.0 <= now - fs.st_mtime <= CLIENT_LOG_MAX_AGE_S
-                       or fs.st_mtime > now)
+        # a small skew ahead of the clock is fresh, a far-future stamp is not
+        st["fresh"] = abs(now - fs.st_mtime) <= CLIENT_LOG_MAX_AGE_S
         # A log nobody writes cannot say "in a match": a closed client's
         # last log (up to ~24 MB) is not read at all until it moves again.
         if st["fresh"] and size > st["offset"]:
@@ -330,15 +364,24 @@ def _client_log_read(now: float) -> None:
     st["caught_up"] = st["offset"] >= size
 
 
-def _client_log_view() -> dict:
+def _client_log_view(mono: float) -> dict:
+    """Return the public view of ``_client_log`` at monotonic time ``mono``."""
     st = _client_log
     # A verdict only from a log read to its end AND written recently: half a
-    # file, or a crashed client's last line, cannot say "in a match".
-    ok = st["caught_up"] and st["fresh"]
-    return {"verdict": st["verdict"] if ok else None,
-            "lobby_state": st["lobby_state"], "game_id": st["game_id"],
-            "summoner_id": st["summoner_id"], "caught_up": st["caught_up"],
-            "fresh": st["fresh"]}
+    # file, or a crashed client's last line, cannot say "in a match". Nor can
+    # a log that has refused to open for longer than the hold.
+    held = st["ok_ts"] is not None and mono - st["ok_ts"] <= CLIENT_LOG_HOLD_S
+    caught_up = st["caught_up"] and held
+    verdict = st["verdict"] if caught_up and st["fresh"] else None
+    # In a match joined after a new queue whose IN_PROGRESS push never reached
+    # the log, the id held is the PREVIOUS game's: unknown, never that game's
+    # file. Out of a match it still names the ended game (the post-game
+    # capture in lcu/lcu_postgame_collector.py reads it there).
+    known = not (verdict is True and st["requeued"])
+    return {"verdict": verdict, "lobby_state": st["lobby_state"],
+            "game_id": st["game_id"] if known else "",
+            "summoner_id": st["summoner_id"] if known else None,
+            "caught_up": caught_up, "fresh": st["fresh"]}
 
 
 def client_log_state(now: float | None = None, force: bool = False) -> dict:
@@ -348,9 +391,11 @@ def client_log_state(now: float | None = None, force: bool = False) -> dict:
 
     ``verdict`` True = in a match (InGame, or joining a game server), False =
     a lobby / end-of-game screen, None = cannot say (no log, a log not yet
-    read to its end, a log not written for ``CLIENT_LOG_MAX_AGE_S``, or one
-    that names no state yet). The callers share one bounded read per
-    ``CLIENT_LOG_MIN_INTERVAL_S`` (``force`` reads now). Never raises; logs
+    read to its end, a log not written for ``CLIENT_LOG_MAX_AGE_S``, one that
+    has refused to open for ``CLIENT_LOG_HOLD_S``, or one that names no state
+    yet). ``game_id`` is "" in a match whose id the log has not named. The
+    callers share one bounded read per ``CLIENT_LOG_MIN_INTERVAL_S``
+    (``force`` reads now). Never raises; logs
     no identity (``summoner_id`` is for matching the per-round file only)."""
     now = time.time() if now is None else now
     mono = time.monotonic()
@@ -360,11 +405,17 @@ def client_log_state(now: float | None = None, force: bool = False) -> dict:
             _client_log["read_ts"] = mono
             try:
                 _client_log_read(now)
+                _client_log["ok_ts"] = mono
             except Exception as exc:  # noqa: BLE001 - absent / locked / junk
                 _log.debug("standalone TFT: client log unreadable (%s)",
                            type(exc).__name__)
-                _client_log_reset(None)
-        return _client_log_view()
+                # A log that is there but refused this open keeps its offset
+                # and state (a rotation shows on the next good read); dropping
+                # them ended the live match and re-read the log from 0.
+                if not isinstance(exc, OSError) or isinstance(
+                        exc, (FileNotFoundError, NotADirectoryError)):
+                    _client_log_reset(None)
+        return _client_log_view(mono)
 
 
 _DA_PREFIX = re.compile(r"^DA_(?:\d+_)?")
@@ -411,7 +462,12 @@ def _split_unit_name(raw: object) -> str:
 # dropped; a roster is never lent to another set. Cached per set; never
 # raises.
 _TFT_UNIT_PREFIX = re.compile(r"^TFT(\d{1,3})_(?=.)")
+# A name map built while a set file was absent or unreadable (a refresh in
+# flight) is served, but rebuilt after this long; it used to stand until RC
+# restarted. A map built from good reads is kept for the process.
+_NAMES_RETRY_S = 30.0
 _ROSTER_NAMES: dict = {}
+_ROSTER_RETRY: dict = {}         # set number -> monotonic time of the next try
 _roster_names_lock = threading.Lock()
 
 
@@ -431,9 +487,41 @@ def _roster_unit_name(raw: str) -> str:
 def _roster_names(set_no: int) -> dict:
     with _roster_names_lock:
         names = _ROSTER_NAMES.get(set_no)
-        if names is None:
+        if names is None or _retry_due(_ROSTER_RETRY.get(set_no)):
             names = _ROSTER_NAMES[set_no] = _build_roster_names(set_no)
+            _ROSTER_RETRY[set_no] = None if names else _next_retry()
         return names
+
+
+def _retry_due(at: float | None) -> bool:
+    return at is not None and time.monotonic() >= at
+
+
+def _next_retry() -> float:
+    return time.monotonic() + _NAMES_RETRY_S
+
+
+def _cached_names(cache: dict, build: Callable[[list], dict]) -> dict:
+    """Return ``cache``'s name map, building it when absent or due a retry."""
+    # ``build`` takes the ingested CDragon set files; the caller holds the
+    # cache's lock.
+    if cache["map"] is None or _retry_due(cache.get("retry_at")):
+        docs, complete = _cdragon_docs()
+        cache["map"] = build(docs)
+        cache["retry_at"] = None if complete else _next_retry()
+    return cache["map"]
+
+
+def _cdragon_docs() -> tuple[list, bool]:
+    """Return the CDragon set files that read, and whether all of them did."""
+    # No file at all is not "all". Never raises.
+    try:
+        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
+    except OSError:
+        paths = []
+    read = [_tft_set.load_json_file(path) for path in paths]
+    docs = [d for d in read if d]
+    return docs, bool(docs) and len(docs) == len(read)
 
 
 def _build_roster_names(set_no: int) -> dict:
@@ -469,27 +557,21 @@ def _build_roster_names(set_no: int) -> dict:
 # (unlike an item, see _ITEM_NAMES). An id with no usable row, or rows that
 # disagree across set files, keeps the split. Built once per process, under
 # a lock; never raises.
-_UNIT_NAMES: dict = {"map": None}
+_UNIT_NAMES: dict = {"map": None, "retry_at": None}
 _unit_names_lock = threading.Lock()
 
 
 def _unit_display_names() -> dict:
     """Return the unit id -> game unit name map, built on first use."""
     with _unit_names_lock:
-        if _UNIT_NAMES["map"] is None:
-            _UNIT_NAMES["map"] = _build_unit_display_names()
-        return _UNIT_NAMES["map"]
+        return _cached_names(_UNIT_NAMES, _build_unit_display_names)
 
 
-def _build_unit_display_names() -> dict:
-    """Read every ingested CDragon set file's ``units``; never raises."""
+def _build_unit_display_names(docs: list) -> dict:
+    """Map each unit id of the set files ``docs`` to its name; never raises."""
     by_id: dict = {}
-    try:
-        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
-    except OSError:
-        paths = []
-    for path in paths:
-        units = _tft_set.load_json_file(path).get("units")
+    for doc in docs:
+        units = doc.get("units")
         for u in units if isinstance(units, list) else []:
             if isinstance(u, dict) and isinstance(u.get("apiName"), str):
                 by_id.setdefault(u["apiName"], set()).add(
@@ -555,7 +637,7 @@ def clean_item_name(raw) -> str:
 # that row equals the recorded EOG string for 77 of 77 recorded DA_ ids.
 # Every other prefix keeps the letters-only rule above. Built once per
 # process, under a lock.
-_ITEM_NAMES: dict = {"map": None}
+_ITEM_NAMES: dict = {"map": None, "retry_at": None}
 _item_names_lock = threading.Lock()
 _FOLD_DROP = re.compile(r"[^0-9a-z]")
 _ITEM_NAME_MAX = 40
@@ -569,21 +651,15 @@ def _fold_name(s: str) -> str:
 def _item_display_names() -> dict:
     """Return the id and split -> game item name maps, built on first use."""
     with _item_names_lock:
-        if _ITEM_NAMES["map"] is None:
-            _ITEM_NAMES["map"] = _build_item_display_names()
-        return _ITEM_NAMES["map"]
+        return _cached_names(_ITEM_NAMES, _build_item_display_names)
 
 
-def _build_item_display_names() -> dict:
-    """Read every ingested CDragon set file; never raises."""
+def _build_item_display_names(docs: list) -> dict:
+    """Map the item ids and splits of the set files ``docs``; never raises."""
     by_id: dict = {}
     named: dict = {}
-    try:
-        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
-    except OSError:
-        paths = []
-    for path in paths:
-        items = _tft_set.load_json_file(path).get("items")
+    for doc in docs:
+        items = doc.get("items")
         for it in items if isinstance(items, list) else []:
             if isinstance(it, dict):
                 _add_item_display_name(by_id, named, it.get("apiName"),
@@ -682,6 +758,9 @@ def _file_age(eog: dict, now: float):
     return max(0.0, now - float(mt))
 
 
+_MAX_STAR = 4  # no TFT unit goes past four stars
+
+
 def _board(pieces) -> list:
     out = []
     for pc in pieces if isinstance(pieces, list) else []:
@@ -693,7 +772,8 @@ def _board(pieces) -> list:
         raw_items = pc.get("itemNames")
         items = ([n for n in (clean_item_name(i) for i in raw_items) if n]
                  if isinstance(raw_items, list) else [])
-        out.append({"name": name, "star": _int(pc.get("starLevel"), 1),
+        star = _int(pc.get("starLevel"), 1)
+        out.append({"name": name, "star": star if 1 <= star <= _MAX_STAR else 1,
                     "items": items})
     return out
 
@@ -710,7 +790,8 @@ def _status_hp(p):
     first elimination."""
     status = _lp.player_status(p)
     if status == _lp.ALIVE:
-        return _int(p.get("health"))
+        # 0 means eliminated to every reader, and 0.5 HP is alive
+        return max(1, _int(p.get("health")))
     return 0 if status == _lp.ELIMINATED else None
 
 
@@ -1033,7 +1114,7 @@ def synth_allgamedata(*, lcu=_UNSET, running=None, eog=_UNSET,
     try:
         return _synth_allgamedata(lcu=lcu, running=running, eog=eog, now=now)
     except Exception as exc:  # noqa: BLE001
-        _log.debug("standalone TFT synth failed: %s", exc)
+        _note_fault("synth", exc)
         return None
 
 
@@ -1056,9 +1137,11 @@ def _synth_allgamedata(*, lcu, running, eog, now):
     rs = _round_state(lcu, eog, now)
     if rs["eog"] and rs["game_length_s"] is not None:
         game_time = float(rs["game_length_s"]) + float(rs["eog_age_s"] or 0.0)
+        clock_basis = CLOCK_ROUND_FILE
     else:
         ct = _game_create_time()
         game_time = max(0.0, now - ct) if ct else 0.0
+        clock_basis = CLOCK_PROCESS_AGE
     players = []
     if rs["eog"]:
         for i, p in enumerate(_players(eog) if isinstance(eog, dict) else []):
@@ -1081,6 +1164,7 @@ def _synth_allgamedata(*, lcu, running, eog, now):
             players.append(row)
     st = dict(rs)
     st["live_api"] = False
+    st["clock_basis"] = clock_basis
     active = {"summonerName": LOCAL_NAME}
     if rs["local"] and rs["local"].get("health") is not None:
         # read by mode_router.tft_minimal_state (hp_pct) on the poller path

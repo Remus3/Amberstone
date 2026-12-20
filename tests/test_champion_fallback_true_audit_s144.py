@@ -1,4 +1,4 @@
-"""agents/agent5_ui/champion_fallback.py - s144 true-audit (RM-1966..RM-1973).
+"""core/champion_fallback.py - s144 true-audit (RM-1966..RM-1973).
 
 The module feeds GET /api/locked-champion (agents/_supervisor_http.py), which
 the dashboard champion pill polls every 15 s whenever the Live Client has no
@@ -42,7 +42,7 @@ import types
 
 import pytest
 
-from agents.agent5_ui import champion_fallback as cf
+from core import champion_fallback as cf
 
 
 # -- helpers -----------------------------------------------------------------

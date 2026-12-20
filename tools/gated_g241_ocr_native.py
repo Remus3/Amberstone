@@ -210,7 +210,7 @@ def _default_truth_fetch() -> dict | None:
     try:
         with opener.open(_game_url(), timeout=3.0) as r:
             return json.loads(r.read())
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, OSError, ValueError, RecursionError):
         return None
 
 
@@ -226,7 +226,7 @@ def _default_relay_fetch(token: str) -> tuple[str | None, dict]:
         return None, {"error": type(exc).__name__}
     try:
         env = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None, {"error": "reply is not a JSON envelope"}
     if not isinstance(env, dict) or not isinstance(env.get("b64"), str):
         return None, {"error": "envelope carried no b64"}

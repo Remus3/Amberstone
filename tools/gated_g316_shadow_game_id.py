@@ -82,7 +82,7 @@ def rows_since(lines: Iterable[str], since: datetime) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(row, dict):
             continue

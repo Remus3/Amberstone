@@ -68,7 +68,8 @@ FROZEN_DIRS = ("16.10.1", "16.11.1", "16.12.1", "16.13.1")
 
 
 def _live_patch() -> str:
-    return (_DATA / "current.txt").read_text(encoding="utf-8").strip()
+    # utf-8-sig: a BOM'd pointer kept U+FEFF through strip() (S144-Q-492).
+    return (_DATA / "current.txt").read_text(encoding="utf-8-sig").strip()
 
 
 def test_index_covers_every_semver_dir_and_feed():

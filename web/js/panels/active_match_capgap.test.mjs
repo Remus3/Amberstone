@@ -118,3 +118,30 @@ test("capabilityGapName: label or bare name", () => {
   assert.strictEqual(capabilityGapName(""), "Capability gap");
   assert.strictEqual(capabilityGapName(null), "Capability gap");
 });
+
+// S144-U-975: the host calls the helper on every 2 s state tick with the same
+// cached answer. The same markup is painted once; a new answer repaints, and
+// a hide in between does not wipe the remembered paint.
+test("renderCapabilityGapChip: the same answer twice paints the markup once", () => {
+  const block = fakeBlock();
+  let writes = 0;
+  let html = "";
+  Object.defineProperty(block, "innerHTML", {
+    get() { return html; },
+    set(v) { writes += 1; html = v; },
+  });
+  renderCapabilityGapChip(block, ZONE_CONTROL_PAYLOAD);
+  renderCapabilityGapChip(block, ZONE_CONTROL_PAYLOAD);
+  assert.strictEqual(writes, 1, "an unchanged answer keeps the chip's nodes");
+  renderCapabilityGapChip(block, { applies: true, top_gap: "poke", verdict: "new words" });
+  assert.strictEqual(writes, 2, "a new answer repaints");
+  assert.ok(html.includes("new words"));
+  renderCapabilityGapChip(block, null);
+  assert.strictEqual(block.hidden, true);
+  renderCapabilityGapChip(block, { applies: true, top_gap: "poke", verdict: "new words" });
+  assert.strictEqual(block.hidden, false, "the same answer after a hide shows the chip again");
+  assert.strictEqual(writes, 2, "and keeps its nodes");
+  const other = fakeBlock();
+  renderCapabilityGapChip(other, ZONE_CONTROL_PAYLOAD);
+  assert.ok(other.innerHTML.includes("Anti-zone"), "a second block paints on its own");
+});

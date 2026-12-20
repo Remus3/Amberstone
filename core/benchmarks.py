@@ -51,6 +51,10 @@ BENCHMARKS_PATH = ROOT / "data" / "coach_reference" / "champion_benchmarks.json"
 
 _PERCENTILE_KEYS = ("p25", "p50", "p75")
 
+# Match-V5 championName spellings that differ from the DDragon id the builder
+# keys rows by. Read by scripts/build_champion_benchmarks.py too.
+MATCH_V5_IDS = {"FiddleSticks": "Fiddlesticks"}
+
 
 def _empty() -> dict:
     return {"champions": {}}
@@ -140,7 +144,10 @@ def _entry(champion, mode) -> dict:
     """The "<champion>|<mode>" row as a dict, or {} (never the raw junk)."""
     if not (_key_part_ok(champion) and _key_part_ok(mode)):
         return {}
-    entry = _champions().get(f"{champion}|{mode}")
+    champs = _champions()
+    entry = champs.get(f"{champion}|{mode}")
+    if entry is None and champion in MATCH_V5_IDS:
+        entry = champs.get(f"{MATCH_V5_IDS[champion]}|{mode}")
     return entry if isinstance(entry, dict) else {}
 
 

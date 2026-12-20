@@ -124,7 +124,14 @@ def _fixture(roster=True):
     return json.dumps(fx)
 
 
-def _open(pw_browser, mock_server, *, overlay, roster=True, hold_index=False):
+# S144-U-1025: at the default layout this roster runs past the overlay grid's
+# room and takes the compact rows. With the two cues under the grid hidden it
+# has room for the full rows, which the S144-U-868 / -870 pins measure.
+FULL_ROWS = {"w-callouts": {"hidden": True}, "w-nextbuy": {"hidden": True}}
+
+
+def _open(pw_browser, mock_server, *, overlay, roster=True, hold_index=False,
+          layout=None):
     from tests.snapshot_panels.conftest import _WS_STUB
 
     mock_server._store["data"] = {}
@@ -144,6 +151,9 @@ def _open(pw_browser, mock_server, *, overlay, roster=True, hold_index=False):
                   lambda route: held.append(route))
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if layout is not None:
+        page.add_init_script("localStorage.setItem('rc-overlay-layout', "
+                             + json.dumps(json.dumps(layout)) + ");")
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     if overlay:

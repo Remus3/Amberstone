@@ -48,6 +48,7 @@ from typing import Any, Callable, Iterable, Protocol
 from tft.cv import EXTRACTOR_VERSION
 from tft.cv.layout import Layout, classify
 from tft.cv.profile import Profile, load_profile
+from tft.tft_data import xp_to_next_level
 
 _log = logging.getLogger("rc.tft.cv.ocr")
 
@@ -550,14 +551,33 @@ def parse_percent(text: str) -> int | None:
     return v if 0 <= v <= 100 else None
 
 
-# XP-bar maxima measured on the Set 18 HUD (QA_REPORT section 5, corpus
-# 20261025-070350): L4 10, L5 20, L6 36, L7 56, L8 / L9 68. Used ONLY to split
-# an XP read whose separator glyph was lost; a read with the glyph never needs it.
+# XP-bar maxima, used ONLY to split an XP read whose separator glyph was lost; a
+# read with the glyph never needs them. This hand list serves a set that has no
+# XP table in tft/tft_data.py; every other set splits on its own table.
 XP_MAX_KNOWN = (2, 6, 10, 20, 36, 56, 68, 80, 84)
+# The Set 18 1-1 opener "each level costs 2 XP less" shifts every maximum by 2
+# (measured on the HUD, see XP_TO_NEXT_SET18). L2 showed 2 under that opener and
+# its base is not known, so the table has no L2 row and 2 is added here.
+XP_OPENER_DISCOUNT = 2
+XP_MAX_L2 = 2
+PLAYER_LEVELS = range(1, 12)
 
 
-def parse_xp(text: str) -> tuple[tuple[int, int] | None, bool]:
+def _xp_split_maxima(set_number: int | None) -> frozenset[int]:
+    # the maxima a set's XP bar can show, with and without the opener discount
+    levels = (xp_to_next_level(lv, set_number) for lv in PLAYER_LEVELS)
+    base = {mx for mx in levels if mx}
+    if not base:
+        return frozenset(XP_MAX_KNOWN)
+    return frozenset(base | {mx - XP_OPENER_DISCOUNT for mx in base} | {XP_MAX_L2})
+
+
+def parse_xp(
+    text: str, set_number: int | None = None,
+) -> tuple[tuple[int, int] | None, bool]:
     """(xp_cur, xp_max), and whether the split was recovered without the glyph."""
+    # A recovered split needs a maximum of the set (None: the resolved set); a
+    # read that splits two ways is refused.
     s = re.sub(r"[^0-9/]", "", text or "")
     if s.count("/") == 1:
         a, b = s.split("/")
@@ -568,13 +588,14 @@ def parse_xp(text: str) -> tuple[tuple[int, int] | None, bool]:
         return None, False
     if "/" in s or not s:
         return None, False
+    maxima = _xp_split_maxima(set_number)
     splits = []
     for i in range(1, len(s)):
         a, b = s[:i], s[i:]
-        if len(b) > 1 and b.startswith("0"):
+        if any(len(part) > 1 and part.startswith("0") for part in (a, b)):
             continue
         cur, mx = int(a), int(b)
-        if mx in XP_MAX_KNOWN and 0 <= cur < mx:
+        if mx in maxima and 0 <= cur < mx:
             splits.append((cur, mx))
     if len(splits) == 1:
         return splits[0], True
@@ -693,6 +714,7 @@ class _Ctx:
     engine: OcrEngine
     vocab: Vocab
     factor: float
+    set_number: int | None = None    # None: the resolved set
 
     @property
     def size(self) -> tuple[int, int]:
@@ -771,10 +793,11 @@ def read_xp(ctx: _Ctx) -> FieldValue:
     crop = ctx.crop(ctx.prof.box("xp", ctx.size))
     if not has_text_signal(crop):
         return absent("no_text")
-    xp, recovered = parse_xp(ctx.ocr(crop, "xp", DIGITS + "/"))
+    xp, recovered = parse_xp(ctx.ocr(crop, "xp", DIGITS + "/"), ctx.set_number)
     if xp is None:
         # the thin separator survives a thinner, height-normalised binarisation more often
-        xp, recovered = parse_xp(ctx.ocr(crop, "xp", DIGITS + "/", Prep(k=0.3, height=40)))
+        xp, recovered = parse_xp(ctx.ocr(crop, "xp", DIGITS + "/", Prep(k=0.3, height=40)),
+                                 ctx.set_number)
     if xp is None:
         return absent("unparsed")
     conf = FIELD_CONF["xp"] * ctx.factor * (0.7 if recovered else 1.0)
@@ -1125,7 +1148,7 @@ def read_frame(img, *, profile: Profile | None = None, engine: OcrEngine | None 
     lay = layout if layout is not None else classify(img, prof)
     ctx = _Ctx(img=img, prof=prof, engine=engine if engine is not None else TesseractEngine(),
                vocab=vocab if vocab is not None else load_vocab(set_number),
-               factor=prof.conf_factor)
+               factor=prof.conf_factor, set_number=set_number)
 
     def hidden(fname: str) -> bool:
         return not lay.visible(prof.panel_of(fname))

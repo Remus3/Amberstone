@@ -39,6 +39,7 @@ never a name, Riot id, puuid or player id.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Optional
 
 BASIS_SUMMONER_ID = "summoner_id"
@@ -49,19 +50,27 @@ BASIS_INTERACTABLE = "isInteractable"
 # A digit string longer than this is not an id (Riot ids fit in 64 bits, 20
 # digits); it also keeps int() below CPython's 4300-digit conversion limit.
 _MAX_ID_DIGITS = 32
+# An int-valued float is exact only below 2**53: from there on two distinct
+# ids round onto one float (2**53 + 1 reads as 2**53), so another player's id
+# written as a float could equal the LCU summoner id (S144-T-2921). Such a
+# float is not an id.
+_MAX_EXACT_FLOAT_ID = 2**53
 
 
 def real_id(v: Any) -> int:
     r"""A usable summoner / player id: a positive int (bool excluded), an
-    int-valued float or an ASCII digit string; anything else is 0 (no id).
-    Never raises: str.isdigit() also accepts superscripts ("\u00b2"), which
-    int() refuses, so the string must be ASCII."""
+    int-valued float below 2**53 (exact) or an ASCII digit string;
+    anything else is 0 (no id). Never raises: str.isdigit() also accepts
+    superscripts ("\u00b2"), which int() refuses, so the string must be
+    ASCII."""
     if isinstance(v, bool):
         return 0
     if isinstance(v, int):
         return max(0, v)
     if isinstance(v, float):
-        return int(v) if v.is_integer() and v > 0 else 0
+        if v.is_integer() and 0 < v < _MAX_EXACT_FLOAT_ID:
+            return int(v)
+        return 0
     if isinstance(v, str):
         s = v.strip()
         if s.isascii() and s.isdigit() and len(s) <= _MAX_ID_DIGITS:
@@ -146,10 +155,19 @@ ALIVE = "alive"
 ELIMINATED = "eliminated"
 
 
+# A numeric string in plain ASCII decimal form. float() alone also takes
+# "1_0" (10) and non-ASCII digits (Arabic-Indic, full-width), so a junk
+# health string read as a live HP (S144-T-2923).
+_NUM_TEXT = re.compile(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*", re.ASCII)
+
+
 def _num(v: Any) -> Optional[float]:
     """A finite number, or None (bool, junk, NaN, inf, or a JSON int too large
-    for a float). Not truncated: 0.5 HP is alive, not 0."""
+    for a float). A string counts only in plain ASCII decimal form. Not
+    truncated: 0.5 HP is alive, not 0."""
     if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        return None
+    if isinstance(v, str) and not _NUM_TEXT.fullmatch(v):
         return None
     try:
         f = float(v)

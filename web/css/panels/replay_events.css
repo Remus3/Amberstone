@@ -292,6 +292,7 @@
 }
 .replay-events-empty::before {
   content: "\2756";
+  content: "\2756" / "";
   font-style: normal;
   font-size: var(--fs-xl);
   line-height: 1;

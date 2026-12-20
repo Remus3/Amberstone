@@ -11,8 +11,10 @@ removed the bucket itself (tests/test_cost_tracker_vision_bucket_removed_s144p61
 
 RM-1301: vision_relay said SONNET, but the relay bills whichever model its
 caller sends, and since RM-868 / RM-869 every coach reader goes direct. The TFT
-reader and its Haiku default are the only live sender, so a hot relay was being
-called "hot SONNET". It is HAIKU, pinned here by the routing itself.
+reader and its Haiku default were then the only live sender, so a hot relay was
+being called "hot SONNET". It is HAIKU. S144-R-92 took the TFT reader direct
+too, so the relay has no live sender and the scan's lever moved to tft_vision.
+Both are pinned here by the routing itself.
 
 RM-1300: nothing tied a PURPOSE_MAP row to the docs/COST_TRACE.md matrix it
 says it copies, and the file check accepted a comment mention of a purpose.
@@ -155,11 +157,22 @@ def test_every_vision_purpose_and_every_sonnet_row_has_advice():
     sonnet = {n for n, (tier, _f) in chw.PURPOSE_MAP.items()
               if tier == "SONNET"}
     assert sonnet == {"vision_direct"}
-    assert set(chw._VISION_ADVICE) == {"vision_relay", "vision_direct"}
+    vision = {n for n in chw.PURPOSE_MAP if "vision" in n}
+    assert set(chw._VISION_ADVICE) == vision
+    assert vision == {"vision_relay", "vision_direct", "tft_vision"}
 
 
-def test_the_relay_lever_really_paces_the_tft_scan():
+def test_a_hot_relay_names_an_old_rc_not_a_cadence():
+    """Nothing live sends (test_the_only_relay_sender_is_the_gated_reader), so
+    no cadence can lower this spend; only an RC older than S144-R-92 makes it."""
     proposal = chw.classify({"vision_relay": {"usd": 9.0}})["proposal"]
+    assert "no live sender since S144-R-92" in proposal
+    assert "restart RC" in proposal
+    assert "TftLiveAnalysis" not in proposal
+
+
+def test_the_tft_vision_lever_really_paces_the_tft_scan():
+    proposal = chw.classify({"tft_vision": {"usd": 9.0}})["proposal"]
     assert "TftLiveAnalysis._loop" in proposal
     assert "tft/tft_live_analysis.py" in proposal
     tree = ast.parse(_src("tft/tft_live_analysis.py"))
@@ -192,10 +205,10 @@ def test_the_direct_levers_are_really_read():
 
 # ---------------------------------------------------------- RM-1301 relay tier
 
-def test_the_only_relay_senders_are_the_gated_reader_and_tft():
+def test_the_only_relay_sender_is_the_gated_reader():
     senders = {rel for rel, text in _production_files()
                if _uses_attribute(text, "extract_vision")}
-    assert senders == {"modes/shared_vision.py", "tft/tft_vision_reader.py"}
+    assert senders == {"modes/shared_vision.py"}
     shared = _src("modes/shared_vision.py")
     assert (shared.index("if self.USE_RELAY:")
             < shared.index("_mp.extract_vision(img_b64, self._model)"))
@@ -213,7 +226,7 @@ def test_every_coach_reader_opts_out_of_the_relay():
         assert re.search(r"^\s*(r\.)?USE_RELAY = False$", _src(rel), re.M), rel
 
 
-def test_the_tft_sender_uses_its_haiku_default():
+def test_the_tft_reader_and_the_relay_default_to_haiku():
     live = _src("tft/tft_live_analysis.py")
     assert 'model: str = "claude-haiku' in live
     assert "TftVisionReader(api_key,model)" in live

@@ -59,6 +59,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -146,11 +147,14 @@ UNCHANGED = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("rc", "other", "caller"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -167,40 +171,40 @@ def _old(func, *args, **kwargs):
 
 
 @pytest.mark.parametrize("shape", NOW_COUNTED)
-def test_a_scoped_body_assignment_counts_at_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_scoped_body_assignment_counts_at_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert "rc" in _names(gate._bypass_targets(shape, caller))
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", NOW_COUNTED)
-def test_the_old_answer_missed_it(shape, tmp_path):
+def test_the_old_answer_missed_it(shape, repos):
     """The red half: the walk without the reading did not count it."""
-    caller, rc_common = _repos(tmp_path)
+    caller, rc_common = repos
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
     assert _old(gate._has_bypass, shape) is False
 
 
 @pytest.mark.parametrize(("shape", "expected"), EXACT + UNCHANGED)
-def test_each_statement_is_placed_where_it_runs(shape, expected, tmp_path):
-    caller, _rc_common = _repos(tmp_path)
+def test_each_statement_is_placed_where_it_runs(shape, expected, repos):
+    caller, _rc_common = repos
     assert _names(gate._bypass_targets(shape, caller)) == expected
 
 
 @pytest.mark.parametrize(("shape", "expected"), UNCHANGED)
-def test_the_old_answer_already_held_these(shape, expected, tmp_path):
-    caller, _rc_common = _repos(tmp_path)
+def test_the_old_answer_already_held_these(shape, expected, repos):
+    caller, _rc_common = repos
     assert _names(_old(gate._bypass_targets, shape, caller)) == expected
     assert gate._has_bypass(shape) is _old(gate._has_bypass, shape)
 
 
 @pytest.mark.parametrize(
     "shape", NOW_COUNTED + [shape for shape, _expected in EXACT + UNCHANGED])
-def test_the_old_answer_is_a_prefix(shape, tmp_path):
+def test_the_old_answer_is_a_prefix(shape, repos):
     """_bypass_hits_rc and _has_bypass can only gain a count: the answer
     without the reading is a prefix of the new one."""
-    caller, rc_common = _repos(tmp_path)
+    caller, rc_common = repos
     old = _old(gate._bypass_targets, shape, caller)
     new = gate._bypass_targets(shape, caller)
     assert new[:len(old)] == old

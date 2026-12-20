@@ -38,6 +38,11 @@ RENDER CONTRACT
     The whole dict is empty ONLY when there is nothing to render at all:
     non-ARAM mode, no snapshot, or no requested items.
 
+    A cue is a claim about THIS comp at THIS time. When no enemy champion is
+    known, or the game clock is not, every item renders the sentinel: zero
+    factors would read as the real shape "mixed/fl_none" and a missing clock
+    as "early". The aggregator skips such rows for the same reason.
+
 Never raises into a coach tick: every path is fail-soft. ASCII only
 (CLAUDE.md hard rule).
 """
@@ -45,6 +50,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 
@@ -82,6 +88,17 @@ _INDEX_GATE = FailedLoadGate()
 _log = logging.getLogger(__name__)
 
 
+def _finite(value: object) -> float | None:
+    """``value`` as a finite float, else ``None`` (a bool is not a number)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return out if math.isfinite(out) else None
+
+
 def _fmt_cue(cell: dict) -> Optional[str]:
     """Render one snapshot cell as a short ASCII tile caption.
 
@@ -91,20 +108,16 @@ def _fmt_cue(cell: dict) -> Optional[str]:
         "58% n=27"         when gold_swing is None (window never fully covered)
 
     ``None`` when the cell is too malformed to render (the caller then falls
-    back to ``CUE_SENTINEL``).
+    back to ``CUE_SENTINEL``): a winrate outside 0..1, or no games behind it.
     """
-    try:
-        pct = round(float(cell["winrate_smoothed"]) * 100)
-        n = int(cell["n"])
-    except (KeyError, TypeError, ValueError):
+    rate = _finite(cell.get("winrate_smoothed"))
+    n = _finite(cell.get("n"))
+    if rate is None or not 0.0 <= rate <= 1.0 or n is None or n < 1:
         return None
-    out = f"{pct}% n={n}"
-    swing = cell.get("gold_swing")
+    out = f"{round(rate * 100)}% n={int(n)}"
+    swing = _finite(cell.get("gold_swing"))
     if swing is not None:
-        try:
-            out += f" {round(float(swing)):+d}g"
-        except (TypeError, ValueError):
-            pass
+        out += f" {round(swing):+d}g"
     return out
 
 
@@ -165,10 +178,12 @@ def _read_snapshot(src: Path) -> tuple[Optional[dict], str]:
     """
     try:
         raw = json.loads(src.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return None, f"{type(exc).__name__}: {exc}"
     if not isinstance(raw, dict):
         return None, f"expected a JSON object, got {type(raw).__name__}"
+    if raw.get("schema", SCHEMA) != SCHEMA:
+        return None, f"schema {raw['schema']!r} is not {SCHEMA!r}"
     if not isinstance(raw.get("cells"), list):
         return None, "no 'cells' list"
     return raw, ""
@@ -195,10 +210,8 @@ def _build_index(raw: dict) -> Dict[str, Any]:
         cue = _fmt_cue(cell)
         if cue is None:
             continue
-        try:
-            iid = int(cell["item_id"])
-        except (KeyError, TypeError, ValueError):
-            iid = None
+        item_id = _finite(cell.get("item_id"))
+        iid = None if item_id is None else int(item_id)
         if iid is not None:
             by_id[(shape, timing, iid)] = cue
         if isinstance(name, str) and name:
@@ -211,13 +224,10 @@ def _build_index(raw: dict) -> Dict[str, Any]:
     if not by_id and not by_name:
         return {}
 
-    try:
-        matches = int(raw.get("matches") or 0)
-    except (TypeError, ValueError):
-        matches = 0
+    matches = _finite(raw.get("matches"))
     bits = ["own ARAM corpus"]
-    if matches:
-        bits.append(f"n={matches}")
+    if matches is not None and matches >= 1:
+        bits.append(f"n={int(matches)}")
     clause = _patch_clause(raw)
     if clause:
         bits.append(clause)
@@ -292,13 +302,29 @@ def _display_names(enemy_champions: Sequence[Any] | None) -> list:
         text = str(entry).strip()
         if not text:
             continue
-        if text.isdigit():
+        # isdecimal, not isdigit: int() refuses a superscript two.
+        if text.isdecimal():
             resolved = names_by_id.get(int(text))
             if resolved:
                 out.append(resolved)
             continue
         out.append(text)
     return out
+
+
+def _comp_shape(enemy_champions: Sequence[Any] | None) -> str | None:
+    # None when no champion on the roster is known. A bare string or a
+    # non-sequence is not a roster.
+    if not isinstance(enemy_champions, (list, tuple, set, frozenset)):
+        return None
+    factors = compute_factors(_display_names(enemy_champions))
+    return shape_from_factors(factors) if factors.get("n") else None
+
+
+def _timing_label(game_time_s: object) -> str | None:
+    """Purchase-timing bucket of the game clock, ``None`` when it is unknown."""
+    seconds = _finite(game_time_s)
+    return None if seconds is None else _timing_bucket(seconds, DEFAULT_TIMING_BUCKETS)
 
 
 def item_interaction_cues(
@@ -315,12 +341,15 @@ def item_interaction_cues(
     bucket; ``item_names`` are the display names on the current build path.
 
     EVERY name in ``item_names`` gets a key. A cell absent from the snapshot
-    renders ``CUE_SENTINEL``. The dict is empty only when ``game_mode`` is not
+    renders ``CUE_SENTINEL``, and so does every item while the enemy comp or
+    the game clock is unknown. The dict is empty only when ``game_mode`` is not
     an ARAM mode, the snapshot is absent / unparseable, or ``item_names`` is
     empty.
     """
     try:
         if not _is_aram(game_mode):
+            return {}
+        if isinstance(item_names, str):
             return {}
         names = [n for n in (item_names or []) if isinstance(n, str) and n]
         if not names:
@@ -328,12 +357,8 @@ def item_interaction_cues(
         index = _get_index()
         if not index:
             return {}
-        try:
-            timing = _timing_bucket(float(game_time_s or 0.0),
-                                    DEFAULT_TIMING_BUCKETS)
-        except (TypeError, ValueError):
-            timing = None
-        shape = shape_from_factors(compute_factors(_display_names(enemy_champions)))
+        timing = _timing_label(game_time_s)
+        shape = _comp_shape(enemy_champions)
 
         by_id = index.get("by_id") or {}
         by_name = index.get("by_name") or {}
@@ -344,7 +369,7 @@ def item_interaction_cues(
         out: Dict[str, str] = {}
         for name in names:
             cue = None
-            if timing is not None:
+            if timing is not None and shape is not None:
                 iid = name_to_id.get(name)
                 if iid is None:
                     iid = name_ci_to_id.get(name.lower())

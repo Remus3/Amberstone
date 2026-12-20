@@ -272,6 +272,7 @@ def test_controller_reclaims_a_lock_held_by_a_dead_pid(tmp_path: Path):
     finally:
         proc.kill()
         proc.wait(timeout=30)
+        proc.stdout.close()
 
 
 # ---- named mutexes ---------------------------------------------------------

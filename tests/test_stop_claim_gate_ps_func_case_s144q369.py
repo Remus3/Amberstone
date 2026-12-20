@@ -42,6 +42,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -136,11 +137,14 @@ LOWER_TWINS = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("rc", "other", "caller"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -159,40 +163,40 @@ def _old(func, *args, **kwargs):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_a_call_in_another_case_counts_at_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_call_in_another_case_counts_at_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC + OTHER_ONLY + OVER_COUNTS)
-def test_each_new_count_was_a_miss_before_this_row(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_each_new_count_was_a_miss_before_this_row(shape, repos):
+    caller, rc_common = repos
     assert _old(gate._has_bypass, shape) is False
     assert _old(gate._bypass_targets, shape, caller) == []
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", OTHER_ONLY)
-def test_placed_only_in_the_other_repo(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_placed_only_in_the_other_repo(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["other"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", NO_BYPASS)
-def test_no_bypass(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_no_bypass(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize(("shape", "names"), UNCHANGED)
-def test_unchanged_answers(shape, names, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_unchanged_answers(shape, names, repos):
+    caller, _ = repos
     assert gate._has_bypass(shape) is bool(names)
     assert _old(gate._has_bypass, shape) is bool(names)
     assert _names(gate._bypass_targets(shape, caller)) == names
@@ -200,16 +204,16 @@ def test_unchanged_answers(shape, names, tmp_path):
 
 
 @pytest.mark.parametrize("shape", OVER_COUNTS)
-def test_the_shared_keyword_head_over_counts(shape, tmp_path):
+def test_the_shared_keyword_head_over_counts(shape, repos):
     """CONVENTION: fail closed where the shell is not known."""
-    caller, _ = _repos(tmp_path)
+    caller, _ = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
 
 
 @pytest.mark.parametrize("shape", STILL_MISSES + LOWER_TWINS)
-def test_still_misses(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_still_misses(shape, repos):
+    caller, _ = repos
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
 
@@ -218,8 +222,8 @@ def test_still_misses(shape, tmp_path):
     "shape",
     NOW_AT_RC + OTHER_ONLY + NO_BYPASS + OVER_COUNTS + STILL_MISSES
     + [shape for shape, _names in UNCHANGED])
-def test_the_old_answer_is_a_prefix(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_the_old_answer_is_a_prefix(shape, repos):
+    caller, _ = repos
     old = _old(gate._bypass_targets, shape, caller)
     new = gate._bypass_targets(shape, caller)
     assert new[:len(old)] == old
@@ -363,11 +367,11 @@ def test_the_outer_walk_is_the_layer(monkeypatch):
     assert _old(gate._has_bypass_outer, "function f { $x=1 }; F") is True
 
 
-def test_the_targets_layer_keeps_the_old_list(monkeypatch, tmp_path):
+def test_the_targets_layer_keeps_the_old_list(monkeypatch, repos):
     """Structure: _bypass_targets is the list with _FUNC_PS_CASE off,
     then each target the walk with it on adds that the list does not
     name yet (and only when that walk counts the command)."""
-    caller, _ = _repos(tmp_path)
+    caller, _ = repos
 
     def targets(command, cwd):
         del command, cwd

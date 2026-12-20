@@ -27,8 +27,13 @@ lane commit against the opus baseline of 2026-10-31: repo 2.86 -> 0.95 (kept on 
 only measure starvation again. The first opus rows after it: ds 2026-11-08T11:29:16,
 research 2026-11-08T11:58:19 (usage ledger).
 
-Stdlib plus core/ (atomic write, append), ASCII only; imported by the gitignored driver as
-ops.loop.lane_model_log.
+Stdlib plus core/ (atomic write, append, main checkout), ASCII only; imported by the
+gitignored driver as ops.loop.lane_model_log.
+
+CLI ROOT (S144-R-131). Both ledgers are gitignored and live only in the MAIN checkout, so
+the default --root is the main checkout of this one, never a linked worktree's empty copy:
+--backfill run from a worktree writes the main checkout's change ledger. A missing ledger
+is named on stderr and rc stays 0, because a tree with no change yet is a valid state.
 
 JUNK INPUT (s144 true-audit, S144-T-1583..1591). The driver swallows every exception, so a
 raise here silently drops that cycle's change line or status stamp. So: a usage row whose
@@ -37,19 +42,25 @@ OSError before 1970 or in year 9999), is not a run and is skipped everywhere; th
 date is the parsed ts's own date; check_cycle writes at most one line per (lane, ts), the
 same key backfill uses; a non-UTF-8 ledger line is dropped like a non-JSON one; a non-dict
 rec gives run_id None; stamp(last <= 0) merges no lines; and a log or usage path the OS
-cannot form (or an int, which builtin open treats as an fd) reads as nothing.
+cannot form (or an int, which builtin open treats as an fd) reads as nothing. A leading
+UTF-8 BOM on either ledger or the status file never costs the first row (S144-P-1283).
+A too-deep line in either ledger (json.loads raises RecursionError) is skipped like a
+non-JSON one, so it never costs the rows around it (S144-P-1300).
 """
 from __future__ import annotations
 
 import argparse
+import codecs
 import datetime
 import json
 import re
 import sys
 from pathlib import Path
 
+from core.claude_project import main_checkout
 from ops.loop.lane_backoff import append_line
 
+_ROOT = Path(__file__).resolve().parents[2]
 LEDGER_REL = Path("ops/loop/control/lanes/model_changes.jsonl")
 USAGE_REL = Path("ops/loop/control/headless_usage.jsonl")
 STATUS_REL = Path("ops/loop/control/progress/s144-lanes.json")
@@ -96,11 +107,12 @@ def read_ledger(ledger_path) -> list:
         data = Path(ledger_path).read_bytes()
     except OSError:
         return []
+    data = data.removeprefix(codecs.BOM_UTF8)
     out = []
     for raw in data.splitlines():
         try:
             rec = json.loads(raw.decode("utf-8"))
-        except ValueError:  # a non-JSON line, or a non-UTF-8 one (UnicodeDecodeError)
+        except (ValueError, RecursionError):  # non-JSON, non-UTF-8 or too deep (S144-P-1300)
             continue
         if isinstance(rec, dict):
             out.append(rec)
@@ -168,14 +180,14 @@ def usage_rows(usage_path, tail_bytes: int = USAGE_TAIL_BYTES) -> list:
             fh.seek(0, 2)
             size = fh.tell()
             fh.seek(max(0, size - tail_bytes))
-            text = fh.read().decode("utf-8", "replace")
+            text = fh.read().decode("utf-8-sig", "replace")
     except (OSError, TypeError, ValueError):
         return []
     out = []
     for ln in text.splitlines():
         try:
             row = json.loads(ln)
-        except ValueError:
+        except (ValueError, RecursionError):  # a too-deep line is junk too (S144-P-1300)
             continue
         if isinstance(row, dict):
             out.append(row)
@@ -263,7 +275,7 @@ def stamp(root, *, status_path=None, ledger_path=None, last: int = 10) -> dict:
     root = Path(root)
     path = Path(status_path) if status_path else root / STATUS_REL
     ledger_path = Path(ledger_path) if ledger_path else root / LEDGER_REL
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(doc, dict):
         raise ValueError(f"status file is not an object: {path}")
     keep = max(0, int(last))
@@ -275,16 +287,25 @@ def stamp(root, *, status_path=None, ledger_path=None, last: int = 10) -> dict:
     return block
 
 
+def _note_missing(path: Path, what: str) -> None:
+    """Name an absent input on stderr, so an empty answer is never mistaken for a read one."""
+    if not path.is_file():
+        sys.stderr.write(f"lane_model_log: no {what} ledger at {path}\n")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
+    ap.add_argument("--root", default=str(main_checkout(_ROOT)),
+                    help="checkout to read (default: the main checkout)")
     ap.add_argument("--backfill", action="store_true",
                     help="write the history's change lines missing from the ledger")
     args = ap.parse_args(argv)
     root = Path(args.root)
     if args.backfill:
+        _note_missing(root / USAGE_REL, "usage")
         wrote = backfill(root / USAGE_REL, root / LEDGER_REL)
         sys.stdout.write(f"backfilled {len(wrote)} line(s)\n")
+    _note_missing(root / LEDGER_REL, "change")
     for rec in read_ledger(root / LEDGER_REL):
         sys.stdout.write(format_line(rec) + "\n")
     return 0

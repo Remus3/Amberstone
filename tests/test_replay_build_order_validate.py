@@ -24,17 +24,19 @@ for _p in (str(_ROOT), str(_TOOLS)):
 
 import replay_build_order_validate as gate  # noqa: E402
 
+from tests._tracked_db import tracked_db
+
 
 # --------------------------------------------------------------------- fixtures
 def _make_db() -> sqlite3.Connection:
     """In-memory DB with the minimal matches / participants / timeline_events
     schema the gate reads."""
-    conn = sqlite3.connect(":memory:")
+    conn = tracked_db()
     conn.executescript(
         """
         CREATE TABLE matches (
             match_id TEXT, game_mode TEXT, has_timeline INTEGER,
-            game_creation_ts INTEGER
+            game_creation_ts INTEGER, queue_id INTEGER DEFAULT 420
         );
         CREATE TABLE participants (
             match_id TEXT, participant_id INTEGER, team_id INTEGER,
@@ -53,7 +55,7 @@ def _make_db() -> sqlite3.Connection:
 
 def _add_match(conn, mid="M1", ts=1000):
     conn.execute(
-        "INSERT INTO matches VALUES (?, 'CLASSIC', 1, ?)", (mid, ts))
+        "INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES (?, 'CLASSIC', 1, ?)", (mid, ts))
 
 
 def _add_participant(conn, mid, pid, team, champ, win, items):
@@ -225,8 +227,8 @@ def test_run_validation_followed_vs_not(tmp_path):
     # Two matches. Enemy comp is a tank wall -> recommended anti_tank.
     # M1: Cho builds anti_tank (item 2) and WINS -> followed+win.
     # M2: Cho builds anti_squishy (item 4) and LOSES -> not_followed+loss.
-    conn.execute("INSERT INTO matches VALUES ('M1','CLASSIC',1,2)")
-    conn.execute("INSERT INTO matches VALUES ('M2','CLASSIC',1,1)")
+    conn.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M1','CLASSIC',1,2)")
+    conn.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M2','CLASSIC',1,1)")
     _ins(conn, "M1", 1, 100, "Cho", True, [2])
     _ins(conn, "M1", 6, 200, "Malphite", False, [9])
     _ins(conn, "M2", 1, 100, "Cho", False, [4])
@@ -253,7 +255,7 @@ def test_run_validation_flip_ready_false_small_n(tmp_path):
     db = tmp_path / "t.db"
     conn = sqlite3.connect(str(db))
     conn.executescript(_make_db_schema())
-    conn.execute("INSERT INTO matches VALUES ('M1','CLASSIC',1,1)")
+    conn.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M1','CLASSIC',1,1)")
     _ins(conn, "M1", 1, 100, "Cho", True, [2])
     _ins(conn, "M1", 6, 200, "Lux", False, [9])
     conn.commit()
@@ -350,8 +352,8 @@ def test_run_validation_emits_per_item_section(tmp_path):
     conn.executescript(_make_db_schema())
     # Cho vs tank wall -> recommended anti_tank, distinctive item "2".
     # M1 buys 2 + wins; M2 skips 2 + loses.
-    conn.execute("INSERT INTO matches VALUES ('M1','CLASSIC',1,2)")
-    conn.execute("INSERT INTO matches VALUES ('M2','CLASSIC',1,1)")
+    conn.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M1','CLASSIC',1,2)")
+    conn.execute("INSERT INTO matches (match_id, game_mode, has_timeline, game_creation_ts) VALUES ('M2','CLASSIC',1,1)")
     _ins(conn, "M1", 1, 100, "Cho", True, [2])
     _ins(conn, "M1", 6, 200, "Lux", False, [9])
     _ins(conn, "M2", 1, 100, "Cho", False, [9])
@@ -374,7 +376,7 @@ def test_run_validation_emits_per_item_section(tmp_path):
 def _make_db_schema() -> str:
     return (
         "CREATE TABLE matches (match_id TEXT, game_mode TEXT, has_timeline INTEGER, "
-        "game_creation_ts INTEGER);"
+        "game_creation_ts INTEGER, queue_id INTEGER DEFAULT 420);"
         "CREATE TABLE participants (match_id TEXT, participant_id INTEGER, team_id INTEGER, "
         "champion_name TEXT, win INTEGER, item0 INTEGER, item1 INTEGER, item2 INTEGER, "
         "item3 INTEGER, item4 INTEGER, item5 INTEGER, item6 INTEGER);"

@@ -98,8 +98,8 @@ body:not([data-shell="overlay"]) #view-active-match
  * y = 1680, a 1563 px CALL pane around ~380 px of content; every League mode,
  * every size. As a flex column (the RM-1063 Replay pattern) the grid takes
  * the height under the view head and the rows are definite.
- * The BUILD pane carries the DS card cluster ABOVE #am-build-body, so a
- * definite row would squeeze the body under them (measured: 28 px of 453).
+ * The BUILD pane carries the DS card cluster beside #am-build-body, so a
+ * definite row would squeeze the body (measured: 28 px of 453).
  * The pane scrolls as a whole instead, the body keeps its natural height and
  * the head stays pinned. Not the overlay shell: overlay.css keeps the view
  * and grid display: block there and owns the w-build widget box.
@@ -112,6 +112,15 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* S144-U-1035: a control focused by Shift+Tab is scrolled just to the edge of
+ * the scroller, which is where the pinned head sits, so the head covered it.
+ * Keep the head's height clear (20px padding + one 1.2 line + 1px border) plus
+ * 8px for the focus ring. In the stacked layout below, the view is the
+ * scroller, so it keeps the same room there.
+ * Guard: tests/snapshot_panels/test_build_pane_focus_clears_head_s144u1035.py. */
+body:not([data-shell="overlay"]) #view-active-match .am-pane-build {
+  scroll-padding-top: calc(1.2 * var(--fs-xs) + 29px);
+}
 body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-head {
   position: sticky;
   top: 0;
@@ -120,6 +129,22 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-he
 body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-body {
   flex: 1 0 auto;
   overflow-y: visible;
+}
+/* S144-U-1110: the build list leads the pane. Its cards used to stand above it
+ * and pushed it down 1807px as they landed. The capability-gap chip comes
+ * before the list in the document (the overlay needs it there), so here the
+ * head, the draft chip and the list are ordered ahead of it. The draft row
+ * keeps the height of a filled chip.
+ * Guard: tests/snapshot_panels/test_build_list_leads_its_pane_s144u1110.py. */
+body:not([data-shell="overlay"]) #view-active-match .am-pane-build
+  > :is(.am-pane-head, .am-pane-chips, .am-pane-body) {
+  order: -1;
+}
+body:not([data-shell="overlay"]) #view-active-match .am-pane-chips {
+  box-sizing: border-box;
+  /* one 13px .de-wr line at 1.2, the chip's 6px padding and 2px border, and
+   * this row's 8px top padding */
+  min-height: calc(1.2 * 13px + 16px);
 }
 
 /* RM-1772: narrow windows and high zoom (300% of the 1920x920 baseline
@@ -137,8 +162,11 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * the wheel and the touch drag): overflow-x clip keeps its box and leaves
  * its sticky head pinned against the view. 1920x920, the 923x1280
  * companion and the overlay shell never reach this block. Guard:
- * tests/snapshot_panels/test_active_match_narrow_reflow.py. */
-@media (max-width: 720px) {
+ * tests/snapshot_panels/test_active_match_narrow_reflow.py.
+ * S144-U-1038: a window 560px high or less stacks too, at any width. Side by
+ * side, the rows share the window's height, so the BUILD pane was 104px at
+ * 960x460 in ARAM (200% zoom), less than its head and one item tile. */
+@media (max-width: 720px), (max-height: 560px) {
   body:not([data-shell="overlay"]) #view-active-match .am-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
@@ -164,6 +192,9 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
     overflow-x: clip;
     overflow-y: visible;
   }
+  body[data-view="active-match"]:not([data-shell="overlay"]) #view-active-match {
+    scroll-padding-top: calc(1.2 * var(--fs-xs) + 29px);
+  }
   /* The head wraps through the shared narrow-head rule in header.css
    * (RM-1774; at 360 and 320 the sub line ran 37 px past the view). */
   /* The combo action input sat beside a 176 px keystone select and kept
@@ -176,6 +207,16 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   }
   body:not([data-shell="overlay"]) #view-active-match .dscombo-keystone {
     margin-left: 0;
+  }
+}
+/* S144-U-1036: at 320x256 (400% zoom) the view is 71px high inside, so the
+ * pinned 40px head and a 42px control did not fit together. In a window this short
+ * the head scrolls away with its pane. Since S144-U-1043 (base.css) the
+ * whole page scrolls there and keeps room for the focus ring.
+ * Guard: tests/snapshot_panels/test_build_pane_in_short_window_s144u1036.py. */
+@media (max-height: 360px) {
+  body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-head {
+    position: static;
   }
 }
 
@@ -272,7 +313,7 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * renderItemValueDiff), moved here from grid.css with its node: the #minimap
  * panel it sat in is inside the top-level <main>, hidden in every view, so the
  * shipped lens never rendered. Track centred at 50%; the fill runs right when
- * your team's on-board item value leads, left when it trails (clamped +/-10k).
+ * your team's on-board item value leads, left when it trails (bar capped at 10k).
  * The label was a hard-coded 13 px --text-faint and the number 15 px; now
  * --fs-xs --text-dim and --fs-sm. Guard:
  * tests/snapshot_panels/test_item_value_bar_relocated.py. */
@@ -312,6 +353,7 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   font-variant-numeric: tabular-nums;
 }
 #view-active-match .gold-diff-label #gold-diff-val.gd-ahead  { color: var(--good); font-weight: 900; font-size: var(--fs-sm); }
+#view-active-match .gold-diff-label #gold-diff-val.gd-level  { color: var(--text); font-weight: 900; font-size: var(--fs-sm); }
 /* Bare --bad on --surface-head read 3.89 - 4.45:1 in five of six themes; the
  * RM-1550 red-text lift (as S144-U-234) keeps it red at AA. The fill keeps
  * bare --bad, so the bar still reads red by hue. */
@@ -559,8 +601,9 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * width, with a hover on the title as the only read (the S144-U-291
  * ruling for the items line). The star drops under a name that fills the
  * line; a name wider than the chip breaks at its word joints (<wbr>,
- * active_match.js _amTftUnitName), then anywhere. A taller chip grows
- * inside the fixed board box, which scrolls with its "+N BELOW" cue. */
+ * active_match.js _amTftUnitName). A taller chip grows inside the fixed
+ * board box, which scrolls with its "+N BELOW" cue. S144-U-1056: it breaks
+ * anywhere only when the row has no room for its names ([data-fit] below). */
 #view-active-match .am-tft-unit-top {
   display: flex;
   flex-wrap: wrap;
@@ -575,6 +618,15 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   line-height: 1.25;
   min-width: 0;
   white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* S144-U-1056: active_match.js _amTftFitColumns found columns that hold
+ * every word ("all"), or every unit name with the item words free to break
+ * ("names"). Without the attribute the columns are equal, as above. */
+#view-active-match .am-tft-board[data-fit] .am-tft-unit-name {
+  overflow-wrap: normal;
+}
+#view-active-match .am-tft-board[data-fit="names"] .am-tft-unit-item {
   overflow-wrap: anywhere;
 }
 /* Star level: 1-star in the dim step; an upgraded unit in amber
@@ -608,6 +660,12 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
 }
 #view-active-match .am-tft-unit-items.is-empty {
   font-style: italic;
+}
+/* S144-U-1022: one inline-block per item, so the line breaks between items; a
+ * name wider than the tile still wraps inside itself. */
+#view-active-match .am-tft-unit-item {
+  display: inline-block;
+  max-width: 100%;
 }
 #view-active-match .am-tft-lobby {
   list-style: none;

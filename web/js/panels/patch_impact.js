@@ -88,6 +88,18 @@ function _obj(r) {
   return _isRow(r) ? r : {};
 }
 
+// S144-T-3043: a win rate is a percent; one outside 0..100 is not available.
+function _winrate(v) {
+  const w = _finite(v);
+  return (w !== null && w >= 0 && w <= 100) ? w : null;
+}
+
+// S144-T-3042: why an answer has no champion row (the diff failed, no readable
+// match history, ...), or null. The route never caches such an answer.
+function _whyEmpty(payload) {
+  return _list(payload.champions).some(_isRow) ? null : _text(payload.reason);
+}
+
 // The champion's painted / spoken name, or null.
 function _who(c) {
   return _text(c.name) || _text(c.champion);
@@ -107,7 +119,7 @@ function _fmtVal(v) {
 // has to refuse null / "" / true before the threshold, or an absent value
 // reads as a 0% (or 1%) champion.
 function _wrClass(wr) {
-  const w = _finite(wr);
+  const w = _winrate(wr);
   if (w === null) return 'pi-dim';
   return w >= 50 ? 'pi-good' : 'pi-bad';
 }
@@ -275,7 +287,7 @@ function _champRow(c) {
   // S144-U-422: a junk win rate is the dim "-" (was "NaN%", or "1%" for
   // true); a junk games count paints "-" (was "0g" / "-3g" / a wrapped
   // int); the tooltip shows the share only when the run can say it.
-  const w = _finite(c.winrate);
+  const w = _winrate(c.winrate);
   const wrShown = w !== null ? `${w.toFixed(0)}%` : null;
   const wr = wrShown != null ? wrShown : '-';
   const shareWords = _shareWords(c);
@@ -316,13 +328,15 @@ function patchImpactHtml(payload) {
   // champions value that is not a list is the empty state.
   const champs = _list(payload.champions).filter(_isRow);
   if (!champs.length) {
-    const reason = _text(payload.reason);
-    const why = reason
-      ? ` (${_esc(reason)})`
-      : ` - <span aria-hidden="true">"-"</span>${_sr('not available')} ` +
-        'until the corpus clears.';
+    const reason = _whyEmpty(payload);
+    if (reason) {
+      return _head(payload) +
+        `<div class="pi-empty">Nothing to compare yet (${_esc(reason)})</div>`;
+    }
     return _head(payload) +
-      `<div class="pi-empty">No played champion has enough games yet${why}</div>`;
+      '<div class="pi-empty">No played champion has enough games yet - ' +
+      `<span aria-hidden="true">"-"</span>${_sr('not available')} ` +
+      'until the corpus clears.</div>';
   }
   const shown = champs.slice(0, _MAX_ROWS);
   const rows = shown.map(_champRow).join('');
@@ -373,20 +387,28 @@ function _signature(payload) {
 // back. Now a request settles as failed after 15 s (the degraded line
 // paints), the card is held off 15 s, then asks again on its own, at most
 // 3 times in a row.
+// True-audit: only ok: true is an answer (S144-T-3039); one stamped in the
+// future, the wall clock having stepped back, is stale (S144-T-3040); a good
+// card outlives a failed refresh (S144-T-3041) and an answer that only states
+// why it is empty, which is asked again on the next visit (S144-T-3042).
 export function renderPatchImpact() {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
-  const now = Date.now();
-  if (_cache && (now - _ts) < _TTL_MS) { _paint(mount, _cache); return; }
+  const age = Date.now() - _ts;
+  if (_cache && age >= 0 && age < _TTL_MS) { _paint(mount, _cache); return; }
   _GUARD.get('live', '/api/patch-impact',
-    (data) => data.ok !== false,
+    (data) => data.ok === true,
     (data) => {
-      _cache = data; _ts = Date.now();
+      if (!_whyEmpty(data)) {
+        _cache = data; _ts = Date.now();
+      } else if (_cache) {
+        return;
+      }
       // A painter error degrades the card, as the old fetch catch did.
       try { _paint(mount, data); } catch (_e) { _degraded(mount); }
     },
     renderPatchImpact,
-    () => { _degraded(mount); });
+    () => { if (!_cache) _degraded(mount); });
 }
 
 function _paint(mount, data) {

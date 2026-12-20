@@ -66,7 +66,7 @@ _CENSUS = {
     'coaches/_arena_item_advisor.py': 2,
     'coaches/experimental_builder.py': 1,
     'composition_advisor.py': 5,
-    'core/aftergame_summary.py': 11,
+    'core/aftergame_summary.py': 4,
     'core/aram_comp_verdict.py': 1,
     'core/archetype_mismatch.py': 1,
     'core/build_order_precompute.py': 1,
@@ -74,7 +74,7 @@ _CENSUS = {
     'core/cc_blended_ehp_context.py': 2,
     'core/cc_conditional_impact_context.py': 3,
     'core/champion_movespeed.py': 1,
-    'core/decision_detector.py': 5,
+    'core/decision_detector.py': 4,
     'core/defensive_picks.py': 2,
     'core/district_fusion.py': 3,
     'core/enemy_cc_threat_context.py': 2,
@@ -217,7 +217,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 176
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 168
     assert len(_CENSUS) == 88
 
 
@@ -244,9 +245,9 @@ def test_every_finding_is_an_unused_parameter_and_shape_split_holds():
         kinds[kind] += 1
         rules[match.group(1)] += 1
         positions.add((rel, row, col))
-    assert rules == {"function": 149, "method": 27}
-    assert kinds == {"pos_required": 130, "pos_default": 26, "kwonly": 13, "star": 7}
-    assert len(positions) == 176
+    assert rules == {"function": 141, "method": 27}
+    assert kinds == {"pos_required": 128, "pos_default": 26, "kwonly": 13, "star": 1}
+    assert len(positions) == 168
     reserved = (
         "app/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "ops/launcher/", "lcu/lcu_client.py",
         "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py",

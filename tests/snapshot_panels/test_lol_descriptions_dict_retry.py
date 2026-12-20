@@ -24,9 +24,14 @@ no game, match or player id is used). Icon requests are answered 404 so the
 test never reaches the DDragon CDN. The same read covers the 5-phase audit
 numbers of the repainted page: no sideways overflow, and the repaint keeps
 every item icon (it adds the tooltip attribute and nothing else).
+S144-Q-523: the drive waits for the answer it asked for, so a slow answer is
+tested and not missed. The held case keeps every answer back 1500 ms.
 """
 import json
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _FAIL_TTL_MS = 30_000
@@ -45,25 +50,13 @@ _ITEMS = json.dumps({"type": "item", "data": {
 # web/js/lib/items_index.js asks for the same route, and since S144-U-446 it
 # asks again (after its own back-off) from its readers, one of which, the
 # active-match build module, the ui_mock page renders on every state tick even
-# while the Post Game Review is the view. So requests are counted by the
-# module that made them: the fetch caller's frame in the call stack.
-_COUNT_CALLERS = """(() => {
-  const real = window.fetch.bind(window);
-  window.__dictItemCallers = [];
-  window.fetch = function (url, opts) {
-    if (String(url).includes('/api/dictionary/items')) {
-      const lines = String(new Error().stack || '').split(String.fromCharCode(10));
-      window.__dictItemCallers.push(lines[2] || '');
-    }
-    return real(url, opts);
-  };
-})();"""
+# while the Post Game Review is the view. So requests are counted, and waited
+# for, by the module that made them.
+_MINE = ["/api/dictionary/items", "lol_descriptions.js"]
 
 
-def _calls(page, module):
-    return page.evaluate(
-        "(m) => (window.__dictItemCallers || [])"
-        ".filter((s) => s.includes(m)).length", module)
+def _calls(page):
+    return page.evaluate("([part, by]) => window.__rcAsked(part, by)", _MINE)
 
 
 # Read the Post Game Review's team-composition item icons (last_match.js
@@ -82,8 +75,9 @@ _READ = """() => {
 }"""
 
 # Call the module's public lookup n times (what every panel render does),
-# optionally with the page clock moved forward, then let a landing repaint.
-_LOOKUP = """async ([n, skewMs]) => {
+# optionally with the page clock moved forward, then wait for the answer (the
+# clock stays moved until it is in: a failure is stamped when it lands).
+_LOOKUP = """async ([n, skewMs, mine]) => {
   const m = await import('/js/lib/lol_descriptions.js');
   const realNow = Date.now;
   if (skewMs) Date.now = () => realNow() + skewMs;
@@ -93,26 +87,30 @@ _LOOKUP = """async ([n, skewMs]) => {
       m.preloadLolDescriptions();
       await new Promise((r) => setTimeout(r, 30));
     }
-    await new Promise((r) => setTimeout(r, 400));
+    await window.__rcAllAnswered(...mine);
   } finally {
     Date.now = realNow;
   }
 }"""
 
 
-def test_lol_descriptions_retries_a_failed_items_dictionary(mock_server,
-                                                            pw_browser):
+@pytest.mark.parametrize("hold_ms", [0, 1500], ids=["at_once", "held"])
+def test_lol_descriptions_retries_a_failed_items_dictionary(
+        mock_server, pw_browser, hold_ms):
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
-    page.add_init_script(_COUNT_CALLERS)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     hits = {"items": 0}
     current = {"items": "fail"}
 
     def items(route):
         hits["items"] += 1
-        if current["items"] == "fail":
+        kind = current["items"]
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
+        if kind == "fail":
             route.fulfill(status=500, content_type="application/json",
                           body='{"error": "dictionary_read_failed"}')
         else:
@@ -130,28 +128,29 @@ def test_lol_descriptions_retries_a_failed_items_dictionary(mock_server,
         page.wait_for_function(
             "() => document.querySelectorAll('img.lm-tc-item').length >= 6",
             timeout=10_000)
-        page.wait_for_timeout(500)
+        page.evaluate("(mine) => window.__rcAllAnswered(...mine)", _MINE)
         failed = page.evaluate(_READ)
-        # Requests made by lol_descriptions.js only (_COUNT_CALLERS).
-        hits_after_fail = _calls(page, "lol_descriptions.js")
+        # Requests made by lol_descriptions.js only (_MINE).
+        hits_after_fail = _calls(page)
 
         # Inside the back-off: five lookups, no new request.
-        page.evaluate(_LOOKUP, [5, 0])
+        page.evaluate(_LOOKUP, [5, 0, _MINE])
         backoff = page.evaluate(_READ)
-        hits_in_backoff = _calls(page, "lol_descriptions.js")
+        hits_in_backoff = _calls(page)
 
         # After the back-off: the route answers, the panel repaints with the
         # rich tooltips.
         current["items"] = "good"
-        page.evaluate(_LOOKUP, [1, _FAIL_TTL_MS + 1000])
+        page.evaluate(_LOOKUP, [1, _FAIL_TTL_MS + 1000, _MINE])
         page.wait_for_timeout(300)
         landed = page.evaluate(_READ)
-        hits_after_retry = _calls(page, "lol_descriptions.js")
+        hits_after_retry = _calls(page)
 
         # Kept: later lookups do not ask again.
-        page.evaluate(_LOOKUP, [3, 10 * _FAIL_TTL_MS])
-        hits_kept = _calls(page, "lol_descriptions.js")
+        page.evaluate(_LOOKUP, [3, 10 * _FAIL_TTL_MS, _MINE])
+        hits_kept = _calls(page)
     finally:
+        page.unroute_all(behavior="ignoreErrors")
         page.close()
         ctx.close()
 

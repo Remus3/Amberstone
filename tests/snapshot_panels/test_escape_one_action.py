@@ -436,8 +436,10 @@ def test_every_escape_layer_registers_with_the_one_dispatcher(
         # (tests/snapshot_panels/test_lobby_mode_menu_escape.py).
         # RM-1320 added the Lobby lane popup
         # (tests/snapshot_panels/test_lobby_lane_popup_keyboard.py).
+        # S144-U-1042 added the shortcuts list
+        # (test_shortcuts_list_stays_and_closes_s144u1042.py).
         "main.js": ["task-modal", "view-menu", "find-match-picker",
-                    "lobby-lane-popup", "lobby-mode-menu"],
+                    "lobby-lane-popup", "lobby-mode-menu", "shortcuts-list"],
         "panels/draft_elo.js": ["draft-elo-contributions"],
     }, names
 

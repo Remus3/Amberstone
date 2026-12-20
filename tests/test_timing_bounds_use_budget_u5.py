@@ -31,6 +31,10 @@ test keeps telling fixed from broken on a loaded box.
 Read-back for MAIN: this test green = no raw elapsed / perf_counter /
 monotonic upper bound left in tests/ outside budget(). The non-vacuity tests
 below prove the detector still fires on each shape it claims.
+
+Two more scans sit below: wait-for-worker bounds inside an assertion (FLEET-9,
+held at zero) and timed waits on a process, which raise with no assertion
+around them (RM-2085, a per-file ratchet: the pinned ones are still raw).
 """
 from __future__ import annotations
 
@@ -325,7 +329,7 @@ def _timeout_of(call: ast.Call) -> ast.AST | None:
     for kw in call.keywords:
         if kw.arg == "timeout":
             return kw.value
-    position = 1 if call.func.attr == "acquire" else 0
+    position = 1 if call.func.attr in {"acquire", "communicate"} else 0
     return call.args[position] if len(call.args) > position else None
 
 
@@ -425,4 +429,279 @@ def test_wait_detector_fires_on_every_claimed_shape():
 def test_wait_detector_passes_budget_forms_and_lower_bounds():
     wrong = {name: raw_wait_bounds(src) for name, src in _WAIT_CLEAN.items()
              if raw_wait_bounds(src)}
+    assert not wrong, f"false positives: {wrong}"
+
+
+# ------------------------------------------------- raising process waits (RM-2085)
+#
+# A bare `ev.wait(5)` is soft: an Event returns False and the test goes on. A timed
+# `wait` / `communicate` on a process RAISES TimeoutExpired, so it is a hard bound
+# with no assertion around it, in a `finally` too. It stays raw only where the
+# timeout is absorbed: a handler or `suppress` for it that does not fail the test,
+# or a `pytest.raises` that wants it (a lower bound).
+
+
+# A wait needs a process to raise, so a file without one of these is skipped unparsed.
+_PROCESS_TRIGGER = re.compile(r"popen|communicate\(|psutil\.Process", re.IGNORECASE)
+
+# What absorbs subprocess's and psutil's TimeoutExpired. `psutil.Error` is left out: it
+# absorbs psutil's own only, and the receiver's library is not tracked.
+_TIMEOUT_CATCHERS = {"TimeoutExpired", "SubprocessError", "Exception", "BaseException"}
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _last_name(node: ast.AST) -> str:
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+
+
+def _target_names(target: ast.AST) -> list[ast.AST]:
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [n for elt in target.elts for n in _target_names(elt)]
+    return [target] if isinstance(target, (ast.Name, ast.Attribute)) else []
+
+
+class _ProcessNames:
+    """Which names of one module can hold a process.
+
+    A fixed point over assignments, loops, `with ... as`, `append`, the module's own
+    helpers (returned, yielded, passed in). A name is tracked per function, an attribute
+    by its own name across the file (`self.host` and `run.host` are one).
+    """
+
+    def __init__(self, tree: ast.AST):
+        self.parent = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+        self.functions = {n.name: n for n in ast.walk(tree) if isinstance(n, _FUNCTIONS)}
+        self.held: set = set()
+        nodes = list(ast.walk(tree))
+        before = -1
+        while len(self.held) != before:
+            before = len(self.held)
+            for node in nodes:
+                self._learn(node)
+
+    def scope(self, node: ast.AST) -> ast.AST | None:
+        node = self.parent.get(node)
+        while node is not None and not isinstance(node, (*_FUNCTIONS, ast.Lambda)):
+            node = self.parent.get(node)
+        return node
+
+    def _key(self, node: ast.AST) -> tuple:
+        return ("attr", node.attr) if isinstance(node, ast.Attribute) \
+            else (self.scope(node), node.id)
+
+    def _hold(self, target: ast.AST | None, value: ast.AST) -> None:
+        if target is None:
+            return
+        if (isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
+                and len(target.elts) == len(value.elts)):
+            for t, v in zip(target.elts, value.elts):
+                self._hold(t, v)
+        elif self.holds(value):
+            self.held.update(self._key(n) for n in _target_names(target))
+
+    def _learn(self, node: ast.AST) -> None:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                self._hold(target, node.value)
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            self._hold(node.target, node.value)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            self._hold(node.target, node.iter)
+        elif isinstance(node, ast.withitem):
+            self._hold(node.optional_vars, node.context_expr)
+        elif isinstance(node, (ast.Return, ast.Yield)) and node.value is not None:
+            if self.holds(node.value):
+                self.held.add(("makes", getattr(self.scope(node), "name", "")))
+        elif isinstance(node, ast.Call):
+            self._learn_call(node)
+
+    def _learn_call(self, call: ast.Call) -> None:
+        if _last_name(call.func) == "append" and call.args and self.holds(call.args[0]):
+            self.held.update(self._key(n) for n in _target_names(call.func.value))
+        helper = self.functions.get(_last_name(call.func))
+        if helper is None:
+            return
+        params = [a.arg for a in (*helper.args.posonlyargs, *helper.args.args)]
+        if isinstance(call.func, ast.Attribute) and params[:1] == ["self"]:
+            params = params[1:]
+        passed = [*zip(params, call.args), *((k.arg, k.value) for k in call.keywords)]
+        self.held.update((helper, name) for name, value in passed if self.holds(value))
+
+    def holds(self, node: ast.AST) -> bool:
+        if isinstance(node, ast.Call):
+            name = _last_name(node.func)
+            return (name.lower().endswith("popen") or ("makes", name) in self.held
+                    or ast.unparse(node.func) == "psutil.Process")
+        if isinstance(node, ast.Attribute):
+            return ("attr", node.attr) in self.held
+        if isinstance(node, ast.Name):
+            scope = self.scope(node)
+            while scope is not None and (scope, node.id) not in self.held:
+                scope = self.scope(scope)
+            return (scope, node.id) in self.held
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+            return any(self.holds(e) for e in node.elts)
+        if isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.SetComp)):
+            return self.holds(node.elt)
+        if isinstance(node, ast.IfExp):
+            return self.holds(node.body) or self.holds(node.orelse)
+        return isinstance(node, ast.Subscript) and self.holds(node.value)
+
+
+def _names_timeout(node: ast.AST | None) -> bool:
+    if isinstance(node, ast.Tuple):
+        return any(_names_timeout(e) for e in node.elts)
+    return node is None or _last_name(node) in _TIMEOUT_CATCHERS
+
+
+def _fails_the_test(handler: ast.ExceptHandler) -> bool:
+    return any(isinstance(n, (ast.Raise, ast.Assert))
+               or (isinstance(n, ast.Call) and _last_name(n.func) == "fail")
+               for stmt in handler.body for n in ast.walk(stmt))
+
+
+def _absorbs(block: ast.AST, child: ast.AST) -> bool:
+    """True when BLOCK swallows, or wants, a TimeoutExpired raised in CHILD."""
+    if isinstance(block, ast.Try) and child in block.body:
+        return any(_names_timeout(h.type) and not _fails_the_test(h) for h in block.handlers)
+    if isinstance(block, (ast.With, ast.AsyncWith)) and child in block.body:
+        calls = [i.context_expr for i in block.items if isinstance(i.context_expr, ast.Call)]
+        return any(_last_name(c.func) in {"suppress", "raises", "assertRaises"} and c.args
+                   and any(_names_timeout(a) for a in c.args) for c in calls)
+    return False
+
+
+def raw_process_waits(source: str) -> list[int]:
+    """Line numbers of raw timed process waits whose TimeoutExpired would escape."""
+    tree = ast.parse(source)
+    names = _ProcessNames(tree)
+    hits = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"wait", "communicate"} and _is_seconds(_timeout_of(node))):
+            continue
+        if node.func.attr == "wait" and not names.holds(node.func.value):
+            continue
+        block, child = names.parent.get(node), node
+        while block is not None and not isinstance(block, _FUNCTIONS) \
+                and not _absorbs(block, child):
+            block, child = names.parent.get(block), block
+        if block is None or isinstance(block, _FUNCTIONS):
+            hits.append(node.lineno)
+    return sorted(hits)
+
+
+# `subprocess.run(timeout=...)` is out of this scan on purpose (S144-Q-532). It raises
+# the same way, but its job is to stop a hung child, and 570 of the 621 literal ones
+# allow 60 s or more. They sit in over 500 test files, too many to pin one by one.
+# Reverses if: one is measured timing out on a loaded box with nothing hung.
+
+# Raw process waits left in tests/ per file (RM-2085). Lower a pin as its waits are
+# wrapped; never raise one.
+_RAW_PROCESS_WAITS: dict[str, int] = {
+    "test_launcher_first_run.py": 2,
+    "test_launcher_host_restart_pkg6b.py": 2,
+    "test_launcher_service_host.py": 4,
+    "test_launcher_update_hardening_pkg6b.py": 1,
+    "test_loop_concurrency.py": 1,
+}
+
+
+def test_process_wait_ratchet():
+    found = {}
+    for path in _test_files():
+        src = path.read_text(encoding="utf-8")
+        if not _PROCESS_TRIGGER.search(src):
+            continue
+        lines = raw_process_waits(src)
+        if lines:
+            found[path.relative_to(TESTS_DIR).as_posix()] = lines
+    grown = {f: lines for f, lines in found.items() if len(lines) > _RAW_PROCESS_WAITS.get(f, 0)}
+    assert not grown, (
+        "raw timed wait(s) on a process, which raise TimeoutExpired on a loaded box - wrap "
+        f"the idle-box seconds as `proc.wait(fleet_test_guard.budget(<seconds>))`: {grown}")
+    counts = {f: len(lines) for f, lines in found.items()}
+    assert counts == _RAW_PROCESS_WAITS, "a pinned file has fewer raw waits now - lower its pin"
+
+
+_P = "    p = subprocess.Popen(cmd)\n"
+
+_PROCESS_FLAGGED = {
+    "bare_wait": "def t():\n" + _P + "    p.wait(timeout=15)\n",
+    "positional": "def t():\n" + _P + "    p.wait(15)\n",
+    "constant_name": "def t():\n" + _P + "    p.wait(_EXIT_S)\n",
+    "assigned": "def t():\n" + _P + "    rc = p.wait(15)\n",
+    "bare_popen_name": "def t():\n    p = Popen(cmd)\n    p.wait(15)\n",
+    "in_finally": "def t():\n" + _P + "    try:\n        go()\n    finally:\n        p.wait(15)\n",
+    "communicate_any_receiver": "def t(x):\n    x.communicate(timeout=30)\n",
+    "communicate_positional": "def t(x):\n    x.communicate(None, 30)\n",
+    "psutil_process": "def t():\n    psutil.Process(pid).wait(10)\n",
+    "with_popen": "def t():\n    with subprocess.Popen(cmd) as p:\n        p.wait(15)\n",
+    "helper_return": ("def start():\n" + _P + "    return p, path\n"
+                      "def t():\n    proc, path = start()\n    proc.wait(15)\n"),
+    "helper_yield": ("def child():\n" + _P + "    yield p, line\n"
+                     "def t():\n    with child() as (proc, line):\n        proc.wait(15)\n"),
+    "helper_parameter": ("def reap(pid, proc):\n    proc.wait(15)\n"
+                         "def t():\n" + _P + "    reap(1, p)\n"),
+    "helper_keyword": ("def reap(*, proc):\n    proc.wait(15)\n"
+                       "def t():\n" + _P + "    reap(proc=p)\n"),
+    "attribute": ("class R:\n    def up(self):\n        self.host = subprocess.Popen(cmd)\n"
+                  "def t():\n    run.host.wait(10)\n"),
+    "loop_over_tuple": "def t():\n" + _P + "    for q in (p, other):\n        q.wait(10)\n",
+    "loop_over_list": ("def t():\n    kids = [subprocess.Popen(c) for c in cmds]\n"
+                       "    for k in kids:\n        k.wait(10)\n"),
+    "appended": ("def t():\n    kids = []\n    kids.append(subprocess.Popen(cmd))\n"
+                 "    for k in kids:\n        k.wait(10)\n"),
+    "module_level_name": "P = subprocess.Popen(cmd)\ndef t():\n    P.wait(10)\n",
+    "helper_method": ("class R:\n    def reap(self, proc):\n        proc.wait(15)\n"
+                      "def t():\n" + _P + "    R().reap(p)\n"),
+    "closure": "def t():\n" + _P + "    def end():\n        p.wait(15)\n    end()\n",
+    "either_branch": "def t():\n    p = None if dry else subprocess.Popen(cmd)\n    p.wait(15)\n",
+    "item_of_a_list": "def t():\n    kids = [subprocess.Popen(cmd)]\n    kids[0].wait(15)\n",
+    "walrus": "def t():\n    if (p := subprocess.Popen(cmd)):\n        p.wait(15)\n",
+    "annotated": "def t():\n    p: Any = subprocess.Popen(cmd)\n    p.wait(15)\n",
+    "handler_for_another_error": ("def t():\n" + _P + "    try:\n        p.wait(5)\n"
+                                  "    except OSError:\n        pass\n"),
+    "handler_that_fails_the_test": ("def t():\n" + _P + "    try:\n        p.wait(5)\n"
+                                    "    except subprocess.TimeoutExpired:\n"
+                                    "        pytest.fail('slow')\n"),
+    "wait_inside_the_handler": ("def t():\n" + _P + "    try:\n        go()\n"
+                                "    except subprocess.TimeoutExpired:\n        p.wait(5)\n"),
+}
+
+_PROCESS_CLEAN = {
+    "event_wait": "def t():\n    ev = threading.Event()\n    ev.wait(5)\n",
+    "unknown_receiver": "def t(release):\n    release.wait(5)\n",
+    "budget": "def t():\n" + _P + "    p.wait(timeout=fleet_test_guard.budget(15))\n",
+    "unbounded": "def t():\n" + _P + "    p.wait()\n    p.communicate()\n",
+    "communicate_input_only": "def t():\n" + _P + "    p.communicate(5)\n",
+    "absorbed": ("def t():\n" + _P + "    try:\n        p.wait(5)\n"
+                 "    except subprocess.TimeoutExpired:\n        p.kill()\n"),
+    "absorbed_in_tuple": ("def t():\n" + _P + "    try:\n        p.wait(5)\n"
+                          "    except (OSError, subprocess.TimeoutExpired):\n        pass\n"),
+    "suppressed": ("def t():\n" + _P + "    with contextlib.suppress(subprocess.TimeoutExpired):\n"
+                   "        p.wait(5)\n"),
+    "timeout_wanted": ("def t():\n" + _P + "    with pytest.raises(subprocess.TimeoutExpired):\n"
+                       "        p.wait(1)\n"),
+    "timeout_wanted_unittest": ("def t(self):\n" + _P
+                                + "    with self.assertRaises(subprocess.TimeoutExpired):\n"
+                                "        p.wait(1)\n"),
+    "paired_with_an_event": ("def t():\n    p, ev = subprocess.Popen(cmd), threading.Event()\n"
+                             "    p.wait()\n    ev.wait(5)\n"),
+    "same_name_in_another_function": ("def a():\n" + _P + "    p.wait()\n"
+                                      "def b():\n    p = threading.Event()\n    p.wait(5)\n"),
+}
+
+
+def test_process_wait_detector_fires_on_every_claimed_shape():
+    missed = [name for name, src in _PROCESS_FLAGGED.items() if len(raw_process_waits(src)) != 1]
+    assert not missed, f"detector blind to: {missed}"
+    skipped = [name for name, src in _PROCESS_FLAGGED.items() if not _PROCESS_TRIGGER.search(src)]
+    assert not skipped, f"the file pre-filter would skip: {skipped}"
+
+
+def test_process_wait_detector_passes_soft_and_budgeted_waits():
+    wrong = {name: raw_process_waits(src) for name, src in _PROCESS_CLEAN.items()
+             if raw_process_waits(src)}
     assert not wrong, f"false positives: {wrong}"

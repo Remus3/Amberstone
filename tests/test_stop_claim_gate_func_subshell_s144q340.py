@@ -49,8 +49,9 @@ DECISIONS (recorded in the commit):
   head (`f(){ ( local C=<git>; $C ); }; f` and `f() ( ( local C=<git>;
   $C ) ); f`, bash runs both: S144-Q-354, since read by its own mode,
   _FUNC_PAREN; its pins live in
-  tests/test_stop_claim_gate_func_paren_s144q354.py) and a command
-  glued to a subshell head (`f() ( $C )`, S144-Q-341's root).
+  tests/test_stop_claim_gate_func_paren_s144q354.py). A command glued
+  to a subshell head (`C=<git>; f() ( $C ); f`) was filed here too; it
+  counts since S144-Q-341 (_FUNC_HEAD_CMD, 962085d7d6).
 
 The fix is a mode (_FUNC_SUBSHELL): True reads it, False never (the walk
 before this row); it is the outermost layer of both readers, so it needs

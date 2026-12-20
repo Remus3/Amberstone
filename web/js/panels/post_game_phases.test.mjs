@@ -412,3 +412,57 @@ test("S144-T-1835: a trained model with n_samples still prints it", () => {
   const { foot } = render(payload([phase()], { model: "trained", model_version: 2, n_samples: 1200 }));
   assert.strictEqual(foot.textContent, "48 events analyzed - model v2 (n=1200)");
 });
+
+// ---------------------------------------------------------------- S144-T-3080
+// The route's wpa and probabilities are the team-100 win chance. On a team-200
+// game only the colour was flipped, so a swing against the operator read
+// "+12%", "50% -> 62%" in red, against the win-prob graph next to it.
+
+test("S144-T-3080: on team 200 the wpa and both probabilities read as the operator's own", () => {
+  for (const team of [200, "200"]) {
+    const { list } = render(payload([phase(), phase({ wpa: -0.05, prob_before: 0.45, prob_after: 0.4 })]), team);
+    const wpa = [...list.innerHTML.matchAll(/lm-wpa-wpa">([^<]*)</g)].map((m) => m[1]);
+    const prob = [...list.innerHTML.matchAll(/lm-wpa-prob">([^<]*)</g)].map((m) => m[1]);
+    const sign = [...list.innerHTML.matchAll(/data-sign="([^"]*)"/g)].map((m) => m[1]);
+    assert.deepStrictEqual(wpa, ["-12%", "+5.0%"]);
+    assert.deepStrictEqual(prob, ["50% -&gt; 38%", "55% -&gt; 60%"]);
+    assert.deepStrictEqual(sign, ["neg", "pos"]);
+  }
+});
+
+test("S144-T-3080: on team 200 unknown, zero and out-of-range numbers keep their contract", () => {
+  const { list } = render(
+    payload([
+      phase({ wpa: null, prob_before: null, prob_after: "" }),
+      phase({ wpa: 0.0004, prob_before: -0.4, prob_after: 1.5 }),
+    ]),
+    200,
+  );
+  const wpa = [...list.innerHTML.matchAll(/lm-wpa-wpa">([^<]*)</g)].map((m) => m[1]);
+  const prob = [...list.innerHTML.matchAll(/lm-wpa-prob">([^<]*)</g)].map((m) => m[1]);
+  assert.deepStrictEqual(wpa, ["?", "0.0%"]);
+  assert.deepStrictEqual(prob, ["? -&gt; ?", "100% -&gt; 0%"]);
+});
+
+// ---------------------------------------------------------------- S144-T-3081
+
+test("S144-T-3081: with no known operator side the footer says whose win chance it is", () => {
+  for (const team of [0, null, 150, "x"]) {
+    const { list, foot } = render(payload([phase()]), team);
+    assert.strictEqual(spanText(list.innerHTML, "lm-wpa-prob"), "50% -&gt; 62%");
+    assert.strictEqual(foot.textContent, "48 events analyzed - fallback estimator - blue side win chance");
+  }
+  for (const team of [100, 200]) {
+    const { foot } = render(payload([phase()]), team);
+    assert.strictEqual(foot.textContent, "48 events analyzed - fallback estimator");
+  }
+});
+
+// ---------------------------------------------------------------- S144-U-1028
+
+test("S144-U-1028: one event reads '1 event analyzed', never '1 events analyzed'", () => {
+  for (const [n, words] of [[1, "1 event analyzed"], [2, "2 events analyzed"], [null, "? events analyzed"]]) {
+    const { foot } = render(payload([phase()], { event_count: n }), 100);
+    assert.strictEqual(foot.textContent, `${words} - fallback estimator`);
+  }
+});

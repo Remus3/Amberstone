@@ -18,12 +18,13 @@ leaves 164 px of interior. Measured headless at 1920x1080 and at 2560x1440
 
 The scan in S144-U-696 reads element BOXES, so it cannot see a label that
 overflows a box that itself fits. These pins read the rendered text: a
-button's or select's scrollWidth against its clientWidth, and an input's
-value or placeholder width (canvas measureText in the input's own computed
-font) against its content box.
+button's scrollWidth against its clientWidth, the width a select takes to
+show each of its options against the width it has, and an input's value or
+placeholder width (canvas measureText in the input's own computed font)
+against its content box.
 
 The fix widens w-ovds to 260 px (the overlay's widen-to-fit law, as
-w-nextbuy 330 / w-stats 240 / w-objgauges 288). The default box x 490..750
+w-nextbuy 350 / w-stats 240 / w-objgauges 288). The default box x 490..750
 stays left of w-choices (x 760); tests/test_overlay_default_layout_collision
 .py pins the box.
 """
@@ -85,12 +86,45 @@ _READ = r"""
       row.box = el.offsetWidth - px(cs.borderLeftWidth)
         - px(cs.borderRightWidth) - px(cs.paddingLeft) - px(cs.paddingRight);
     }
+    if (kind === 'select') {
+      // Not scrollWidth: by Chromium 159 a select's equals its clientWidth
+      // however long its text is (40 px select: 54 on 147, 38 on 160). A
+      // copy holding one option at its natural width, arrow and padding
+      // included, says what that option needs under every Chromium.
+      row.box = el.offsetWidth;
+      row.needs = [...el.options].map((o) => {
+        const copy = el.cloneNode(false);
+        copy.append(o.cloneNode(true));
+        for (const [k, v] of [['position', 'absolute'],
+          ['width', 'max-content'], ['min-width', '0'],
+          ['max-width', 'none']]) copy.style.setProperty(k, v, 'important');
+        el.after(copy);
+        const w = copy.offsetWidth;
+        copy.remove();
+        return [o.textContent.trim(), w];
+      });
+    }
     out.push(row);
   }
   const wr = w.getBoundingClientRect();
   return {rows: out, width: wr.width, left: wr.left};
 }
 """
+
+
+def _cut_labels(rows):
+    """One line per control whose text needs more room than it has."""
+    cut = []
+    for r in rows:
+        if r["kind"] == "button" and r["sw"] > r["cw"] + 0.5:
+            cut.append(f"button {r['label'] or r['id']!r}: "
+                       f"scrollWidth {r['sw']} > clientWidth {r['cw']}")
+        cut += [f"select {r['id']} {text!r}: needs {need} px > {r['box']} px"
+                for text, need in r.get("needs", ()) if need > r["box"] + 0.5]
+        if "text" in r and r["text"] > r["box"] + 0.5:
+            cut.append(f"input {r['id']} {r['label']!r}: text "
+                       f"{r['text']:.1f} px > content {r['box']:.1f} px")
+    return cut
 
 
 def _open(pw_browser, mock_server, mode, vw, vh, scale):
@@ -144,15 +178,32 @@ def test_every_ds_control_shows_its_whole_label(
     assert {"ovds-armor", "ovds-mr", "ovds-budget", "ovds-flen"} <= set(knobs)
     assert knobs["ovds-armor"]["label"] == "auto 245", knobs["ovds-armor"]
     assert knobs["ovds-mr"]["label"] == "auto 120", knobs["ovds-mr"]
-    cut = []
-    for r in rows:
-        if r["kind"] in ("button", "select") and r["sw"] > r["cw"] + 0.5:
-            cut.append(f"{r['kind']} {r['label'] or r['id']!r}: "
-                       f"scrollWidth {r['sw']} > clientWidth {r['cw']}")
-        if "text" in r and r["text"] > r["box"] + 0.5:
-            cut.append(f"input {r['id']} {r['label']!r}: text "
-                       f"{r['text']:.1f} px > content {r['box']:.1f} px")
+    selects = {r["id"]: r["needs"] for r in rows if r["kind"] == "select"}
+    assert {k: len(v) for k, v in selects.items()} == {
+        "ovset-rank-tier": 11, "ovset-role": 6}, selects
+    cut = _cut_labels(rows)
     assert not cut, f"labels cut in w-ovds ({mode} {vw}): {cut}"
+
+
+def test_a_select_too_narrow_for_its_options_is_reported(
+        mock_server, pw_browser):
+    """RM-2226: the scan sees a cut select on every Chromium. By Chromium
+    159 a select's scrollWidth equals its clientWidth however long its text
+    is, so reading that pair passed a 40 px select that cuts every option."""
+    ctx, page, errors = _open(pw_browser, mock_server, "sr", 1920, 1080, None)
+    try:
+        page.add_style_tag(content=(
+            ".ovset-sel > select { width: 40px !important;"
+            " min-width: 0 !important; }"))
+        got = page.evaluate(_READ)
+    finally:
+        ctx.close()
+    assert not errors, errors[:3]
+    boxes = {r["id"]: r["width"] for r in got["rows"] if r["kind"] == "select"}
+    assert boxes == {"ovset-rank-tier": 40, "ovset-role": 40}, boxes
+    cut = [c for c in _cut_labels(got["rows"]) if c.startswith("select ")]
+    # Every option, not only the selected one: a person can pick any of them.
+    assert len(cut) == 11 + 6, cut
 
 
 def test_ds_controls_pane_is_260_px_and_stays_left_of_the_choices_cue(

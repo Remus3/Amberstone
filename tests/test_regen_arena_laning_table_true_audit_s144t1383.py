@@ -259,13 +259,69 @@ def test_allow_shrink_writes_the_smaller_table(tool, monkeypatch, tmp_path):
     assert tool.covered_pairs(json.loads(shipped.read_bytes())) == 4
 
 
-def test_unreadable_destination_has_no_baseline(tool, monkeypatch, tmp_path):
+# S144-P-1329: only an ABSENT destination has no baseline. One that is there but
+# cannot be counted used to be replaced by whatever the sweep made, --limit 1
+# included; an LFS pointer stub stands for the full shipped table.
+_UNCOUNTABLE = {
+    "lfs-stub": LFS_STUB,
+    "empty": b"",
+    "truncated": b'{"scenarios": {"Ahri": ',
+    "utf-16": json.dumps(make_payload(ROSTER, "ARENA")).encode("utf-16"),
+    "too-deep": b"[" * 200_000,
+    "list": b"[1, 2]",
+    "scenarios-list": b'{"scenarios": []}',
+}
+
+
+@pytest.mark.parametrize("raw", _UNCOUNTABLE.values(), ids=_UNCOUNTABLE.keys())
+@pytest.mark.parametrize("flag", ["--in-place", "--dry-run"])
+def test_uncountable_destination_is_refused_before_the_sweep(
+        tool, monkeypatch, tmp_path, capsys, flag, raw):
+    root = tmp_path / "ds"
+    shipped = _shipped(root, raw=raw)
+    fake = FakeGen(root)
+    assert _run(tool, monkeypatch, fake, "--patch", PATCH, flag) == 6
+    assert shipped.read_bytes() == raw
+    assert fake.generated == []
+    assert fake.written == []
+    out = capsys.readouterr().out
+    assert "REFUSING: laning_scenarios_arena.json is there but cannot be counted" in out
+    assert "git lfs pull" in out
+    assert "--allow-shrink" in out
+
+
+def test_uncountable_table_in_an_out_dir_is_refused(tool, monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    prev = out / "laning_scenarios_arena.json"
+    prev.write_bytes(LFS_STUB)
+    fake = FakeGen(tmp_path / "ds")
+    assert _run(tool, monkeypatch, fake, "--patch", PATCH, "--out", str(out)) == 6
+    assert prev.read_bytes() == LFS_STUB
+
+
+def test_allow_shrink_replaces_an_uncountable_table(tool, monkeypatch, tmp_path, capsys):
     root = tmp_path / "ds"
     shipped = _shipped(root, raw=LFS_STUB)
     fake = FakeGen(root)
-    rc = _run(tool, monkeypatch, fake, "--patch", PATCH, "--in-place", "--limit", "1")
+    rc = _run(tool, monkeypatch, fake, "--patch", PATCH, "--in-place", "--limit",
+              "1", "--allow-shrink")
     assert rc == 0
     assert tool.covered_pairs(json.loads(shipped.read_bytes())) == 1
+    assert "no shrink baseline" in capsys.readouterr().out
+
+
+def test_bom_destination_is_counted(tool, monkeypatch, tmp_path):
+    root = tmp_path / "ds"
+    raw = b"\xef\xbb\xbf" + json.dumps(make_payload(("Lux", "Ahri"), "ARENA")).encode("ascii")
+    shipped = _shipped(root, raw=raw)
+    fake = FakeGen(root)
+    assert _run(tool, monkeypatch, fake, "--patch", PATCH, "--in-place", "--limit", "1") == 6
+    assert shipped.read_bytes() == raw
+    # The roster is the BOM table's own, not the snapshot's.
+    assert fake.generated == [("ARENA", ["Ahri"])]
+    assert _run(tool, monkeypatch, fake, "--patch", PATCH, "--in-place") == 0
+    assert fake.generated[-1] == ("ARENA", ["Ahri", "Lux"])
 
 
 def test_covered_pairs_counts_only_non_empty_band_blocks(tool):
@@ -417,7 +473,8 @@ def test_wrong_shape_json_table_is_unreadable_not_a_crash(tool, monkeypatch, tmp
     _shipped(root, raw=raw)
     _shipped(root, mode="sr", raw=raw)
     fake = FakeGen(root)
-    rc = _run(tool, monkeypatch, fake, "--patch", PATCH, "--in-place", "--limit", "1")
+    rc = _run(tool, monkeypatch, fake, "--patch", PATCH, "--in-place", "--limit", "1",
+              "--allow-shrink")
     assert rc == 0
     out = capsys.readouterr().out
     assert "falls back to the snapshot roster" in out

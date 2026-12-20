@@ -48,6 +48,11 @@ _POLY = "LITERAL: the repo's own core/polled_json.py, located from __file__, bou
 
 # (file, short call name, scope) -> where the module name or path comes from.
 _SITES = {
+    # s201 landing merge: re-measured on the merged tree (two new sites: the script-form bootstrap and the spike-curve scorer table)
+    ("coaches/adaptation_hint.py", "run_module", "module"):
+        "LITERAL: the script-form bootstrap re-runs the literal module name coaches.adaptation_hint as __main__",
+    ("dashboard/routes_spike_curve.py", "import_module", "_score_one"):
+        "TABLE: the module path is a value of _SCORER_CALLS, a literal in-repo table keyed by the scorer name",
     ("dashboard/routes_tft.py", "import_module", "_mod"):
         "LITERAL: the Comp Book's engine modules load lazily; _mod(name) imports a caller-named in-repo module at call time",
     ("dashboard/_dispatch.py", "import_module", "_gather_post"):

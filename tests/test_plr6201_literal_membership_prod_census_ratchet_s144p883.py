@@ -99,7 +99,7 @@ _CENSUS = {
     'coaches/_base_coach.py': 1,
     'coaches/adaptation_hint_cli.py': 5,
     'coaches/aram_team_analyzer.py': 2,
-    'coaches/arena_coach.py': 2,
+    'coaches/arena_coach.py': 1,
     'coaches/brawl_coach.py': 1,
     'coaches/experimental_builder.py': 3,
     'coaches/loadout_resolver.py': 2,
@@ -117,6 +117,7 @@ _CENSUS = {
     'core/cost_tracker.py': 1,
     'core/daemon_slayer_client.py': 1,
     'core/damage_mix.py': 1,
+    'core/decision_detector.py': 1,
     'core/district_fusion.py': 2,
     'core/duration_winrate.py': 1,
     'core/enemy_aware_stats.py': 1,
@@ -134,7 +135,7 @@ _CENSUS = {
     'core/live_item_tape.py': 3,
     'core/match_metrics.py': 1,
     'core/meta_crawl.py': 1,
-    "core/metrics_cache.py": 1,
+    'core/metrics_cache.py': 1,
     'core/minimap_blob_detect.py': 2,
     'core/minimap_geometry.py': 1,
     'core/next_buy_fallback.py': 1,
@@ -146,7 +147,7 @@ _CENSUS = {
     'core/perf_curve.py': 1,
     'core/personal_build_wr.py': 1,
     'core/player_gpi.py': 2,
-    "core/playstyle_labels.py": 1,
+    'core/playstyle_labels.py': 1,
     'core/ports.py': 1,
     'core/post_game_score.py': 3,
     'core/prompt_sanitize.py': 1,
@@ -172,7 +173,8 @@ _CENSUS = {
     'dashboard/_state_builder.py': 5,
     'dashboard/builders.py': 2,
     'dashboard/builders_home.py': 1,
-    'dashboard/builders_last_match.py': 4,  # S144-U-917: three hand-kept queue / mode tuples now read the core table
+    'dashboard/builders_last_match.py': 4,
+    'dashboard/routes_adaptive_summoners.py': 1,
     'dashboard/routes_build_plan.py': 2,
     'dashboard/routes_coach_choice.py': 1,
     'dashboard/routes_dictionary.py': 1,
@@ -191,7 +193,7 @@ _CENSUS = {
     'docs/_rsc_score/tally_ab.py': 2,
     'game_reader/snapshot_normalizer.py': 6,
     'lcu/lcu_client.py': 3,
-    'lcu/lcu_postgame_collector.py': 2,
+    'lcu/lcu_postgame_collector.py': 1,
     'lcu/lcu_rune_writer.py': 1,
     'lcu/snapshot_shape.py': 5,
     'lib/icons/downloader.py': 1,
@@ -226,7 +228,6 @@ _CENSUS = {
     'scripts/rewind_catchup.py': 1,
     'scripts/rewind_scraper.py': 2,
     'scripts/team_planner_sync.py': 2,
-    'scripts/validate_build_data.py': 1,
     'tft/assets/icon_cache.py': 1,
     'tft/engine/compbook.py': 1,
     'tft/engine/comps.py': 1,
@@ -276,7 +277,6 @@ _CENSUS = {
     'tools/gated_g311_cc_blended_chip.py': 1,
     'tools/gated_g314_tower_input.py': 1,
     'tools/gated_g505_mode_mods.py': 2,
-    'tools/gated_g506_debounce_lag.py': 1,
     'tools/gated_live_probe.py': 1,
     'tools/gated_lx01_draft_check.py': 3,
     'tools/gated_lx07_recap_check.py': 1,
@@ -318,9 +318,10 @@ _CENSUS = {
     'vision_server/_http.py': 3,
 }
 
-_OPERATORS = {"In": 368, "NotIn": 139}
-_TUPLE_SIZES = {2: 370, 3: 78, 4: 38, 5: 16, 6: 3, 7: 1, 22: 1}
-_MULTILINE_SITES = 15
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_OPERATORS = {"In": 367, "NotIn": 138}
+_TUPLE_SIZES = {2: 368, 3: 76, 4: 40, 5: 16, 6: 3, 7: 1, 22: 1}
+_MULTILINE_SITES = 14
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
 _RESERVED_ROWS = {
@@ -390,10 +391,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 507
+    assert sum(_CENSUS.values()) == 505
     assert len(_CENSUS) == 255
-    assert sum(_OPERATORS.values()) == 507
-    assert sum(_TUPLE_SIZES.values()) == 507
+    assert sum(_OPERATORS.values()) == 505
+    assert sum(_TUPLE_SIZES.values()) == 505
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

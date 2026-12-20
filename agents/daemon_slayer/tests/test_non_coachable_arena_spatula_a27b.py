@@ -6,7 +6,7 @@ TWO Talisman of Ascension rows in separate map-mirror id namespaces, and the
 deny-by-id set caught exactly one of each. The Arena mirrors 224403 (The Golden
 Spatula, maps['30']) and 443064 (Talisman Of Ascension, maps['30']) are
 purchasable AND reach the ARENA candidate pool, so the identical pollution
-recurred one map over: 224403 sits at slot index 2 of ad_heavy / ap_heavy /
+recurred one map over: before the deny 224403 sat at slot index 2 of ad_heavy / ap_heavy /
 balanced for 82 of 173 champions in build_orders_arena.json.
 
 This module pins the SIBLING-COMPLETE deny (the whole lesson of item 213 - a
@@ -138,8 +138,8 @@ class ArenaSpatulaRankTests(unittest.TestCase):
         cls.snap = DataSnapshot.load()
 
     def test_rank_items_arena_excludes_every_twin(self) -> None:
-        # Aatrox / Caitlyn / Ashe all carry 224403 at slot index 2 of all three
-        # branches in build_orders_arena.json (82 of 173 champions do).
+        # Aatrox / Caitlyn / Ashe all carried 224403 at slot index 2 of all three
+        # branches in the pre-deny build_orders_arena.json.
         for champ in ("Aatrox", "Caitlyn", "Ashe"):
             res = rank_items(self.snap, champ, 18, mode="ARENA", top_n=40)
             ids = {r.item_id for r in res.ranked}

@@ -7,7 +7,7 @@ code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` a
 Ruff anchors one finding on the attribute expression ``<receiver>.<_name>`` (never ``self`` or ``cls``): 321 sites
 hang off the one local ``h`` (the ``BaseHTTPRequestHandler`` every dashboard route module receives, whose ``_send``
 is the shared reply helper: 320 of the 727), 406 off anything else (``app``, ``client``, ``fp``, worker objects).
-Three dashboard route families dominate (routes_state 28, routes_diag 25, routes_static 20), and the hand-written
+Three dashboard route families dominate (routes_state 27, routes_diag 25, routes_static 20), and the hand-written
 ``tools/gated_*`` probes and ``tools/run_phase2_perf.py`` reach into app objects on purpose. Six files are frozen
 (app/_game_lifecycle.py 96, app/_health_monitor.py 7, app/_remediation.py 7, main.py 5, app/_overlay_manager.py 3,
 ops/rc_supervisor.py 2; 120 rows): counted, never edited, pinned by name. Three rows sit in a packaging-owned file
@@ -25,7 +25,7 @@ another object's private name: either route it through a public name, or add a r
 
 Test code is not pinned. The run uses NO config (``--isolated``).
 
-Re-pinned at the s197 true-audit landing to the merged tree: 725 findings in 162 files (counts quoted above are
+Re-pinned at the s197 true-audit landing to the merged tree: 725 findings in 162 files (696 since S144-T-3222; counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
@@ -53,7 +53,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count (one per private attribute reached on another object).
 _CENSUS = {
     "agents/_supervisor_http.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/daemon_slayer/server.py": 2,
     "app/_game_lifecycle.py": 96,
     "app/_health_monitor.py": 7,
@@ -63,6 +62,7 @@ _CENSUS = {
     "coaches/arena_coach.py": 4,
     "coaches/brawl_coach.py": 4,
     "core/build_order_precompute.py": 5,
+    "core/champion_fallback.py": 1,
     "core/comp_coverage.py": 4,
     "core/feature_policy.py": 4,
     "core/hotkeys.py": 1,
@@ -74,14 +74,14 @@ _CENSUS = {
     "core/obs_recorder.py": 2,
     "core/ops_panels.py": 1,
     "core/pgr_event_report.py": 1,
-    "core/safe_coach_output.py": 1,
+    "core/safe_coach_output.py": 2,
     "core/tft_worker.py": 3,
     "core/vision_atlas_precompute.py": 1,
     "dashboard/_dispatch.py": 1,
     "dashboard/_errors.py": 2,
     "dashboard/_get_caps.py": 1,
     "dashboard/_lcu_inprocess.py": 5,
-    "dashboard/routes_adaptive_summoners.py": 6,
+    "dashboard/routes_adaptive_summoners.py": 2,
     "dashboard/routes_aram_balance.py": 1,
     "dashboard/routes_archetype.py": 2,
     "dashboard/routes_auto_accept.py": 1,
@@ -100,23 +100,23 @@ _CENSUS = {
     "dashboard/routes_damage_mix.py": 3,
     "dashboard/routes_diag.py": 26,
     "dashboard/routes_dictionary.py": 10,
-    "dashboard/routes_draft_elo.py": 7,
+    "dashboard/routes_draft_elo.py": 1,
     "dashboard/routes_draft_score.py": 5,
     "dashboard/routes_ds_combo.py": 8,
     "dashboard/routes_ds_knobs.py": 10,
-    "dashboard/routes_ds_matchup.py": 6,
-    "dashboard/routes_ds_profile.py": 7,
-    "dashboard/routes_ds_relscore.py": 7,
+    "dashboard/routes_ds_matchup.py": 1,
+    "dashboard/routes_ds_profile.py": 1,
+    "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_ds_shape.py": 2,
-    "dashboard/routes_ds_skill_order.py": 6,
-    "dashboard/routes_ds_sweep.py": 6,
-    "dashboard/routes_duo_synergy.py": 7,
+    "dashboard/routes_ds_skill_order.py": 1,
+    "dashboard/routes_ds_sweep.py": 1,
+    "dashboard/routes_duo_synergy.py": 5,
     "dashboard/routes_duration_winrate.py": 1,
     "dashboard/routes_events.py": 4,
     "dashboard/routes_history.py": 1,
     "dashboard/routes_item_wpa.py": 2,
     "dashboard/routes_last_match.py": 2,
-    "dashboard/routes_loadout.py": 19,
+    "dashboard/routes_loadout.py": 7,
     "dashboard/routes_lobby_aux.py": 7,
     "dashboard/routes_loop_control.py": 1,
     "dashboard/routes_loop_monitor.py": 2,
@@ -140,7 +140,7 @@ _CENSUS = {
     "dashboard/routes_recordings.py": 1,
     "dashboard/routes_replay_events.py": 1,
     "dashboard/routes_rune_wpa.py": 2,
-    "dashboard/routes_scouting.py": 3,
+    "dashboard/routes_scouting.py": 1,
     "dashboard/routes_session_hygiene.py": 1,
     "dashboard/routes_skill_wpa.py": 2,
     "dashboard/routes_skins.py": 1,
@@ -149,8 +149,8 @@ _CENSUS = {
     "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_sr_draft.py": 5,
     "dashboard/routes_sr_user_builds.py": 16,
-    "dashboard/routes_state.py": 28,
-    "dashboard/routes_static.py": 20,
+    "dashboard/routes_state.py": 27,
+    "dashboard/routes_static.py": 5,
     "dashboard/routes_summspell_wpa.py": 2,
     "dashboard/routes_team_context.py": 5,
     "dashboard/routes_tft.py": 3,
@@ -164,7 +164,7 @@ _CENSUS = {
     "ops/audit/p7_arena_boots_regen.py": 1,
     "ops/launcher/update_cycle.py": 3,
     "ops/loop/drain_waves_2_3.py": 2,
-    "ops/loop/executor.py": 1,
+    "ops/loop/executor.py": 3,
     "ops/loop/fleet_route.py": 3,
     "ops/loop/intents.py": 1,
     "ops/loop/lanes.py": 3,
@@ -172,13 +172,14 @@ _CENSUS = {
     "ops/loop/queue_loop.py": 2,
     "ops/rc_self_monitor.py": 1,
     "ops/rc_supervisor.py": 2,
-    "scripts/tft_patch_delta.py": 19,
+    "scripts/tft_patch_delta.py": 21,
     "tft/rounds/ground_truth.py": 1,
     "tft/sources/tft_log.py": 2,
     "tft/tft_scouting.py": 4,
     "tools/ascii_escape_py.py": 1,
     "tools/build_order_coverage.py": 4,
     "tools/build_rank_baselines.py": 1,
+    "tools/calibrate_vision.py": 2,
     "tools/champion_loadout_sweep_item_s8.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 5,
     "tools/ds_cc_conditional_to_json.py": 4,
@@ -188,7 +189,7 @@ _CENSUS = {
     "tools/ds_parity_run.py": 2,
     "tools/gated_bench_swap_probe.py": 3,
     "tools/gated_g241_ocr_native.py": 10,
-    "tools/gated_g246_killer_readers.py": 18,
+    "tools/gated_g246_killer_readers.py": 17,
     "tools/gated_g303_variant_reach.py": 6,
     "tools/gated_g416_counter_chips.py": 8,
     "tools/gated_g424_calib_ready.py": 7,
@@ -226,8 +227,8 @@ _FROZEN_ROWS = {
     "app/_overlay_manager.py": 3, "ops/rc_supervisor.py": 2,
 }
 # The private names reached most often, and the receiver split ("h" is the dashboard handler local).
-_TOP_NAMES = {"_send": 318, "_game_state": 14, "_sr_aram_worker": 12, "_request": 11, "_text": 11, "_norm": 11}
-_RECEIVER_H = 319
+_TOP_NAMES = {"_send": 249, "_game_state": 14, "_sr_aram_worker": 12, "_request": 11, "_norm": 11, "_text": 10}
+_RECEIVER_H = 250
 
 
 def _ruff(args: list[str], stdin: str | None = None, preview: bool = False) -> list[dict]:
@@ -296,8 +297,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 725
-    assert len(_CENSUS) == 162
+    # RM-2222: +2 ops/loop/executor.py (fleet_route's _load and _usage_cause, read by the CLI pin check).
+    # S144-R-108: +2 scripts/tft_patch_delta.py (the fetcher's _role and _ability, read by the unit comparison).
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 662
+    assert len(_CENSUS) == 163
     assert max(_CENSUS.values()) == _CENSUS["app/_game_lifecycle.py"] == 96
     assert sum(_TOP_NAMES.values()) < 732
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -320,12 +324,12 @@ def test_every_site_reaches_a_single_private_attribute():
         receivers[_split(src[row - 1], start, end, name) == "h"] += 1
         names[name] += 1
         lines.add((rel, row))
-    assert sum(names.values()) == 725
-    assert len(names) == 188, "the sites no longer reach 192 distinct private names"
+    assert sum(names.values()) == 662
+    assert len(names) == 191, "the sites no longer reach 192 distinct private names"
     assert dict(names.most_common(6)) == _TOP_NAMES
     assert receivers[True] == _RECEIVER_H
-    assert receivers[False] == 725 - _RECEIVER_H
-    assert len(lines) == 696, "the sites no longer sit on 701 source lines"
+    assert receivers[False] == 662 - _RECEIVER_H
+    assert len(lines) == 633, "the sites no longer sit on 701 source lines"
 
 
 def test_rule_is_stable_and_not_selected_by_the_project_config():

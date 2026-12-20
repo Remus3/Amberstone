@@ -23,9 +23,12 @@ Request shape:
   champion      : canonical DDragon id ("Lux", "Caitlyn"). REQUIRED.
   seq           : comma-separated action tokens (Q/W/E/R/AA + recast
                   variants the burst walker understands). REQUIRED.
-                  Capped at 60 actions / 60s clock by the engine.
+                  More than 32 tokens is a 400; the engine also stops the
+                  timeline at a 60s clock.
   level         : champion level 1-18 (default 11; clamped by the engine).
-  items         : comma-separated item ids (default none).
+  items         : comma-separated item ids (default none, at most 16). A
+                  token that is not a decimal id is dropped; an id the patch
+                  data does not know is left out and counted in ``notes``.
   target_armor  : target armor (default 0).
   target_mr     : target magic resist (default 0).
   target_max_hp : target max HP (default 0; %-HP scaling blocks).
@@ -33,8 +36,9 @@ Request shape:
   mode          : SR | ARAM | ARENA | BRAWL, any case (default SR; only affects
                   mode multiplier). Anything else is a 400.
   runes         : comma-separated rune ids (default none); fed to the
-                  rune_procs proc/amp layer. Omitted / blank / unknown-only
-                  is byte-identical to the no-runes path.
+                  rune_procs proc/amp layer. A repeated id counts once; more
+                  than 16 distinct ids is a 400. Omitted / blank /
+                  unknown-only is byte-identical to the no-runes path.
   keystone      : single rune id; convenience alias merged into runes.
 
 Response shape:
@@ -65,7 +69,8 @@ Response shape:
 
 Failure modes:
   - 400  champion OR seq param literally missing / blank, or a mode outside
-         the supported set (fixed text plus the supported list, RM-1330).
+         the supported set (fixed text plus the supported list, RM-1330),
+         or a seq / items / runes list over its cap.
   - 200  ok=false reason=empty_sequence when seq resolves to zero usable
          tokens (blanks only).
   - 503  combo import fails (DS engine module unreachable) or compute
@@ -78,7 +83,8 @@ Failure modes:
 5-min TTL in-process cache keyed on the full normalized request tuple.
 Mirrors routes_cc_conditional_pressure cache discipline, bounded at ``_CACHE_MAX``
 entries with expired entries dropped on write (RM-1329: the key carries
-free-form floats, so it is not a closed set).
+free-form floats, so it is not a closed set). A result the engine's
+fail-soft path produced is sent but never cached (S144-T-3159).
 
 Don't-redo:
   * v1 = FIXED cast times, NO animation-cancel; an on-cooldown re-cast is
@@ -107,6 +113,13 @@ from dashboard._get_caps import reject_oversized
 
 # RM-299b: one engine cast per seq element; a real combo is ~4-12 casts.
 _MAX_SEQ_STEPS = 32
+# S144-T-3161: a real inventory is 7 slots and a rune page 9 ids with shards;
+# 16 clears both and bounds the per-id engine work.
+_MAX_IDS = 16
+# An item or rune id is a short ASCII decimal; a longer run is junk.
+_MAX_ID_DIGITS = 10
+# agents/daemon_slayer/combo.py's note when it swallowed a walker exception.
+_ENGINE_FAULT_NOTE = "burst walker failed"
 log = logging.getLogger("rc.web_dashboard")
 
 # RM-1330: the engine scores any other mode as SR, and the route echoed the
@@ -138,37 +151,33 @@ def _parse_seq(raw: str) -> list[str]:
     return out
 
 
+# S144-T-3160: the engine raises on an id it cannot look up and the whole
+# combo then read as zero damage, so a junk token is dropped here (as
+# _parse_runes does) and an unknown id in _compute. Repeats are kept: two of
+# one component are legal.
 def _parse_items(raw: str) -> list[str]:
-    """Split a comma-separated item-id list, strip blanks."""
-    if not raw:
-        return []
-    out: list[str] = []
-    for part in raw.split(","):
-        s = part.strip()
-        if s:
-            out.append(s)
-    return out
+    """Split a comma-separated item-id list; drop what is not an id."""
+    return [s for part in raw.split(",") if _is_id(s := part.strip())]
 
 
 def _parse_runes(raw: str) -> list[int]:
-    """Split a comma-separated rune-id list into ints; drop garbage.
+    """Split a comma-separated rune-id list into distinct ints; drop garbage.
 
-    Defensive like _parse_items: a non-integer token is silently skipped
-    so a malformed runes= never raises (engine treats unknown / empty ids
+    A malformed runes= never raises (the engine treats unknown / empty ids
     as a zero contribution; an empty list is byte-identical to no runes).
+    S144-T-3157: the engine adds a rune's proc once per mention, and a rune
+    page holds a rune once, so a repeated id is kept once, in first-seen
+    order.
     """
-    if not raw:
-        return []
-    out: list[int] = []
-    for part in raw.split(","):
-        s = part.strip()
-        if not s:
-            continue
-        try:
-            out.append(int(s))
-        except (TypeError, ValueError):
-            continue
-    return out
+    return list(dict.fromkeys(
+        int(s) for part in raw.split(",") if _is_id(s := part.strip())
+    ))
+
+
+def _is_id(token: str) -> bool:
+    """Whether ``token`` is a short ASCII decimal id."""
+    return (token.isascii() and token.isdigit()
+            and len(token) <= _MAX_ID_DIGITS)
 
 
 def _parse_level(raw: str) -> int:
@@ -230,14 +239,33 @@ def _cache_key(
     )
 
 
+# S144-T-3159: a stamp after ``now`` is not fresh. The wall clock stepped back,
+# and trusting it would hold the entry until the clock caught up.
+def _is_fresh(stamp: float, now: float) -> bool:
+    """Whether ``stamp`` is inside the TTL at ``now``."""
+    return 0.0 <= now - stamp < _CACHE_TTL_S
+
+
+def _is_engine_fault(payload: dict) -> bool:
+    """Whether the engine's fail-soft path produced this empty timeline."""
+    return not payload.get("hits") and any(
+        str(n).startswith(_ENGINE_FAULT_NOTE)
+        for n in payload.get("notes") or ()
+    )
+
+
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
     """Store ``payload`` under ``key``, then bound the cache (RM-1329,
     the routes_ds_sweep RM-1327 discipline): drop every expired entry,
     and past ``_CACHE_MAX`` drop the oldest."""
+    # S144-T-3159: a swallowed engine fault may be transient; caching it
+    # would replay an empty timeline for the TTL.
+    if _is_engine_fault(payload):
+        return
     with _CACHE_LOCK:
         _CACHE[key] = (now, dict(payload))
         for k in [k for k, (ts, _) in _CACHE.items()
-                  if (now - ts) >= _CACHE_TTL_S]:
+                  if not _is_fresh(ts, now)]:
             _CACHE.pop(k, None)
         while len(_CACHE) > _CACHE_MAX:
             oldest = min(_CACHE, key=lambda k: _CACHE[k][0])
@@ -332,12 +360,14 @@ def _compute(
     runes: list[int],
 ) -> dict:
     """Build the response payload from scratch (no cache)."""
-    from agents.daemon_slayer.combo import compute_combo
+    from agents.daemon_slayer.combo import DataSnapshot, compute_combo
 
+    snap = DataSnapshot.load()
+    known = [i for i in items if i in snap.items]
     result = compute_combo(
         champion,
         level,
-        item_ids=items,
+        item_ids=known,
         sequence=seq,
         target_armor=target_armor,
         target_mr=target_mr,
@@ -345,7 +375,11 @@ def _compute(
         target_bonus_hp=target_bonus_hp,
         mode=mode,
         runes=runes or None,
+        snapshot=snap,
     )
+    notes = list(result.notes)
+    if len(known) < len(items):
+        notes.append(f"{len(items) - len(known)} unknown item id(s) ignored")
     hits = [_hit_to_dict(h) for h in result.hits]
     return {
         "ok":            True,
@@ -368,7 +402,7 @@ def _compute(
             float(result.duration_s),
             float(target_max_hp),
         ),
-        "notes":         list(result.notes),
+        "notes":         notes,
         "count":         len(hits),
     }
 
@@ -409,9 +443,6 @@ def _serve_ds_combo(h) -> None:
         items = _parse_items((qs.get("items") or [""])[0].strip())
         seq = _parse_seq(seq_raw)
         target_armor = _parse_float((qs.get("target_armor") or [""])[0].strip())
-        # RM-299b: the engine simulates the combo one cast per element.
-        if reject_oversized(h, _MAX_SEQ_STEPS, seq=seq):
-            return
         target_mr = _parse_float((qs.get("target_mr") or [""])[0].strip())
         target_max_hp = _parse_float((qs.get("target_max_hp") or [""])[0].strip())
         target_bonus_hp = _parse_float(
@@ -435,8 +466,14 @@ def _serve_ds_combo(h) -> None:
         # convenience single-id alias. Both feed the same rune_procs path;
         # malformed tokens are dropped (never a 500) and an empty result is
         # byte-identical to the no-runes default.
-        runes = _parse_runes((qs.get("runes") or [""])[0].strip())
-        runes += _parse_runes((qs.get("keystone") or [""])[0].strip())
+        # The two are parsed as one list, so an id in both counts once.
+        runes = _parse_runes(",".join(
+            (qs.get(name) or [""])[0] for name in ("runes", "keystone")
+        ))
+        # RM-299b: the engine simulates the combo one cast per element.
+        if (reject_oversized(h, _MAX_SEQ_STEPS, seq=seq)
+                or reject_oversized(h, _MAX_IDS, items=items, runes=runes)):
+            return
 
         if not seq:
             payload = {
@@ -466,13 +503,14 @@ def _serve_ds_combo(h) -> None:
         now = time.time()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, _dumps(payload),
-                        "application/json")
-                return
+        # S144-T-3158: the reply is built and sent after the lock is
+        # released, or one slow client would stall every combo request.
+        if cached and _is_fresh(cached[0], now):
+            payload = dict(cached[1])
+            payload["cached"] = True
+            payload["elapsed_ms"] = int((time.time() - t0) * 1000)
+            h._send(200, _dumps(payload), "application/json")
+            return
 
         try:
             payload = _compute(

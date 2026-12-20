@@ -14,6 +14,14 @@ Four findings, each pinned here (synthetic hubs only, no live game):
   F4  a client that stops reading held its dispatcher thread and one of the 8
       subscriber slots forever (no write bound; the 600 s cap is checked only
       between writes). Writes are now bounded by _WRITE_STALL_S.
+
+Second pass, three more:
+  S144-T-3164  the 503 of a full house was sent while holding the subscriber
+      lock, so one refused client that did not read blocked every later
+      stream request and every ending stream's slot release.
+  S144-T-14  a peer that stalled or left while the 200 headers went out raised
+      out of the route and was logged as an uncaught route failure.
+  S144-T-3227  Accept was matched case-sensitively; a media type is not.
 """
 from __future__ import annotations
 
@@ -25,6 +33,10 @@ import sys
 import threading
 from pathlib import Path
 from unittest import mock
+
+import pytest
+
+from tests._timing_budget import fleet_test_guard
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -324,3 +336,101 @@ def test_newlines_in_event_fields_cannot_forge_frames():
 
 def test_write_stall_outlasts_a_heartbeat_gap():
     assert rev._WRITE_STALL_S > rev.HEARTBEAT_S_DEFAULT
+
+
+# -- S144-T-3164: the 503 is sent with the subscriber lock free -------------
+
+def test_refused_client_that_does_not_read_blocks_nobody():
+    sending, release = threading.Event(), threading.Event()
+
+    class Stuck(_H):
+        def _send(self, status, payload, ctype):
+            sending.set()
+            assert release.wait(fleet_test_guard.budget(30.0))
+            super()._send(status, payload, ctype)
+
+    stuck, other = Stuck(), _H()
+    with mock.patch.object(rev, "_get_hub", return_value=_hub()), \
+            mock.patch.object(rev, "_sse_count", rev._SSE_MAX_SUBSCRIBERS):
+        first = threading.Thread(target=rev._serve_events, args=(stuck,), daemon=True)
+        second = threading.Thread(target=rev._serve_events, args=(other,), daemon=True)
+        first.start()
+        try:
+            assert sending.wait(fleet_test_guard.budget(10.0))
+            second.start()
+            second.join(3.0)
+            blocked = second.is_alive()
+            lock_free = rev._sse_count_lock.acquire(timeout=0.5)
+            if lock_free:
+                rev._sse_count_lock.release()
+        finally:
+            release.set()
+            first.join(10.0)
+            second.join(10.0)
+        assert not blocked, "a second request waited on the refused client"
+        assert lock_free, "an ending stream could not have released its slot"
+        assert stuck.sent[0] == other.sent[0] == 503
+        assert rev._sse_count == rev._SSE_MAX_SUBSCRIBERS   # a refusal takes no slot
+
+
+def test_last_free_slot_is_served_and_given_back():
+    req = _H()
+    with mock.patch.object(rev, "_sse_count", rev._SSE_MAX_SUBSCRIBERS - 1):
+        _serve(req, _hub())
+        assert rev._sse_count == rev._SSE_MAX_SUBSCRIBERS - 1
+    assert req.code == 200 and req.sent is None
+
+
+# -- S144-T-14: a peer lost during the headers ends the stream quietly -------
+
+class _Conn:
+    def __init__(self):
+        self.t = None
+
+    def gettimeout(self):
+        return self.t
+
+    def settimeout(self, v):
+        self.t = v
+
+
+@pytest.mark.parametrize("exc", [TimeoutError, ConnectionResetError, OSError])
+def test_peer_lost_during_headers_returns_and_frees_the_slot(exc):
+    class Gone(_H):
+        def end_headers(self):
+            assert rev._sse_count == 1
+            assert self.connection.t == rev._WRITE_STALL_S
+            raise exc("synthetic")
+
+    req = Gone(connection=_Conn())
+    with mock.patch.object(rev, "_sse_count", 0):
+        _serve(req, _hub())                  # must not raise
+        assert rev._sse_count == 0
+    assert req.connection.t is None
+    assert req.sent is None                  # no second reply
+    assert req.wfile.getvalue() == b""       # nothing written after the failure
+
+
+def test_a_bug_during_headers_still_surfaces():
+    class Broken(_H):
+        def end_headers(self):
+            raise RuntimeError("synthetic bug")
+
+    with mock.patch.object(rev, "_sse_count", 0):
+        with pytest.raises(RuntimeError):
+            _serve(Broken(), _hub())
+        assert rev._sse_count == 0
+
+
+# -- S144-T-3227: media types are case-insensitive ---------------------------
+
+@pytest.mark.parametrize(("accept", "sse"), [
+    ("text/event-stream", True),
+    ("Text/Event-Stream", True),
+    ("application/json, TEXT/EVENT-STREAM;q=0.9", True),
+    ("application/json", False),
+    ("*/*", False),
+    ("", False),
+])
+def test_accept_media_type_is_case_insensitive(accept, sse):
+    assert rev._wants_sse(_H(headers={"Accept": accept})) is sse

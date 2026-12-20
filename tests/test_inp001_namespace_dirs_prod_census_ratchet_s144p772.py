@@ -2,7 +2,7 @@
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select INP001`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 276 files
-in 11 directories, and the rule had no ratchet. Every finding is a file at row 1 whose directory holds no
+in 11 directories (10 since RM-2176), and the rule had no ratchet. Every finding is a file at row 1 whose directory holds no
 ``__init__.py``: the directory is a folder of scripts (``tools/``, ``scripts/``, the audit and rescore one-offs) that
 tests and sibling modules reach as an implicit namespace package (``from tools import x``), not a regular package.
 
@@ -43,7 +43,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # Directories of production modules with no __init__.py. Only shrinks or grows on purpose.
 _NAMESPACE_DIRS = frozenset({
-    "agents/agent5_ui",
     "agents/agent6_auditor",
     "docs/_overlap",
     "docs/_rescore",

@@ -14,12 +14,26 @@
  * paid off for YOU". DESCRIPTIVE personal-corpus lens, not a meta winrate.
  *
  * Career WPA is match-INVARIANT (an aggregate over the whole corpus), so
- * the two route fetches are module-cached and reused across renders; only
- * the match's items + champion_id change per render. Fail-soft: a missing
- * route / empty corpus hides the strip rather than erroring the PGR.
+ * the two route answers are module-cached and reused across renders; only
+ * the match's items + champion_id change per render.
+ *
+ * S144-T-2961..2966 (true-audit):
+ *   - each route runs through the shared guarded GET (guarded_fetch.js): a
+ *     failed or hung answer is asked again, where it used to be kept as an
+ *     empty career (every item "no data") or hold the strip back for the
+ *     page life;
+ *   - a row is painted only from its own source's answer: a route that has
+ *     not answered leaves its row out, and with neither the strip hides
+ *     ("no data" means under 20 career buys, never "not known");
+ *   - an answer older than _TTL_MS is asked again, so a game finished while
+ *     the page is open reaches the grades; the last good one stays painted;
+ *   - an answer paints the CURRENT review, so one that lands after the
+ *     review was cleared or changed cannot bring the old strip back;
+ *   - every id and number is read through one reader; a junk career row is
+ *     "no data", never NaN or a false +0.0.
  */
 import { ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
-import { releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const MOUNT_ID = 'pgr-build-wpa-mount';
 
@@ -67,73 +81,128 @@ function _itemImgTag(iid, name = '') {
     `else{this.dataset.cdn='1';this.src='${cdnUrl}';}`;
   return `<img class="pbw-item-icon" src="${localUrl}" alt="${_escHtml(name)}" loading="lazy" onerror="${onErr}">`;
 }
+// A champion or item id: a positive whole number or its decimal string,
+// else null. It lands in an icon URL and an inline handler, so nothing but
+// digits passes.
+function _id(v) {
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? v : null;
+  return (typeof v === 'string' && /^[1-9][0-9]{0,8}$/.test(v)) ? Number(v) : null;
+}
+// A career WPA: an observed minus an expected win rate, so a number in
+// -1..1, else null.
+function _wpaOf(v) {
+  return (typeof v === 'number' && v >= -1 && v <= 1) ? v : null;
+}
+// A sample size: a whole number above zero, else null.
+function _sample(v) {
+  return (Number.isSafeInteger(v) && v > 0) ? v : null;
+}
+// Lit confidence segments, 1..5 for a readable sample, 0 without one.
 function _confSegments(n) {
-  const nn = Number(n) || 0;
-  const shrink = nn / (nn + 5);
-  let filled = Math.round(shrink * 5);
-  if (filled < 1) filled = 1;
-  if (filled > 5) filled = 5;
-  return filled;
+  const nn = _sample(n);
+  if (nn === null) return 0;
+  const filled = Math.round((nn / (nn + 5)) * 5);
+  return Math.min(5, Math.max(1, filled));
+}
+// The painted grade in tenths of a point. The sign and the colour both read
+// this, so a WPA that rounds to zero is +0.0 and never a red -0.0.
+function _tenths(wpa) {
+  return Math.round(wpa * 1000) || 0;
 }
 function _signedPP(wpa) {
-  const pp = Number(wpa) * 100;
-  return (pp >= 0 ? '+' : '') + pp.toFixed(1);
+  const t = _tenths(wpa);
+  return (t >= 0 ? '+' : '') + (t / 10).toFixed(1);
 }
 
 // --- module-cached career WPA (match-invariant) ---------------------
-const _CAREER = { itemById: null, skillByChamp: null, promise: null };
+const _TTL_MS = 5 * 60 * 1000;          // the routes' own cache lifetime
+const _GUARD = createGuardedFetch();
+// map: the last good answer, indexed (null = none yet); ts: when it landed;
+// settled: the route has answered or failed at least once.
+const _ITEM_SRC = {
+  key: 'item', url: '/api/item-wpa?min_n=20', index: _indexItems,
+  map: null, ts: 0, settled: false,
+};
+const _SKILL_SRC = {
+  key: 'skill', url: '/api/skill-wpa?min_n=20', index: _indexSkills,
+  map: null, ts: 0, settled: false,
+};
 
 function _isMock() {
   return !!(document.body && document.body.dataset.uiMock === '1');
 }
 
+function _isRow(r) {
+  return !!r && typeof r === 'object' && !Array.isArray(r);
+}
+
+// item_id -> row, for the rows that carry a readable id and WPA.
 function _indexItems(items) {
-  const out = {};
-  (items || []).forEach((it) => {
-    if (it && it.item_id != null) out[it.item_id] = it;
+  const out = Object.create(null);
+  (Array.isArray(items) ? items : []).forEach((it) => {
+    const iid = _isRow(it) ? _id(it.item_id) : null;
+    if (iid !== null && _wpaOf(it.wpa) !== null) out[iid] = it;
   });
   return out;
 }
+// The three basics. The route grades no other slot, and the letter is
+// written as markup, so any other value drops the row.
+const _SKILL_ORDER = Object.freeze({ Q: 0, W: 1, E: 2 });
+function _isBasic(v) {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(_SKILL_ORDER, v);
+}
+// champion_id -> [rows], one per basic slot.
 function _indexSkills(items) {
-  // champion_id -> [rows], one per basic slot.
-  const out = {};
-  (items || []).forEach((it) => {
-    if (!it || it.champion_id == null) return;
-    (out[it.champion_id] = out[it.champion_id] || []).push(it);
+  const out = Object.create(null);
+  (Array.isArray(items) ? items : []).forEach((it) => {
+    const cid = _isRow(it) ? _id(it.champion_id) : null;
+    if (cid === null || !_isBasic(it.skill) || _wpaOf(it.wpa) === null) return;
+    (out[cid] = out[cid] || []).push(it);
   });
   return out;
 }
 
-function _loadCareer() {
-  if (_CAREER.promise) return _CAREER.promise;
-  const item = fetch('/api/item-wpa?min_n=20', { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .then((d) => (d && d.ok && Array.isArray(d.items) ? d.items : []))
-    .catch(() => []);
-  const skill = fetch('/api/skill-wpa?min_n=20', { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .then((d) => (d && d.ok && Array.isArray(d.items) ? d.items : []))
-    .catch(() => []);
-  _CAREER.promise = Promise.all([item, skill]).then(([its, sks]) => {
-    _CAREER.itemById = _indexItems(its);
-    _CAREER.skillByChamp = _indexSkills(sks);
-    return _CAREER;
-  });
-  return _CAREER.promise;
+// Ask a source's route unless its answer is fresh, it is in flight or it is
+// backing off. A stamp after now (the clock stepped back) is not fresh.
+function _ask(src) {
+  const age = Date.now() - src.ts;
+  if (src.map && age >= 0 && age < _TTL_MS) return;
+  _GUARD.get(src.key, src.url,
+    (body) => body.ok === true && Array.isArray(body.items),
+    (body) => {
+      src.map = src.index(body.items);
+      src.ts = Date.now();
+      src.settled = true;
+      _drawCareer();
+    },
+    () => _ask(src),
+    () => { src.settled = true; _drawCareer(); });
 }
 
 // --- html builders --------------------------------------------------
-function _chipHtml(wpa, n) {
-  const cls = Number(wpa) >= 0 ? 'pbw-pos' : 'pbw-neg';
-  const filled = _confSegments(n);
+// `unit` is what the sample counts: buys of an item, games of a max order.
+function _chipHtml(wpa, n, unit) {
+  const cls = _tenths(wpa) >= 0 ? 'pbw-pos' : 'pbw-neg';
+  const sample = _sample(n);
+  const filled = _confSegments(sample);
   let segs = '';
   for (let i = 0; i < 5; i++) {
     segs += `<span class="pbw-seg ${cls}${i < filled ? ' is-on' : ''}"></span>`;
   }
+  const over = sample === null ? '' : ` over ${sample} ${unit}`;
   return (
-    `<span class="pbw-chip ${cls}" title="career WPA over ${Number(n) || 0} buys">` +
+    `<span class="pbw-chip ${cls}" title="career WPA${over}">` +
     `<span class="pbw-chip-val">${_signedPP(wpa)}</span>` +
     `<span class="pbw-chip-conf">${segs}</span></span>`
+  );
+}
+
+const _NO_DATA_CHIP = '<span class="pbw-chip pbw-na">no data</span>';
+
+function _rowHtml(kind, label, cells) {
+  return (
+    `<div class="pbw-${kind}-row">` +
+    `<span class="pbw-strip-label">${label}</span>${cells}</div>`
   );
 }
 
@@ -152,7 +221,7 @@ function _itemName(iid, row) {
 function _itemCellHtml(iid, itemById) {
   const row = itemById[iid];
   const name = _itemName(iid, row);
-  const chip = row ? _chipHtml(row.wpa, row.n) : '<span class="pbw-chip pbw-na">no data</span>';
+  const chip = row ? _chipHtml(row.wpa, row.n, 'buys') : _NO_DATA_CHIP;
   return (
     `<div class="pbw-item" title="${_escHtml(name)}">${_itemImgTag(iid, name)}${chip}</div>`
   );
@@ -160,52 +229,76 @@ function _itemCellHtml(iid, itemById) {
 
 function _skillRowHtml(champId, skillByChamp) {
   const rows = (skillByChamp[champId] || []).slice();
-  if (!rows.length) return '';
+  // S144-U-1100: the row is always there, so the strip is one height.
+  if (!rows.length) {
+    return _rowHtml('skill', 'Max order', `<div class="pbw-skill">${_NO_DATA_CHIP}</div>`);
+  }
   // Best (highest wpa) max-order gets the highlight.
-  let bestWpa = -Infinity;
-  rows.forEach((r) => { if (Number(r.wpa) > bestWpa) bestWpa = Number(r.wpa); });
-  const order = { Q: 0, W: 1, E: 2 };
-  rows.sort((a, b) => (order[a.skill] ?? 9) - (order[b.skill] ?? 9));
+  const bestWpa = Math.max(...rows.map((r) => r.wpa));
+  rows.sort((a, b) => _SKILL_ORDER[a.skill] - _SKILL_ORDER[b.skill]);
   const cells = rows.map((r) => {
-    const best = Number(r.wpa) === bestWpa ? ' is-best' : '';
+    const best = r.wpa === bestWpa ? ' is-best' : '';
     return (
       `<div class="pbw-skill${best}">` +
       `<span class="pbw-skill-key">${r.skill}</span>` +
-      `${_chipHtml(r.wpa, r.n)}</div>`
+      `${_chipHtml(r.wpa, r.n, 'games')}</div>`
     );
   }).join('');
-  return (
-    `<div class="pbw-skill-row">` +
-    `<span class="pbw-strip-label">Max order</span>${cells}</div>`
-  );
+  return _rowHtml('skill', 'Max order', cells);
 }
 
+// A null map is a source with no answer: its row is left out. '' (the strip
+// hides) when neither row has anything to show.
 function _strH(match, itemById, skillByChamp) {
   const en = (match && match.enriched) || {};
-  const items = (Array.isArray(en.items) ? en.items : [])
+  const items = (itemById && Array.isArray(en.items) ? en.items : [])
     .slice(0, _BUILD_SLOTS)
-    .filter((iid) => iid && !_SKIP_ITEM_IDS.has(iid));
-  if (!items.length && en.champion_id == null) return '';
+    .map(_id)
+    .filter((iid) => iid !== null && !_SKIP_ITEM_IDS.has(iid));
+  const champId = _id(en.champion_id);
+  const skillRow = (skillByChamp && champId !== null)
+    ? _skillRowHtml(champId, skillByChamp) : '';
+  // s201 landing: the skill row is always drawn once its source answered
+  // (S144-U-1100, one height), but with no build item and no graded max
+  // order there is nothing to grade and the strip hides (S144-T-2966).
+  const graded = !!(skillByChamp && champId !== null
+    && (skillByChamp[champId] || []).length);
+  if (!items.length && !graded) return '';
   const champ = _textOf(match && match.champion);
   const itemCells = items.map((iid) => _itemCellHtml(iid, itemById)).join('');
-  const skillRow = en.champion_id != null
-    ? _skillRowHtml(en.champion_id, skillByChamp) : '';
+  const itemRow = items.length ? _rowHtml('item', 'Items', itemCells) : '';
+  return _cardHtml(champ, itemRow, skillRow);
+}
+
+function _cardHtml(champ, itemRow, skillRow) {
   return (
     `<div class="pbw-card">` +
     `<div class="pbw-head">` +
     `<span class="pbw-title">YOUR BUILD - GRADED BY YOUR CAREER</span>` +
     `<span class="pbw-sub">${champ ? _escHtml(champ) + ' . ' : ''}career WPA over your match history (descriptive, not meta)</span>` +
     `</div>` +
-    `<div class="pbw-item-row"><span class="pbw-strip-label">Items</span>${itemCells}</div>` +
+    itemRow +
     skillRow +
     `</div>`
   );
 }
 
-/** Render the build-WPA strip for the reviewed match. Idempotent.
- *  `data` is the /api/last-match payload (or its mock fixture). */
-// S144-U-535: the last payload drawn, so the strip can re-draw once the
-// items index lands (rc:items-ready) if it drew before ITEMS was ready.
+/** S144-U-1100: the strip before its first answer, a full one that is hidden
+ *  but for its title and "loading..." and only keeps the room. */
+export function waitPgrBuildWpa() {
+  const mount = document.getElementById(MOUNT_ID);
+  if (!mount) return;
+  const cell = `<div class="pbw-item"><span class="pbw-item-icon"></span>${_NO_DATA_CHIP}</div>`;
+  mount.innerHTML = _cardHtml('Champ',
+    _rowHtml('item', 'Items',
+      '<span class="pbw-wait">loading...</span>' + cell.repeat(_BUILD_SLOTS)),
+    _skillRowHtml(null, {}));
+  mount.setAttribute('aria-busy', 'true');
+  mount.hidden = false;
+}
+
+// S144-U-535: the last payload asked for, so the strip can re-draw once the
+// items index (rc:items-ready) or a career answer lands.
 let _lastData = null;
 let _itemsWired = false;
 
@@ -217,38 +310,58 @@ function _wireItemsReady() {
   });
 }
 
+function _paint(mount, match, itemById, skillByChamp) {
+  let html = '';
+  try { html = _strH(match, itemById, skillByChamp); } catch (_e) { html = ''; }
+  mount.removeAttribute('aria-busy');
+  mount.innerHTML = html;
+  mount.hidden = !html;
+}
+
+// The reviewed match of the last payload, or null when there is none.
+function _reviewed() {
+  return (_lastData && _lastData.found && _lastData.match) || null;
+}
+
+// Mock fixtures may carry embedded career maps so the audit renders without
+// a populated corpus; otherwise the live career routes are asked.
+function _embedded(match) {
+  const en = match.enriched;
+  return !!(_isMock() && en && (en.career_item_wpa || en.career_skill_wpa));
+}
+
+// Paint the current review from the career answers, once both routes have
+// answered or failed (one paint, so the second row does not push the page).
+function _drawCareer() {
+  const mount = document.getElementById(MOUNT_ID);
+  const match = _reviewed();
+  if (!mount || !match || _embedded(match)) return;
+  if (!_ITEM_SRC.settled || !_SKILL_SRC.settled) return;
+  _paint(mount, match, _ITEM_SRC.map, _SKILL_SRC.map);
+}
+
+/** Render the build-WPA strip for the reviewed match. Idempotent.
+ *  `data` is the /api/last-match payload (or its mock fixture). */
 export function renderPgrBuildWpa(data) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
   _lastData = data;
   _wireItemsReady();
-  if (!data || !data.found || !data.match) {
+  const match = _reviewed();
+  if (!match) {
+    mount.removeAttribute('aria-busy');
     mount.innerHTML = '';
     mount.hidden = true;
     return;
   }
-  const match = data.match;
-  // Mock fixtures may carry embedded career maps so the audit renders
-  // without a populated corpus; otherwise fetch the live career routes.
-  const embedded = _isMock() && match.enriched
-    && (match.enriched.career_item_wpa || match.enriched.career_skill_wpa);
-  const draw = (itemById, skillByChamp) => {
-    try {
-      const html = _strH(match, itemById || {}, skillByChamp || {});
-      mount.innerHTML = html;
-      mount.hidden = !html;
-    } catch (_e) {
-      mount.innerHTML = '';
-      mount.hidden = true;
-    }
-  };
-  if (embedded) {
-    draw(_indexItems(match.enriched.career_item_wpa || []),
-         _indexSkills(match.enriched.career_skill_wpa || []));
+  if (_embedded(match)) {
+    _paint(mount, match, _indexItems(match.enriched.career_item_wpa),
+           _indexSkills(match.enriched.career_skill_wpa));
     return;
   }
-  _loadCareer().then((c) => draw(c.itemById, c.skillByChamp))
-    .catch(() => draw({}, {}));
+  _ask(_ITEM_SRC);
+  _ask(_SKILL_SRC);
+  _drawCareer();
 }
 
 // --- test hooks -----------------------------------------------------

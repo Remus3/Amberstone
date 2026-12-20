@@ -68,7 +68,6 @@ _CENSUS = {
     "coaches/tft_coach.py": 3,
     "coaches/voice_coach.py": 1,
     "composition_advisor.py": 5,
-    "core/aftergame_summary.py": 1,
     "core/augment_external_source.py": 1,
     "core/augment_recommender.py": 1,
     "core/base_worker.py": 1,
@@ -136,10 +135,8 @@ _CENSUS = {
     "scripts/audit_ddragon_items.py": 1,
     "scripts/build_carry_benchmarks.py": 1,
     "scripts/build_champ_kda.py": 1,
-    "scripts/build_champion_benchmarks.py": 1,
     "scripts/champion_drift_alerts.py": 1,
     "scripts/data_pipeline.py": 2,
-    "scripts/db_size_monitor.py": 1,
     "scripts/discover_champion_codes.py": 1,
     "scripts/download_aram_icons.py": 1,
     "scripts/extract_champion_profiles.py": 1,
@@ -189,9 +186,9 @@ _FROZEN_ROWS = {
     "core/game_snapshot.py": 12, "core/log_setup.py": 2, "core/moon_proxy.py": 2, "lcu/lcu_client.py": 6,
     "main.py": 1, "ops/rc_dev_runtime.py": 6, "ops/rc_supervisor.py": 14,
 }
-_OWNERS = {"Module": 118, "FunctionDef": 93, "ClassDef": 28}
-_PREFIXES = {'"""': 231, 'r"""': 8}
-_COLUMNS = {0: 118, 4: 60, 8: 61}
+_OWNERS = {"Module": 115, "FunctionDef": 93, "ClassDef": 28}
+_PREFIXES = {'"""': 228, 'r"""': 8}
+_COLUMNS = {0: 115, 4: 60, 8: 61}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -257,14 +254,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 239
-    assert len(_CENSUS) == 131
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 99
+    assert sum(_CENSUS.values()) == 236
+    assert len(_CENSUS) == 128
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 96
     assert max(_CENSUS.values()) == 14
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 17
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 19
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 46
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 85
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 45
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 84
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -303,7 +300,7 @@ def test_every_site_is_a_second_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 239
+    assert total == 236
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

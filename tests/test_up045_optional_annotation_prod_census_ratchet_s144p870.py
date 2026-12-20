@@ -109,7 +109,6 @@ _CENSUS = {
     "coaches/rune_pages.py": 6,
     "coaches/sr_draft_profile.py": 23,
     "coaches/sr_user_builds.py": 5,
-    "core/aftergame_summary.py": 4,
     "core/aram_comp_verdict.py": 8,
     "core/aram_item_interaction.py": 15,
     "core/aram_item_interaction_context.py": 4,
@@ -143,7 +142,7 @@ _CENSUS = {
     "core/damage_mix.py": 3,
     "core/data_retention.py": 8,
     "core/death_recap.py": 22,
-    "core/decision_detector.py": 22,
+    "core/decision_detector.py": 21,
     "core/disk_guard.py": 12,
     "core/draft_elo_db.py": 7,
     "core/draft_meta_freshness.py": 8,
@@ -215,7 +214,7 @@ _CENSUS = {
     "core/recycle_bin.py": 8,
     "core/replay_history.py": 7,
     "core/riot_api.py": 25,
-    "core/riot_api_cache.py": 10,
+    "core/riot_api_cache.py": 9,
     "core/riot_retry.py": 1,
     "core/self_cast_log.py": 20,
     "core/session_hygiene.py": 9,
@@ -345,7 +344,7 @@ _CENSUS = {
     "tools/replay_build_order_validate.py": 16,
     "tools/replay_laning_verdict_validate.py": 13,
     "tools/replay_matchup_validate.py": 6,
-    "tools/replay_pickban_validate.py": 10,
+    "tools/replay_pickban_validate.py": 9,
     "tools/replay_session.py": 12,
     "tools/shadow_archive_split.py": 3,
     "tools/sibling_name_sweep.py": 35,
@@ -360,7 +359,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "core": 1131, "tools": 676, "agents": 332, "ops": 291, "tft": 176, "dashboard": 98, "coaches": 43,
+    "core": 1125, "tools": 675, "agents": 332, "ops": 291, "tft": 176, "dashboard": 98, "coaches": 43,
     "lcu": 36, "coach_integration": 19, "lib": 7, "oss": 1,
 }
 
@@ -419,8 +418,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 2810
-    assert len(_CENSUS) == 300
+    # s144 S144-T-2699: -1 core/riot_api_cache.py (RiotApiCache.get_ttl now
+    # reads dict | list | None).
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 2803
+    assert len(_CENSUS) == 299
     totals: Counter = Counter()
     for rel, n in _CENSUS.items():
         totals[rel.split("/")[0]] += n

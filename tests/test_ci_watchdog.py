@@ -169,11 +169,26 @@ def test_plan_dispatch_step_order_and_branch():
     for label in ("fetch", "reset", "branch", "gather_diff", "diff_names", "push"):
         assert by[label][0].endswith("git") or by[label][0] == "git"
         assert "-C" in by[label] and r"C:\WT" in by[label]
-    assert by["branch"][-3:] == ["-B", "ci-fix/555", "origin/main"]
+    assert by["branch"][-3:] == ["-B", "ci-fix/555", "refs/remotes/origin/main"]
     assert "headsha9" in by["gather_diff"]
     # gh steps carry the repo
     assert "--repo" in by["gather_log"] and "o/r" in by["gather_log"]
     assert "555" in by["gather_log"]
+
+
+def test_plan_dispatch_git_steps_read_only_full_ref_names():
+    """S144-Q-529: a tag or branch that shares a short name takes it over."""
+    git = {label: argv for label, argv in cw.plan_dispatch(4, "h") if argv[0] == "git"}
+    main, fix = "refs/remotes/origin/main", "refs/heads/ci-fix/4"
+    assert git["reset"][-1] == main
+    assert git["diff_names"][-2:] == [main, fix]
+    assert git["push"][-1] == f"{fix}:{fix}"
+    short = {"origin/main", "main", cw.branch_name(4), cw.land_branch_name(4)}
+    for label, argv in git.items():
+        # `checkout -B <name>` creates the branch, so that operand stays short.
+        read = [a for i, a in enumerate(argv) if argv[i - 1] != "-B"]
+        parts = {p for a in read for p in a.replace("..", ":").split(":")}
+        assert not parts & short, label
 
 
 def test_plan_dispatch_claude_step_whitelist_and_no_skip_perms():
@@ -255,12 +270,13 @@ def test_plan_dispatch_lands_locally_never_merges_on_github():
     assert "--watch" in checks and "--fail-fast" in checks
     # land on a throwaway local branch off the FRESH origin/main
     assert steps["land_fetch"][-2:] == ["origin", "--prune"]
-    assert steps["land_head"][-2:] == ["rev-parse", "origin/main"]
-    assert steps["land_branch"][-3:] == ["-B", cw.land_branch_name(2), "origin/main"]
+    assert steps["land_head"][-2:] == ["rev-parse", "refs/remotes/origin/main"]
+    assert steps["land_branch"][-3:] == ["-B", cw.land_branch_name(2),
+                                         "refs/remotes/origin/main"]
     assert cw.land_branch_name(2) == "ci-land/2"
     # ONE squash commit: the fixer's own commit message (and any trailer in it)
     # never reaches main - the watchdog writes the message itself
-    assert steps["land_squash"][-3:] == ["merge", "--squash", "ci-fix/2"]
+    assert steps["land_squash"][-3:] == ["merge", "--squash", "refs/heads/ci-fix/2"]
     commit = steps["land_commit"]
     assert commit[:4] == ["git", "-C", r"C:\WT", "commit"]
     msg = "\n".join(commit[4:])
@@ -268,11 +284,11 @@ def test_plan_dispatch_lands_locally_never_merges_on_github():
     assert "co-authored-by" not in msg.lower() and "claude" not in msg.lower()
     assert "--no-verify" not in commit
     # identity verified on exactly the commit range about to be pushed
-    assert steps["land_verify"][-2:] == ["check", "origin/main..HEAD"]
+    assert steps["land_verify"][-2:] == ["check", "refs/remotes/origin/main..HEAD"]
     assert steps["land_verify"][1].replace("\\", "/").endswith("ops/fleet_kit/fleet_identity.py")
     # a plain fast-forward push of HEAD to main: never forced
     push = steps["land_push"]
-    assert push[-3:] == ["push", "origin", "HEAD:main"]
+    assert push[-3:] == ["push", "origin", "HEAD:refs/heads/main"]
     assert not any(a.startswith(("--force", "-f", "+")) for a in push[3:])
     # the PR is CLOSED (not merged) once main carries the fix
     close = steps["pr_close"]

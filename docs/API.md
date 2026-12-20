@@ -23,7 +23,7 @@ Ground truth = `dashboard/_dispatch.py` + each `dashboard/routes_*.py` module's
 | `/api/coach/trace` | Coach execution trace (last N calls) | - |
 | `/api/coach/state` | Coach kill-switch state per spend gate (all `GATES`; `disabled` = disabled gate names) | - |
 | `/api/session/summary` | Current session summary (kills / deaths / gold delta etc.) | - |
-| `/api/history?...` | Match-history sessions (query: `scope` = `14d` default, `season`, `prior_season`, `all`, case-insensitive; any other value is 400 `bad_scope`) | - |
+| `/api/history?...` | Match-history sessions (query: `scope` = `14d` default, `season` (the current ranked season), `prior_season` (the one before it; dates in `core/ranked_seasons.py`), `all`, case-insensitive; any other value is 400 `bad_scope`) | - |
 | `/api/loadouts/all` | All stored loadout variants from `data/champion_loadouts.json` | - |
 | `/api/home/summary` | Home-screen summary card (win rate, streak, recent matches) | - |
 | `/api/replay/matches` | Replay-eligible match list from `rewind_history.db` | - |
@@ -31,7 +31,7 @@ Ground truth = `dashboard/_dispatch.py` + each `dashboard/routes_*.py` module's
 | `/api/champions` | Champion list from `data/champion_profiles/*.json` | - |
 | `/api/sr-draft/user-builds` | SR draft user build list | - |
 | `/api/lcu-cmd-result` | LCU command last result | - |
-| `/api/vision-state` | Vision pipeline state (tracker + last-frame age) | - |
+| `/api/vision-state` | Fog-of-war state from `core/vision_tracker.py`; `{}` when absent or over 60 s old (a past game's) | - |
 | `/api/decisions` | Coaching decision ring (last 24 h) | - |
 | `/api/decisions/log` | Extended decision log | - |
 | `/api/decisions/heartbeat` | Decision-banner heartbeat | - |
@@ -118,7 +118,7 @@ call; a missing or unreadable store reads as empty with `store` set to
 
 | Path | Returns |
 |---|---|
-| `/api/tft/live` | The open match: `status` (`no_match` / `no_round` / `live` / `stale`, stale after `stale_after_s` = 120 s), `store`, `fresh`, `age_s`, `match` (summary row), `local_key`, `round` (latest round bundle, raw `obs` / `frames` dropped), `series` (per-round rows without bundles), `opponents` (8 rows by HP: `hp`, `level_badge`, `alive`, `standing`, `hp_series` `[[round_seq, hp], ...]`, `last_board`) |
+| `/api/tft/live` | The open match: `status` (`no_match` / `no_round` / `live` / `stale`, stale after `stale_after_s` = 120 s), `store` (`ok` / `absent` / `error`; on `error` the last payload is kept and ages), `fresh`, `age_s`, `match` (summary row), `local_key`, `round` (latest round bundle, raw `obs` / `frames` dropped), `series` (per-round rows without bundles), `opponents` (8 rows by HP: `hp`, `level_badge`, `alive`, `standing`, `hp_series` `[[round_seq, hp], ...]`, `last_board`) |
 | `/api/tft/matches?limit=N` | `{ok, store, postgame_store, count, matches}`, newest first; `limit` 1-200 (default 50). Row: `id`, `match_id` (store id, or null for a match only the post-game store knows; then `id` = the game id), `game_id`, `set_id`, `queue_id`, `queue_kind`, `placement`, `placement_src`, `started_at`, `ended_at`, `open`, `gt_status`, `sources` |
 | `/api/tft/match/<id>` | One match by store id or game id: `{ok, found, id, source: "store", store, match, rounds_db, postgame, engine}`; `rounds_db` drops raw `obs` / `frames` unless `?raw=1`; `engine` = Augur digest (`status` `no_set` / `warming` / `not_in_catalogue` / `no_comp` / `ready`, plus `comp` and `milestones` versus that comp's top-4 medians). 404 `bad_id` / `not_found` |
 | `/api/tft/match/<any>?fixture=<name>` | A scrubbed fixture (`tests/fixtures/tft_rounds/<name>.json` first, then `data/tft/exports/`), `source: "fixture"`; the scrub guard runs on every load, so an unscrubbed file is 404 `fixture_not_found` |
@@ -163,11 +163,11 @@ server-side TFT context authority: `{"active": bool, "phase": "lobby" | "match" 
 | `/api/loadout/apply` | `{variant_id}` | Apply a saved SR loadout via LCU |
 | `/api/loadout/list` | `{champion?, mode?}` | List available loadout variants |
 | `/api/loadout/rune-pages` | - | Rune-page ops via LCU |
-| `/api/scouting` | - | Player-scouting rank fan-out; each player row also carries `opening` (RM-613 opening tendencies from local timelines, '-' on thin samples) |
+| `/api/scouting` | - | Player-scouting rank fan-out; each player row also carries `opening` (RM-613 opening tendencies from local timelines, '-' on thin samples, `null` when the read failed) |
 | `/api/sr-draft/apply` | `{profile_id}` | Apply SR draft coaching profile |
 | `/api/sr-draft/user-builds` | `{builds: [...]}` | Save SR user build list |
 | `/api/team-context/refresh` | `TeamContextRefreshRequest` | Force team-context recompute |
-| `/api/tft/match/<id>/export` | `{name?}` (`[A-Za-z0-9_-]`, max 64) | Write the match's scrubbed fixture (players `P1`..`P8`, relative times) to `data/tft/exports/<name>.json`; returns `{ok, match_id, name, path}`. 400 `bad_name`, 404 `not_found`, 422 `scrub_failed` (fixed reply; the violation detail goes to `logs/` only, RM-835), 503 `store_unavailable` |
+| `/api/tft/match/<id>/export` | `{name?}` (`[A-Za-z0-9_-]`, max 64) | Write the match's scrubbed fixture (players `P1`..`P8`, relative times) to `data/tft/exports/<name>.json`; returns `{ok, match_id, name, path}`. 400 `bad_name`, 404 `not_found`, 422 `scrub_failed` (fixed reply; the violation detail goes to `logs/` only, RM-835), 503 `store_unavailable` (also when a read of the store fails) |
 | `/api/top8` | - | Lobby top-8 refresh |
 | `/api/vision-reference` / `/api/vision-regions` | - | Vision-calibrator reference/region writes |
 
@@ -286,9 +286,12 @@ to the `:8890` supervisor. Nothing answering there is 502 JSON
 `supervisor_unreachable`; an upstream error keeps its status with a fixed JSON `error`
 line, never the upstream body. `/api/minimap-crop` answers 204 in both cases.
 A profile that runs no Phase 3 (`RC_PHASE3_SERVICE=off`, the packaged profile) forwards
-nothing: `/api/activity`, `/api/advisories`, `/api/env`, `/api/trending` and
-`/api/locked-champion` are answered in the dashboard process (`dashboard/_phase3_local.py`),
-`/api/minimap-crop` is 204, and every other proxy path is 503 JSON `phase3_not_in_profile`.
+nothing: every proxy path is answered in the dashboard process
+(`dashboard/_phase3_local.py`). The `coaches.adaptation_hint` reads and
+`/api/locked-champion` give the `:8890` reply, the paths that need the Phase 3
+scheduler give its empty shape (`/api/task/<id>` is 404 `task not found`),
+`/api/minimap-crop` is 204, and a path under a proxy prefix that names no route is 503
+JSON `phase3_not_in_profile`.
 
 The stdlib `http.server` answers some requests itself, with an HTML body, not JSON (a
 HEAD gets the headers alone): 501 for a method with no handler (`PUT`, `DELETE`,

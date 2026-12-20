@@ -74,8 +74,7 @@ _CENSUS = {
     'agents/agent2_backend/migration_rewind.py': 1,
     'agents/agent2_backend/win_reconcile.py': 1,
     'agents/agent2_backend/ws_server.py': 2,
-    "agents/agent4_coach_mentor/advisory_sweeper.py": 1,
-    "agents/agent5_ui/champion_fallback.py": 1,
+    'agents/agent4_coach_mentor/advisory_sweeper.py': 1,
     'agents/daemon_slayer/_rune_hsp_amp.py': 1,
     'agents/daemon_slayer/_rune_self_heal.py': 1,
     'agents/daemon_slayer/_scaling_hsp.py': 1,
@@ -88,13 +87,13 @@ _CENSUS = {
     'agents/daemon_slayer/recharge_ledger.py': 1,
     'agents/daemon_slayer/scenario_matrix.py': 1,
     'agents/daemon_slayer/server.py': 2,
-    'agents/supervisor.py': 5,
+    'agents/supervisor.py': 4,
     'app/__init__.py': 2,
     'app/_game_lifecycle.py': 8,
     'app/_remediation.py': 1,
     'coach_integration/_coach.py': 6,
     'coach_integration/archetype_dispatch.py': 1,
-    'coaches/_base_coach.py': 5,
+    'coaches/_base_coach.py': 4,
     'coaches/adaptation_hint_aggregates.py': 1,
     'coaches/adaptation_hint_champion.py': 1,
     'coaches/aram_coach.py': 7,
@@ -124,12 +123,13 @@ _CENSUS = {
     'core/build_planner/fed_threat.py': 3,
     'core/champ_select_advisor_deterministic.py': 2,
     'core/champ_select_shadow.py': 1,
+    'core/champion_fallback.py': 1,
     'core/champion_movespeed.py': 3,
-    'core/coach_trace.py': 2,
+    'core/coach_trace.py': 1,
     'core/cost_tracker.py': 3,
     'core/daemon_slayer_client.py': 2,
     'core/data_retention.py': 1,
-    'core/death_recap.py': 4,
+    'core/death_recap.py': 3,
     'core/decision_detector.py': 1,
     'core/det_coach_shadow.py': 1,
     'core/disk_guard.py': 1,
@@ -200,7 +200,7 @@ _CENSUS = {
     'core/self_cast_log.py': 1,
     'core/skill_wpa.py': 1,
     'core/skins.py': 2,
-    'core/smoothed_rates_101qq.py': 1,
+    'core/snowball_elasticity.py': 1,
     'core/sr_aram_worker.py': 2,
     'core/summoner_spell_wpa.py': 1,
     'core/synergy_external_source.py': 1,
@@ -209,9 +209,9 @@ _CENSUS = {
     'core/vision_fusion.py': 3,
     'core/vision_profiles.py': 5,
     'core/vision_region_atlas.py': 1,
-    'core/vision_routing.py': 2,
+    'core/vision_routing.py': 1,
     'core/vision_template_match.py': 5,
-    'core/vision_tesseract.py': 3,
+    'core/vision_tesseract.py': 2,
     'core/vision_tracker.py': 2,
     'core/vod_retention.py': 1,
     'dashboard/_champ_select_deterministic.py': 2,
@@ -224,9 +224,7 @@ _CENSUS = {
     'dashboard/builders_home.py': 3,
     'dashboard/builders_last_match.py': 2,
     'dashboard/builders_lcu_enrich.py': 2,
-    'dashboard/routes_adaptive_summoners.py': 2,
     'dashboard/routes_aram_balance.py': 1,
-    'dashboard/routes_ban_suggest.py': 1,
     'dashboard/routes_ban_suggestions.py': 1,
     'dashboard/routes_bench_rank_tier.py': 1,
     'dashboard/routes_bench_role_bracket.py': 1,
@@ -247,10 +245,10 @@ _CENSUS = {
     'dashboard/routes_ds_skill_order.py': 1,
     'dashboard/routes_ds_statcheck.py': 1,
     'dashboard/routes_ds_sweep.py': 1,
-    'dashboard/routes_duo_synergy.py': 2,
+    'dashboard/routes_duo_synergy.py': 1,
     'dashboard/routes_history.py': 1,
     'dashboard/routes_item_wpa.py': 2,
-    'dashboard/routes_loadout.py': 5,
+    'dashboard/routes_loadout.py': 1,
     'dashboard/routes_lobby_aux.py': 2,
     'dashboard/routes_loop_control.py': 1,
     'dashboard/routes_loop_monitor.py': 1,
@@ -259,7 +257,7 @@ _CENSUS = {
     'dashboard/routes_patch_impact.py': 1,
     'dashboard/routes_peel_priority.py': 1,
     'dashboard/routes_personal_context.py': 1,
-    'dashboard/routes_pickban.py': 6,
+    'dashboard/routes_pickban.py': 3,
     'dashboard/routes_player_profile.py': 1,
     'dashboard/routes_playstyle_labels.py': 1,
     'dashboard/routes_post_game_wpa.py': 2,
@@ -269,11 +267,10 @@ _CENSUS = {
     'dashboard/routes_scouting.py': 1,
     'dashboard/routes_session_hygiene.py': 1,
     'dashboard/routes_skill_wpa.py': 2,
-    'dashboard/routes_spike_curve.py': 3,
+    'dashboard/routes_spike_curve.py': 1,
     'dashboard/routes_sr_draft.py': 1,
     'dashboard/routes_sr_user_builds.py': 2,
     'dashboard/routes_state.py': 14,
-    'dashboard/routes_static.py': 2,
     'dashboard/routes_summspell_wpa.py': 2,
     'dashboard/routes_tft.py': 1,
     'dashboard/routes_vision_calibrator.py': 4,
@@ -306,7 +303,7 @@ _CENSUS = {
     'ops/loop/lane_launcher.py': 2,
     'ops/loop/lane_run_ledger.py': 1,
     'ops/loop/lanes.py': 1,
-    'ops/loop/loop_controller.py': 3,
+    'ops/loop/loop_controller.py': 2,
     'ops/loop/proc_tree.py': 1,
     'ops/loop/repo_review.py': 1,
     'ops/loop/usage_cause.py': 1,
@@ -323,7 +320,6 @@ _CENSUS = {
     'scripts/fetch_cdragon_pbe.py': 2,
     'scripts/probe_missing_codes.py': 1,
     'scripts/repair_tft_match_rows.py': 1,
-    'scripts/retrofill_match_metrics.py': 1,
     'scripts/rewind_catchup.py': 2,
     'scripts/rewind_dedup_children.py': 2,
     'scripts/rewind_timeline_backfill.py': 2,
@@ -331,7 +327,7 @@ _CENSUS = {
     'tft/rounds/store.py': 3,
     'tft/tft_coach_engine.py': 2,
     'tft/tft_final_board.py': 1,
-    'tft/tft_live_analysis.py': 8,
+    'tft/tft_live_analysis.py': 7,
     'tft/tft_ocr_reader.py': 2,
     'tft/tft_scouting.py': 1,
     'tft/tft_standalone.py': 2,
@@ -340,6 +336,7 @@ _CENSUS = {
     'tools/backfill_match_ingest_misattribution.py': 1,
     'tools/backup_irreplaceable.py': 1,
     'tools/bootstrap_env_check.py': 2,
+    'tools/build_installer_license.py': 1,
     'tools/build_python_embed.py': 1,
     'tools/build_shell.py': 1,
     'tools/bytecode_hygiene.py': 1,
@@ -353,7 +350,7 @@ _CENSUS = {
     'tools/ds_block_scanner.py': 1,
     'tools/ds_feed_watch.py': 2,
     'tools/ds_form_index_prefilter.py': 1,
-    'tools/ds_wiki_staleness_check.py': 2,
+    'tools/ds_wiki_staleness_check.py': 1,
     'tools/gated_b29_window_parity.py': 1,
     'tools/gated_frame_readback.py': 1,
     'tools/gated_g232_layout_diff.py': 1,
@@ -362,7 +359,7 @@ _CENSUS = {
     'tools/gated_g242_zoi_check.py': 1,
     'tools/gated_g312_aram_debounce_lag.py': 1,
     'tools/gated_g506_debounce_lag.py': 1,
-    "tools/gated_g718_carry_fold.py": 1,
+    'tools/gated_g718_carry_fold.py': 1,
     'tools/gated_lx01_draft_check.py': 1,
     'tools/gated_lx04_cast_check.py': 1,
     'tools/gated_lx05_tape_check.py': 1,
@@ -376,7 +373,6 @@ _CENSUS = {
     'tools/lcu_agent.py': 5,
     'tools/lcu_push_watcher.py': 1,
     'tools/live_write_tracer.py': 1,
-    'tools/mine_event_patterns.py': 1,
     'tools/moon_sync_poller.py': 7,
     'tools/overlay_legibility_preview.py': 1,
     'tools/package_portable.py': 1,
@@ -384,7 +380,7 @@ _CENSUS = {
     'tools/phase_watcher.py': 1,
     'tools/probe_101qq_hero_rank_double.py': 1,
     'tools/ratchet_rules_union.py': 1,
-    'tools/rc_facts.py': 9,  # S144-P-1199: a dead stdin reader def dropped
+    'tools/rc_facts.py': 9,
     'tools/regen_ranged_marksman_builds_item213.py': 1,
     'tools/replay_build_order_validate.py': 1,
     'tools/run_phase2_perf.py': 1,
@@ -401,8 +397,9 @@ _CENSUS = {
     'vision_server/_reap.py': 2,
 }
 
-_SEVERAL_HANDLERS = 44
-_WITH_FINALLY = 28
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_SEVERAL_HANDLERS = 47
+_WITH_FINALLY = 29
 _WITH_ELSE = 2
 
 # The reserved (frozen, byte-pinned or packaged-app) rows, pinned by name so such a file gaining a finding is visible.
@@ -479,8 +476,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 690
-    assert len(_CENSUS) == 332
+    assert sum(_CENSUS.values()) == 665
+    assert len(_CENSUS) == 328
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 45
@@ -560,7 +557,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 690
+    assert len(seen) == 665
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

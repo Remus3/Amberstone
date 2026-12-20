@@ -262,13 +262,19 @@ def load(path, cohort: str | None = None) -> dict:
     Returning {} there is indistinguishable from "this cohort has no table",
     so every band is silently omitted and the report looks merely sparse.
 
-    Every refusal is a ValueError - the one exception the caller
+    Every refusal is a ValueError, which the caller
     (tools/pgr_event_report.py) catches and reports. That covers bad JSON
-    (JSONDecodeError is a ValueError) and a file of the wrong SHAPE: a top
-    level, `tiers`, a cohort entry or `roles` that is not an object. A UTF-8
-    BOM (a hand edit in a Windows editor) is accepted.
+    (JSONDecodeError is a ValueError), JSON nested too deep to parse
+    (json raises RecursionError) and a file of the wrong SHAPE: a top
+    level, `tiers`, a cohort entry or `roles` that is not an object. A file
+    that cannot be opened stays an OSError. A UTF-8 BOM (a hand edit in a
+    Windows editor) is accepted.
     """
-    blob = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    try:
+        blob = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except RecursionError as exc:
+        msg = f"{path} is nested too deep to read"
+        raise ValueError(msg) from exc
     if not isinstance(blob, dict):
         raise ValueError(f"{path} is not a JSON object")
     tiers = blob.get("tiers")

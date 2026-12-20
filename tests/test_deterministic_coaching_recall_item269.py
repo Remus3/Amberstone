@@ -40,20 +40,21 @@ class BuildOrderLoaderTests(unittest.TestCase):
 
 class NextBuildItemTests(unittest.TestCase):
     def test_first_item_resolves_name_and_cost(self):
-        res = dc._next_build_item("Aatrox", "sr", 0)
+        res = dc._next_build_item("Aatrox", "sr", [])
         self.assertIsNotNone(res)
         name, cost = res
         self.assertTrue(name)
         self.assertGreater(cost, 0)
 
-    def test_owned_count_past_build_returns_none(self):
-        self.assertIsNone(dc._next_build_item("Aatrox", "sr", 99))
+    def test_finished_build_returns_none(self):
+        owned = dc._load_build_orders("sr")["Aatrox"]["balanced"]
+        self.assertIsNone(dc._next_build_item("Aatrox", "sr", owned))
 
     def test_unknown_champ_returns_none(self):
-        self.assertIsNone(dc._next_build_item("NotAChampion", "sr", 0))
+        self.assertIsNone(dc._next_build_item("NotAChampion", "sr", []))
 
     def test_non_str_champ_returns_none(self):
-        self.assertIsNone(dc._next_build_item(None, "sr", 0))
+        self.assertIsNone(dc._next_build_item(None, "sr", []))
 
 
 if __name__ == "__main__":

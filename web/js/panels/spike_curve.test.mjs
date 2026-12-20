@@ -4,7 +4,7 @@
 // Pure-logic + render tests for the phase strip added beneath the spike-curve
 // sparkline. Run with `node --test`.
 //
-// renderSpikeCurve only touches parentEl.{id, clientWidth, dataset, innerHTML}
+// renderSpikeCurve only touches parentEl.{id, dataset, innerHTML}
 // so a minimal fake element (no jsdom) exercises the full innerHTML write. The
 // key contract pinned here: the strip paints in the SAME innerHTML assignment
 // as the SVG, and a missing / malformed ctx.phases appends NOTHING (fail-soft,
@@ -23,9 +23,9 @@ import {
 
 const { _phaseStrip, _validPhaseSide } = __test;
 
-// Minimal DOM stand-in: renderSpikeCurve writes id/clientWidth/dataset/innerHTML.
+// Minimal DOM stand-in: renderSpikeCurve writes id/dataset/innerHTML.
 function fakeEl(id) {
-  return { id: id || "am-spike-curve", clientWidth: 320, dataset: {}, innerHTML: "" };
+  return { id: id || "am-spike-curve", dataset: {}, innerHTML: "" };
 }
 
 // Two non-degenerate curves so the render takes the SVG (not empty) branch.
@@ -185,7 +185,7 @@ test("S144-T-865: junk power / minute never writes NaN or Infinity and never fla
   assert.ok(ys.size > 5, "a single Infinity must not collapse the Y scale");
   for (const [x, y] of polyPoints(el.innerHTML, "spk-ally")) {
     assert.ok(y <= 40 && y >= 0, `y ${y} inside the 40px box`);
-    assert.ok(x >= 0 && x <= 320, `x ${x} inside the box`);
+    assert.ok(x >= 0 && x <= 1000, `x ${x} inside the box`);
   }
 });
 

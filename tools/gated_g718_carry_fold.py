@@ -107,10 +107,11 @@ def load_puuids(state_path: Path) -> tuple[str, ...]:
     """Return (current, stale) operator ids from the rewind state file; () when absent.
 
     ValueError covers a JSONDecodeError and an int past the digit limit;
-    RecursionError a too-deep document. Each reads as an absent state.
+    RecursionError a too-deep document. Each reads as an absent state. A UTF-8
+    byte order mark is dropped, as the rubric route drops it.
     """
     try:
-        data = json.loads(state_path.read_text(encoding="utf-8"))
+        data = json.loads(state_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return ()
     if not isinstance(data, dict):

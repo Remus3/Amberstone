@@ -66,13 +66,15 @@ def test_no_cited_rationale_names_the_attribute_as_a_cadence():
 
 
 def test_a_hold_past_the_planning_window_is_named_as_a_skip():
-    """`_loop` scans a planning round only inside `1.5<=ra<3.5`, so a long hold
-    drops that scan, while a forced scan or one on the floor path runs late. The
-    rationale must say so."""
+    """`_loop` scans a planning round inside `1.5<=ra<3.5`, or late up to
+    `_LATE_PLANNING_SCAN_S` (S144-T-3263), so only a longer hold drops that scan,
+    while a forced scan or one on the floor path runs late. The rationale must
+    say so."""
     loop = ast.get_source_segment(_src(LIVE), _method(LIVE, "TftLiveAnalysis", "_loop"))
     assert "1.5<=ra<3.5" in loop
     flat = _flat(READER)
-    assert "is skipped, not run late" in flat
+    assert "self._LATE_PLANNING_SCAN_S" in loop
+    assert "runs late, up to _LATE_PLANNING_SCAN_S into the round, and is skipped after that" in flat
     assert "a forced scan bypasses both" in flat
 
 

@@ -26,13 +26,22 @@ painted or spoken change repaints and an unchanged ranking still does not.
 
 Also pinned (cycle-411 verifier note 2): a list with rows that refreshes to
 an empty ranking on the SAME page drops its list role and name.
+
+S144-Q-524: the refresh waits for the answers it asked for, not a fixed time,
+and also runs with each answer kept back 1500 ms ("held").
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    settle_answers,
+)
 from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
+
+_HOLD_MS = 1500
 
 _LIST_NAME = "Items ranked by DPS gain for this fight model"
 
@@ -102,19 +111,25 @@ _READ = """([rowsSel, rowSel, pre]) => {
 
 
 def _open(mock_server, pw_browser, url, state):
+    """state: calls (asks so far), payload (the answer) and hold_ms (how
+    long each answer is kept back)."""
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     page.add_init_script(_NOW_SHIFT)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
     def _handle(route):
         state["calls"] += 1
+        body = json.dumps(state["payload"])
+        if state["hold_ms"]:
+            page.wait_for_timeout(state["hold_ms"])
         route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps(state["payload"]))
+                      body=body)
     page.route("**/api/ds-knobs*", _handle)
     page.goto(mock_server.url + url, wait_until="domcontentloaded",
               timeout=15_000)
@@ -172,6 +187,8 @@ _CARDS = {
 
 def _refresh(page, rerender, state, payload, minutes):
     """Serve `payload`, move the clock past the cache, re-render."""
+    # A request still open is not asked again.
+    settle_answers(page, "/api/ds-knobs")
     before = state["calls"]
     state["payload"] = payload
     page.evaluate(f"() => {{ window.__rcNowOff = {minutes} * 60 * 1000; }}")
@@ -182,14 +199,15 @@ def _refresh(page, rerender, state, payload, minutes):
         deadline -= 1
     assert state["calls"] > before, "the refresh never refetched"
     # The onLand re-render runs right after the response is parsed.
-    page.wait_for_timeout(400)
+    settle_answers(page, "/api/ds-knobs")
 
 
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
 @pytest.mark.parametrize("card", sorted(_CARDS))
 def test_a_refreshed_ranking_repaints_what_changed(
-        mock_server, pw_browser, card):
+        mock_server, pw_browser, card, hold_ms):
     opener, rerender, rows_sel, row_sel, pre = _CARDS[card]
-    state = {"calls": 0, "payload": _payload(_ROWS_A)}
+    state = {"calls": 0, "payload": _payload(_ROWS_A), "hold_ms": hold_ms}
     ctx, page, errors = opener(mock_server, pw_browser, state)
     try:
         page.wait_for_function(

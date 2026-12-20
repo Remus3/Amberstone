@@ -26,7 +26,9 @@ repeats at DEBUG):
     copied. Unit and item ids must have the game api shape (DA_18_Yorick,
     DA_GiantSlayer, TFT_Item_...); anything else is dropped from that one
     unit or list. A number outside SQLite's signed 64-bit INTEGER reads as
-    absent (the store's writer would raise OverflowError on it).
+    absent (the store's writer would raise OverflowError on it). Alive or dead
+    is `tft.local_player.player_status`'s rule: the start-of-game placeholder
+    (health -1 / ffaStanding -1 for everyone) is unknown (S144-T-3217).
   * LOCAL PLAYER: only from the injected `local_player_id` - the LCU summoner
     id (an int, int-valued float or ASCII digit string, read through
     `tft.local_player.real_id`, matched against a row's `playerId`) or a PUUID
@@ -50,6 +52,10 @@ repeats at DEBUG):
     envelope, one `eog.player` obs per player (raw values), one `eog.round` obs
     and one `eog_rewrite` event. `round_seq` = the match's rewrite count, so a
     restarted process resumes the same match without duplicating a round.
+    A rewrite the store refuses (S144-T-3218), or whose stored match cannot be
+    looked up or read back (S144-T-3219, S144-T-3220), waits in `waiting` and
+    is tried again on the next poll; it is given up once a newer game's
+    rewrite arrives.
     `locate(ts)` maps a timestamp to (match_id, round_seq) for the TFT.log
     source; fusing round boundaries across sources stays TFT-07's.
 
@@ -65,13 +71,14 @@ import math
 import re
 import time
 from bisect import bisect_right
+from collections import deque
 from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
 from tft import tft_set
 from tft import tft_standalone as p0
-from tft.local_player import real_id
-from tft.rounds.store import Env, RoundStore, player_key
+from tft.local_player import ALIVE, player_status, real_id
+from tft.rounds.store import Env, RoundStore, StoreReadError, player_key
 
 _log = logging.getLogger(__name__)
 # (stage, exception type) pairs already logged at WARNING by this process
@@ -100,6 +107,8 @@ OBS_ROUND = "eog.round"
 ROUND_GAP_MAX_S = 180.0
 # locate(): stamps this long before the estimated game start are not this match's
 MATCH_START_SLACK_S = 120.0
+# rewrites kept for a store that refuses them; a match has about 40
+MAX_WAITING = 64
 # SQLite INTEGER is signed 64-bit; a larger Python int passes the store's
 # validators and then raises OverflowError in its writer thread
 _I64_MAX = (1 << 63) - 1
@@ -144,8 +153,8 @@ class EogPlayer:
     player_key: str
     index: int  # position in the file's players list (stable within a match)
     hp_raw: Optional[int]  # as written: eliminated players carry negative overkill
-    hp: Optional[int]  # hit points, clamped at 0
-    alive: Optional[bool]
+    hp: Optional[int]  # hit points, clamped at 0; None while not known
+    alive: Optional[bool]  # None while not known (the start-of-game placeholder)
     standing: Optional[int]  # ffaStanding 1-8 once placed; None while 0
     board: tuple  # EogUnit
     augments: tuple  # api names; measured empty although augments were taken
@@ -326,10 +335,11 @@ def _parse(doc, salt, mtime, local_player_id) -> Optional[EogSnapshot]:
     players = []
     for i, (p, key) in enumerate(zip(rows, keys)):
         hp_raw = _as_int(p.get("health"))
+        status = None if hp_raw is None else player_status(p)
         players.append(EogPlayer(
             player_key=key, index=i, hp_raw=hp_raw,
-            hp=None if hp_raw is None else max(hp_raw, 0),
-            alive=None if hp_raw is None else hp_raw > 0,
+            hp=None if status is None else max(hp_raw, 0),
+            alive=None if status is None else status == ALIVE,
             standing=_as_int(p.get("ffaStanding"), 1, 8),
             board=_board(p.get("boardPieces")), augments=_api_list(p.get("augments"))))
     core = sb.get("setCoreName")
@@ -453,10 +463,34 @@ class _Match:
         self.first_ts = {}  # round_seq -> first rewrite mtime (planning start)
         self.fps = {}  # round_seq -> fingerprint written by THIS process
         self.top = 0
-        self.eliminated = set()
+        self.eliminated = set()  # player keys whose elimination is stored
+        self.out_at = {}  # player_key -> the round it was first seen eliminated in
 
     def times(self):
         return sorted((t, s) for s, t in self.first_ts.items() if t is not None)
+
+    def resume(self, doc: dict) -> None:
+        """Seed a match a previous process opened: its rewrite rounds (from the
+        eog_rewrite events) and the players already marked eliminated."""
+        for r in doc.get("rounds") or []:
+            for e in r.get("events") or []:
+                if e.get("kind") != "eog_rewrite" or e.get("src") != SRC:
+                    continue
+                seq = r["round_seq"]
+                length = (e.get("payload") or {}).get("game_length_s")
+                self.by_length.setdefault(length, seq)
+                ts = e.get("ts")
+                if ts is not None and (self.first_ts.get(seq) is None or ts < self.first_ts[seq]):
+                    self.first_ts[seq] = ts
+                self.top = max(self.top, seq)
+        for p in doc.get("players") or []:
+            if p.get("eliminated_round_seq") is not None:
+                self.eliminated.add(p["player_key"])
+
+
+# the store did not take a rewrite, so nothing of it counts as written
+class _RefusedError(Exception):
+    pass
 
 
 class EogIngest:
@@ -472,20 +506,46 @@ class EogIngest:
             salt=self.salt, local_player_id=local_player_id)
         self.extractor_version = extractor_version
         self._m: Optional[_Match] = None
-        self.stats = {"rounds": 0, "updates": 0, "match_dropped": 0, "errors": 0}
+        self.waiting: deque = deque(maxlen=MAX_WAITING)  # oldest first
+        self.stats = {"rounds": 0, "updates": 0, "match_dropped": 0, "refused": 0,
+                      "errors": 0}
 
     @property
     def match_id(self) -> Optional[str]:
         return self._m.match_id if self._m else None
 
     def poll(self) -> Optional[Written]:
+        # Writes what is waiting, then the new rewrite; returns the last one
+        # written. The source offers a rewrite once, so one the store refuses
+        # waits here, in order, or every later round is numbered one too low.
         snap = self.source.poll()
-        return None if snap is None else self.ingest(snap)
+        if snap is not None:
+            self.waiting.append(snap)
+        out = None
+        while self.waiting:
+            head = self.waiting[0]
+            try:
+                out = self._guarded(head) or out
+            except _RefusedError:
+                if head.game_id == self.waiting[-1].game_id:
+                    break
+            self.waiting.popleft()
+        return out
 
     def ingest(self, snap: EogSnapshot) -> Optional[Written]:
         """Write one snapshot; returns where it landed, or None (never raises)."""
         try:
+            return self._guarded(snap)
+        except _RefusedError:
+            return None
+
+    def _guarded(self, snap: EogSnapshot) -> Optional[Written]:
+        # ingest(), except that a store refusal raises
+        try:
             return self._ingest(snap)
+        except _RefusedError:
+            self.stats["refused"] += 1
+            raise
         except Exception as exc:  # noqa: BLE001 - fail-soft
             self.stats["errors"] += 1
             _fail("ingest", exc)
@@ -493,7 +553,7 @@ class EogIngest:
 
     # -- match / round bookkeeping
 
-    def _match_for(self, snap: EogSnapshot) -> Optional[_Match]:
+    def _match_for(self, snap: EogSnapshot) -> _Match:
         if snap.game_id is not None:
             mid = match_id_for(snap.game_id, self.salt)
         else:
@@ -507,15 +567,21 @@ class EogIngest:
         start = snap.mtime
         if snap.mtime is not None and snap.game_length_s is not None:
             start = snap.mtime - snap.game_length_s
-        if snap.game_id is not None:
-            existing = next((m for m in self.store.list_matches()
-                             if m.get("game_id") == snap.game_id), None)
-        else:
-            found = self.store.get_match(mid, rounds=False)
-            existing = found.get("match") if isinstance(found, dict) else None
+        try:
+            if snap.game_id is not None:
+                existing = next((m for m in self.store.list_matches(strict=True)
+                                 if m.get("game_id") == snap.game_id), None)
+            else:
+                found = self.store.get_match(mid, rounds=False, strict=True)
+                existing = found.get("match") if isinstance(found, dict) else None
+        except StoreReadError:  # a failed lookup is not "a new match"
+            raise _RefusedError from None
         if existing is not None:
             m = _Match(existing["match_id"], snap.game_id, existing.get("started_at") or start)
-            self._resume(m)
+            doc = self.store.get_match(m.match_id)
+            if doc is None:  # the row was just listed, so this read failed
+                raise _RefusedError
+            m.resume(doc)
         else:
             got = self.store.begin_match({
                 "match_id": mid, "game_id": snap.game_id, "set_id": snap.set_id,
@@ -523,29 +589,10 @@ class EogIngest:
                 "started_at": start, "extractor_version": self.extractor_version})
             if got is None:
                 self.stats["match_dropped"] += 1
-                return None
+                raise _RefusedError
             m = _Match(got, snap.game_id, start)
         self._m = m
         return m
-
-    def _resume(self, m: _Match) -> None:
-        """Seed a match a previous process opened: its rewrite rounds (from the
-        eog_rewrite events) and the players already marked eliminated."""
-        doc = self.store.get_match(m.match_id) or {}
-        for r in doc.get("rounds") or []:
-            for e in r.get("events") or []:
-                if e.get("kind") != "eog_rewrite" or e.get("src") != SRC:
-                    continue
-                seq = r["round_seq"]
-                length = (e.get("payload") or {}).get("game_length_s")
-                m.by_length.setdefault(length, seq)
-                ts = e.get("ts")
-                if ts is not None and (m.first_ts.get(seq) is None or ts < m.first_ts[seq]):
-                    m.first_ts[seq] = ts
-                m.top = max(m.top, seq)
-        for p in doc.get("players") or []:
-            if p.get("eliminated_round_seq") is not None:
-                m.eliminated.add(p["player_key"])
 
     def locate(self, ts) -> Optional[tuple]:
         """(match_id, round_seq) for a wall-clock stamp of the current match:
@@ -569,13 +616,18 @@ class EogIngest:
 
     def _ingest(self, snap: EogSnapshot) -> Optional[Written]:
         m = self._match_for(snap)
-        if m is None:
-            return None
         seq = m.by_length.get(snap.game_length_s)
         new_round = seq is None
         if new_round:
-            m.top += 1
-            seq = m.top
+            # the event first: a restart numbers the rounds from these events,
+            # so a round counts only once its own is accepted
+            seq = m.top + 1
+            if not self.store.put_event(
+                    m.match_id, "eog_rewrite",
+                    {"rewrite_index": seq, "game_length_s": snap.game_length_s},
+                    ts=snap.mtime, round_seq=seq, src=SRC):
+                raise _RefusedError
+            m.top = seq
             m.by_length[snap.game_length_s] = seq
             m.first_ts[seq] = snap.mtime
             self.stats["rounds"] += 1
@@ -585,10 +637,10 @@ class EogIngest:
         # a resumed round (no fingerprint here) only refreshes the typed rows
         evidence = new_round or m.fps.get(seq) not in (None, snap.fingerprint)
         m.fps[seq] = snap.fingerprint
-        self._write(m, seq, snap, evidence=evidence, new_round=new_round)
+        self._write(m, seq, snap, evidence=evidence)
         return Written(m.match_id, seq, snap)
 
-    def _write(self, m: _Match, seq: int, snap: EogSnapshot, *, evidence: bool, new_round: bool):
+    def _write(self, m: _Match, seq: int, snap: EogSnapshot, *, evidence: bool):
         st, mid, ts, local = self.store, m.match_id, snap.mtime, snap.local_key
         others = [p.player_key for p in snap.players if p.player_key != local]
         slots = {} if local is None else {local: 1, **{k: i for i, k in enumerate(others[:7], 2)}}
@@ -599,10 +651,11 @@ class EogIngest:
                 kw["slot"] = slots.get(p.player_key)
             if p.standing is not None:
                 kw["final_standing"] = Env(p.standing, CONF, SRC)
-            if p.alive is False and p.player_key not in m.eliminated:
+            marks = p.alive is False and p.player_key not in m.eliminated
+            if marks:
+                kw["eliminated_round_seq"] = m.out_at.setdefault(p.player_key, seq)
+            if st.upsert_player(mid, p.player_key, **kw) and marks:
                 m.eliminated.add(p.player_key)
-                kw["eliminated_round_seq"] = seq
-            st.upsert_player(mid, p.player_key, **kw)
         for p in snap.players:
             if p.hp is not None or p.standing is not None:
                 st.put_player_round(mid, seq, p.player_key, hp=p.hp, alive=p.alive,
@@ -615,6 +668,7 @@ class EogIngest:
         if lp is not None and lp.hp is not None:
             st.upsert_round(mid, seq, hp_start=Env(lp.hp, CONF, SRC))
         if evidence:
+            known = all(p.alive is not None for p in snap.players)
             for p in snap.players:
                 st.record_obs(mid, seq, PHASE, OBS_PLAYER, {
                     "player_key": p.player_key, "is_local": p.is_local, "hp": p.hp_raw,
@@ -625,10 +679,6 @@ class EogIngest:
             st.record_obs(mid, seq, PHASE, OBS_ROUND, {
                 "rewrite_index": seq, "game_length_s": snap.game_length_s,
                 "players": len(snap.players),
-                "players_alive": sum(1 for p in snap.players if p.alive),
+                "players_alive": sum(p.alive for p in snap.players) if known else None,
                 "local_known": local is not None,
             }, CONF, SRC, ts=ts, extractor_version=self.extractor_version)
-        if new_round:
-            st.put_event(mid, "eog_rewrite", {"rewrite_index": seq,
-                                              "game_length_s": snap.game_length_s},
-                         ts=ts, round_seq=seq, src=SRC)

@@ -17,33 +17,43 @@ never paints a raw error.
 
 Drive path: /?ui_mock=1&mode=sr#champ-select, with the real
 renderDsMatchupForChampSelect driven into the card's live mount seven times
-(as champ-select ticks do) for a synthetic locked champion (id 222) against
+(as champ-select ticks do) for a synthetic locked champion (id 51) against
 four synthetic committed enemies, and /api/ds-matchup routed to a 503, then
 (fresh module state) to a 400, to a 200 HTML body, and to an honest 200
 answer as the control that the same drive paints. The same read covers the
 5-phase audit numbers: page overflow, the card's own sideways overflow,
 computed font size, controls.
+S144-Q-514: the drive waits for the answer it asked for and then renders
+again, so a slow answer is tested and not missed. The held case keeps the
+answer back 1500 ms.
 Synthetic values only: no game, match or player id.
 """
 import json
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS
 from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "csv-sugg-ds-matchup"
+# RM-2193: not the ui_mock fixture's own champion (222). The page asks for
+# that one itself, so its requests could not be told from this test's.
 _CS = {
-    "my_champion": 222,
+    "my_champion": 51,
     "my_position": "BOTTOM",
     "their_team": [
         {"championId": 122, "assignedPosition": "TOP"},
         {"championId": 64, "assignedPosition": "JUNGLE"},
         {"championId": 103, "assignedPosition": "MIDDLE"},
-        {"championId": 51, "assignedPosition": "BOTTOM"},
+        {"championId": 222, "assignedPosition": "BOTTOM"},
     ],
 }
+# What this test's own requests carry, and the page's own do not.
+_MINE = "champ_a=Caitlyn"
 
 _GOOD = {
-    "ok": True, "champ_a": "Jinx", "champ_b": "Caitlyn", "mode": "SR",
+    "ok": True, "champ_a": "Caitlyn", "champ_b": "Jinx", "mode": "SR",
     "verdict": "trade", "swing_pct": 58, "favored": "A",
     "pct_a_removed": 0.35, "pct_b_removed": 0.6, "notes": [],
 }
@@ -57,20 +67,24 @@ _ANSWERS = {
     "good": (200, "application/json", json.dumps(_GOOD)),
 }
 
-# Reset the module, render seven times 150 ms apart (each render asks for
-# every pairing unless it is fresh, backing off or in flight), then read the
-# card.
-_RENDER = """async ([id, cs]) => {
+# Reset the module and render seven times: twice while the request is open,
+# five times once it is answered. Each render asks again unless the answer
+# is fresh, backing off or in flight. Then read the card.
+_RENDER = """async ([id, cs, mine]) => {
   const m = await import('/js/panels/ds_matchup.js');
   const host = document.getElementById(id);
+  const answered = window.__rcWatchAnswers(mine);
   m._resetDsMatchup();
-  for (let i = 0; i < 6; i++) {
-    m.renderDsMatchupForChampSelect(cs, id);
-    await new Promise((r) => setTimeout(r, 150));
-  }
   m.renderDsMatchupForChampSelect(cs, id);
-  await new Promise((r) => requestAnimationFrame(
-    () => requestAnimationFrame(() => r())));
+  m.renderDsMatchupForChampSelect(cs, id);
+  await answered(4);
+  for (let i = 0; i < 4; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    m.renderDsMatchupForChampSelect(cs, id);
+  }
+  // RM-2193: read in the same step as this render; the page renders its own
+  // champion into the mount whenever it likes.
+  m.renderDsMatchupForChampSelect(cs, id);
   const title = host.querySelector('.dsm-head-title');
   const out = {
     hidden: host.hidden,
@@ -88,11 +102,14 @@ _RENDER = """async ([id, cs]) => {
 }"""
 
 
-def test_ds_matchup_card_backs_off_a_failed_route(mock_server, pw_browser):
+@pytest.mark.parametrize("hold_ms", [0, 1500], ids=["at_once", "held"])
+def test_ds_matchup_card_backs_off_a_failed_route(
+        mock_server, pw_browser, hold_ms):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     # (kind, request url) -> count, so each pairing is counted on its own and
     # a request the page's own champ-select render makes is told apart.
@@ -104,6 +121,8 @@ def test_ds_matchup_card_backs_off_a_failed_route(mock_server, pw_browser):
         k = (kind, route.request.url)
         hits[k] = hits.get(k, 0) + 1
         status, ctype, body = _ANSWERS[kind]
+        if hold_ms and _MINE in route.request.url:
+            page.wait_for_timeout(hold_ms)
         route.fulfill(status=status, content_type=ctype, body=body)
 
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -118,22 +137,24 @@ def test_ds_matchup_card_backs_off_a_failed_route(mock_server, pw_browser):
                                timeout=10_000)
         # The champion index must resolve every id (the card hides until
         # the operator's champion resolves; a row waits for its own).
-        wait_for_champ_names(page, [222, 122, 64, 103, 51])
-        for kind in _ANSWERS:
+        wait_for_champ_names(page, [51, 122, 64, 103, 222])
+        # A held answer needs one failure and the control, not all four.
+        for kind in (("503", "good") if hold_ms else tuple(_ANSWERS)):
             current["kind"] = kind
             hits.clear()
-            got[kind] = page.evaluate(_RENDER, [_MOUNT, _CS])
+            got[kind] = page.evaluate(_RENDER, [_MOUNT, _CS, _MINE])
             got[kind]["hits"] = dict(hits)
         overflow = page.evaluate(
             "() => document.documentElement.scrollWidth"
             " - document.documentElement.clientWidth")
     finally:
+        page.unroute_all(behavior="ignoreErrors")
         page.close()
         ctx.close()
     assert not errors, errors[:3]
     for kind, card in got.items():
         mine = sorted(n for (k, url), n in card["hits"].items()
-                      if k == kind and "champ_a=Jinx" in url)
+                      if k == kind and _MINE in url)
         # One request per pairing for the seven renders: a failure backs
         # off, an answer is fresh.
         assert mine == [1, 1, 1, 1], (kind, card["hits"])
@@ -143,7 +164,7 @@ def test_ds_matchup_card_backs_off_a_failed_route(mock_server, pw_browser):
         assert card["hidden"] is False, (kind, card)
         assert card["rows"] == 4, (kind, card)
         assert card["fs"] >= 16, (kind, card)
-    for kind in ("503", "400", "html"):
+    for kind in sorted(set(got) - {"good"}):
         card = got[kind]
         # Every pairing reads as not available; never a raw error text.
         assert card["empty"] == 4, (kind, card)

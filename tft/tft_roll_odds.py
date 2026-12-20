@@ -164,7 +164,7 @@ def load_constants(module: ModuleType) -> SetConstants:
 
 
 def default_constants() -> SetConstants:
-    """The only COMPLETE bundle in the repo today - and it declares Set 14.
+    """The only COMPLETE bundle in the repo today, for tft_data.CONSTANTS_SET.
 
     That is not a preference, it is the measured state: tft_pbe_data.py (the
     Set 17 module) ships no UNITS_PER_COST, so it cannot answer a pool

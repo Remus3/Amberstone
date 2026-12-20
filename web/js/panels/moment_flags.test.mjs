@@ -110,9 +110,8 @@ test("pgr: no flags leaves the curve markup unchanged", () => {
 
 test("pgr: a flag past the last event is clamped onto the plot edge", () => {
   const m = pgr._flagMarksHtml([{ game_time_s: 99999 }], 0, 1200, 1200);
-  const x = Number(/x1="([\d.]+)"/.exec(m)[1]);
-  // PAD_L 40 + PLOT_W 548 = 588 (viewBox geometry in pgr_winprob.js)
-  assert.strictEqual(x, 588);
+  // The mark's x is a percentage of the plot box (S144-U-1060).
+  assert.strictEqual(/<svg x="([^"]+)"/.exec(m)[1], "100.00%");
 });
 
 test("pgr: the card legend names the flags only when present", () => {

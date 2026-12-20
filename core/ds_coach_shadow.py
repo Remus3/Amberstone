@@ -26,6 +26,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.jsonl_append import append_lines
+
 log = logging.getLogger("rc.ds_coach_shadow")
 
 # Default shadow path - project root is two levels above this file (core/)
@@ -171,8 +173,7 @@ def log_coach_hints(
         target = Path(path) if path is not None else SHADOW_PATH
         with _LOCK:
             target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("a", encoding="utf-8", newline="\n") as fh:
-                fh.write(line + "\n")
+            append_lines(target, line + "\n")
 
         return record
 

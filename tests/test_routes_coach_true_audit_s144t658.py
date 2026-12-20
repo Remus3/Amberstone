@@ -26,6 +26,7 @@ import logging
 import pytest
 
 import core.cost_tracker as ct
+from core.polled_json import read_json_dict
 from dashboard import routes_coach as rc
 # The cycle-107 route harness (fake SDK, open spend gate, shadow under
 # tmp_path). Tests take it as the `env` parameter, hence F811 below.
@@ -97,7 +98,7 @@ def toggle(tmp_path, monkeypatch):
     cfg_path = tmp_path / "coach_settings.json"
     monkeypatch.setattr(ct, "_COACH_CFG", cfg_path)
     tracker = ct.CostTracker(
-        config_provider=lambda: ct.read_json_dict(cfg_path, default={}),
+        config_provider=lambda: read_json_dict(cfg_path, default={}),
         spend_dir=tmp_path / "spend")
     monkeypatch.setattr(ct, "get_tracker", lambda: tracker)
 

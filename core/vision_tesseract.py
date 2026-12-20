@@ -7,8 +7,8 @@ Replaces Sonnet vision for fields that are just numbers or fixed-format text
 ~50ms+free per field. Sonnet still handles full-scene understanding.
 
 Region bboxes live in data/vision_regions.json (created on first read from
-defaults). Edit that file to recalibrate without code changes; call
-reload_regions() to pick up edits live.
+defaults); a per-HUD profile from core/vision_profiles wins over it. Edit the
+file or save a profile to recalibrate: the next read sees the change.
 
 Usage from coaches:
     from core.vision_tesseract import read_fast_fields
@@ -21,6 +21,8 @@ import json
 import logging
 import os.path
 import string
+import threading
+import time
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -65,28 +67,89 @@ _DEFAULT_REGIONS = {
     "kda":   [1620, 705,  1700, 730],   # near minimap top
 }
 
+# Sanity bound on a calibrated coordinate, as in the calibrator's save check: a
+# crop is allocated at box size, so an absurd box would exhaust memory.
+_COORD_MAX = 10000
+
 _REGIONS_CACHE: Optional[dict] = None
-_REGIONS_GATE = FailedLoadGate()  # RM-443: see the legacy-file arm of _regions()
+_REGIONS_GATE = FailedLoadGate()  # RM-443: see _legacy_table()
 _BASE_CACHE: tuple = (BASE_W, BASE_H)
+# (table, signature) of the last load. The signature is compared only while
+# `table` IS _REGIONS_CACHE, so a table installed by hand is never replaced.
+_REGIONS_SOURCE: tuple = (None, None)
+# Regions and base are one fact in two globals: both change under this lock.
+_REGIONS_LOCK = threading.RLock()
 
 
-def _regions() -> dict:
-    """Load region config from disk, falling back to defaults.
+def _file_stamp(path: Path) -> Optional[tuple]:
+    """Return what changes when ``path`` is rewritten, or None if it is absent."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
 
-    A top-level `_base: [W, H]` key, if present, declares the resolution
-    the bboxes were calibrated against (used by `_scale_bbox` to scale at
-    crop time for frames of other sizes). Other underscore-prefixed keys
-    are reserved metadata and are stripped from the returned region dict.
+
+def _regions_signature() -> Optional[tuple]:
+    """Return the live HUD key plus a stamp of every file a load would consult.
+
+    None when it cannot be told; the table in use then stays in use.
     """
-    global _REGIONS_CACHE, _BASE_CACHE
-    if _REGIONS_CACHE is not None:
-        return _REGIONS_CACHE
-    # Prefer the ACTIVE per-HUD profile (native-res calibration) when one exists.
+    try:
+        from core import vision_profiles as vp
+        key = vp.active_config_key()
+        seed = key.split("|", 1)[0]  # the resolution-only seed profile
+        return (key, _file_stamp(vp.profile_path(key)),
+                _file_stamp(vp.profile_path(seed)), _file_stamp(_REGIONS_FILE))
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("vision region signature failed: %s", exc)
+        return None
+
+
+def _is_stale(old: Optional[tuple], new: Optional[tuple]) -> bool:
+    """Return True when the calibration changed between two signatures."""
+    if old is None or new is None or old == new:
+        return False
+    # "unknown" is game.cfg caught mid-write: keep the known HUD's table.
+    return new[0] != "unknown" or old[0] == "unknown"
+
+
+def _usable_box(box: object) -> bool:
+    """Return True for four in-range numbers spanning a non-empty box.
+
+    A NaN is refused by the last line: every comparison with it is False.
+    """
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return False
+    for c in box:
+        if isinstance(c, bool) or not isinstance(c, (int, float)):
+            return False
+        if abs(c) > _COORD_MAX:
+            return False
+    return box[2] > box[0] and box[3] > box[1]
+
+
+def _named_regions(raw: dict, where: str) -> dict:
+    """Copy the boxes of ``raw``, minus the ``_`` metadata keys.
+
+    An unusable box stays, so tools/calibrate_vision.py can name it to the
+    operator; the readers skip it, and it costs its own field only.
+    """
+    named = {k: list(v) for k, v in raw.items()
+             if not k.startswith("_") and isinstance(v, (list, tuple))}
+    bad = sorted(k for k, v in named.items() if not _usable_box(v))
+    if bad:
+        _log.warning("%s: unusable region box(es), not read: %s", where, bad)
+    return named
+
+
+def _profile_table() -> Optional[tuple]:
+    """Return ``(regions, base)`` from the active per-HUD profile, else None."""
     # This wires the profile store (core/vision_profiles) into the OCR hot path so
     # a 2560x1440 native calibration is used at its own base (no 1920->native
     # scaling drift, no halved-frame tiny-text; memory
-    # reference_vision_ocr_capture_pipeline). Fail-soft: any error or an empty /
-    # legacy-seed profile falls through to the legacy vision_regions.json path.
+    # reference_vision_ocr_capture_pipeline). Fail-soft: any error, or a profile
+    # with no usable box or base, falls through to vision_regions.json.
     #
     # RM-26: a tier-2 "resolution_seed" answer counts too. load_profile already
     # enforces precedence (a readable exact per-config profile is returned
@@ -100,64 +163,102 @@ def _regions() -> dict:
     # "legacy_seed" is still REJECTED on purpose: the legacy path below reads
     # the file's own ``_base`` metadata, which load_profile's tier 3 drops.
     try:
-        from core.vision_profiles import load_profile
+        from core.vision_profiles import load_profile, validate_base
         prof = load_profile()
-        regions = prof.get("regions") if isinstance(prof, dict) else None
-        if prof.get("source") in ("profile", "resolution_seed") and regions:
-            base = prof.get("base") or [BASE_W, BASE_H]
-            _BASE_CACHE = (int(base[0]), int(base[1]))
-            _REGIONS_CACHE = {
-                k: list(v) for k, v in regions.items()
-                if isinstance(v, (list, tuple)) and len(v) == 4
-            }
-            return _REGIONS_CACHE
+        if prof.get("source") not in ("profile", "resolution_seed"):
+            return None
+        ok, err, base = validate_base(prof.get("base") or [BASE_W, BASE_H])
+        if not ok:
+            _log.warning("vision profile ignored: %s", err)
+            return None
+        regions = _named_regions(prof.get("regions") or {}, "vision profile")
+        usable = any(_usable_box(box) for box in regions.values())
+        return (regions, tuple(base)) if usable else None
     except Exception as exc:  # noqa: BLE001
         _log.debug("vision profile load failed, using legacy regions: %s", exc)
-    if _REGIONS_FILE.exists():
-        # RM-443: a failed read of an EXISTING calibration file is not cached
-        # (it used to pin the defaults for the process lifetime) - the defaults
-        # serve while the gate backs off, then the file is re-read. An ABSENT
-        # file is the fresh-install state and still caches + seeds defaults.
-        if not _REGIONS_GATE.should_attempt():
-            _BASE_CACHE = (BASE_W, BASE_H)
-            return dict(_DEFAULT_REGIONS)
-        try:
-            data = json.loads(_REGIONS_FILE.read_text(encoding="utf-8"))
-            base = data.get("_base")
-            new_base = None
-            if isinstance(base, (list, tuple)) and len(base) == 2:
-                new_base = (int(base[0]), int(base[1]))
-            regions = {
-                k: list(v) for k, v in data.items()
-                if not k.startswith("_") and isinstance(v, (list, tuple))
-            }
-        except Exception as exc:  # noqa: BLE001
-            if _REGIONS_GATE.record_failure():
-                _log.warning("vision_regions.json load failed: %s - using defaults", exc)
-            _BASE_CACHE = (BASE_W, BASE_H)
-            return dict(_DEFAULT_REGIONS)
-        _REGIONS_GATE.record_success()
-        if new_base is not None:
-            _BASE_CACHE = new_base
-        _REGIONS_CACHE = regions
-    else:
-        _REGIONS_CACHE = dict(_DEFAULT_REGIONS)
-        _BASE_CACHE = (BASE_W, BASE_H)
+        return None
+
+
+def _legacy_table() -> Optional[tuple]:
+    """Return ``(regions, base)`` from vision_regions.json, None when unreadable."""
+    # RM-443: a failed read of an EXISTING calibration file is not cached
+    # (it used to pin the defaults for the process lifetime) - the defaults
+    # serve while the gate backs off, then the file is re-read. An ABSENT
+    # file is the fresh-install state and still caches + seeds defaults.
+    if not _REGIONS_FILE.exists():
+        regions = dict(_DEFAULT_REGIONS)
         try:
             # Atomic tmp+replace (deep-audit P2-W1-E): the file is read by
             # other threads/processes (reload_regions, calibration tools);
             # a bare write_text could expose a partial file.
             from core.polled_json import atomic_write_json
-            atomic_write_json(_REGIONS_FILE, _REGIONS_CACHE)
+            atomic_write_json(_REGIONS_FILE, regions)
         except Exception as exc:  # noqa: BLE001
             _log.debug("vision_regions.json defaults write failed: %s", exc)
-    return _REGIONS_CACHE
+        return (regions, (BASE_W, BASE_H))
+    if not _REGIONS_GATE.should_attempt():
+        return None
+    try:
+        from core.vision_profiles import validate_base
+        # utf-8-sig: Notepad can save the hand-edited file with a BOM.
+        data = json.loads(_REGIONS_FILE.read_text(encoding="utf-8-sig"))
+        regions = _named_regions(data, "vision_regions.json")
+        ok, err, base = validate_base(data.get("_base", [BASE_W, BASE_H]))
+    except Exception as exc:  # noqa: BLE001
+        if _REGIONS_GATE.record_failure():
+            _log.warning("vision_regions.json load failed: %s - using defaults", exc)
+        return None
+    _REGIONS_GATE.record_success()
+    if not ok:
+        _log.warning("vision_regions.json: _base ignored: %s", err)
+        base = (BASE_W, BASE_H)
+    return (regions, tuple(base))
 
 
-def _scale_bbox(bbox, frame_w: int, frame_h: int) -> tuple:
-    """Scale a bbox calibrated at _BASE_CACHE resolution to the actual
+def _regions() -> dict:
+    """Return the region table: the active HUD profile, else the legacy file.
+
+    A top-level `_base: [W, H]` key, if present, declares the resolution
+    the bboxes were calibrated against (used by `_scale_bbox` to scale at
+    crop time for frames of other sizes). Other underscore-prefixed keys
+    are reserved metadata and are stripped from the returned region dict.
+
+    The table is cached until the live HUD settings or a calibration file
+    change, so a save or a HUD switch needs no restart (S144-T-3295). While
+    vision_regions.json cannot be read, the same HUD's last good table stays in
+    use; a profile that cannot be read counts as absent (see load_profile).
+    """
+    global _REGIONS_CACHE, _BASE_CACHE, _REGIONS_SOURCE
+    with _REGIONS_LOCK:
+        # Taken BEFORE the load: a write landing during it forces a re-read.
+        signature = _regions_signature()
+        loaded, old = _REGIONS_SOURCE
+        if _REGIONS_CACHE is not None and (
+                loaded is not _REGIONS_CACHE or not _is_stale(old, signature)):
+            return _REGIONS_CACHE
+        table = _profile_table() or _legacy_table()
+        if table is None:
+            if _REGIONS_CACHE is not None and old[0] == signature[0]:
+                return _REGIONS_CACHE
+            _REGIONS_CACHE = None
+            _BASE_CACHE = (BASE_W, BASE_H)
+            return dict(_DEFAULT_REGIONS)
+        _REGIONS_CACHE, _BASE_CACHE = table
+        _REGIONS_SOURCE = (_REGIONS_CACHE, signature)
+        return _REGIONS_CACHE
+
+
+def _region_table() -> tuple:
+    """Return ``(regions, base)`` as one consistent pair."""
+    with _REGIONS_LOCK:
+        return (_regions(), _BASE_CACHE)
+
+
+def _scale_bbox(bbox, frame_w: int, frame_h: int,
+                base: Optional[tuple] = None) -> tuple:
+    """Scale a bbox calibrated at ``base`` (default _BASE_CACHE) to the actual
     frame size. No-op when the frame matches the base."""
-    base_w, base_h = _BASE_CACHE
+    base_w, base_h = base or _BASE_CACHE
     if frame_w == base_w and frame_h == base_h:
         return tuple(bbox)
     sx = frame_w / base_w
@@ -167,10 +268,12 @@ def _scale_bbox(bbox, frame_w: int, frame_h: int) -> tuple:
 
 
 def reload_regions() -> None:
-    global _REGIONS_CACHE, _BASE_CACHE
-    _REGIONS_CACHE = None
-    _BASE_CACHE = (BASE_W, BASE_H)
-    _REGIONS_GATE.reset()
+    global _REGIONS_CACHE, _BASE_CACHE, _REGIONS_SOURCE
+    with _REGIONS_LOCK:
+        _REGIONS_CACHE = None
+        _REGIONS_SOURCE = (None, None)
+        _BASE_CACHE = (BASE_W, BASE_H)
+        _REGIONS_GATE.reset()
 
 
 def _tesseract_candidates() -> list:
@@ -352,7 +455,8 @@ def _ocr_hp_mana(img) -> Optional[int]:
 def _bar_fill_pct(img, color: str = "green", settings: Optional[dict] = None) -> Optional[int]:
     """Estimate bar fill percentage by counting matching color pixels per
     column. Walks left->right; the rightmost column with >=30% matching
-    pixels marks the fill edge. Returns 0-100 (None if bar not detected).
+    pixels marks the fill edge. Returns 0-100: 0 when no column matches (an
+    empty bar), None when the crop is too small to hold one.
 
     When the active HUD settings flag ``colorblind`` (a non-zero ColorPalette
     re-hues the HP/mana bars), RELAXED thresholds are used so a hue-shifted bar
@@ -526,30 +630,30 @@ def _ocr_cooldown(img) -> Optional[float]:
         config="--oem 3 --psm 7 -c tessedit_char_whitelist=0123456789.",
         timeout=_TESS_TIMEOUT_S,
     ).strip()
-    s = s.replace(" ", "")
-    if not s or s == "." or all(c == "." for c in s):
-        return None
+    s = s.replace(" ", "").rstrip(".")
     try:
         v = float(s)
     except ValueError:
-        digits = "".join(ch for ch in s if ch.isdigit())
-        if not digits:
-            return None
-        v = float(digits)
+        return None  # a second point: "1.2.3" is noise, not 123 seconds
     if 0 <= v <= 999:
         return v
     return None
 
 
-# Slow-changing fields read every Nth call instead of every call.
+# Slow-changing fields: read every Nth call, and whenever the last read is too
+# old. Calls are seconds apart and every caller shares the counter, so the call
+# count alone does not bound the age: a new game got the last game's timer.
 _SLOW_FIELDS = {"timer", "score_blue", "score_red", "cs", "ping", "fps"}
 _SLOW_MODULO = 5
+_SLOW_MAX_AGE_S = 10.0
 # Atomic counter for slow-field cadence. itertools.count is GIL-safe per
 # CPython implementation, avoiding the read-modify-write race that the
 # previous `_slow_tick += 1` had when /api/ocr and a coach call
 # `read_fast_fields()` concurrently.
 import itertools as _itertools
 _slow_tick_counter = _itertools.count()
+# name -> (value, time.monotonic() of the read). A None value is a read that
+# failed: it is never served, and it stops a retry on every call.
 _slow_cache: dict = {}
 
 # Drop set: fields the caller has authoritative truth for elsewhere
@@ -581,14 +685,11 @@ def configure_hud_color(settings: Optional[dict]) -> None:
 
 def _has_text_signal(crop, threshold: int = 180, min_lit_pct: float = 0.02) -> bool:
     """Cheap pre-check: does the crop contain ANY text-bright pixels?
-    Returns False on icons that are fully lit (off-cooldown spell),
-    saving ~60ms of Tesseract for empty regions."""
+    Returns False when too few are, saving ~60ms of Tesseract for a dark or
+    empty region."""
     g = crop.convert("L")
-    px = g.getdata()
-    n = len(px)
-    if n == 0:
-        return False
-    lit = sum(1 for p in px if p > threshold)
+    n = g.width * g.height
+    lit = sum(g.histogram()[threshold + 1:])
     return lit >= max(3, int(n * min_lit_pct))
 
 
@@ -642,6 +743,14 @@ def _parse_field(name: str, crop):
     return _ocr_int(crop)
 
 
+def _fresh_slow(name: str, now: float) -> tuple:
+    """Return the cached ``(value, read_at)`` of a slow field, () when too old."""
+    entry = _slow_cache.get(name)
+    if entry is None or now - entry[1] >= _SLOW_MAX_AGE_S:
+        return ()
+    return entry
+
+
 def read_fast_fields(img_b64: str, fields: Optional[Iterable[str]] = None,
                      parallel: bool = True, max_workers: int = 8) -> dict:
     """Run OCR on selected fields in parallel via thread pool.
@@ -649,32 +758,43 @@ def read_fast_fields(img_b64: str, fields: Optional[Iterable[str]] = None,
     Optimizations:
       - parallel Tesseract (up to max_workers concurrent calls)
       - tiered cadence: slow fields (timer, score, cs, ping, fps) read
-        every Nth call, cached otherwise
+        every Nth call, cached otherwise. The cache answers only for a
+        field asked for now, for _SLOW_MAX_AGE_S after the read; a
+        failed read replaces the value with nothing
       - conditional skip: skill_*_cd skipped when icon shows no text
       - drop set: caller can pre-mark fields satisfied by Live Client API
 
-    Failed fields are omitted (None values not returned).
+    Failed fields are omitted (None values not returned). An empty ``fields``
+    reads every region, like None; a bare str is one field name.
     """
     _ensure_tesseract()
-    regions = _regions()
-    targets = list(fields) if fields else list(regions.keys())
+    regions, base = _region_table()
+    if isinstance(fields, str):
+        fields = [fields] if fields else None
+    targets = list(dict.fromkeys(fields or regions))
     img = _decode_img(img_b64)
     fw, fh = img.size
 
     # Tier split + drop-set filter (atomic increment via itertools.count)
     skip_slow_this_tick = (next(_slow_tick_counter) % _SLOW_MODULO) != 0
     work = []  # list of (name, crop)
+    out: dict = {}
+    now = time.monotonic()
     for name in targets:
         if name in _DROP_FIELDS:
             continue
-        if skip_slow_this_tick and name in _SLOW_FIELDS:
-            continue
         bbox = regions.get(name)
-        if not bbox:
+        if not _usable_box(bbox):
+            _slow_cache.pop(name, None)  # it can no longer be refreshed
             continue
-        work.append((name, _crop(img, _scale_bbox(bbox, fw, fh))))
+        if skip_slow_this_tick and name in _SLOW_FIELDS:
+            entry = _fresh_slow(name, now)
+            if entry:
+                if entry[0] is not None:
+                    out[name] = entry[0]
+                continue
+        work.append((name, _crop(img, _scale_bbox(bbox, fw, fh, base))))
 
-    out: dict = {}
     if parallel and len(work) > 1:
         from concurrent.futures import ThreadPoolExecutor, as_completed
         with ThreadPoolExecutor(max_workers=max_workers) as ex:
@@ -699,25 +819,21 @@ def read_fast_fields(img_b64: str, fields: Optional[Iterable[str]] = None,
             except Exception as exc:  # noqa: BLE001
                 _log.debug("ocr %s: %s", name, exc)
 
-    # Slow-field cache: serve from cache on skip ticks, refresh on read ticks.
-    if not skip_slow_this_tick:
-        for k in _SLOW_FIELDS:
-            if k in out:
-                _slow_cache[k] = out[k]
-    for k, v in _slow_cache.items():
-        out.setdefault(k, v)
+    for name, _crop_img in work:
+        if name in _SLOW_FIELDS:
+            _slow_cache[name] = (out.get(name), now)
 
     return out
 
 
 def crop_png_b64(img_b64: str, field: str) -> Optional[str]:
     """Return the cropped region as base64 PNG. For visual region verification."""
-    regions = _regions()
+    regions, base = _region_table()
     bbox = regions.get(field)
-    if not bbox:
+    if not _usable_box(bbox):
         return None
     img = _decode_img(img_b64)
-    crop = _crop(img, _scale_bbox(bbox, img.width, img.height))
+    crop = _crop(img, _scale_bbox(bbox, img.width, img.height, base))
     buf = io.BytesIO()
     crop.save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode("ascii")

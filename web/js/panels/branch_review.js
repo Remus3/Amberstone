@@ -125,7 +125,7 @@ function _branchHtml(b) {
   const band = _text(b.band, 24);
   if (band) bits.push(_esc(band));
   const items = _count(b.item_count);
-  if (items !== null) bits.push(`${items} items`);
+  if (items !== null) bits.push(`${items} item${items === 1 ? '' : 's'}`);
   const context = bits.length
     ? `<span class="lm-br-context">${bits.join(' - ')}</span>` : '';
   // An excluded row still renders, so the reader learns the moment existed

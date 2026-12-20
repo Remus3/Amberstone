@@ -14,12 +14,10 @@ Karthus / Lux / Miss Fortune); a low score means a champion who must last-hit
 one minion at a time and concedes lane priority (Vayne / Draven / Warwick /
 Talon / Camille / most single-target assassins).
 
-Purely ADDITIVE: a new standalone scorer and a new ``/waveclear`` route. It reads
-no existing scorer and is read by none, so every existing route is byte-identical
-(the opt-in is the new endpoint itself - inert until a caller invokes it, the
-section-5 "default inert" contract for a brand-new surface). Wiring it into a
-live lane-priority / "shove and roam" / draft tempo coach surface is the separate
-Phase-D step.
+Purely ADDITIVE when it landed: a standalone scorer and a ``/waveclear`` route
+that reads no other scorer, so every route that already existed stayed
+byte-identical. Read in process by ``core/comp_coverage.py`` and
+``dashboard/routes_ds_profile.py``.
 
 Model (each wave-clear MECHANISM a champion owns contributes a weighted, range-
 discounted clear-power; the headline is their sum):

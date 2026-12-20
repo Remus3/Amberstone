@@ -185,9 +185,9 @@ def test_exact_champion_killers_read_champion_name(tmp_path):
 
 
 def test_reader_without_self_identification_fails(tmp_path):
-    # _liveclient.py finds "me" by raw summonerName; with no match both sets
-    # stay empty and every objective row reads unknown
-    for ap in ({"summonerName": "PlayerOne"}, {}):
+    # _liveclient.py finds "me" with the shared roster matcher; with no match
+    # both sets stay empty and every objective row reads unknown
+    for ap in ({"summonerName": "Nobody"}, {}):
         body = _payload([_horde("Zed")])
         body["activePlayer"] = ap
         s = lx02.check(lx02.load(_write(tmp_path, "a.json", body)))
@@ -209,10 +209,10 @@ def test_reader_rule_still_matches_liveclient_source():
     # a configured vision token); fail loudly when the source rule moves
     src = (Path(lx02.__file__).resolve().parent.parent / "dashboard"
            / "_liveclient.py").read_text(encoding="utf-8")
-    for needle in ('me_name = ap.get("summonerName", "")',
-                   'if p.get("summonerName") == me_name',
-                   'if p.get("team") and p.get("team") != my_team]',
-                   'if p.get("team") and p.get("team") == my_team]',
+    for needle in ('from core.enemy_aware_stats import active_player_rows',
+                   'return rows[0] if len(rows) == 1 else None',
+                   'if my_team and p.get("team") and p["team"] != my_team]',
+                   'if my_team and p.get("team") == my_team]',
                    'if killer in enemy_set:',
                    'elif killer in ally_set:'):
         assert needle in src, needle

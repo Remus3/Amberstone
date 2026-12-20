@@ -23,11 +23,16 @@ every other enemy -> sample_n 0. Re-renders are forced by clearing the
 section's idempotent-render signature (data-csv-sig), which is what a
 real champ-select state change does; time is advanced by skewing
 Date.now inside the page.
+
+S144-Q-523: each re-render waits for the answers it asked for, so a slow
+answer is tested and not missed. The held runs keep every answer back
+1500 ms.
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import WATCH_ANSWERS
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _OK = {"ok": True, "sample_n": 8, "wr_pct": 62, "wins": 5, "losses": 3,
@@ -56,18 +61,22 @@ _RERENDER = """async ({skews}) => {
   const out = [];
   for (const s of skews) {
     skew = s;
-    delete section.dataset.csvSig;
-    mod.renderChampSelectView(lcu);
-    out.push({skew: s, slots: read()});
-    // Let any refetch fired by this render land before the next one.
-    await new Promise((r) => setTimeout(r, 300));
+    // Twice in one step: the second render meets the first one's request
+    // still open, and must not send another.
+    for (let i = 0; i < 2; i++) {
+      delete section.dataset.csvSig;
+      mod.renderChampSelectView(lcu);
+      out.push({skew: s, slots: read()});
+    }
+    // Any refetch fired by this render lands before the next one.
+    await window.__rcAllAnswered('/api/personal-vs');
     out.push({skew: s, settled: true, slots: read()});
   }
   return out;
 }"""
 
 
-def _run(mock_server, pw_browser, skews):
+def _run(mock_server, pw_browser, skews, hold_ms):
     mock_server._store["data"] = {}
     hits: dict[int, int] = {}
 
@@ -75,6 +84,8 @@ def _run(mock_server, pw_browser, skews):
         url = route.request.url
         cid = int(url.split("champ_id=")[1].split("&")[0])
         hits[cid] = hits.get(cid, 0) + 1
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if cid == 412:
             route.fulfill(status=503, content_type="application/json",
                           body=json.dumps({"ok": False,
@@ -88,6 +99,7 @@ def _run(mock_server, pw_browser, skews):
     )
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     page.route("**/api/personal-vs*", _route)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -105,16 +117,17 @@ def _run(mock_server, pw_browser, skews):
         first = dict(hits)
         reads = page.evaluate(_RERENDER, {"skews": skews})
     finally:
+        page.unroute_all(behavior="ignoreErrors")
         page.close()
         ctx.close()
     assert not errors, errors[:3]
     return first, dict(hits), reads
 
 
-@pytest.fixture(scope="module")
-def within_backoff(mock_server, pw_browser):
-    # Three forced re-renders, all inside the failure back-off.
-    return _run(mock_server, pw_browser, [0, 0, 0])
+@pytest.fixture(scope="module", params=[0, 1500], ids=["at_once", "held"])
+def within_backoff(mock_server, pw_browser, request):
+    # Six forced re-renders, all inside the failure back-off.
+    return _run(mock_server, pw_browser, [0, 0, 0], request.param)
 
 
 def test_first_paint_asks_each_enemy_once(within_backoff):
@@ -139,11 +152,11 @@ def test_a_failed_slot_never_paints_empty_on_rerender(within_backoff):
         assert r["slots"].get("122") == "62%", r
 
 
-@pytest.fixture(scope="module")
-def past_ttls(mock_server, pw_browser):
-    # One render past the failure back-off (but inside the 60 s success
-    # TTL), then one past the success TTL.
-    return _run(mock_server, pw_browser, [20_000, 70_000])
+@pytest.fixture(scope="module", params=[0, 1500], ids=["at_once", "held"])
+def past_ttls(mock_server, pw_browser, request):
+    # Two renders past the failure back-off (but inside the 60 s success
+    # TTL), then two past the success TTL.
+    return _run(mock_server, pw_browser, [20_000, 70_000], request.param)
 
 
 def test_failure_is_retried_after_the_backoff(past_ttls):

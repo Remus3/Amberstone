@@ -66,17 +66,195 @@ function _lcuInMatch(state) {
     && _IN_MATCH_PHASES.indexOf(lcu.phase) !== -1;
 }
 
+// S144-U-1007 - no phase was read this tick (lcu {} on a failed or stale read).
+// "None" is a phase: the client answered that it has no game.
+function _blankPhase(state) {
+  const lcu = state.lcu;
+  return !(lcu && typeof lcu === "object" && typeof lcu.phase === "string" && lcu.phase);
+}
+
+// S144-U-1005 - the feed hold. The server serves liveclient {} whenever the
+// relay's last frame is over 5 s old (dashboard/_liveclient.py
+// liveclient_summary), which in a feed mode is exactly what the loading screen
+// looks like. So a relay stall mid-game opened this gate and, through
+// lib/overlay_phase.js, stripped the overlay to its loading set. The hold
+// remembers the feed mode whose :2999 has answered in this match; an empty
+// block is then a stall while the LCU still reads in-match. Any definite phase
+// outside the match (GameStart, the next loading screen, included) drops it. A
+// blank phase is the LCU blink and is no claim either way.
+// Guards: live_directive_gate_feed_hold.test.mjs, tests/snapshot_panels/
+// test_live_feed_stall_holds_the_game_s144u1005.py.
+let _feedSeenMode = "";
+
+// S144-U-1006 - the last live block and when it arrived (see liveFeedBlock).
+// 15 s rides out a few failed relay polls; past it the numbers are too old to
+// show as live.
+const FEED_HOLD_MS = 15000;
+let _feedBlock = null;
+let _feedAtMs = 0;
+
+/**
+ * Note one /api/state tick for the feed hold. main.js onState calls it once
+ * per tick, before any renderer asks the gate.
+ *
+ * @param {object|null} state - as isLiveGame.
+ * @param {number} [nowMs] - the clock, for tests.
+ */
+function noteLiveFeed(state, nowMs = Date.now()) {
+  if (!state || typeof state !== "object") return;
+  const lcu = state.lcu;
+  const phase = lcu && typeof lcu === "object" && typeof lcu.phase === "string"
+    ? lcu.phase : "";
+  if (phase && _IN_MATCH_PHASES.indexOf(phase) === -1) {
+    _feedSeenMode = "";
+    _feedBlock = null;
+  } else if (FEED_MODE_KEYS.indexOf(state.mode_key) !== -1
+      && _isNonEmptyObject(state.liveclient)) {
+    _feedSeenMode = state.mode_key;
+    _feedBlock = state.liveclient;
+    _feedAtMs = nowMs;
+  }
+}
+
+/** True when this in-match tick's mode has had a live feed in this match. */
+function liveFeedHeld(state) {
+  return !!state && typeof state === "object" && _feedSeenMode !== ""
+    && state.mode_key === _feedSeenMode && _lcuInMatch(state);
+}
+
+// The last live block is under FEED_HOLD_MS old.
+function _feedFresh(nowMs) {
+  const age = nowMs - _feedAtMs;
+  return !!_feedBlock && age >= 0 && age < FEED_HOLD_MS;
+}
+
+// S144-U-1007 - the feed and the LCU fallback both come through the :8889
+// relay, so one bad read can drop the block AND the phase. A blank phase is no
+// proof of a match, so only a fresh block bridges it; past FEED_HOLD_MS the
+// row is no claim again, and no next match can start inside it.
+function _blinkHeld(state, nowMs) {
+  return !!state && typeof state === "object" && _blankPhase(state)
+    && _feedBridged(state, nowMs);
+}
+
+// This mode's feed answered under FEED_HOLD_MS ago, in this match.
+function _feedBridged(state, nowMs) {
+  return state.mode_key === _feedSeenMode && _feedFresh(nowMs);
+}
+
+/**
+ * S144-U-1007 - the LCU phase Active Match renders by. The read drops for long
+ * stretches mid-game, and each blank tick told the operator "no in-game
+ * session" and dropped their item overrides. In a :2999 mode a blank phase is
+ * "InProgress" while the feed answers or is held; a definite phase is returned
+ * as it is. TFT has no feed here: active_match.js amStickyPhase holds it.
+ * S144-U-1009: "Reconnect" is the one definite phase that asks the feed too. The
+ * match is still running, so a feed that answers means the operator is in it.
+ * Guards: live_feed_blank_phase_hold.test.mjs, tests/snapshot_panels/
+ * test_live_feed_and_phase_drop_together_s144u1007.py.
+ *
+ * @param {object|null} state - as isLiveGame.
+ * @param {number} [nowMs] - the clock, for tests.
+ * @returns {string} "" when no phase is known.
+ */
+function liveMatchPhase(state, nowMs = Date.now()) {
+  if (!state || typeof state !== "object") return "";
+  const phase = _blankPhase(state) ? "" : state.lcu.phase;
+  if (phase && phase !== "Reconnect") return phase;
+  const up = FEED_MODE_KEYS.indexOf(state.mode_key) !== -1
+    && (_isNonEmptyObject(state.liveclient) || _feedBridged(state, nowMs));
+  return up ? "InProgress" : phase;
+}
+
+/**
+ * S144-U-1006 - the live block the panels draw from. One failed relay poll
+ * serves liveclient {} for that tick, and every panel that reads the block hid
+ * itself and came back on the next one: the dashboard column jumped 374 px and
+ * three overlay widgets blinked. A live block is returned as it is; an empty
+ * one, while liveFeedHeld or on a blank phase (S144-U-1007), is answered with
+ * the last block for FEED_HOLD_MS.
+ * Never for the B4 gate or the game clock, which keep their own holds.
+ * Guards: live_feed_block_hold.test.mjs, tests/snapshot_panels/
+ * test_live_feed_stall_keeps_the_panels_s144u1006.py.
+ *
+ * @param {object|null} state - as isLiveGame.
+ * @param {number} [nowMs] - the clock, for tests.
+ * @returns {object|null}
+ */
+function liveFeedBlock(state, nowMs = Date.now()) {
+  const raw = (state && typeof state === "object" && state.liveclient) || null;
+  if (_isNonEmptyObject(raw) || !_feedFresh(nowMs)) return raw;
+  return liveFeedHeld(state) || _blinkHeld(state, nowMs) ? _feedBlock : raw;
+}
+
+// S144-U-1010 - the coach keys the server fills from the TFT round file, the
+// mirror of _TFT_STANDALONE_COACH_FILL in dashboard/_state_builder.py.
+const TFT_ROUND_KEYS = Object.freeze(["health", "hp", "game_time_s", "game_time",
+  "standing", "board_size", "board_str", "players_alive", "tft_board",
+  "tft_players", "tft_as_of"]);
+let _tftRow = null;  // { liveclient, coach, atMs } of the last row with a round file
+
+const _isRow = (v) => _isNonEmptyObject(v) && !Array.isArray(v);
+const _hasRows = (v) => Array.isArray(v) && v.length > 0;
+const _isBlankValue = (v) => v === null || v === undefined || v === "" || v === 0
+  || (typeof v === "object" && Object.keys(v).length === 0);
+
+/**
+ * S144-U-1010 - the /api/state row the page draws. TFT has no :2999: the server
+ * builds its live block from the round file only while the LCU snapshot says a
+ * TFT match is running, so one dropped snapshot served liveclient {} and the raw
+ * coach file. The board, the lobby and the placement went away mid-game and the
+ * dashboard said the client had not written its first round yet.
+ * A TFT row with a blank phase and no live block is answered with the last round
+ * file for FEED_HOLD_MS. A fresh coach value wins, as on the server; a coach file
+ * the server had called stale stays out. coach.tft_live and the phase stay as
+ * served. A definite phase with no live block ends the hold. main.js passes every
+ * /api/state row through here first; any other row comes back as it is.
+ * Guards: tft_round_hold.test.mjs, tests/snapshot_panels/
+ * test_tft_round_file_rides_out_lcu_blink_s144u1010.py.
+ *
+ * @param {object|null} st - one /api/state envelope; never mutated.
+ * @param {number} [nowMs] - the clock, for tests.
+ * @returns {object|null}
+ */
+function holdTftRound(st, nowMs = Date.now()) {
+  if (!_isRow(st)) return st;
+  const tft = st.mode_key === "tft";
+  if (tft && _isRow(st.liveclient)) {
+    const lc = st.liveclient;
+    _tftRow = _hasRows(lc.board) || _hasRows(lc.players)
+      ? { liveclient: lc, coach: _isRow(st.coach) ? st.coach : {}, atMs: nowMs } : null;
+    return st;
+  }
+  if (!_blankPhase(st)) {
+    _tftRow = null;
+    return st;
+  }
+  const age = _tftRow ? nowMs - _tftRow.atMs : -1;
+  if (!tft || age < 0 || age >= FEED_HOLD_MS) return st;
+  const held = _tftRow.coach;
+  const coach = { ...(held.coach_stale || !_isRow(st.coach) ? held : st.coach) };
+  for (const k of TFT_ROUND_KEYS) {
+    if (_isBlankValue(coach[k]) && !_isBlankValue(held[k])) coach[k] = held[k];
+  }
+  if (_isRow(st.coach) && "tft_live" in st.coach) coach.tft_live = st.coach.tft_live;
+  return { ...st, liveclient: _tftRow.liveclient, coach };
+}
+
 /**
  * True when a game is actually running.
  *
  * @param {object|null} state - the /api/state envelope (or the dashboard's
  *   state.latest cache, which carries the same mode_key / liveclient / lcu).
+ * @param {number} [nowMs] - the clock, for tests.
  * @returns {boolean} false for null/garbage/idle/champ-select.
  */
-function isLiveGame(state) {
+function isLiveGame(state, nowMs = Date.now()) {
   if (!state || typeof state !== "object") return false;
   if (GAME_MODE_KEYS.indexOf(state.mode_key) !== -1
       && _isNonEmptyObject(state.liveclient)) return true;
+  if (liveFeedHeld(state)) return true;  // S144-U-1005: a stall, not a loading screen
+  if (_blinkHeld(state, nowMs)) return true;  // S144-U-1007: feed and phase dropped together
   // No :2999 feed (TFT, or a live game whose mode RC has not resolved).
   return FEED_MODE_KEYS.indexOf(state.mode_key) === -1 && _lcuInMatch(state);
 }
@@ -137,7 +315,9 @@ function directivesAllowed(state) {
 // browser, CommonJS for the node-run test. The browser never sees `module`.
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { isLiveGame, directivesAllowed, withoutLiveDirectives,
+    noteLiveFeed, liveFeedHeld, liveFeedBlock, liveMatchPhase, holdTftRound, FEED_HOLD_MS,
     GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };
 }
 export { isLiveGame, directivesAllowed, withoutLiveDirectives,
+  noteLiveFeed, liveFeedHeld, liveFeedBlock, liveMatchPhase, holdTftRound, FEED_HOLD_MS,
   GAME_MODE_KEYS, FEED_MODE_KEYS, LIVE_SUPPRESSED_FIELDS };

@@ -56,6 +56,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from tools.hand_saved_text import read_hand_saved
+
 # The verb the in-game switcher's /api/loadout/apply push resolves to
 # (dashboard/routes_loadout.py item_cmd; pinned by the tests).
 PUSH_VERB = "apply_item_set"
@@ -159,7 +165,11 @@ def grade_log(records: list[dict], start: datetime, end: datetime,
 
 
 def _read_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return json.loads(read_hand_saved(path))
+    except (OSError, ValueError, RecursionError) as exc:
+        msg = f"{path.name}: {type(exc).__name__}"
+        raise ValueError(msg) from exc
 
 
 def main(argv: list[str] | None = None) -> int:

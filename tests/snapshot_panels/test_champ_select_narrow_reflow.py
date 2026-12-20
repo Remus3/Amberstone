@@ -23,9 +23,11 @@ modes sr, aram and arena:
   - the view does not scroll sideways and every card lies inside the view's
     content box;
   - no displayed descendant of a card reaches past that card's frame;
-  - a row of N equal cells (bench 5 at 58 px, duo 3 at 84, augments 3 at
-    96, Arena sub-team 3 at 96) holds N columns while each keeps its floor,
-    else as many as fit, and no cell drops under its floor;
+  - a row of N equal cells (bench 5 at 58 px, augments 3 at 96) holds N
+    columns while each keeps its floor, else as many as fit, and no cell
+    drops under its floor (S144-U-1053: the Arena duo and sub-team cells are
+    as wide as their longest word instead, pinned in
+    test_arena_champ_select_names_whole_s144u1053.py);
   - the My Pick portrait keeps 88x88 at the card's centre, and at 480 and
     under the state, portrait and name stack;
   - the rune side rail drops under the build list when both do not fit,
@@ -79,11 +81,9 @@ _IDS = [str(s[0]) for s in _NARROW]
 # Row selector -> (cell selector, N columns wanted, cell floor px, gap px).
 _ROWS = {
     "bench": (".csv-bench-row", ".csv-bench-cell", 5, 58, 6),
-    "duo": (".csv-duo-row", ".csv-duo-cell", 3, 84, 8),
     "aug": (".csv-augment-slots", ".csv-augment-slot", 3, 96, 6),
-    "team": (".csv-arena-team-row", ".csv-arena-cell", 3, 96, 6),
 }
-_ROWS_BY_MODE = {"sr": (), "aram": ("bench",), "arena": ("duo", "aug", "team")}
+_ROWS_BY_MODE = {"sr": (), "aram": ("bench",), "arena": ("aug",)}
 
 _READY = {
     "sr": ".csv-build-path-row .csv-build-path-item",
@@ -291,11 +291,11 @@ def test_bench_is_two_rows_of_five_at_640(narrow):
     assert rows and rows[0]["cols"] == 5 and len(rows[0]["cells"]) == 10, rows
 
 
-def test_arena_rows_hold_three_across_at_480(narrow):
-    r = narrow[("arena", (480, 800))]["cellRows"]
-    for key in ("duo", "aug", "team"):
-        for row in r[key]:
-            assert row["cols"] == 3, (key, row)
+def test_arena_augments_hold_three_across_at_480(narrow):
+    rows = narrow[("arena", (480, 800))]["cellRows"]["aug"]
+    assert rows
+    for row in rows:
+        assert row["cols"] == 3, row
 
 
 @pytest.mark.parametrize("size", _NARROW, ids=_IDS)
@@ -390,7 +390,8 @@ def test_layout_is_unchanged_above_the_line(wide, mode, size):
     assert r["grid"] == (3 if size[0] > 1200 else 1), (mode, size, r["grid"])
     b = r["builds"]
     assert b is not None and b["rail"] is not None, (mode, size, b)
-    assert abs(b["rail"]["w"] - 200) < 0.5, (mode, size, b)
+    # 224 px from S144-U-1106 on: the longest pair of trees fits one line.
+    assert abs(b["rail"]["w"] - 224) < 0.5, (mode, size, b)
     assert b["rail"]["l"] >= b["list"]["r"] - 0.5, (mode, size, b)
     assert r["pathRows"] or mode == "aram", (mode, size)
     for row in r["pathRows"]:
@@ -403,7 +404,7 @@ def test_layout_is_unchanged_above_the_line(wide, mode, size):
         for row in r["buildRows"]:
             assert row["display"] == "flex", (size, row)
     if mode == "arena":
-        for key in ("duo", "aug", "team"):
+        for key in _ROWS_BY_MODE["arena"]:
             assert r["cellRows"][key], (size, key)
             for row in r["cellRows"][key]:
                 assert row["cols"] == 3, (size, key, row)

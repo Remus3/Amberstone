@@ -112,11 +112,11 @@ _CACHE_EVICT = 64
 _MODEL_CACHE: dict[str, object] = {"mtime": None, "model": None, "gen": 0}
 _MODEL_LOCK = threading.Lock()
 
-# load_model() catches OSError / ValueError and from_json_dict's
-# TypeError / ValueError, but a list- or string-shaped document raises
-# AttributeError, an overflowing n_samples OverflowError and a too-deep
-# document RecursionError - each escaped and 500'd every request until
-# the file changed.
+# Defense in depth: load_model() now returns None (and logs the reason)
+# for an unreadable, too-deep, non-object or overflowing model file
+# (S144-P-1297, S144-P-1298). Before that, AttributeError, OverflowError
+# and RecursionError escaped it and 500'd every request until the file
+# changed; this tuple still catches anything a future loader lets out.
 _MODEL_LOAD_ERRORS = (AttributeError, OverflowError, RecursionError,
                       TypeError, ValueError, OSError)
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
 from tests.snapshot_panels.test_overlay_view import _open_overlay
 
 # Every element of a visible widget, except the frame's own absolutely
@@ -68,8 +69,10 @@ def _visible_widget_ids(page):
 @pytest.mark.parametrize("mode", ["sr", "aram", "arena_live", "complete"])
 def test_no_widget_content_overhangs_its_frame(mock_server, pw_browser, mode):
     ctx, page, errors = _open_overlay(
-        pw_browser, mock_server, query=f"?ui_mock=1&mode={mode}&overlay=1")
+        pw_browser, mock_server, query=f"?ui_mock=1&mode={mode}&overlay=1",
+        state=mode_state(mode))
     try:
+        wait_for_mode(page, mode)
         page.wait_for_selector("#ovset-rank-tier", state="attached",
                                timeout=10_000)
         ids = _visible_widget_ids(page)

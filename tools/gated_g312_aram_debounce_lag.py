@@ -111,6 +111,7 @@ if str(_ROOT) not in sys.path:
 
 from tools.gated_g506_debounce_lag import (  # noqa: E402
     AHEAD_TOL_S,
+    EPOCH_MAX_S,
     MAX_DEAD_RUN_S,
     MAX_GAP_S,
     MAX_INTERVAL_S,
@@ -192,6 +193,8 @@ def _back(end: datetime, seconds: float) -> datetime:
 def _from_ts(ts: float) -> datetime | None:
     # s144 true-audit S144-T-2533: local time of a trace ts, or None when no
     # calendar date holds it (OverflowError, or OSError / ValueError on Windows).
+    if not 0 <= ts < EPOCH_MAX_S:  # RM-2215: our window, not the platform's
+        return None
     try:
         return datetime.fromtimestamp(ts)
     except (OverflowError, OSError, ValueError):

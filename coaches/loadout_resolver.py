@@ -70,6 +70,9 @@ _RANGED_ONLY_ITEM_IDS: frozenset[str] = frozenset({
 # (LEDGER item-951), so a name resolves to an id per mode. S144-U-585.
 _MODE_MAP_ID: dict[str, str] = {"sr": "11", "aram": "12", "arena": "30"}
 
+# Shortest abbreviation the item-name substring fallback will look up.
+_MIN_SUBSTRING_LEN = 5
+
 
 def _norm(name: str) -> str:
     """Fuzzy normalizer: lowercase, strip apostrophes/spaces/punctuation."""
@@ -85,17 +88,110 @@ def _lookup_champ(loadouts: dict, champion: str) -> dict:
     champ (Kai'Sa / Kha'Zix / Kog'Maw / Rek'Sai / Cho'Gath / Vel'Koz /
     Bel'Veth) resolves from either form. Without this the champ-select build
     chooser is empty for those champs (the lookup never finds the entry).
+
+    Three DDragon ids differ from the display name by more than punctuation
+    (MonkeyKing / Wukong, Nunu / Nunu & Willump, Renata / Renata Glasc), so a
+    name that still misses is looked up by its display name (S144-T-3141).
     """
     champ = loadouts.get(champion)
     if champ:
-        return champ
+        return _as_dict(champ)
+    wanted = {_norm(champion), _norm(_display_name(champion))} - {""}
+    for key, val in loadouts.items():
+        if isinstance(key, str) and _norm(key) in wanted:
+            return _as_dict(val)
+    return {}
+
+
+def _as_dict(value: object) -> dict:
+    """Return ``value`` when it is a dict, else an empty one (hand-edited file)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _champ_id_of(champion: str) -> int:
+    """Return the champion's numeric id from any name form, 0 when unknown."""
+    ids = _load_champ_id_by_name()
+    cid = ids.get(champion)
+    if cid:
+        return cid
     want = _norm(champion)
     if not want:
-        return {}
-    for key, val in loadouts.items():
-        if isinstance(key, str) and _norm(key) == want:
-            return val or {}
-    return {}
+        return 0
+    return next((i for nm, i in ids.items() if _norm(nm) == want), 0)
+
+
+def _display_name(champion: str) -> str:
+    """Return the DDragon display name of any name form, else the input."""
+    cid = _champ_id_of(champion)
+    if not cid:
+        return champion
+    # The index holds each champion's display name ahead of its DDragon id.
+    return next(nm for nm, i in _load_champ_id_by_name().items() if i == cid)
+
+
+def _text_list(value: object) -> list[str]:
+    """Return the non-empty strings of a list field, [] for any other shape."""
+    if not isinstance(value, list):
+        return []
+    return [x for x in value if isinstance(x, str) and x]
+
+
+def _rune_names(entry: dict) -> tuple[str, str, str]:
+    """Return (keystone, primary, secondary) of a variant or path, "" if absent."""
+    runes = _as_dict(entry.get("runes"))
+    names = (
+        runes.get("keystone"),
+        runes.get("primary") or runes.get("primary_tree"),
+        runes.get("secondary") or runes.get("secondary_tree"),
+    )
+    keystone, primary, secondary = (n if isinstance(n, str) else "" for n in names)
+    return keystone, primary, secondary
+
+
+def _spell_pair(entry: dict) -> list[int]:
+    """Return the two summoner spell ids of a variant or path, [] if not a pair."""
+    raw = entry.get("summoners")
+    if not isinstance(raw, list) or any(isinstance(x, bool) for x in raw):
+        return []
+    try:
+        d, f = (int(x) for x in raw[:2])
+    except (ValueError, TypeError, OverflowError):
+        return []
+    return [d, f] if d > 0 and f > 0 else []
+
+
+def _with_path(variant: dict, path: dict) -> dict:
+    """Return the variant with a build path's items, runes and spells over it.
+
+    The build card (list_variants) and the push (resolve) both read this, so
+    the card shows what the push sends (S144-T-3145). A path's runes count only
+    when all three names are there: part of one page mixed with part of another
+    is not a legal page, so such a path keeps the variant's runes.
+    """
+    merged = dict(variant)
+    if _text_list(path.get("items")):
+        merged["items"] = path["items"]
+    if all(_rune_names(path)):
+        merged["runes"] = path["runes"]
+    if _spell_pair(path):
+        merged["summoners"] = path["summoners"]
+    return merged
+
+
+def _variants_for_mode(champ: dict, mode_key: str) -> dict[str, dict]:
+    """Return the champion's well-formed variants that allow the mode."""
+    out: dict[str, dict] = {}
+    for key, v in _as_dict(champ.get("variants")).items():
+        modes = _as_dict(v).get("modes")
+        if isinstance(modes, list) and mode_key in [str(m).lower() for m in modes]:
+            out[key] = v
+    return out
+
+
+def _build_paths(variant: dict) -> list[dict]:
+    """Return the variant's well-formed build paths."""
+    paths = variant.get("build_paths")
+    return [p for p in paths if isinstance(p, dict)] if isinstance(paths, list) else []
 
 
 def _load_items_by_name() -> dict[str, str]:
@@ -244,15 +340,16 @@ def _strip_ranged_only(names: list[str], is_melee: bool) -> list[str]:
     the champ-select chooser AND the LCU item-set push never surface an item
     the in-game shop blocks for melee. No-op for ranged champions. Melee-legal
     on-hit items (Terminus, Blade of The Ruined King, Wit's End) are untouched.
-    Resolves each name to its ddragon id via the shared name index; a name that
-    does not resolve is kept (it cannot be the ranged-only id)."""
+    Reads each name the way _resolve_item_ids does, abbreviations included, so
+    "Runaan's" cannot pass here and then resolve to the banned id (S144-T-3144).
+    A name that does not resolve is kept (it cannot be the ranged-only id)."""
     if not is_melee or not names:
         return list(names or [])
     by_name = _load_items_by_name()
     out: list[str] = []
     for nm in names:
-        rid = by_name.get(_norm(nm))
-        if rid and str(rid) in _RANGED_ONLY_ITEM_IDS:
+        rid = _find_item(nm, by_name)[1]
+        if rid in _RANGED_ONLY_ITEM_IDS:
             _log.debug("loadout: stripped ranged-only %r from melee build", nm)
             continue
         out.append(nm)
@@ -260,7 +357,11 @@ def _strip_ranged_only(names: list[str], is_melee: bool) -> list[str]:
 
 
 def _load_loadouts() -> dict:
-    """Load + mtime-check loadouts so hand-edits are picked up live."""
+    """Load + mtime-check loadouts so hand-edits are picked up live.
+
+    A file that does not parse, or holds no champion map, keeps the last good
+    builds until the next good edit (S144-T-3146).
+    """
     global _loadouts_cache
     try:
         if not _LOADOUTS_PATH.exists():
@@ -269,12 +370,14 @@ def _load_loadouts() -> dict:
         if _loadouts_cache is not None and _loadouts_cache.get("_mtime") == mt:
             return _loadouts_cache
         raw = json.loads(_LOADOUTS_PATH.read_text(encoding="utf-8"))
-        raw["_mtime"] = mt
-        _loadouts_cache = raw
-        return raw
+        if isinstance(raw["champions"], dict):
+            raw["_mtime"] = mt
+            _loadouts_cache = raw
+            return raw
+        _log.warning("loadouts load failed: no champion map in the file")
     except Exception as exc:  # noqa: BLE001
-        _log.warning("loadouts load failed: %s", exc)
-        return {"champions": {}}
+        _log.warning("loadouts load failed: %r", exc)
+    return _loadouts_cache or {"champions": {}}
 
 
 def _normalize_mode(mode: str) -> str:
@@ -283,9 +386,9 @@ def _normalize_mode(mode: str) -> str:
     Tolerates raw int queue ids (450 / 1700 / ...) - the docstring table
     below matches them in string form."""
     m = str(mode or "").lower()
-    if "aram" in m or m in ("kiwi", "450", "920"):
+    if "aram" in m or m in ("kiwi", "450", "920", "2400"):
         return "aram"
-    if "arena" in m or m in ("1700", "1710", "1750"):
+    if "arena" in m or m in ("cherry", "1700", "1710", "1750"):
         return "arena"
     if "tft" in m or "teamfight" in m:
         return "tft"
@@ -306,10 +409,8 @@ def list_variants(champion: str, mode: str) -> list[dict]:
     """
     loadouts = _load_loadouts().get("champions", {}) or {}
     champ = _lookup_champ(loadouts, champion)
-    variants = champ.get("variants") or {}
     mode_key = _normalize_mode(mode)
-    defaults = champ.get("default_per_mode") or {}
-    default_key = defaults.get(mode_key, "")
+    default_key = _as_dict(champ.get("default_per_mode")).get(mode_key, "")
 
     # The rune the lcu_rune_writer.RuneWriter ACTUALLY auto-applies comes from
     # rune_recommendations_{aram,sr}.json - a separate source from the loadout
@@ -317,9 +418,10 @@ def list_variants(champion: str, mode: str) -> list[dict]:
     # can mark the genuinely-applied keystone as recommended (display ==
     # applied) instead of the loadout card's own keystone, which can disagree
     # (Caitlyn: loadout=Press the Attack, auto-applied=Arcane Comet). Same
-    # ARAM/SR routing the writer uses; computed once per champion.
+    # ARAM/SR routing and the same display name the writer uses (the rune file
+    # has no "LeeSin" row, S144-T-3142); computed once per champion.
     _wmode = "ARAM" if mode_key == "aram" else "CLASSIC"
-    _auto = load_rune_rec(champion, _wmode)
+    _auto = load_rune_rec(_display_name(champion), _wmode)
     auto_ks, auto_pri, auto_sec = _auto or ("", "", "")
 
     # Ranged-only purchasability gate (parity with rank._filter_candidates):
@@ -327,13 +429,8 @@ def list_variants(champion: str, mode: str) -> list[dict]:
     _is_melee = _champion_is_melee(champion)
 
     def _row(key: str, v: dict, is_default: bool) -> dict:
-        runes = v.get("runes") or {}
-        items = _strip_ranged_only(list(v.get("items") or []), _is_melee)
-        summ = v.get("summoners") or []
-        try:
-            d_id, f_id = (int(summ[0]), int(summ[1])) if len(summ) >= 2 else (0, 0)
-        except (ValueError, TypeError):
-            d_id, f_id = 0, 0
+        keystone, primary, secondary = _rune_names(v)
+        items = _strip_ranged_only(_text_list(v.get("items")), _is_melee)
         # Item 178 (2026-05-24): SR variants may carry ``build_paths`` -
         # one collapsed variant per champion with N labeled build-path
         # rows shown vertically inside. Each path is {key, label, items,
@@ -342,27 +439,20 @@ def list_variants(champion: str, mode: str) -> list[dict]:
         # primary path so legacy callers see no shape change. Surface
         # the resolved item_ids per path here so the frontend doesn't
         # have to re-call ddragon resolution.
-        build_paths_in = v.get("build_paths") or []
         build_paths_out: list[dict] = []
-        for p in build_paths_in:
-            if not isinstance(p, dict):
-                continue
-            p_items = _strip_ranged_only(list(p.get("items") or []), _is_melee)
-            p_runes = p.get("runes") or {}
-            p_summ = p.get("summoners") or []
-            try:
-                p_d, p_f = (int(p_summ[0]), int(p_summ[1])) if len(p_summ) >= 2 else (d_id, f_id)
-            except (ValueError, TypeError):
-                p_d, p_f = d_id, f_id
+        for p in _build_paths(v):
+            merged = _with_path(v, p)
+            p_items = _strip_ranged_only(_text_list(merged.get("items")), _is_melee)
+            p_keystone, p_primary, p_secondary = _rune_names(merged)
             build_paths_out.append({
                 "key":        p.get("key") or "",
                 "label":      p.get("label") or "Variant",
                 "items":      p_items,
                 "item_ids":   _resolve_item_ids(p_items, mode_key),
-                "keystone":   p_runes.get("keystone") or runes.get("keystone") or "",
-                "primary":    p_runes.get("primary") or runes.get("primary") or "",
-                "secondary":  p_runes.get("secondary") or runes.get("secondary") or "",
-                "summoners":  [p_d, p_f],
+                "keystone":   p_keystone,
+                "primary":    p_primary,
+                "secondary":  p_secondary,
+                "summoners":  _spell_pair(merged) or [0, 0],
                 "_archetype": p.get("_archetype") or "",
                 "_is_primary": bool(p.get("_is_primary", False)),
             })
@@ -370,10 +460,10 @@ def list_variants(champion: str, mode: str) -> list[dict]:
             "key":         key,
             "label":       v.get("label") or key,
             "is_default":  is_default,
-            "keystone":    runes.get("keystone") or "",
-            "primary":     runes.get("primary") or runes.get("primary_tree") or "",
-            "secondary":   runes.get("secondary") or runes.get("secondary_tree") or "",
-            "summoners":   [d_id, f_id],
+            "keystone":    keystone,
+            "primary":     primary,
+            "secondary":   secondary,
+            "summoners":   _spell_pair(v) or [0, 0],
             "item_names":  items,
             "item_ids":    _resolve_item_ids(items, mode_key),
             "build_paths": build_paths_out,
@@ -384,13 +474,9 @@ def list_variants(champion: str, mode: str) -> list[dict]:
             "auto_secondary":  auto_sec,
         }
 
-    out = []
-    for key, v in variants.items():
-        modes = [str(m).lower() for m in (v.get("modes") or [])]
-        if mode_key not in modes:
-            continue
-        out.append(_row(key, v, key == default_key))
-    out.sort(key=lambda r: (not r["is_default"], r["label"]))
+    out = [_row(key, v, key == default_key)
+           for key, v in _variants_for_mode(champ, mode_key).items()]
+    out.sort(key=lambda r: (not r["is_default"], str(r["label"])))
     return out
 
 
@@ -399,18 +485,10 @@ def default_variant(champion: str, mode: str) -> str:
     loadouts = _load_loadouts().get("champions", {}) or {}
     champ = _lookup_champ(loadouts, champion)
     mode_key = _normalize_mode(mode)
-    default_key = (champ.get("default_per_mode") or {}).get(mode_key, "")
-    variants = champ.get("variants") or {}
-    if default_key and variants.get(default_key):
-        modes = [str(m).lower() for m in (variants[default_key].get("modes") or [])]
-        if mode_key in modes:
-            return default_key
+    default_key = _as_dict(champ.get("default_per_mode")).get(mode_key, "")
+    allowed = _variants_for_mode(champ, mode_key)
     # Fallback: first variant that allows this mode
-    for key, v in variants.items():
-        modes = [str(m).lower() for m in (v.get("modes") or [])]
-        if mode_key in modes:
-            return key
-    return ""
+    return next((key for key in allowed if key == default_key), next(iter(allowed), ""))
 
 
 def resolve(champion: str, variant: str, mode: str) -> dict:
@@ -428,7 +506,7 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
     """
     loadouts = _load_loadouts().get("champions", {}) or {}
     champ = _lookup_champ(loadouts, champion)
-    variants = champ.get("variants") or {}
+    variants = _as_dict(champ.get("variants"))
     mode_key = _normalize_mode(mode)
     # Item 178 (2026-05-24): collapsed SR variants accept a sub-path key
     # via "<variant>:<path-key>" so the frontend can apply a specific
@@ -444,32 +522,22 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
         path_key = path_key.strip()
     # Item 213 (2026-05-28): the experimental variant special-case was
     # removed - the experimental chooser row no longer exists.
-    v = variants.get(variant)
+    v = _as_dict(variants.get(variant))
     if not v:
         return {"ok": False, "err": f"no variant {variant!r} for {champion!r}"}
-    if mode_key not in [str(m).lower() for m in (v.get("modes") or [])]:
+    if variant not in _variants_for_mode(champ, mode_key):
         return {"ok": False, "err": f"variant {variant!r} not allowed in {mode_key}"}
     # Item 178: if caller passed a sub-path key on a collapsed variant,
     # overlay that path's items / runes / summoners onto the variant
     # dict before the rune+item+summ cmds are built below. Empty
     # path_key keeps the variant-level defaults (primary path).
     if path_key:
-        paths = v.get("build_paths") or []
-        matched = None
-        for p in paths:
-            if isinstance(p, dict) and (p.get("key") or "") == path_key:
-                matched = p
-                break
+        matched = next((p for p in _build_paths(v) if p.get("key") == path_key), None)
         if matched is None:
             return {"ok": False,
                     "err": f"no build_path {path_key!r} for {champion!r}:{variant!r}"}
         # Defensive copy + overlay (items/runes/summoners only).
-        v_overlay = dict(v)
-        v_overlay["items"] = list(matched.get("items") or v.get("items") or [])
-        if matched.get("runes"):
-            v_overlay["runes"] = dict(matched.get("runes") or {})
-        if matched.get("summoners"):
-            v_overlay["summoners"] = list(matched.get("summoners") or [])
+        v_overlay = _with_path(v, matched)
         # Suffix the label so the page_name / set_uid carry the
         # path identity (mostly cosmetic - shows up in LCU's set
         # title in-game).
@@ -492,7 +560,7 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
         "rune_cmd": None,
         "item_cmd": None,
         "summ_cmd": None,
-        "raw_items": list(v.get("items") or []),
+        "raw_items": _text_list(v.get("items")),
     }
 
     # Ranged-only purchasability gate (parity with list_variants + rank.
@@ -504,10 +572,7 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
     )
 
     # Runes ----------------------------------------------------------------
-    runes = v.get("runes") or {}
-    keystone  = runes.get("keystone") or ""
-    primary   = runes.get("primary")   or runes.get("primary_tree")   or ""
-    secondary = runes.get("secondary") or runes.get("secondary_tree") or ""
+    keystone, primary, secondary = _rune_names(v)
     if keystone and primary and secondary:
         is_aram = (mode_key == "aram")
         perk_ids = build_perk_ids(keystone, primary, secondary, is_aram)
@@ -526,12 +591,11 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
     # Items ----------------------------------------------------------------
     item_ids = _resolve_item_ids(out["raw_items"], mode_key)
     if item_ids:
-        champ_id = _load_champ_id_by_name().get(champion, 0)
         out["item_cmd"] = {
             "cmd": "apply_item_set",
             "set_uid":    f"RC-{_norm(champion)}-{mode_key}-{_norm(identity)}",
             "title":      f"RC: {champion} {identity.replace('-', ' ')} ({mode_key.upper()})"[:50],
-            "champion_id": champ_id,
+            "champion_id": _champ_id_of(champion),
             "blocks": [{
                 "type":  "Build (RC)",
                 "items": [{"id": i, "count": 1} for i in item_ids],
@@ -539,17 +603,27 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
         }
 
     # Summoners ------------------------------------------------------------
-    summ = v.get("summoners") or []
-    if isinstance(summ, list) and len(summ) >= 2:
-        try:
-            out["summ_cmd"] = {
-                "cmd": "set_summoners",
-                "d": int(summ[0]), "f": int(summ[1]),
-            }
-        except (ValueError, TypeError):
-            pass
+    pair = _spell_pair(v)
+    if pair:
+        out["summ_cmd"] = {"cmd": "set_summoners", "d": pair[0], "f": pair[1]}
 
     return out
+
+
+def _find_item(name: str, by_name: dict[str, str]) -> tuple[str, str]:
+    """Return (matched norm name, mode-blind id) for an item name, or ("", "").
+
+    Exact-fuzzy first, then the shortest DDragon name that CONTAINS the token
+    (most specific), for a token of at least five characters.
+    """
+    n = _norm(name)
+    if n in by_name:
+        return n, by_name[n]
+    if len(n) < _MIN_SUBSTRING_LEN:
+        return "", ""
+    found = min(((len(full), iid, full) for full, iid in by_name.items() if n in full),
+                default=None)
+    return (found[2], found[1]) if found else ("", "")
 
 
 def _resolve_item_ids(names: list[str], mode_key: str = "") -> list[str]:
@@ -560,20 +634,9 @@ def _resolve_item_ids(names: list[str], mode_key: str = "") -> list[str]:
     With a ``mode_key`` (sr / aram / arena) each name resolves to an id legal
     on that mode's map when one carries the name (_pick_id_for_mode)."""
     by_name = _load_items_by_name()
-    # Build inverted lookup: list of (norm_name, id) tuples for substring search
-    norm_pairs = [(n, i) for n, i in by_name.items()]
     out: list[str] = []
     for nm in names or []:
-        n = _norm(nm)
-        rid = by_name.get(n)
-        hit = n
-        if not rid and len(n) >= 5:
-            # Substring fallback - find a ddragon name that CONTAINS this token.
-            # Bias toward shortest match (most specific).
-            candidates = [(len(full), iid, full) for full, iid in norm_pairs if n in full]
-            if candidates:
-                candidates.sort()
-                rid, hit = candidates[0][1], candidates[0][2]
+        hit, rid = _find_item(nm, by_name)
         if rid:
             out.append(_pick_id_for_mode(hit, rid, mode_key))
         else:

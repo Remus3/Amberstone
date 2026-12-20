@@ -121,3 +121,55 @@
   color: var(--text-faint);
   padding: var(--space-4) 0;
 }
+
+/* S144-U-1104, S144-U-1105: a part of the Assessment or My Pick card that
+ * waits for its answer is drawn for its room (champ_select.js _csvWaiting):
+ * only its frame, its title and "loading..." show. The part holds the word,
+ * so it scrolls along. */
+.csv-grid [aria-busy] { position: relative; }
+.csv-grid [aria-busy] * { visibility: hidden; }
+.csv-grid [aria-busy] .csv-counter-head,
+.csv-grid [aria-busy] .ds-draft-title,
+.csv-grid [aria-busy] .pbw-head-title,
+.csv-grid [aria-busy] .dsso-head-title,
+.csv-grid [aria-busy] .csv-bench-verdict-label,
+.csv-grid [aria-busy] .capability-gap-badge,
+.csv-grid [aria-busy] .csv-wait { visibility: visible; }
+.csv-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+/* The build list: the frame, the title and a path of a collapsed build, sized
+ * as .csv-build-row-collapsed and .csv-build-path-row (champ_select_view.css). */
+.csv-builds-due {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.csv-builds-due-title { font-size: var(--fs-sm); font-weight: 700; }
+.csv-path-due {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: var(--hit-min);
+  padding: 4px 6px;
+  border: 1px solid transparent;
+}
+@media (max-width: 480px) {
+  .csv-path-due { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+}
+/* One rune page: a 26 px icon line, a line of trees, 10 px of edge. */
+.csv-rune-side-due { min-height: calc(36px + 1.2 * var(--fs-xs)); }
+/* The ordered sequence: its line stands in the room of six item chips. */
+.csv-boseq-due { display: inline-grid; align-items: center; }
+.csv-boseq-due > span { grid-area: 1 / 1; }
+.csv-boseq-due i { width: 51px; height: 32px; }

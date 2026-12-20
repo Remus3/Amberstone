@@ -29,12 +29,12 @@ from coaches._base_coach import (
     parse_fields,
     fmt_abilities,
 )
+# Shared Live Client field readers and operator matcher (S144-T-3308).
+from coaches import _live_client_fields as lcf
 from core import live_metrics
 from core.daemon_slayer_resolver import resolve_inventory as _ds_resolve_inventory
 from core.cc_blended_ehp_context import cc_blended_ehp_impact_line
-from core.cc_conditional_impact_context import (
-    cc_conditional_impact_line,
-)
+from core.cc_conditional_impact_context import cc_conditional_impact_line
 from core.death_patterns_loader import personal_context_block
 from core.enemy_cc_threat_context import enemy_cc_threat_line
 
@@ -460,7 +460,7 @@ class Coach(BaseCoach):
         # cc_conditional registry shipped item 141 Slice B
         # `7233568`). Same fail-soft contract as `_cc_blended_line`
         # - returns "" when no enemy carries a registered
-        # conditional CC entry (the common case at 23/172 champs).
+        # conditional CC entry.
         _cc_conditional_line = cc_conditional_impact_line(
             state.get("enemy_comp", []),
             state.get("game_mode", mode),
@@ -555,15 +555,16 @@ class Coach(BaseCoach):
         if _ds_dispatch is not None:
             current["daemon_slayer_picks"] = _ds_dispatch.display_rows
 
-        safe_write(self._out, current)
+        if safe_write(self._out, current):
+            # S144-Q-544: the stamp is the last SUCCESSFUL coaching time.
+            try:
+                from core.coaching_timestamps import write_coaching_ts as _wts
+                _wts("brawl")
+            except Exception:  # noqa: BLE001
+                pass
         logger.debug("Brawl coaching written (%d fields)", len(fields))
         # Live metric streaming (feature-flagged; core.live_metrics gate).
         live_metrics.stream(self, current, state, self._MODE_NAME)
-        try:
-            from core.coaching_timestamps import write_coaching_ts as _wts
-            _wts("brawl")
-        except Exception:  # noqa: BLE001
-            pass
 
 
 # -- Vision reader -------------------------------------------------------------
@@ -662,60 +663,48 @@ Return ONLY JSON.
 # -- Brawl game state parser ---------------------------------------------------
 
 def _parse_brawl_state(raw: dict) -> dict:
-    ap     = raw.get("activePlayer", {})
-    gd     = raw.get("gameData", {})
-    all_p  = [p for p in (raw.get("allPlayers", []) or []) if isinstance(p, dict)]
-    events = (raw.get("events", {}) or {}).get("Events", [])
+    # S144-T-3312: every container is foreign JSON. A wrong-typed one reads as
+    # absent; a raise here is swallowed by the poll loop and loses the tick.
+    raw = lcf.dict_or_empty(raw)
+    ap = lcf.dict_or_empty(raw.get("activePlayer"))
+    gd = lcf.dict_or_empty(raw.get("gameData"))
+    all_p = lcf.dict_rows(raw.get("allPlayers"), "allPlayers")
+    events = lcf.dict_rows(lcf.dict_or_empty(raw.get("events")).get("Events"), "Events")
 
-    game_time = finite(gd.get("gameTime", 0))
-    game_mode = gd.get("gameMode", "NEXUSBLITZ")
+    game_time = max(0.0, finite(gd.get("gameTime", 0)))
+    game_mode = lcf.str_or(gd.get("gameMode"), "NEXUSBLITZ")
     mins = int(game_time // 60)
     secs = int(game_time % 60)
 
-    stats  = ap.get("championStats", {}) or {}
+    stats  = lcf.dict_or_empty(ap.get("championStats"))
     hp     = int(finite(stats.get("currentHealth", 0)))
     hp_max = int(finite(stats.get("maxHealth",     1), 1))
     mp     = int(finite(stats.get("resourceValue", 0)))
     mp_max = int(finite(stats.get("resourceMax",   1), 1))
 
-    my_name = (ap.get("summonerName") or ap.get("riotIdGameName") or "").split("#")[0]
-    me = None
-    my_team = "ORDER"
-    for p in all_p:
-        pn = (p.get("summonerName") or "").split("#")[0]
-        if pn == my_name or p.get("championName") == ap.get("championName"):
-            me = p
-            my_team = p.get("team", "ORDER")
-            break
-
-    allies  = [p for p in all_p if p.get("team") == my_team]
-    enemies = [p for p in all_p if p.get("team") != my_team]
-    sc      = (me or {}).get("scores", {}) or {}
-    items   = [
-        it.get("displayName", "")
-        for it in ((me or {}).get("items") or [])
-        if isinstance(it, dict) and it.get("displayName")
-    ]
+    # S144-T-3308: a game name shared by two tags is never settled by roster
+    # order. Unknown side = no ally and no enemy list, not a guessed ORDER.
+    rows = lcf.operator_rows(raw, all_p)
+    me = rows[0] if len(rows) == 1 else None
+    my_team = lcf.only_text(rows, "team")
+    allies = [p for p in all_p if my_team and p.get("team") == my_team]
+    enemies = [p for p in all_p if my_team and p.get("team") != my_team]
+    sc = lcf.dict_or_empty((me or {}).get("scores"))
+    items = lcf.item_names(me or {})
+    kda = "/".join(str(lcf.count(sc.get(k))) for k in ("kills", "deaths", "assists"))
 
     # s75 - structured per-enemy entries for daemon_slayer
     # target_bonus_hp estimator (mirrors ARAM coach's s74 shape).
     enemies_struct: list[dict] = []
     for _e in enemies:
-        _ei = [
-            _it.get("displayName", "")
-            for _it in (_e.get("items") or [])
-            if isinstance(_it, dict) and _it.get("displayName")
-        ]
         enemies_struct.append({
-            "name":    _e.get("championName", "?"),
+            "name":    lcf.str_or(_e.get("championName"), "?"),
             "is_dead": bool(_e.get("isDead")),
-            "items":   _ei,
+            "items":   lcf.item_names(_e),
         })
 
     event_name = ""
     for ev in events:
-        if not isinstance(ev, dict):
-            continue
         en = ev.get("EventName", "")
         if en in ("PrizeFight", "StarGuardian", "BardleRoyale",
                   "ProtectTheSVP", "ScuttlePuddle"):
@@ -726,25 +715,25 @@ def _parse_brawl_state(raw: dict) -> dict:
         "game_mode":     game_mode,
         "game_time":     f"{mins}:{secs:02d}",
         "game_seconds":  game_time,
-        "champion":      (me or ap).get("championName", "Unknown"),
-        "hp_pct":        int(100 * hp / max(hp_max, 1)),
+        "champion":      lcf.only_text(rows or [ap], "championName") or "Unknown",
+        "hp_pct":        lcf.pct(hp, hp_max),
         # R5 self-HP: raw numeric hp/hp_max so dispatch_for_coach can derive
         # caster_missing_hp_pct (state.get("hp") was absent -> seam zeroed).
         "hp":            hp,
         "hp_max":        hp_max,
-        "mana_pct":      int(100 * mp / max(mp_max, 1)),
+        "mana_pct":      lcf.pct(mp, mp_max),
         "gold":          int(finite(ap.get("currentGold", 0))),
         "level":         int(finite(ap.get("level", 1), 1)),
-        "kda":           f"{sc.get('kills',0)}/{sc.get('deaths',0)}/{sc.get('assists',0)}",
+        "kda":           kda,
         "items":         items,
         "ally_comp":     [
-            a.get("championName", "?") for a in allies
-            if a.get("championName") != (me or {}).get("championName")
+            # S144-T-3311: by row, not by champion - One For All shares one.
+            lcf.str_or(a.get("championName"), "?") for a in allies if a is not me
         ],
-        "enemy_comp":    [e.get("championName", "?") for e in enemies],
+        "enemy_comp":    [e["name"] for e in enemies_struct],
         "enemies":       enemies_struct,  # s75 - structured per-enemy {name,is_dead,items}
-        "dead_enemies":     [e.get("championName", "?") for e in enemies if e.get("isDead")],
-        "alive_enemies":    [e.get("championName", "?") for e in enemies if not e.get("isDead")],
+        "dead_enemies":     [e["name"] for e in enemies_struct if e["is_dead"]],
+        "alive_enemies":    [e["name"] for e in enemies_struct if not e["is_dead"]],
         "dead_respawn_str": raw.get("dead_respawn_str", ""),
         "event_name":    event_name,
     }

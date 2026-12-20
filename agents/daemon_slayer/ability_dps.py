@@ -97,11 +97,10 @@ per-spell ``total_ability_haste`` is the item+delta sum the cooldown
 formula consumes. They coincide only when the build holds no AH item,
 which is why the divergence went unnoticed.
 
-TODO (future EHP-side enemy-CC consumer): ``aram_tenacity_mult`` is
-plumbed forward but NOT consumed in this slice - the consumption point
-is in a future EHP scorer that ingests enemy CC durations applied
-against the receiving champion. The marker is in place so when that
-scorer ships, the data is already on the result.
+``aram_tenacity_mult`` is reported and changes no DPS number. Here it only
+scales ``cc_duration_s`` into ``cc_duration_post_tenacity``. The EHP scorer
+does not read it from this result: ``ehp.compute_ehp`` takes the same
+``resolved.stats`` key itself.
 """
 
 from __future__ import annotations
@@ -765,14 +764,13 @@ class AbilitySpellDps:
     ENGINE 1.29.0 (2026-05-21): added ``cc_duration_s`` +
     ``cc_duration_post_tenacity`` per-spell tuples (2nd consumer of the
     ``effective_cc_duration`` helper shipped 1.25.0). Both default to
-    ``()`` empty tuple because the ``_PER_SPELL_CC_DURATIONS`` registry
-    is empty at 1.29.0 by design (forward-marker; future patches
-    populate it when a downstream EHP-vs-CC blended scorer / fight-sim
-    consumer ships). When populated, ``cc_duration_s`` is the per-rank
+    ``()`` empty tuple, and stay empty for a spell with no row in the
+    ``_PER_SPELL_CC_DURATIONS`` registry. With a row,
+    ``cc_duration_s`` is the per-rank
     base (length 5 for Q/W/E, length 3 for R) and
     ``cc_duration_post_tenacity`` is the same shape after element-wise
     ``effective_cc_duration(base, aram_tenacity_mult)`` - identity in
-    SR + non-ARAM modes; lengthened in ARAM for the 15 champs with
+    SR + non-ARAM modes; lengthened in ARAM for a champion with
     aramTenacity > 1.0.
 
     ENGINE 1.166.0 (2026-07-01, OQ11/QA69): added the ``static_cd``
@@ -859,9 +857,8 @@ class AbilityDpsResult:
     """Top-level result from ``compute_ability_dps``.
 
     ENGINE 1.23.0 (2026-05-20): added ``aram_ability_haste`` and
-    ``aram_tenacity_mult`` (the latter forwarded for a future EHP-side
-    enemy-CC consumer; not consumed in this slice - see module-level
-    TODO).
+    ``aram_tenacity_mult`` (the latter is reported only and changes no
+    DPS number - see the module docstring).
 
     ``aram_ability_haste`` is the ARAM mode delta ALONE - 0.0 in SR and
     every other non-ARAM mode, whatever the build's item AH. The number
@@ -894,7 +891,7 @@ class AbilityDpsResult:
     block_index_resolved: "dict[str, int | list[int] | dict[str, int | list[int]]]" = field(default_factory=dict)
     stats: dict[str, float] = field(default_factory=dict)
     aram_ability_haste: float = 0.0                 # ARAM mode delta ALONE, 0.0 outside ARAM (ENGINE 1.23.0)
-    aram_tenacity_mult: float = 1.0                 # forwarded for future EHP consumer (ENGINE 1.23.0)
+    aram_tenacity_mult: float = 1.0                 # reported; ehp.py reads its own copy (ENGINE 1.23.0)
     notes: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict:
@@ -1370,8 +1367,8 @@ def compute_ability_dps(
     # ``aram_ability_haste`` made an SR Cosmic Drive build claim a +25
     # ARAM delta that does not exist.
     aram_ah_delta = _total_ability_haste(resolved.stats, mode, base_ah=0.0)
-    # Forward the tenacity multiplier for downstream EHP consumers.
-    # NOT consumed in this slice - see module-level TODO.
+    # Reported on the result and used for the post-tenacity CC tuples below;
+    # no DPS number reads it - see the module docstring.
     aram_tenacity_mult = float(resolved.stats.get("aram_tenacity_mult", 1.0))
 
     # Resolve forms for Q/W/E/R. Champions may lack a key in the snapshot
@@ -1510,12 +1507,11 @@ def compute_ability_dps(
 
         dps = post_mit * measured
         # ENGINE 1.29.0 (2026-05-21) - per-spell CC duration extractor.
-        # Reads ``_PER_SPELL_CC_DURATIONS`` (empty at 1.29.0, forward-marker
-        # for a future EHP-vs-CC blended scorer / fight-sim consumer). The
-        # post-tenacity tuple is the same shape with each element passed
-        # through ``effective_cc_duration(base, aram_tenacity_mult)``;
-        # identity in SR + non-ARAM modes; lengthened in ARAM for 15
-        # champs with aramTenacity > 1.0.
+        # Reads ``_PER_SPELL_CC_DURATIONS`` (empty tuple for a spell with no
+        # row). The post-tenacity tuple is the same shape with each element
+        # passed through ``effective_cc_duration(base, aram_tenacity_mult)``;
+        # identity in SR + non-ARAM modes; lengthened in ARAM for a champion
+        # with aramTenacity > 1.0.
         cc_base = _per_spell_cc_for(resolved.champion_id, key)
         cc_post_ten = _apply_tenacity_to_cc_tuple(cc_base, aram_tenacity_mult)
         per_spell.append(AbilitySpellDps(

@@ -228,13 +228,28 @@ def _odds(level, cost, target_taken, cost_taken, consts) -> tuple:
     return round(p, 4), rolls
 
 
+def _offer_api(offer: Mapping, setdata: SetData) -> str | None:
+    """Return the offered unit: the first key the set data knows, else the first text."""
+    keys = [offer.get(k) for k in ("champion_api", "name_text", "name")]
+    texts = [k.strip() for k in keys if isinstance(k, str) and k.strip()]
+    known = (setdata.resolve_unit_api(t) for t in texts)
+    return next((api for api in known if api), texts[0] if texts else None)
+
+
+def _offer_cost(offer: Mapping, api: str, setdata: SetData) -> int | None:
+    """Return the offer's own positive cost, else the set data's (no unit is free)."""
+    cost = as_int(offer.get("cost"))
+    return cost if cost is not None and cost > 0 else setdata.unit_cost(api)
+
+
 def shop_picks(state: Mapping, comp: Mapping, setdata: SetData, *, lobby_boards: Any = None,
                consts=None) -> dict:
     """Which current offers advance the target comp, plus hit odds.
 
     Every pick and every still-missing core unit ("wanted") carries p_shop (at
     least one copy in the next shop) and rolls_50 (shops for a 50 percent hit),
-    with copies taken = the player's own + every lobby board's.
+    with copies taken = the player's own + every lobby board's. "contested" is
+    None when no unit was read on any other board: no evidence either way.
     """
     state = _state(state)
     consts = _consts(consts)
@@ -252,8 +267,7 @@ def shop_picks(state: Mapping, comp: Mapping, setdata: SetData, *, lobby_boards:
         kind = offer.get("kind") if isinstance(offer, Mapping) else None
         if not isinstance(offer, Mapping) or (isinstance(kind, str) and kind in SKIP_OFFER_KINDS):
             continue
-        key = offer.get("champion_api") or offer.get("name_text") or offer.get("name")
-        api = setdata.resolve_unit_api(key) or (key.strip() if isinstance(key, str) and key.strip() else None)
+        api = _offer_api(offer, setdata)
         if not api:
             continue
         offered.add(api)
@@ -269,8 +283,7 @@ def shop_picks(state: Mapping, comp: Mapping, setdata: SetData, *, lobby_boards:
             reason = "flex"
         else:
             continue
-        cost = as_int(offer.get("cost"))
-        cost = cost if cost is not None else setdata.unit_cost(api)
+        cost = _offer_cost(offer, api, setdata)
         p, rolls = _odds(level, cost, everyone.get(api, 0), cost_taken(cost), consts)
         picks.append({"slot": as_int(offer.get("slot")), "api": api, "name": setdata.unit_name(api),
                       "cost": cost, "reason": reason, "p_shop": p, "rolls_50": rolls,
@@ -284,7 +297,7 @@ def shop_picks(state: Mapping, comp: Mapping, setdata: SetData, *, lobby_boards:
         cost = setdata.unit_cost(api)
         p, rolls = _odds(level, cost, everyone.get(api, 0), cost_taken(cost), consts)
         wanted.append({"api": api, "name": setdata.unit_name(api), "cost": cost,
-                       "copies_taken": everyone.get(api, 0), "contested": lobby.get(api, 0) > 0,
+                       "copies_taken": everyone.get(api, 0), "contested": lobby.get(api, 0) > 0 if lobby else None,
                        "p_shop": p, "rolls_50": rolls})
     wanted.sort(key=lambda w: (-(w["cost"] or 0), w["api"]))
     return {"picks": picks, "wanted": wanted, "odds_stale": odds_stale(consts, setdata),
@@ -482,7 +495,8 @@ def planner_choices(catalogue: Mapping, milestones_payload: Optional[Mapping], s
                     lobby_boards: Any = None, limit: int = PLANNER_LIMIT) -> dict:
     """Up to `limit` comps with at least one top-4 game and at least MIN_GAMES placed
     games (RM-893: a one-game comp is no evidence), each with its hover digest."""
-    lobby_apis = set(_lobby_copies(lobby_boards, setdata)) if lobby_boards is not None else None
+    # No unit read on any other board is no evidence, never "0 contested".
+    lobby_apis = set(_lobby_copies(lobby_boards, setdata)) or None
     payload = milestones_payload if isinstance(milestones_payload, Mapping) else {}
     per_comp = payload.get("comps") if isinstance(payload.get("comps"), Mapping) else {}
     choices = []

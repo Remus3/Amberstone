@@ -63,6 +63,11 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
+
 ROW = "G3-11"
 CHIP_ID = "csv-sugg-cc-blended-ehp-threat"
 ROUTE_PATH = "/api/cc-blended-ehp-threat?"
@@ -472,7 +477,7 @@ def grade(ev: dict) -> dict:
 def _load_json(path: str):
     p = Path(path)
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(read_hand_saved(p))
     except (OSError, ValueError, RecursionError) as exc:
         raise InputError(f"{p.name}: {type(exc).__name__}") from exc
 

@@ -23,7 +23,7 @@ import logging
 
 import pytest
 
-import coaches.adaptation_hint as adaptation_hint
+from coaches import adaptation_hint
 from dashboard import _phase3_local as p3
 
 
@@ -33,8 +33,11 @@ def _strict(obj) -> str:
 
 # -- characterization (green before and after) --------------------------------
 
+# s201 landing merge: /api/locked-champion answers the champion_fallback
+# payload (RM-2176, tests/test_packaged_champion_pill_rm2176.py) and
+# /api/queue is a local route now (lane queue), so the static set is these.
 @pytest.mark.parametrize("path", ["/api/activity?limit=6", "/api/advisories",
-                                  "/api/env", "/api/locked-champion"])
+                                  "/api/env", "/api/queue"])
 def test_static_routes_answer_200_with_phase3_false(path):
     status, obj = p3.local_answer(path)
     assert status == 200
@@ -42,8 +45,8 @@ def test_static_routes_answer_200_with_phase3_false(path):
     _strict(obj)
 
 
-@pytest.mark.parametrize("raw,want", [("0", 1), ("99", 10), ("x", 3),
-                                      ("5", 5), ("-4", 1)])
+@pytest.mark.parametrize(("raw", "want"), [("0", 1), ("99", 10), ("x", 3),
+                                             ("5", 5), ("-4", 1)])
 def test_trending_n_clamps_like_8890(raw, want, monkeypatch):
     seen = []
     monkeypatch.setattr(adaptation_hint, "kda_trends",
@@ -62,14 +65,14 @@ def test_trending_without_mode_maps_every_supported_mode(monkeypatch):
 
 
 def test_error_answers_are_fresh_copies():
-    status, obj = p3.local_answer("/api/queue")
+    status, obj = p3.local_answer("/api/no-such-route")
     assert status == 503
     obj["error"] = "mutated"
-    assert p3.local_answer("/api/queue")[1] == {"error": "phase3_not_in_profile"}
+    assert p3.local_answer("/api/no-such-route")[1] == {"error": "phase3_not_in_profile"}
 
 
-@pytest.mark.parametrize("value,want", [("off", True), (" OFF ", True),
-                                        ("on", False), ("", False)])
+@pytest.mark.parametrize(("value", "want"), [("off", True), (" OFF ", True),
+                                               ("on", False), ("", False)])
 def test_phase3_absent_reads_only_off(value, want):
     assert p3.phase3_absent({p3.PHASE3_SERVICE_ENV: value}) is want
     assert p3.phase3_absent({}) is False

@@ -59,6 +59,13 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* S144-U-1049: every theme is dark, so the parts the browser draws itself
+ * (scrollbars, checkbox and slider wells, number arrows, the open list of a
+ * select) are asked for in their dark form. The overlay's root is left out:
+ * the root decides what is painted behind the page, and the game shows through
+ * there. Guard: tests/snapshot_panels/test_native_controls_are_dark_s144u1049.py. */
+:root:not(:has(> body[data-shell="overlay"])), body { color-scheme: dark; }
+
 /* ----- App-wide custom tooltip ----------------------------------
  * Replaces browser-native `title` tooltips across the dashboard. Larger
  * readable font, muted aesthetic that matches the "Mode does not support
@@ -71,7 +78,7 @@
   /* Width is content-driven since JS wraps at 6 words per line. max-width
    * is just a safety ceiling for very long words (no break-word - a long
    * item name should never split mid-word). */
-  max-width: 480px;
+  max-width: min(480px, calc(100vw - 12px));
   padding: 10px 16px;
   border-radius: 8px;
   background: var(--surface-alt);
@@ -100,6 +107,16 @@
   white-space: pre-wrap;
 }
 .app-tooltip.show { opacity: 1; }
+/* S144-U-1046: a focus tooltip with no room above or below its control at
+ * full size (main.js place). Guard:
+ * tests/snapshot_panels/test_focus_tooltip_clear_of_its_control_s144u1046.py */
+.app-tooltip.compact {
+  max-width: calc(100vw - 12px);
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+  line-height: 1.25;
+  letter-spacing: 0;
+}
 
 /* s213: richer tooltip surface for LoL item/keystone descriptions.
  * The tooltip receives innerHTML when an element has `data-tt-html` -
@@ -172,6 +189,163 @@ body {
  * and the header dropdown all depended on the old zoom factor and
  * have been simplified to plain CSS pixels. */
 body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
+
+/* S144-U-1043: in a window 360px high or less (400% zoom of the baseline is
+ * 480x230; WCAG 1.4.10 reflows at 320x256) the dashboard scrolls as one page.
+ * The header (97px or more there) and the 42px footer stayed on screen and
+ * left the view 71 to 113px. Here the views stop scrolling inside themselves
+ * and the header and footer scroll away with them. The overlay shell is left
+ * out. Guard:
+ * tests/snapshot_panels/test_page_scrolls_whole_in_short_window_s144u1043.py. */
+@media (max-height: 360px) {
+  /* Room for a focus ring at the window's edge. */
+  html { scroll-padding-block: 8px; }
+  body:not([data-shell="overlay"]) {
+    height: auto;
+    min-height: 100%;
+    overflow: auto;
+  }
+  body:not([data-shell="overlay"]) :is(.view-section, .home-overlay) {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  /* The Lobby keeps its sideways scroll to itself: the DUO PICKS row runs
+   * past a 320px window (RM-881). It is as tall as its content. */
+  body:not([data-shell="overlay"]) #view-lobby { overflow-x: auto; }
+  /* main.js compresses the header past 200px of page scroll. It is out of
+   * sight by then, and a shorter one would move the page under the reader. */
+  body:not([data-shell="overlay"]) > header[data-compressed="1"] {
+    height: auto !important;
+    min-height: 0;
+  }
+  /* The view-switch banner hangs under the header, which may be scrolled
+   * away, so it sits at the window's bottom edge. */
+  body:not([data-shell="overlay"]) > header .view-banner {
+    position: fixed;
+    top: auto;
+    bottom: 8px;
+  }
+  /* The Replay scoreboard head sticks to the window, not to the view's
+   * padding edge (primitives.css). */
+  body:not([data-shell="overlay"]) #view-replay .replay-main-pane {
+    --replay-head-inset: 0px;
+  }
+}
+
+/* S144-U-1045: Windows High Contrast drops every box-shadow, and most focus
+ * rings here are one (--focus-ring with `outline: none`), so a focused control
+ * looked like any other. There, every control draws a system-colour outline.
+ * It sits inside the control's edge, where no scrolling pane can cut it off. A
+ * checkbox is filled with the same Highlight when it is ticked, so its ring
+ * sits outside. !important: the panels' own focus rules are more specific.
+ * Guard: tests/snapshot_panels/test_focus_ring_in_high_contrast_s144u1045.py. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
+  :is([type="checkbox"], [type="radio"]):focus-visible { outline-offset: 2px !important; }
+
+  /* S144-U-1047: the picked tab, row or cell read like its neighbours,
+   * because fills, border hues and shadows are all dropped there. It draws a
+   * double line inside its edge; the line is Highlight while it has focus.
+   * The overlay launcher rows are left out: they paint "[x]" in words.
+   * Guard: tests/snapshot_panels/test_selected_state_in_high_contrast_s144u1047.py. */
+  :is([aria-selected="true"], [aria-pressed="true"]:not(.ovx-menu-toggle),
+      [aria-current]:not([aria-current="false"]),
+      .csv-summspell-cell.is-selected, .csv-build-row.selected,
+      .csv-build-path-row.is-active, .csv-augment-slot.is-active,
+      .cs-build-row.selected, .lobby-member-row.is-selected,
+      .lv-mc-row.is-selected, .ub-rp-rune.selected) {
+    outline: 5px double CanvasText !important;
+    outline-offset: -5px !important;
+  }
+  /* Three times, to outweigh the list above. */
+  :focus-visible:focus-visible:focus-visible { outline-color: Highlight !important; }
+
+  /* S144-U-1048: bars, segments, pips and dots are background fills, and every
+   * fill is painted in the page's own colour there. A fill or a lit part is
+   * solid text colour; its track or an unlit part is an empty outline, inside
+   * the edge so that nothing clips it.
+   * Guard: tests/snapshot_panels/test_bars_and_marks_in_high_contrast_s144u1048.py. */
+  :is(.pbw-bar, .dsp-track, .am-tft-lob-bar, .ps-bar-track, .plc-bar,
+      .gold-diff-track, .dsm-swing-track, .bi-seg, .pbw-seg, .rc-band-dot,
+      .home-recent-stripe.loss) {
+    outline: 1px solid CanvasText !important;
+    outline-offset: -1px !important;
+    opacity: 1 !important;
+  }
+  :is(.pbw-bar-fill, .pbw-usual-pip, .pbw-seg.is-on, .bi-seg.is-on, .dw-fill,
+      .se-fill, .dsp-fill, .dsr-bar-fill, .ps-bar-fill, .ds-layer-fill,
+      .sh-tilt-fill, .am-tft-lob-fill, .gold-diff-fill, .gold-diff-center,
+      .dsm-swing-marker, .dsm-swing-mid, .csv-tdmg-seg-ad, .plc-bar-mine,
+      .lm-chart-bar-fill, .home-wl-pip.is-win, .home-recent-stripe.win,
+      .lv-top8-dot-on, .rc-band-dot.filled,
+      .ovx-handle > span, .ovx-launcher-icon > span) {
+    background: CanvasText !important;
+    opacity: 1 !important;
+  }
+  /* The hue is the meaning, or it matches a chart mark that keeps its own. */
+  .health-dot, .ar-rar, .gpi-match-swatch, .csv-pb168-head::before,
+  .pwp-legend-item::before {
+    forced-color-adjust: none;
+  }
+  .health-dot, .ar-rar, .gpi-match-swatch, .pwp-legend-item::before {
+    outline: 1px solid CanvasText;
+  }
+
+  /* S144-U-1061: the browser repaints HTML words there but not SVG ones, so a
+   * chart label kept its theme's pale fill on a white page (2.34:1), and the
+   * overlay's "?" threat tile was white on white.
+   * Guard: tests/snapshot_panels/test_svg_text_in_high_contrast_s144u1061.py. */
+  svg text { fill: CanvasText !important; }
+
+  /* S144-U-1062: SVG lines, dots and rings kept their theme colours there too
+   * (a win line read 1.99:1 on white). They take the system text colour. What
+   * hue told apart, shape does: a loss or the enemy team is dashed, a swing
+   * against us is hollow. A ring's track is a hairline under its thick arc.
+   * !important: some panels set these colours inline.
+   * Guard: tests/snapshot_panels/test_chart_marks_in_high_contrast_s144u1062.py. */
+  :is(.pf-axis, .pf-grid, .pf-line, .op-axis, .op-grid, .op-line, .pwp-axis,
+      .pwp-baseline, .pwp-line, .pwp-flag, .lm-tl-spark-zero, .spark-line,
+      .gpi-ring, .gpi-spoke, .gpi-area, .gpi-ref-area, .dsw-line,
+      .ps-dial-track) {
+    stroke: CanvasText !important;
+    opacity: 1 !important;
+  }
+  :is(.spk-plot :is(line, polyline), .spk-peak polygon, .og-track, .og-arc,
+      .ps-dial-fill, .pwp-dot, .gpi-match-dot,
+      :is(.threat-donut-empty, .threat-donut-loading) circle) {
+    stroke: CanvasText !important;
+  }
+  :is(.spk-peak polygon, .pwp-dot-pos, .pwp-flag-head, .spark-dot, .gpi-dot,
+      .lm-tc-mvp-crown) {
+    fill: CanvasText !important;
+    opacity: 1 !important;
+  }
+  .pwp-dot-neg { fill: Canvas !important; }
+  :is(.pf-line-loss, .op-line-loss, .spk-enemy) { stroke-dasharray: 6 6 !important; }
+  :is(.pf-win.pf-legend-item, .op-win.op-legend-item)::before { background: CanvasText !important; }
+  :is(.pf-loss.pf-legend-item, .op-loss.op-legend-item)::before {
+    height: 0 !important;
+    border-top: 3px dashed CanvasText;
+    border-radius: 0;
+  }
+  .og-track { stroke-width: 1 !important; }
+  .ps-dial-track { stroke-width: 1.5 !important; }
+  /* Four damage types need their four hues, which are made for a dark page. */
+  .threat-donut:not(.threat-donut-empty, .threat-donut-loading) > svg {
+    forced-color-adjust: none;
+    background: black;
+    border-radius: 50%;
+  }
+}
+
+/* S144-U-1014: one ink for the hint inside every empty input. Fields with no
+ * rule of their own drew the browser's default grey (2.82 - 4.19:1 on our
+ * wells) and --text-faint read 4.31 - 4.48:1 in four themes. Guard:
+ * tests/snapshot_panels/test_input_hint_contrast_s144u1014.py */
+::placeholder { color: var(--text-dim); opacity: 1; }
 
 /* Game-phase theming - JS sets body[data-phase] from game_time_s:
  * early  <15:00  calm blue tint

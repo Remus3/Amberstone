@@ -240,6 +240,9 @@ tmp/
 
 # Vision / OCR cache + transient debug captures
 data/debug_*.json
+# tools/calibrate_vision.py output: captures of a game screen
+data/debug_frame*.jpg
+data/debug_crops/
 data/sim/cache/
 data/screenshots/
 data/ocr_cache/

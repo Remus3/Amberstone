@@ -175,7 +175,7 @@ def _assert_bytes_in(rec: _Recorder, expected: bytes) -> None:
 def test_rewrite_sha_citations_sends_lf_bytes_to_cat_file(monkeypatch):
     from tools import rewrite_sha_citations as mod
 
-    rec = _Recorder(b"aaa^{commit} missing\nbbb^{commit} 0123 commit 5\r\n")
+    rec = _Recorder(b"aaa^{commit} missing\n" + b"0123456789" * 4 + b" commit 5\r\n")
     bind_subprocess(monkeypatch, mod, run=rec)
     assert mod.resolvable_in_repo({"bbb", "aaa"}, Path()) == {"bbb"}
     _assert_bytes_in(rec, b"aaa^{commit}\nbbb^{commit}\n")

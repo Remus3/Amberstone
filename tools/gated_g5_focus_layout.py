@@ -57,7 +57,8 @@ USAGE (from a worktree it reads the MAIN checkout's data/ for the shadow file)
     # after the game (or mid-game):
     python tools/gated_g5_focus_layout.py --cs <scratch>/g511_cs.json \
         --lc <scratch>/g511_lc.json --since <game load time> --until <game end>
-Exit 0 = PASS, 1 = INCOMPLETE (a NO_RESULT check), 2 = FAIL.
+Exit 0 = PASS, 1 = INCOMPLETE (a NO_RESULT check), 2 = FAIL. A capture that
+cannot be read is named (``unreadable``) and counts as no capture.
 """
 from __future__ import annotations
 
@@ -74,6 +75,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import focus_board_live as fbl  # noqa: E402
+from core.ds_patch_resolver import is_patch_name  # noqa: E402
 from tools.gated_frame_readback import main_checkout  # noqa: E402
 from tools.gated_g717_arena_readback import (  # noqa: E402
     after,
@@ -81,26 +83,34 @@ from tools.gated_g717_arena_readback import (  # noqa: E402
     parse_utc,
     resolve_cutoff,
 )
+from tools.hand_saved_text import read_hand_saved
 
 SHADOW_REL = Path("data") / "arena_coach_shadow.jsonl"
 DS_DATA_REL = Path("data") / "daemon_slayer"
 
 
+def read_capture(path: Path) -> tuple[Any, str]:
+    """Return a saved JSON capture, or None and why it cannot be read."""
+    try:
+        return json.loads(read_hand_saved(path)), ""
+    except (OSError, ValueError, RecursionError) as exc:
+        return None, type(exc).__name__
+
+
 def load_json(path: Path | None) -> Any:
     """A JSON file's value, or None when it is missing or unreadable."""
-    if path is None:
-        return None
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
+    return None if path is None else read_capture(path)[0]
 
 
 def load_champions(root: Path = _ROOT) -> dict:
     """DDragon ``data`` (id -> record with ``key`` / ``name``) for the pinned patch."""
+    # The pointer may carry a UTF-8 BOM; only one patch name is joined, so a
+    # path token never reads champions.json outside the DS root (S144-Q-488).
     try:
-        patch = (root / DS_DATA_REL / "current.txt").read_text(encoding="utf-8").strip()
+        patch = (root / DS_DATA_REL / "current.txt").read_text(encoding="utf-8-sig").strip()
     except (OSError, UnicodeDecodeError):
+        return {}
+    if not is_patch_name(patch):
         return {}
     doc = load_json(root / DS_DATA_REL / patch / "champions.json")
     data = doc.get("data") if isinstance(doc, dict) else None
@@ -298,6 +308,7 @@ def render(rep: dict[str, Any]) -> str:
     s, r, h = c["subteams"], c["roster"], c["shadow"]
     lines = [f"G5-11 focus-board layout: {rep['verdict']}"
              f" (window {rep['cutoff_utc']} .. {rep['until_utc']})"]
+    lines.extend(f"- unreadable: --{k} {why}" for k, why in rep.get("unreadable", {}).items())
     lines.append(f"- subteams: {s['status']} {s['subteams']} subteams sizes {s['sizes']}"
                  f" partners {s['partners']} {s.get('why', '')}".rstrip())
     lines.append(f"- roster: {r['status']} team values {r['team_values']} me {r.get('me')}"
@@ -323,10 +334,13 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     data_root = Path(a.data_root) if a.data_root else (main_checkout(_ROOT) or _ROOT)
     cutoff, _source = resolve_cutoff(a.since, data_root)
-    rep = report(load_json(Path(a.cs)) if a.cs else None,
-                 load_json(Path(a.lc)) if a.lc else None,
+    docs = {k: read_capture(Path(p)) for k, p in (("cs", a.cs), ("lc", a.lc)) if p}
+    rep = report(docs.get("cs", (None, ""))[0], docs.get("lc", (None, ""))[0],
                  load_jsonl(data_root / SHADOW_REL), cutoff, load_champions(_ROOT),
                  until=parse_utc(a.until) if a.until else None)
+    bad = {k: why for k, (_doc, why) in docs.items() if why}
+    if bad:
+        rep["unreadable"] = bad
     print(json.dumps(rep, indent=2) if a.json else render(rep))
     return {"PASS": 0, "INCOMPLETE": 1}.get(rep["verdict"], 2)
 

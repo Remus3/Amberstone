@@ -26,6 +26,7 @@ import json
 from urllib.parse import parse_qs, urlparse
 
 from tests.snapshot_panels._champ_names import wait_for_champ_names
+from tests.snapshot_panels._page_rerender import rerender_every_frame
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "csv-ds-relscore"
@@ -63,25 +64,26 @@ def _route(seen: list):
     return handle
 
 
-# Render the real panel into its live mount, wait for the routed payload to
-# paint (rows, or the wanted empty line), then read it.
+# Render the real panel into its live mount until the routed payload paints
+# (rows, or the wanted empty line), then read it. RM-2193: the page renders
+# its own champion into this mount whenever it likes, so every look paints
+# first and the read follows in the same step, with no await between.
 _RENDER = """async ([id, cs, want]) => {
   const m = await import('/js/panels/ds_relscore.js');
   const host = document.getElementById(id);
   m._resetDsRelscore();
-  m.renderDsRelscore(host, cs);
   await new Promise((r) => {
     const t0 = Date.now();
     const done = () => want ? host.textContent.includes(want)
       : !!host.querySelector('.dsr-row');
-    const tick = () => (done() || Date.now() - t0 > 8000)
-      ? r() : setTimeout(tick, 50);
+    // The last of these renders is off the cached payload: it must not throw.
+    const tick = () => {
+      m.renderDsRelscore(host, cs);
+      if (done() || Date.now() - t0 > 8000) r();
+      else setTimeout(tick, 50);
+    };
     tick();
   });
-  // A second, synchronous render off the cached payload must not throw.
-  m.renderDsRelscore(host, cs);
-  await new Promise((r) => requestAnimationFrame(
-    () => requestAnimationFrame(() => r())));
   const fs = (n) => parseFloat(getComputedStyle(n).fontSize);
   const col = (n) => getComputedStyle(n).color;
   const vis = (n) => n.textContent.replace(/\\s+/g, ' ').trim();
@@ -137,6 +139,7 @@ def test_ds_relscore_card_paints_only_the_honest_values(
                   wait_until="domcontentloaded", timeout=15_000)
         # The champion index must resolve id 51 (the card hides until then).
         wait_for_champ_names(page, [51])
+        rerender_every_frame(page)
         got = page.evaluate(_RENDER, [_MOUNT, _CS, ""])
         full = page.evaluate(
             _RENDER, [_MOUNT, dict(_CS, my_owned_items=_SIX), "build full"])

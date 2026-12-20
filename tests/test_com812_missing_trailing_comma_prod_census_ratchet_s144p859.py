@@ -67,7 +67,6 @@ _CENSUS = {
     "agents/agent2_backend/ws_server.py": 2,
     "agents/agent4_coach_mentor/analyzer.py": 3,
     "agents/agent4_coach_mentor/ui_applier.py": 12,
-    "agents/agent5_ui/champion_fallback.py": 1,
     "agents/agent7_context/ui_feedback.py": 2,
     "agents/agent7_context/warm_session.py": 4,
     "agents/daemon_slayer/_ability_amp_overrides.py": 1,
@@ -157,7 +156,7 @@ _CENSUS = {
     "coaches/adaptation_hint_champion.py": 1,
     "coaches/adaptation_hint_cli.py": 22,
     "coaches/aram_coach.py": 3,
-    "coaches/arena_coach.py": 2,
+    "coaches/arena_coach.py": 1,
     "coaches/brawl_coach.py": 1,
     "coaches/champ_pool_recommender.py": 1,
     "coaches/experimental_builder.py": 1,
@@ -181,8 +180,9 @@ _CENSUS = {
     "core/build_order_variants.py": 2,
     "core/build_planner_legality.py": 1,
     "core/cc_conditional_impact_context.py": 1,
+    "core/champion_fallback.py": 1,
     "core/coach_choices.py": 2,
-    "core/config_validator.py": 11,
+    "core/config_validator.py": 6,
     "core/daemon_slayer_client.py": 7,
     "core/damage_mix.py": 3,
     "core/data_retention.py": 6,
@@ -249,7 +249,6 @@ _CENSUS = {
     "dashboard/builders_last_match.py": 2,
     "dashboard/routes_ban_suggest.py": 1,
     "dashboard/routes_diag.py": 1,
-    "dashboard/routes_draft_elo.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_lobby_aux.py": 1,
@@ -313,7 +312,6 @@ _CENSUS = {
     "role_profiles.py": 1,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/build_champ_kda.py": 1,
-    "scripts/build_champion_benchmarks.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
     "scripts/data_pipeline.py": 1,
     "scripts/fetch_external_tft_meta.py": 4,
@@ -341,7 +339,7 @@ _CENSUS = {
     "tools/champion_loadout_validate_meta.py": 2,
     "tools/citation_audit.py": 7,
     "tools/claude_quota_watch.py": 1,
-    "tools/credential_patterns.py": 5,
+    "tools/credential_patterns.py": 4,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_build_orders_generate.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 6,
@@ -376,7 +374,7 @@ _CENSUS = {
     "tools/ds_threatrange_build.py": 2,
     "tools/ds_unmapped_key_prefilter.py": 1,
     "tools/ds_waveclear_build.py": 5,
-    "tools/ds_wiki_staleness_check.py": 16,
+    "tools/ds_wiki_staleness_check.py": 15,
     "tools/ds_windup_offset_compare.py": 4,
     "tools/ds_zonecontrol_build.py": 2,
     "tools/edit_lint_check.py": 2,
@@ -448,19 +446,20 @@ _FROZEN = {
 
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _DIRECTORY_FINDINGS = {
-    "agents": 598, "tools": 407, "core": 195, "ops": 76, "coaches": 47, "docs": 28, "dashboard": 24, "scripts": 21,
+    "agents": 597, "tools": 405, "core": 191, "ops": 76, "coaches": 46, "docs": 28, "dashboard": 23, "scripts": 20,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1262,
+    ("Call",): 1253,
     ("FunctionDef",): 137,
     ("List",): 36,
     ("Dict",): 9,
-    ("Tuple",): 7,
+    ("Tuple",): 6,
     ("Subscript", "Tuple"): 2,
 }
 _PARENTHESISED_SITES = 1
@@ -568,9 +567,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1453
-    assert len(_CENSUS) == 368
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 141
+    assert sum(_CENSUS.values()) == 1443
+    assert len(_CENSUS) == 366
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 140
     assert max(_CENSUS.values()) == 76
     assert _CENSUS["agents/daemon_slayer/ehp.py"] == 76
     by_dir: Counter = Counter()

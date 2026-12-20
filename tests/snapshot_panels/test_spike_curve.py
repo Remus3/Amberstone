@@ -76,20 +76,20 @@ def test_dashboard_css_imports_spike_curve():
 
 def test_index_html_has_mount_point():
     """The mount point (#am-spike-curve) must exist in the static
-    markup above #am-build-body inside .am-pane-build."""
+    markup below #am-build-body inside .am-pane-build (S144-U-1110)."""
     html = _read(INDEX_HTML)
     assert 'id="am-spike-curve"' in html
-    # The mount sits inside the BUILD pane between the head and the body.
-    # Verify ordering: head, then mount, then body within am-pane-build.
+    # The mount sits inside the BUILD pane under the build list.
+    # Verify ordering: head, then body, then mount within am-pane-build.
     pane_start = html.find('class="am-pane am-pane-build"')
     assert pane_start >= 0, "am-pane-build not found in markup"
     # Just confirm both ids appear
     # after the pane start in the right order.
     spike_pos = html.find('id="am-spike-curve"', pane_start)
     build_body_pos = html.find('id="am-build-body"', pane_start)
-    assert spike_pos > 0
-    assert build_body_pos > spike_pos, (
-        "am-spike-curve must appear BEFORE am-build-body inside am-pane-build"
+    assert build_body_pos > 0
+    assert spike_pos > build_body_pos, (
+        "am-spike-curve must appear AFTER am-build-body inside am-pane-build"
     )
 
 

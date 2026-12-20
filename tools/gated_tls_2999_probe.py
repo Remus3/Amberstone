@@ -258,7 +258,7 @@ def probe_one(name: str, ctx: ssl.SSLContext, host: str = _HOST, port: int = _PO
         body = resp.read(_MAX_BODY)
         try:
             parsed = json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):
             parsed = None
         if isinstance(parsed, dict):
             out["json_keys"] = sorted(str(k) for k in parsed)
@@ -304,7 +304,7 @@ def read_state(url: str = _STATE_URL, timeout: float = _TIMEOUT) -> dict:
         with urllib.request.urlopen(url, timeout=timeout,
                                     context=client_context_noverify()) as r:
             state = json.loads(r.read().decode("utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"[:200]
         out["in_league_game"] = False
         return out
@@ -360,7 +360,7 @@ def read_liveclient_source(url: str = _LIVECLIENT_URL, now=time.time,
     except urllib.error.HTTPError as exc:
         out["status"] = exc.code
         return out
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"[:200]
         return out
     if isinstance(env, dict):

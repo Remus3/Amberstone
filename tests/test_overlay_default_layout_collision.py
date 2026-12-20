@@ -93,12 +93,13 @@ NATURAL_H = {
     # registry comment in overlay_layout.js budgets 480 for a full 11-row lobby
     # off a measured 436 at 10 rows; reuse that number so both agree.
     "w-arambalance": 480,
-    # ESTIMATE - one 16px --fs-xs line plus the 6px/8px .ovx-widget padding and
-    # the frame, tripled for safety. The macro-lead pill is a single row.
-    "w-lead": 48,
-    # ESTIMATE - the A/B/C chip stack is at most 3 chip rows; a chip is a
-    # ~40px hit target (overlay chip tokens), plus frame.
-    "w-choices": 150,
+    # MEASURED S144-U-1023 (same probe, the cues driven through their own
+    # renderers with the strings of test_overlay_coach_widgets_contrast.py,
+    # stub font): the lead pill wraps to 110.5 (the old one-row estimate was
+    # 48) and three A/B/C chips are 218.8 (estimate 150). Rounded up.
+    "w-lead": 112,
+    "w-choices": 220,
+    # ESTIMATE - measured 96 with two rows in the same probe.
     "w-callouts": 150,
     # ESTIMATE - a single floating glyph chip (overlay.css:603-608 strips the
     # frame + padding entirely), so one oversized line.

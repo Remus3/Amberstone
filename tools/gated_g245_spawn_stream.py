@@ -81,6 +81,7 @@ from tools.gated_g239_wave_clock import (  # noqa: E402
     parse_clock,
     predicted_cannons,
 )
+from tools.hand_saved_text import read_hand_saved
 
 # Stated before any game. Under any wave interval of 30 s or less, at least
 # two later waves have spawned 75 s after the first one, so a stream that still
@@ -318,9 +319,9 @@ def _clock_list(text: str) -> list[float]:
 
 
 def _load(path: Path) -> Any:
-    # utf-8-sig: a BOM-prefixed save (PowerShell 5.1 Set-Content -Encoding
-    # UTF8) is the same JSON, not an unreadable file.
-    return json.loads(path.read_bytes().decode("utf-8-sig"))
+    # A PowerShell 5.1 save is the same JSON, not an unreadable file: ``>``
+    # writes UTF-16, Set-Content -Encoding UTF8 a BOM.
+    return json.loads(read_hand_saved(path))
 
 
 def _emit(result: dict, as_json: bool) -> None:

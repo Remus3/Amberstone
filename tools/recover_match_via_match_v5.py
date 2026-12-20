@@ -15,7 +15,7 @@ Flow:
      db.timestamp (default +/- 30 min).
   3. Filter to the target champion (matches db.champion).
   4. Fetch full Match-V5 detail; synthesize an LCU-shaped blob with
-     participantIdentities + participants[].stats.itemN.
+     participantIdentities + participants[] (teamId, stats) + teams[].
   5. POST /api/last-match/ingest. The new gameId-keyed ingest logic
      attaches the blob to the right row via timestamp window fallback.
 
@@ -167,6 +167,47 @@ def _game_duration_s(info: dict) -> int:
     return raw // _MS_PER_S
 
 
+# Match-V5 objective -> the LCU team keys (first, kills). "firstDargon" is the
+# LCU's own spelling; None = the LCU sends no such key.
+_LCU_OBJECTIVE_KEYS = {
+    "champion": ("firstBlood", None),
+    "tower": ("firstTower", "towerKills"),
+    "baron": ("firstBaron", "baronKills"),
+    "dragon": ("firstDargon", "dragonKills"),
+    "inhibitor": ("firstInhibitor", "inhibitorKills"),
+    "riftHerald": (None, "riftHeraldKills"),
+    "horde": (None, "hordeKills"),
+}
+
+
+def _synth_lcu_teams(info: dict) -> list[dict]:
+    """Return info.teams as LCU team rows, without any row it cannot fill."""
+    rows = info.get("teams")
+    out = []
+    for team in rows if isinstance(rows, list) else []:
+        if not isinstance(team, dict) or not _as_count(team.get("teamId")):
+            continue
+        objectives = team.get("objectives")
+        if not isinstance(objectives, dict) or not objectives:
+            continue
+        bans = team.get("bans")
+        row = {
+            "teamId": team["teamId"],
+            "win": "Win" if team.get("win") is True else "Fail",
+            "bans": bans if isinstance(bans, list) else [],
+        }
+        for name, (first_key, kills_key) in _LCU_OBJECTIVE_KEYS.items():
+            taken = objectives.get(name)
+            if not isinstance(taken, dict):
+                taken = {}
+            if first_key:
+                row[first_key] = taken.get("first") is True
+            if kills_key:
+                row[kills_key] = _as_count(taken.get("kills"))
+        out.append(row)
+    return out
+
+
 def _synth_lcu_detail(m5: dict, puuid: str) -> dict:
     info = m5.get("info") if isinstance(m5, dict) else None
     if not isinstance(info, dict):
@@ -189,6 +230,7 @@ def _synth_lcu_detail(m5: dict, puuid: str) -> dict:
         participants_out.append({
             "participantId": pid,
             "championId": p.get("championId"),
+            "teamId": p.get("teamId"),
             "stats": stats,
         })
     return {
@@ -200,6 +242,7 @@ def _synth_lcu_detail(m5: dict, puuid: str) -> dict:
         "mapId": info.get("mapId"),
         "participantIdentities": identities,
         "participants": participants_out,
+        "teams": _synth_lcu_teams(info),
         "_source": "match_v5_recovery_item211",
         "_puuid_used": puuid,
     }

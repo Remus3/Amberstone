@@ -1895,16 +1895,24 @@ def _meraki_content_patch_from_abilities(patch_dir: Path) -> str | None:
     same frozen ``latest`` endpoint, so that same content patch describes
     the items pulled here. Returns ``None`` when the sibling file is absent
     or pre-dates WIN 2 (no field) - the manifest must never lie that the
-    content is as fresh as ``fetched_at`` implies.
+    content is as fresh as ``fetched_at`` implies. A damaged file also gives
+    ``None``, with one warning: this is one optional field, read after every
+    download and before the first write, so it never ends the extract.
     """
     p = patch_dir / "champion_abilities.json"
     if not p.exists():
         return None
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError) as exc:
+        log.warning("%s is unreadable (%s) - the manifest records no Meraki content patch",
+                    p, type(exc).__name__)
         return None
-    return doc.get("meraki_content_patch")
+    if not isinstance(doc, dict):
+        log.warning("%s is not a JSON object - the manifest records no Meraki content patch", p)
+        return None
+    content_patch = doc.get("meraki_content_patch")
+    return content_patch if isinstance(content_patch, str) else None
 
 
 def build_manifest(lolmath: LolmathExtract, dd: DDragonSnapshot,

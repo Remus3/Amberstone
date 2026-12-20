@@ -7,15 +7,17 @@ modulates how survivable the player is (EHP preset) or how tanky the enemy is
 self-contained hardcoded registry, a pure formula closure per rune, fail-soft,
 ``__all__``-exported.
 
-DEFAULT-OFF: nothing wires this into a live scorer in the shipping run, so the
-live ``rank.py`` / ``compute_dps`` / ``compute_ehp`` / ``compute_burst`` output
-is BYTE-IDENTICAL to the pre-DSP6 engine. ``ENEMY_RUNE_SEAM_IDS`` is the explicit
-marker for the rune ids this seam models. The live default-ON consumption (a
-fight_report / matchup / EHP-preset consumer reading the enemy's actual rune set
-from the live client to discount the player's effective survivability and the
-player's heal valuation, and to raise the enemy's poke-resist) is operator-gated
-- see ``docs/LIVE_GAME_GATED_SYNC.md``. Per the seam contract a WRONG precompute
-is worse than none, so the flip is validated against a real game before taken.
+DEFAULT-OFF: only ``dsp_live_consumers.py`` reads this module, and the
+``/enemy-rune-threat`` route serves it. No RC client posts to that route and no
+scorer reads the registry, so the live ``rank.py`` / ``compute_dps`` /
+``compute_ehp`` / ``compute_burst`` output is BYTE-IDENTICAL to the pre-DSP6
+engine. ``ENEMY_RUNE_SEAM_IDS`` is the explicit marker for the rune ids this
+seam models. The live default-ON consumption (a fight_report / matchup /
+EHP-preset consumer reading the enemy's actual rune set from the live client to
+discount the player's effective survivability and the player's heal valuation,
+and to raise the enemy's poke-resist) is operator-gated - see
+``docs/LIVE_GAME_GATED_SYNC.md``. Per the seam contract a WRONG precompute is
+worse than none, so the flip is validated against a real game before taken.
 
 DATA SOURCE: every coefficient is verbatim from the live DDragon
 ``runesReforged.json`` ``longDesc`` at patch 16.12.1
@@ -24,7 +26,7 @@ the LoL wiki (``reference_lol_wiki_access``). DDragon is authoritative per the
 repo DON'T-REDO rule (never aggregator D / aggregator A). Each coefficient cites its
 DDragon longDesc value in the ``formula`` string. Do NOT invent numbers.
 
-axis semantics (the preset each rune modulates when a consumer is wired):
+axis semantics (the lane of the route's answer each rune feeds):
   * ``incoming_amp``   - Press the Attack: the enemy amplifies their damage
                          dealt by 8% (a flat incoming-damage amp on the player,
                          an EHP-numerator divisor 1/(1+amp)).
@@ -309,8 +311,8 @@ ENEMY_RUNE_THREATS: Dict[int, EnemyRuneThreat] = {
 
 
 # DSP6 enemy-rune threat seam: the rune ids this seam models. Members exist in
-# ENEMY_RUNE_THREATS (queryable by fight_report / matchup / a future EHP-preset
-# consumer) but NO live scorer consumes them in this revision, so the live /rank
+# ENEMY_RUNE_THREATS (read by dsp_live_consumers.py for /enemy-rune-threat) but
+# NO scorer reads them, so the live /rank
 # path is byte-identical to the pre-DSP6 engine. A live default-ON consumer flip
 # joins the operator's list in docs/LIVE_GAME_GATED_SYNC.md (do-not-flip-blind).
 # Antiheal is NOT included (no rune grants Grievous Wounds; it is a non-rune

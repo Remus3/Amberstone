@@ -26,6 +26,10 @@ S144-T-1376). Measured on the old module:
 * S144-T-1382 - no --dry-run: there was no way to run the checks without
   writing.
 
+* S144-P-1328 - the shrink check skipped a table it could not read, so a table
+  saved with a BOM, locked or corrupt was replaced by a partial sweep without
+  --allow-shrink. Only a missing table has no baseline now.
+
 Every test stubs the generators and redirects the data dirs to tmp_path; no
 engine, network or real table is touched.
 """
@@ -255,15 +259,78 @@ def test_allow_shrink_writes_the_smaller_tables(env):
     assert mod.count_flat_cells(flat) == 130
 
 
-def test_no_or_unreadable_existing_table_has_no_shrink_baseline(env):
+def test_no_existing_table_has_no_shrink_baseline(env):
     (env["flat_dir"] / "build_orders_arena.json").unlink()
-    (env["out"] / "build_order_variants_arena.json").write_bytes(b"{not json")
+    (env["out"] / "build_order_variants_arena.json").unlink()
     mod = _load(env)
     assert mod.main([]) == mod.EXIT_OK
     flat = json.loads((env["flat_dir"] / "build_orders_arena.json").read_text("utf-8"))
     assert mod.count_flat_cells(flat) == 260
     b2 = json.loads((env["out"] / "build_order_variants_arena.json").read_text("utf-8"))
     assert mod.count_nonempty_orders(b2) == 240
+
+
+# --------------------------------------------------------------------------- #
+# S144-P-1328 - only a MISSING table has no baseline
+# --------------------------------------------------------------------------- #
+# A table on disk that exists but cannot be counted (S144-P-1328).
+_UNCOUNTABLE = [
+    pytest.param(b"{not json", "JSONDecodeError", id="not-json"),
+    pytest.param(b"\xff\xfe{\x00}\x00", "UnicodeDecodeError", id="utf-16"),
+    pytest.param(b"[" * 100000 + b"]" * 100000, "RecursionError", id="too-deep"),
+    pytest.param(b"[1, 2]", "no build_orders object", id="list"),
+    pytest.param(b'{"build_orders": null}', "no build_orders object", id="null-rows"),
+]
+
+# (directory key, file name, generator hook) of the three tables.
+_TABLES = [
+    pytest.param("flat_dir", "build_orders_arena.json", "flat", id="flat"),
+    pytest.param("out", "build_orders_arena.json", "b1", id="HZ-B1"),
+    pytest.param("out", "build_order_variants_arena.json", "b2", id="HZ-B2"),
+]
+
+
+@pytest.mark.parametrize(("raw", "why"), _UNCOUNTABLE)
+@pytest.mark.parametrize(("where", "name", "kind"), _TABLES)
+def test_uncountable_existing_table_is_refused(env, where, name, kind, raw, why,
+                                               capsys):
+    (env[where] / name).write_bytes(raw)
+    before = _snapshot(env)
+    mod = _load(env)
+    rc = _code(lambda: _run(mod))
+    assert _snapshot(env) == before
+    assert rc == mod.EXIT_SHRINK
+    err = capsys.readouterr().err
+    assert name in err
+    assert ("flat " in err) == (kind == "flat")
+    assert why in err
+    assert "delete it" in err
+
+
+def test_allow_shrink_replaces_an_uncountable_table(env):
+    (env["flat_dir"] / "build_orders_arena.json").write_bytes(b"{not json")
+    mod = _load(env)
+    assert mod.main(["--allow-shrink"]) == mod.EXIT_OK
+    flat = json.loads((env["flat_dir"] / "build_orders_arena.json").read_text("utf-8"))
+    assert mod.count_flat_cells(flat) == 260
+
+
+@pytest.mark.parametrize(("where", "name", "kind"), _TABLES)
+def test_bom_table_is_counted_so_a_shrink_is_refused(env, where, name, kind,
+                                                     capsys):
+    path = env[where] / name
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    make = _flat_payload if kind == "flat" else _hz_payload
+    env[kind] = lambda c, m: make(c, m, keep=60)
+    before = _snapshot(env)
+    mod = _load(env)
+    rc = _code(lambda: _run(mod))
+    assert _snapshot(env) == before
+    assert rc == mod.EXIT_SHRINK
+    err = capsys.readouterr().err
+    assert name in err
+    assert "120" in err
+    assert ("260" if kind == "flat" else "240") in err
 
 
 # --------------------------------------------------------------------------- #

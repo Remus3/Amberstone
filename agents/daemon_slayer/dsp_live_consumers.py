@@ -1,13 +1,12 @@
-"""DSP5/6/7 live-context consumers (no-op until a live surface supplies context).
+"""DSP5/6/7 live-context consumers (route-served; no RC client calls them yet).
 
-The three DSP substrate seams shipped registries but NO scorer consumes them -
-a flag-flip does nothing until a consumer reads the registry against the LIVE
-summoner / rune / ally set. This module is that consumer layer: three thin,
-pure, fail-soft functions a live surface (fight_report / matchup / a coach / a
-peel readout) calls with the real live-client context. Each is byte-identical
+No scorer reads the DSP5 / DSP6 registries. This module is their consumer layer:
+three thin, pure, fail-soft functions, each called only by its own route in
+``server.py``: ``/summoner-fight-adj``, ``/enemy-rune-threat`` and
+``/ally-protected-ehp``. No RC client posts to those routes yet, so no live
+surface shows their answers. Each is byte-identical
 to the pre-DSP engine when given an EMPTY context (no spells / no runes / no
-allies), so importing + wiring it changes nothing until a live caller supplies
-data.
+allies).
 
 The LIVE default-ON wire (feeding the real summoner / rune / ally set from the
 live client + eyeballing the adjusted readout) stays operator-gated - see

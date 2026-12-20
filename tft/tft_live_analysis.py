@@ -1,6 +1,6 @@
 """
 tft/tft_live_analysis.py - Vision-based comp coaching with smart round-phase timing.
-Scans at planning phase (~1.5s after round start) and mid-round (~12s).
+Scans once at planning phase (~1.5s after round start, later if busy then).
 Skips combat. Force scan via right-click overrides all timing.
 """
 import contextlib
@@ -15,13 +15,13 @@ from typing import ClassVar, Optional
 
 from core.polled_json import atomic_write_json
 
-# RM-364: this module already runs a name-plausibility layer (_is_valid_unit,
-# _clean_units, _as_name_list) that augment DESCRIPTIONS and items_equipped
-# bypass entirely, so it needs a TARGETED patch and not a wrap. Applied at
-# prompt assembly: moon_proxy.get_coaching is the PRIMARY egress here and
-# messages.create only the fallback, so a guard at the SDK call would be
-# dead code on the live path.
+# RM-364: the name-plausibility layer (_is_valid_unit, _clean_units) covers the
+# unit lists only; every other vision field is cleaned where it joins a prompt
+# (S144-R-98: _fmt_names). At assembly, because moon_proxy.get_coaching is the
+# PRIMARY egress here and messages.create only the fallback, so a guard at the
+# SDK call would be dead code on the live path.
 from core.prompt_sanitize import clean as _psan_clean
+from core.prompt_sanitize import clean_iter as _psan_clean_iter
 
 logger = logging.getLogger("rc.tft.live")
 
@@ -432,7 +432,7 @@ class TftLiveAnalysis:
     def start(self) -> None:
         self._running=True; self._thread=threading.Thread(target=self._loop,daemon=True,name="TftLiveAnalysis")
         self._thread.start(); logger.info("TftLiveAnalysis started")
-    def shutdown(self) -> None: self._running=False
+    def shutdown(self) -> None: self._close()
     def force_scan(self) -> None:
         # arch: phase 7 P2-C - clear stale choices on augment-select force scan
         # so the fresh vision read produces new advice
@@ -463,6 +463,60 @@ class TftLiveAnalysis:
                 _DATA_FILE_LOCK.release()
         self._force_flag = True
         logger.info("Force vision scan triggered (augment reroll path)")
+    # -- S144-T-3257: whose game a scan belongs to ----------------------------
+    # A scan spans a vision read and a model call (many seconds), so it can
+    # finish after its game did. shutdown() closes the instance for good (the
+    # worker builds a new one per game) and the gate's NEW_GAME verdict moves
+    # _game_no on; either makes the running scan _outdated, and an outdated
+    # scan publishes nothing. Class-level defaults serve objects built without
+    # __init__ (tests).
+    _closed = False
+    _published = False
+    _game_no = 0
+    _scan_game_no = 0
+
+    def _outdated(self) -> bool:
+        return self._closed or self._scan_game_no != self._game_no
+
+    def _close(self) -> None:
+        self._running = False
+        self._closed = True
+        self._blank_published()
+
+    def _blank_published(self) -> None:
+        """Empty every field of the data file when this instance wrote it.
+
+        At game end app/_game_lifecycle.py blanks the file before it stops the
+        worker, so a publish between the two would keep the finished game on
+        the board. _published is read under the lock, so a write already under
+        way counts. Not through _write(): that keeps early-stage augments.
+        """
+        if not _DATA_FILE_LOCK.acquire(timeout=FORCE_SCAN_LOCK_TIMEOUT_S):
+            logger.warning("data file busy > %.1fs - last game's board not cleared",
+                           FORCE_SCAN_LOCK_TIMEOUT_S)
+            return
+        try:
+            if not self._published:
+                return
+            self._last_write = {}
+            atomic_write_json(self._data_file, {
+                k: v if k == "mode" else type(v)()
+                for k, v in _load(self._data_file).items() if v is not None})
+            self._published = False
+        except OSError as exc:
+            logger.warning("last game's board not cleared: %s", _safe_err(exc))
+        finally:
+            _DATA_FILE_LOCK.release()
+
+    def _publish_locked(self, data: dict) -> bool:
+        """Write data unless its scan is outdated. Call with _DATA_FILE_LOCK held."""
+        if self._outdated():
+            logger.debug("scan outlived its game - not published")
+            return False
+        landed = _write(self._data_file, data)
+        self._published = self._published or landed
+        return landed
+
     # -- RM-615: stage-round plausibility gate --------------------------------
     # Pre-RM-615 notify_round trusted every read: any stage > 2 -> stage <= 2
     # read was a NEW GAME (augments + placement cleared), so one OCR misread
@@ -482,7 +536,8 @@ class TftLiveAnalysis:
         g = getattr(self, "_stage_gate", None)
         if g is None:
             from core.tft_stage_gate import StageGate
-            g = self._stage_gate = StageGate(min_round_s=self._reader_pace())
+            g = self._stage_gate = StageGate(min_round_s=self._reader_pace(),
+                                             table=self._reader_table())
         return g
     @staticmethod
     def _reader_pace():
@@ -499,6 +554,30 @@ class TftLiveAnalysis:
         if pace is None:
             logger.info("Stage gate: no measured pace from the reader's round table - running unrated")
         return pace
+
+    @staticmethod
+    def _reader_table() -> object:
+        """Return the same round table for the gate's clock screen (S144-R-93)."""
+        # None when the reader cannot give one: _reader_pace logs that case.
+        with contextlib.suppress(Exception):
+            from tft import tft_state_reader
+            return tft_state_reader.time_table()
+        return None
+    def _note_clock_source(self, state: dict) -> None:
+        """Rebase the gate's clock when its source changes inside one game."""
+        # S144-R-100: the standalone clock falls by the load time when the
+        # first per-round file takes over from the process age, and the gate
+        # read that as a restarted game. Only a read that names its game, and
+        # no other game than the last one named, rebases: a new game changes
+        # the source too, and its restarted clock must still be seen.
+        basis, game = state.get("clock_basis"), state.get("game_id") or ""
+        before = getattr(self, "_clock_basis", None)
+        known = getattr(self, "_clock_game", "")
+        self._clock_basis, self._clock_game = basis, game or known
+        if before and basis != before and game and (not known or known == game):
+            self._gate().rebase_clock()
+            logger.debug("Game clock source changed (%s -> %s)", before, basis)
+
     def _gated(self, state):
         """Judge one read (once per state object: the worker hands the SAME
         dict to notify_coach_state and notify_round) and return the state to
@@ -507,10 +586,15 @@ class TftLiveAnalysis:
         if not isinstance(state, dict): return state
         if state is getattr(self, "_gate_seen", None): return self._gate_view
         gate = self._gate(); gate.set_queue(state.get("variant"))
+        self._note_clock_source(state)
         v = gate.observe(state.get("stage"), state.get("round"), state.get("game_time_s"))
         if v.kind == NEW_GAME:
             self._known_augments=[]
+            self._game_no += 1
+            self._blank_published()
+            self._clock_game = ""   # the old game's id must not name the new one
             gate.set_pace(self._reader_pace())   # the new game may run another set's table
+            gate.set_table(self._reader_table())
             logger.info("New game detected (%s, read %s) - augments cleared", v.reason, state.get("stage_round"))
         view = state
         if gate.accepted is None or tuple(gate.accepted) != (state.get("stage"), state.get("round")):
@@ -581,6 +665,11 @@ class TftLiveAnalysis:
             from core.cost_tracker import get_tracker as _gt0
             return bool(_gt0().gate_disabled("tft"))
         return False
+    # S144-T-3263: when, in seconds into the round, a planning scan may still
+    # start if a scan from before the round held _loop past the 1.5-3.5 s
+    # window. The shortest planning phase in three live TFT.log files is 18 s
+    # (63 phases); the 6 s left over cover a round the worker saw late.
+    _LATE_PLANNING_SCAN_S = (3.5, 12.0)
     def _loop(self):
         while self._running:
             try:
@@ -595,7 +684,10 @@ class TftLiveAnalysis:
                     time.sleep(2.0); continue
                 ra=now-self._round_start_time if self._round_start_time>0 else 999
                 scan=False
-                if 1.5<=ra<3.5 and not self._scanned_planning:
+                # Late only when no scan has started since the round did.
+                lo, hi = self._LATE_PLANNING_SCAN_S
+                late = lo <= ra < hi and self._last_vision < self._round_start_time
+                if (1.5<=ra<3.5 or late) and not self._scanned_planning:
                     scan=True; self._scanned_planning=True; logger.debug("Vision: planning scan (%.1fs)",ra)
                 # Mid-round scan removed - 1 scan/round is sufficient and halves sonnet cost
                 if scan: self._last_vision=now; self._run_cycle()
@@ -613,8 +705,9 @@ class TftLiveAnalysis:
             # unreadable gate stays open, matching every other gate caller.
             if self._tft_gate_off():
                 return
+            self._scan_game_no = self._game_no
             vs=self._vision.read()
-            if not vs: return
+            if not vs or self._outdated(): return
             if vs.get("augments"): vs["augments"]=[a for a in vs["augments"] if a and not _FAKE_AUGMENT_RE.match(str(a))]
             na=[a for a in (vs.get("augments") or []) if a and a not in self._known_augments]
             if na: self._known_augments.extend(na)
@@ -652,7 +745,7 @@ class TftLiveAnalysis:
         tn={t.split()[0].lower() for t in rt if t}
         bc=self._clean_units(_sanitize_units(vs.get("board_units")),tn); bn=self._clean_units(_sanitize_units(vs.get("bench_units")),tn); sc=self._clean_units(_sanitize_units(vs.get("shop_units")),tn)  # RM-303: same sanitizer the payload gets
         lc=f"LAST ROUND LOST - took {vs.get('round_damage','?')} damage." if vs.get("last_round_result")=="loss" else ""
-        ac=f"ACTIVE AUGMENTS: {', '.join(str(a) for a in vs.get('augments',[]))}" if vs.get("augments") else ""
+        ac=f"ACTIVE AUGMENTS: {_fmt_names(vs.get('augments',[]))}" if vs.get("augments") else ""
         # Unit presence from board/roster clicks
         # LANE 8 CYCLE 43: one read, one handler, and every field coerced.
         # This block used to read the file TWICE and bind _pd inside the try,
@@ -677,8 +770,8 @@ class TftLiveAnalysis:
         if _ml: ac=(ac+f"\nCURRENT LEVEL: {_ml} (player-confirmed).").strip()
         p=_ANALYSIS_PROMPT_TEMPLATE.format(stage_round=cs.get("stage_round","?"),level=vs.get("level") or cs.get("level","?"),
             hp=vs.get("hp") or "?",gold=vs.get("gold") or "?",board=_fmt(bc),bench=_fmt(bn),shop=_fmt(sc),
-            items_equipped=json.dumps(_psan_items_equipped(vs.get("items_equipped")),indent=None),items_bench=_fmt(vs.get("items_on_bench")),
-            traits=_fmt(vs.get("traits_active")),augments=_fmt(vs.get("augments")),loss_context=lc,augment_context=ac)
+            items_equipped=json.dumps(_psan_items_equipped(vs.get("items_equipped")),indent=None),items_bench=_fmt_names(vs.get("items_on_bench")),
+            traits=_fmt_names(vs.get("traits_active")),augments=_fmt_names(vs.get("augments")),loss_context=lc,augment_context=ac)
         try:
             t0=time.time()
             raw=None
@@ -703,6 +796,12 @@ class TftLiveAnalysis:
             f=_parse_analysis(raw)
             if f.get("comp","").upper().startswith("SPECTATING"): logger.debug("Spectating - skip"); return
             if self._debug or not f: logger.debug("Raw:\n%s",raw[:600])
+            if not any(f.values()):
+                # S144-T-3259: prose or empty fields used to publish nine
+                # blank fields as healthy advice.
+                logger.warning("Live analysis: no advice field in the reply")
+                self._publish_degraded(vs,cs)
+                return
             self._write(vs,f,cs)
         except Exception as e:  # noqa: BLE001
             # CLAUDE.md "Error Handling": the raw string goes to logs/ ONLY.
@@ -720,12 +819,11 @@ class TftLiveAnalysis:
         """
         try:
             with _DATA_FILE_LOCK:  # RM-301: serialize the read-modify-write
-                ex=_load(self._data_file)
-                out=dict(ex) if isinstance(ex,dict) else {"mode":"tft_live"}
+                out=_load(self._data_file)
                 out.update({"mode":"tft_live","stage_round":cs.get("stage_round",""),
                             "level":vs.get("level") or cs.get("level"),"hp":_coerce_hp(vs.get("hp")),
-                            "degraded":True,"degraded_message":_DEGRADED_TEXT})
-                _write(self._data_file,out)
+                            "augment_select":False,"augment_choices":[],"degraded":True,"degraded_message":_DEGRADED_TEXT})
+                self._publish_locked(out)
             # Invalidate the write gate. Without this, a recovery cycle whose
             # advice is byte-identical to the last good one compares equal to
             # _last_write, is suppressed, and leaves degraded=True on disk
@@ -743,14 +841,14 @@ class TftLiveAnalysis:
         if not ch: return
         def _fc(c): return f"{c.get('name','?')}: {c.get('description','')}" if isinstance(c,dict) else str(c)
         p=_AUGMENT_SELECT_PROMPT.format(stage_round=cs.get("stage_round","?"),level=vs.get("level") or cs.get("level","?"),
-            board=_fmt(self._clean_units(_sanitize_units(vs.get("board_units")),set())),traits=_fmt(vs.get("traits_active")),
+            board=_fmt(self._clean_units(_sanitize_units(vs.get("board_units")),set())),traits=_fmt_names(vs.get("traits_active")),
             # RM-364: sanitise the RENDERED choice at the join, NOT inside
             # _fc - _fc also feeds the `augment_choices` list written to the
             # coaching data file below (:527), which the dashboard panel
             # renders, and cleaning there would rewrite panel text this row
             # does not authorise. max_len 300: augment descriptions are
             # genuinely long and the 200 default would truncate real content.
-            augments=_fmt(vs.get("augments") or []) if vs.get("augments") else "none",choices="\n".join(f"- {_psan_clean(_fc(c), max_len=300)}" for c in ch))
+            augments=_fmt_names(vs.get("augments")),choices="\n".join(f"- {_psan_clean(_fc(c), max_len=300)}" for c in ch))
         try:
             _araw=None
             try:
@@ -769,17 +867,41 @@ class TftLiveAnalysis:
                     logger.debug("cost_tracker record: %s", _safe_err(_exc))
                 _araw=_first_text(_aresp)
             if not isinstance(_araw,str) or not _araw.strip():
-                logger.warning("Augment select: no usable text block in response"); return
+                logger.warning("Augment select: no usable text block in response")
+                self._publish_augments(vs,cs,[_fc(c) for c in ch])
+                return
             raw=re.sub(r"\*{1,3}(.*?)\*{1,3}",r"\1",_araw)
             tk=_xf(raw,"Take"); why=_xf(raw,"Why"); plan=_xf(raw,"Gameplan")
-            if not tk: tk=ch[0].get("name","") if isinstance(ch[0],dict) else str(ch[0])
-            with _DATA_FILE_LOCK:  # RM-301: serialize the read-modify-write
-                ex=_load(self._data_file)
-                ex.update({"augment_select":True,"aug_take":tk,"aug_why":why or "","aug_plan":plan or "","augment_choices":[_fc(c) for c in ch]})
-                _write(self._data_file,ex)
-            logger.info("Augment select written")
+            if not tk:
+                # S144-T-3261: the first card used to be shown as the pick.
+                logger.warning("Augment select: no Take line in the reply")
+            self._publish_augments(vs,cs,[_fc(c) for c in ch],(tk,why,plan) if tk else ())
         except Exception as e:  # noqa: BLE001
             logger.error("Augment select: %s", _safe_err(e))
+            self._publish_augments(vs,cs,[_fc(c) for c in ch])
+
+    def _publish_augments(self, vs: dict, cs: dict, choices: list,
+                          advice: tuple = ()) -> None:
+        """Publish the augment screen: (take, why, plan), or () for a failed call.
+
+        S144-T-3260: carries the round it belongs to and empties _last_write,
+        so the next analysis always replaces it, even with repeated advice.
+        """
+        take, why, plan = advice or ("", "", "")
+        with _DATA_FILE_LOCK:  # RM-301: serialize the read-modify-write
+            out = _load(self._data_file)
+            out.update({"stage_round": cs.get("stage_round", ""),
+                        "level": vs.get("level") or cs.get("level"),
+                        "hp": _coerce_hp(vs.get("hp")),
+                        "augment_select": True, "augment_choices": choices,
+                        "aug_take": take, "aug_why": why, "aug_plan": plan,
+                        "degraded": not advice,
+                        "degraded_message": "" if advice else _DEGRADED_TEXT})
+            landed = self._publish_locked(out)
+        self._last_write = {}
+        if landed:
+            logger.info("Augment select written")
+
     def _write(self,vs,f,cs):
         out={"mode":"tft_live","stage_round":cs.get("stage_round",""),"level":vs.get("level") or cs.get("level"),"hp":vs.get("hp"),
             "board_units":vs.get("board_units") or [],"bench_units":vs.get("bench_units") or [],
@@ -817,16 +939,27 @@ class TftLiveAnalysis:
         # like-for-like preservation of the old behaviour.
         out["degraded"]=False; out["degraded_message"]=""
         if out!=self._last_write:
-            self._last_write=dict(out)
+            sent=dict(out)
             # RM-301: module _write is itself a read-modify-write (augment
             # persistence), so it runs under the file lock too.
             with _DATA_FILE_LOCK:
-                _write(self._data_file,out)
-            logger.debug("Live analysis written")
+                landed=self._publish_locked(out)
+            # S144-T-3258: only a write that landed may suppress the next one.
+            self._last_write=sent if landed else {}
+            if landed: logger.debug("Live analysis written")
 
 def _fmt(lst):
     if not lst: return "none"
     return ", ".join(str(x) for x in lst if x and x!="empty") or "none"
+
+
+# S144-R-98. Prompt joins only: the same lists are published to the data file the
+# panel renders, which keeps the raw names. clean_iter, not clean, because the
+# entries are joined, so a phrase split across two of them would pass. Empty
+# slots go first: dropped after the check, they would bring two halves closer.
+def _fmt_names(names: object) -> str:
+    held = (n for n in names or [] if n and n != "empty")
+    return _fmt(_psan_clean_iter(held, max_len=64))
 def _parse_analysis(text):
     f={}; text=re.sub(r"\*{1,3}(.*?)\*{1,3}",r"\1",text); text=re.sub(r"^#+\s*","",text,flags=re.MULTILINE)
     for line in text.strip().splitlines():
@@ -844,10 +977,13 @@ def _xf(text,key):
     return ""
 def _load(path):
     try:
-        if path.exists(): return json.loads(path.read_text(encoding="utf-8"))
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict): return data
     except Exception: pass  # noqa: BLE001
     return {"mode":"tft_live"}
 def _write(path, data):
+    """Write data to path; True when it landed."""
     try:
         # Augment persistence: if current scan has no augments but file already has
         # accumulated augments from this game, preserve them.
@@ -876,3 +1012,5 @@ def _write(path, data):
         atomic_write_json(path, data)
     except Exception as e:  # noqa: BLE001
         logger.error("Write failed: %s", _safe_err(e))
+        return False
+    return True

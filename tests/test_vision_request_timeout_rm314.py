@@ -68,9 +68,9 @@ WHY THESE VALUES, per site rather than one blanket constant. Evidence used:
   Site 2, 15 s: Haiku (`TftLiveAnalysis.__init__` in
     `tft/tft_live_analysis.py` builds the reader with
     `TftVisionReader(api_key,model)`, a model defaulting to
-    claude-haiku-4-5), over four stitched crops that
-    `_CROP_REGIONS` documents as ~350 tiles against ~1400 for a full frame,
-    i.e. a quarter of the image tokens. Cheaper model AND a much smaller
+    claude-haiku-4-5), over the stitched crops of `_CROP_REGIONS` (three since
+    S144-R-92), smaller than a full frame. Since S144-R-92 it is this reader's
+    only model call: `TftVisionReader._extract` no longer tries the relay. Cheaper model AND a much smaller
     payload than site 1, so it does not need site 1 headroom. 15 s clears the
     p99 of the one measured distribution (10.95 s). It is per attempt, and this
     client keeps the SDK default of 2 retries (RM-1303).
@@ -257,10 +257,8 @@ class TestTftVisionReaderTimeout(_TimeoutKwargCase):
 
     def test_extract_local_passes_timeout_to_messages_create(self):
         reader, client = self._reader()
-        # _extract_local is called directly: _extract tries core.moon_proxy
-        # first (TftVisionReader._extract calls moon_proxy.extract_vision)
-        # and returns before the SDK call
-        # whenever the relay answers.
+        # _extract_local is called directly: TftVisionReader._extract returns
+        # before the SDK call when a spend gate is off.
         reader._extract_local("aGVsbG8=")
         self.assert_timeout_reached(
             client.messages.calls, TFT_VISION_TIMEOUT_S,

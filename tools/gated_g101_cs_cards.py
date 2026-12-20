@@ -87,6 +87,11 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from tools.hand_saved_text import read_hand_saved
+except ImportError:  # run as a script: tools/ is sys.path[0]
+    from hand_saved_text import read_hand_saved
+
 SETTLE_S = 10.0         # no verdict on a page younger than this
 LANDED_S = 5.0          # a hidden card is graded only this long after its fetch answered
 SEQ_MAX_CHIPS = 7       # build_order.js BO_SLOTS
@@ -485,7 +490,7 @@ def grade(ev: dict) -> dict:
 def _load_json(path: str):
     p = Path(path)
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(read_hand_saved(p))
     except (OSError, ValueError, RecursionError) as exc:
         raise InputError(f"{p.name}: {type(exc).__name__}") from exc
 

@@ -9,7 +9,9 @@ from __future__ import annotations
 import itertools
 import json
 import logging
+import re
 import sqlite3
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -330,3 +332,106 @@ def test_route_failure_logs_the_exception_type_not_its_text(caplog):
     messages = " ".join(r.getMessage() for r in caplog.records)
     assert "RuntimeError" in messages
     assert "SECRET-TEXT" not in messages
+
+
+# --- the swap reason (S144-T-3082) ----------------------------------------
+
+@pytest.mark.parametrize(("base", "role", "threat", "tail"), [
+    ([4, 21], "BOT", _CC, "Cleanse > Barrier"),
+    ([14, 4], "MID", _CC, "Cleanse > Ignite"),
+    ([4, 14], "MID", _BURST, "Barrier > Ignite"),
+    ([4, 32], "SUPPORT", _BURST, "Barrier > Mark"),
+    ([4, 7], "BOT", _CC, "Cleanse > Heal"),
+    ([4, 9999], "BOT", _CC, "Cleanse > spell 9999"),
+])
+def test_swap_reason_names_the_spell_it_replaces(base, role, threat, tail):
+    """The reason always ended "> Heal". The stock carry pair is Flash +
+    Barrier, so its tooltip read "swapped from Barrier . CC threat 8/10 ...
+    Cleanse > Heal"."""
+    rec = ras._recommend(base, role, threat)
+    assert rec["swapped"] is True
+    assert rec["reason"].endswith(" " + tail), rec["reason"]
+    assert rec["swap_from"] == tail.split(" > ")[1]
+
+
+@pytest.mark.parametrize(("base", "role", "threat", "tail"), [
+    ([4, 21], "MID", _BURST, "Barrier kept"),
+    ([1, 4], "BOT", _CC, "Cleanse kept"),
+])
+def test_reason_claims_no_swap_when_the_pair_already_holds_the_target(
+        base, role, threat, tail):
+    """No swap fired, yet the reason read "Barrier > Heal"."""
+    rec = ras._recommend(base, role, threat)
+    assert rec["swapped"] is False
+    assert rec["reason"].endswith(" " + tail), rec["reason"]
+
+
+def test_spell_names_match_the_dashboard_table():
+    """The map said it mirrored summoner_spells.js but held 9 of its rows, so
+    an ARAM Mark pair was labelled "32" and its swap_from was null."""
+    js = (Path(__file__).resolve().parent.parent
+          / "web/js/lib/summoner_spells.js").read_text(encoding="utf-8")
+    rows = re.findall(r'^\s*\[(\d+),\s*"[^"]+",\s*"([^"]+)"\]', js, re.M)
+    assert len(rows) >= 18
+    assert {int(sid): name for sid, name in rows} == ras._SPELL_NAMES
+
+
+# --- a failed read is not an empty corpus (S144-T-3083) -------------------
+
+def _get_winrates(db):
+    h = _StubHandler("/api/champ-select/spell-winrates?champion=Jinx")
+    with mock.patch.object(ras, "_postgame_db_path", return_value=db):
+        ras._serve_spell_winrates(h)
+    return h
+
+
+def test_a_failed_read_is_a_503_not_an_empty_corpus(tmp_path, caplog):
+    """Any sqlite error came back as 200 with pairs [] - the same answer as
+    "you have no games on this champion" - and only a debug line."""
+    db = tmp_path / "postgame_stats.db"
+    db.write_bytes(b"this is not a database file" * 64)
+    with caplog.at_level(logging.WARNING, logger="rc.web_dashboard"):
+        h = _get_winrates(db)
+    assert h.code == 503
+    assert h.body["ok"] is False
+    assert "pairs" not in h.body
+    assert "not a database" not in h.body["error"]
+    assert any("DatabaseError" in r.getMessage() for r in caplog.records)
+
+
+def test_a_table_without_the_columns_is_a_failure_not_no_data():
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute("CREATE TABLE sr_player_stats (champion_name TEXT)")
+        with pytest.raises(sqlite3.Error):
+            ras.compute_champ_spell_winrates(conn, "Jinx", "SR")
+    finally:
+        conn.close()
+
+
+def test_no_db_file_and_no_mode_table_are_still_an_empty_corpus(tmp_path):
+    assert _get_winrates(tmp_path / "absent.db").body["pairs"] == []
+    db = tmp_path / "postgame_stats.db"
+    sqlite3.connect(db).close()
+    h = _get_winrates(db)
+    assert h.code == 200
+    assert h.body["pairs"] == []
+    assert h.body["best"] is None
+
+
+def test_a_row_without_a_result_is_not_a_loss():
+    """team_result is nullable; a row that was neither WIN nor LOSS counted
+    in n with no win, so 1 win + 1 unknown read 50%."""
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute("CREATE TABLE sr_player_stats (champion_name TEXT, "
+                     "spell1_id INT, spell2_id INT, team_result TEXT)")
+        conn.executemany(
+            "INSERT INTO sr_player_stats VALUES ('Jinx', ?, ?, ?)",
+            [(4, 7, "WIN"), (4, 7, None), (4, 7, ""), (7, 4, "loss"),
+             (4, 21, None)])
+        out = ras.compute_champ_spell_winrates(conn, "Jinx", "SR")
+    finally:
+        conn.close()
+    assert [(p["pair"], p["n"], p["wins"], p["wr_pct"]) for p in out] == [
+        ([4, 7], 2, 1, 50.0)]

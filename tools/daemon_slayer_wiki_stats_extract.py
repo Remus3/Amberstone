@@ -29,7 +29,7 @@ What it pulls:
     MULTIPLIERS (dmg_dealt 1.05 = +5%); ar (Arena/CHERRY) + swift (Swiftplay)
     store ADDEND stat-overrides (hp_lvl 17 = +17 hp/level). Inner keys stored
     verbatim (no multiplier-vs-addend coercion). Wiki-sourced only (no cdragon
-    backfill, no default fill, no <field>_src). No DS consumer yet.
+    backfill, no default fill, no <field>_src).
 
 HOW (item 221 deep-dive, 2026-05-30 - the working method, verified live):
   * The ``leagueoflegends.wiki.gg`` host edge-blocks this development host's
@@ -51,8 +51,9 @@ HOW (item 221 deep-dive, 2026-05-30 - the working method, verified live):
 
 NOT a live dependency: this is an OFFLINE patch-refresh tool, the SAME contract
 as ``daemon_slayer_abilities_extract.py``. The DS engine reads the committed
-sidecar JSON, never the network. Absent sidecar -> current behavior (the flat
-windup fallback). It is INERT until a consumer (combo.py AA-windup wire) opts in.
+sidecar JSON, never the network. Read through ``DataSnapshot`` by
+``combo.py``, ``dps.py``, ``ehp.py``, ``engine.py`` and ``focus_board.py``;
+absent sidecar -> the flat windup fallback and no mode modifiers.
 
 Run from any host that reaches the alias + CDragon:
   $env:LOCALAPPDATA/Programs/Python/Python314/python.exe tools/daemon_slayer_wiki_stats_extract.py            # current.txt patch

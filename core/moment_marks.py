@@ -158,7 +158,8 @@ def read_marks(path: Optional[os.PathLike] = None) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # S144-P-1296: a line nested past the recursion limit is malformed.
             continue
         if not isinstance(row, dict):
             continue
@@ -250,7 +251,7 @@ def pins_for_match(match_id: Any, out_dir: Optional[os.PathLike] = None) -> list
     d = Path(out_dir) if out_dir is not None else attached_dir()
     try:
         doc = json.loads((d / f"{gid}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     pins = doc.get("pins") if isinstance(doc, dict) else None
     if not isinstance(pins, list):
@@ -291,7 +292,7 @@ def read_marks_strict(path: Optional[os.PathLike] = None) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise MarksUnreadable(f"{p}:{n}: not JSON") from exc
         gt = _finite(row.get("game_time_s")) if isinstance(row, dict) else None
         wt = _finite(row.get("wall_ts")) if isinstance(row, dict) else None
@@ -322,7 +323,7 @@ def pins_for_match_strict(match_id: Any,
         raise MarksUnreadable(f"pin file for {gid}: {exc}") from exc
     try:
         doc = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise MarksUnreadable(f"pin file for {gid}: not JSON") from exc
     pins = doc.get("pins") if isinstance(doc, dict) else None
     if not isinstance(pins, list) or not all(isinstance(p, dict) for p in pins):

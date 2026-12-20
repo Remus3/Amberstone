@@ -81,7 +81,9 @@ Failure modes (mirror routes_ds_sweep):
          a generic degraded-mode message, never the raw trace). This
          includes an ok profile asked for before the DDragon mirror has
          ever been read (no champion universe for the axis maxima,
-         S144-Q-236); nothing is cached and the next request retries.
+         S144-Q-236), and any numeric champion asked for then (the key
+         cannot be resolved, S144-T-3185); nothing is cached and the next
+         request retries.
   - 500  fixed ``{"ok": false, "error": "ds-profile failed - see logs"}``
          when the payload holds a non-finite number (an infinite headline,
          a non-finite scaling slope) or a non-JSON value (every reply is
@@ -89,7 +91,8 @@ Failure modes (mirror routes_ds_sweep):
          never cached.
 
 5-min TTL in-process cache keyed (champion, mode), bounded at ``_CACHE_MAX``
-entries (expired entries dropped on write). cached flag + elapsed_ms on
+entries (expired entries dropped on write), aged on the monotonic clock
+(S144-T-3186). cached flag + elapsed_ms on
 every 200. _reset_caches() clears the response cache (the leaguewide axis-max
 cache is intentionally not cleared: it is recomputed only when the champion
 universe from the DDragon mirror changes).
@@ -215,7 +218,10 @@ def _load_id_to_slug() -> dict[int, str]:
     Re-read when the file's (mtime_ns, size) differs from the read the map
     came from (S144-Q-236), so a missing file is retried once it appears and
     a mirror refresh adds a new champion without a restart. A read that
-    fails or yields no entries keeps an already-loaded non-empty map.
+    fails or yields no entries keeps an already-loaded non-empty map. An
+    ``OSError`` (a writer holding the file) says nothing about the content,
+    so it is retried on the next call even when the file does not change
+    (S144-T-3183).
     """
     global _ID_TO_SLUG, _ID_TO_SLUG_SIG
     with _ID_MAP_LOCK:
@@ -240,6 +246,8 @@ def _load_id_to_slug() -> dict[int, str]:
                     mapping[key] = slug
             except Exception as exc:  # noqa: BLE001
                 log.warning("ds-profile: id_to_slug load failed: %s", exc)
+                if isinstance(exc, OSError):
+                    sig = None
         _ID_TO_SLUG_SIG = sig
         if mapping or not _ID_TO_SLUG:
             _ID_TO_SLUG = mapping
@@ -251,6 +259,10 @@ def _all_slugs() -> list[str]:
     source routes_ds_sweep resolves numerics from. Used once to compute the
     leaguewide per-axis max."""
     return sorted(set(_load_id_to_slug().values()))
+
+
+class _NoChampionMapError(RuntimeError):
+    """The DDragon mirror was never readable, so no LCU key resolves."""
 
 
 def _resolve_champion(raw: str) -> str:
@@ -265,13 +277,20 @@ def _resolve_champion(raw: str) -> str:
     accepts superscript, fullwidth and Arabic-Indic digits, which raised out
     of ``int()`` or resolved to a real champion. A digit run longer than any
     LCU key is never converted (``int`` refuses past 4300 digits).
+
+    Raises:
+        _NoChampionMapError: a numeric key while no map has ever loaded. An
+            unread map is not an unknown champion (S144-T-3185).
+
     """
     s = (raw or "").strip()
     if not s:
         return ""
     if len(s) <= _MAX_KEY_DIGITS and _ASCII_DIGITS_RE.fullmatch(s):
-        slug = _load_id_to_slug().get(int(s))
-        return slug or s
+        id_to_slug = _load_id_to_slug()
+        if not id_to_slug:
+            raise _NoChampionMapError(s)
+        return id_to_slug.get(int(s)) or s
     return s
 
 
@@ -514,88 +533,101 @@ def _cache_put(key: tuple, now: float, payload: dict) -> None:
             _CACHE.pop(oldest, None)
 
 
+def _cache_get(key: tuple, now: float) -> dict | None:
+    """Return a copy of the live entry for ``key``, or None."""
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit is None or (now - hit[0]) >= _CACHE_TTL_S:
+            return None
+        return dict(hit[1])
+
+
+def _parse_request(qs: dict) -> tuple[tuple[str, str] | None, dict | None]:
+    """Return ``((champion token, mode), None)`` or ``(None, 400 body)``.
+
+    A refusal is a fixed line, never the caller's value (RM-1330,
+    S144-T-2497 / S144-T-2498); nothing is resolved, computed or cached.
+    """
+    champ_raw = (qs.get("champion") or [""])[0].strip()
+    if not champ_raw:
+        return None, {"ok": False, "error": "champion param required"}
+    if not _valid_champion_token(champ_raw):
+        return None, {"ok": False, "error": "invalid champion param"}
+
+    mode_raw = (qs.get("mode") or ["SR"])[0].strip()
+    # S144-T-2499: ASCII before folding - str.upper() maps the long s
+    # U+017F to "S", so a non-ASCII "<long s>r" used to pass as SR.
+    mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
+    if mode not in _SUPPORTED_MODES:
+        return None, {"ok": False, "error": "unsupported mode",
+                      "supported": list(_SUPPORTED_MODES)}
+    return (champ_raw, mode), None
+
+
+def _reply(h: object, status: int, payload: dict) -> None:
+    """Send ``payload`` as strict JSON; a client that has gone is not an error.
+
+    An ``OSError`` from the socket ends the request: a second reply cannot
+    reach the client either (S144-T-3187).
+    """
+    body = _dumps(payload)
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("api/ds-profile: client gone: %s", type(exc).__name__)
+
+
+def _lookup(champ_raw: str, mode: str,
+            now: float) -> tuple[tuple[str, str], dict, bool]:
+    """Return the cache key, the payload, and whether it was cached."""
+    key = (_resolve_champion(champ_raw), mode)
+    hit = _cache_get(key, now)
+    if hit is not None:
+        return key, hit, True
+    return key, _compute(*key), False
+
+
+def _answer(h: object, champ_raw: str, mode: str, t0: float) -> None:
+    """Serve a validated request from the cache or the scorers."""
+    now = time.monotonic()
+    try:
+        key, payload, cached = _lookup(champ_raw, mode, now)
+    except Exception as exc:  # noqa: BLE001
+        # Raw exception text stays in the log; the UI gets the same generic
+        # degraded-mode message as the sibling routes.
+        missing = isinstance(exc, ImportError)
+        log.warning("api/ds-profile %s: %s: %s",
+                    "import" if missing else "compute",
+                    type(exc).__name__, exc)
+        _reply(h, 503, {"ok": False,
+                        "error": ("DS engine unavailable" if missing
+                                  else "DS engine compute failed")})
+        return
+
+    if not cached:
+        # S144-R-37: only a payload that serialises is cached. An infinite
+        # headline (round(inf, 2) is inf) or a non-finite scaling slope
+        # raises here, into the outer guard's fixed 500, and is never
+        # replayed for the TTL.
+        _dumps(payload)
+        _cache_put(key, now, payload)
+    payload["cached"] = cached
+    payload["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
+    # Sent with no lock held: one slow client must not block the others
+    # (S144-T-3164).
+    _reply(h, 200, payload)
+
+
 def _serve_ds_profile(h) -> None:
     """GET /api/ds-profile handler."""
-    t0 = time.time()
+    t0 = time.monotonic()
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        if "champion" not in qs:
-            h._send(400, _dumps({
-                "ok": False,
-                "error": "champion param required",
-            }), "application/json")
-            return
-
-        champ_raw = (qs.get("champion") or [""])[0].strip()
-        # S144-T-2497 / S144-T-2498: a junk token is a fixed line, never the
-        # caller's value; nothing is resolved, computed or cached.
-        champ_error = ("champion param required" if not champ_raw
-                       else None if _valid_champion_token(champ_raw)
-                       else "invalid champion param")
-        if champ_error:
-            h._send(400, _dumps({
-                "ok": False,
-                "error": champ_error,
-            }), "application/json")
-            return
-        champion = _resolve_champion(champ_raw)
-
-        mode_raw = (qs.get("mode") or ["SR"])[0].strip()
-        # S144-T-2499: ASCII before folding - str.upper() maps the long s
-        # U+017F (the long s) to "S", so a non-ASCII "<long s>r" used to
-        # pass as SR.
-        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
-        if mode not in _SUPPORTED_MODES:
-            h._send(400, _dumps({
-                "ok": False,
-                # RM-1330: a fixed line, never the caller's value.
-                "error": "unsupported mode",
-                "supported": list(_SUPPORTED_MODES),
-            }), "application/json")
-            return
-
-        key = (champion, mode)
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, _dumps(payload), "application/json")
-                return
-
-        try:
-            payload = _compute(champion, mode)
-        except ImportError as exc:
-            log.warning("api/ds-profile import: %s", exc)
-            h._send(503, _dumps({
-                "ok": False,
-                "error": "DS engine unavailable",
-            }), "application/json")
-            return
-        except Exception as exc:  # noqa: BLE001
-            # Raw exception text stays in the log; the UI gets the same
-            # generic degraded-mode message as the sibling routes.
-            log.warning("api/ds-profile compute: %s", exc)
-            h._send(503, _dumps({
-                "ok": False,
-                "error": "DS engine compute failed",
-            }), "application/json")
-            return
-
-        # S144-R-37: serialise BEFORE caching. An infinite headline
-        # (round(inf, 2) is inf) or a non-finite scaling slope raises here,
-        # into the outer guard's fixed 500, and is never cached - a strict
-        # dump at the send alone would have replayed that 500 on every hit
-        # for the TTL.
-        reply = dict(payload)
-        reply["cached"] = False
-        reply["elapsed_ms"] = int((time.time() - t0) * 1000)
-        raw = _dumps(reply)
-        _cache_put(key, now, payload)
-        h._send(200, raw, "application/json")
-
+        params, refusal = _parse_request(qs)
+        if params is None:
+            _reply(h, 400, refusal)
+        else:
+            _answer(h, *params, t0)
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
         # once, scrubbed, with its type name.

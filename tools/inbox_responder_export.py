@@ -13,7 +13,8 @@ and contains no literal process spawn of its own.
 
 `ref` is `origin/main` rather than `HEAD` on purpose: a local commit that has
 not been pushed is not public, and a HEAD export would be a second, weaker
-definition of "public".
+definition of "public". It is read by its full name, refs/remotes/origin/main:
+git takes a tag or local branch named `origin/main` before the remote one.
 """
 
 from __future__ import annotations
@@ -108,6 +109,13 @@ def _prune(export_root: Path, keep_final: Path) -> None:
             shutil.rmtree(entry, ignore_errors=True)
 
 
+def _full_ref(ref: str) -> str:
+    """Return the full name of `ref`: git reads a same-named tag first (S144-Q-531)."""
+    if "/" in ref and not ref.startswith("refs/"):
+        return "refs/remotes/" + ref
+    return ref
+
+
 def ensure_export(repo_root, state_root, *, ref: str = "origin/main", runner, timeout_s, max_bytes) -> Path:
     """Return a directory holding the tracked tree of `ref`, exporting it first
     if it is not already cached.
@@ -117,6 +125,7 @@ def ensure_export(repo_root, state_root, *, ref: str = "origin/main", runner, ti
     payload has passed the `max_bytes` check, so an oversize or timed-out
     export leaves no directory behind.
     """
+    ref = _full_ref(ref)
     repo_root = Path(repo_root)
     export_root = Path(state_root) / "ops" / "runtime" / EXPORT_DIR_NAME
 

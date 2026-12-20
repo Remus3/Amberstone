@@ -21,17 +21,30 @@ caller starts a fresh one.
 
 This drives the REAL poll path (no ui_mock: under ?ui_mock=1 the fetch reads
 a fixture file, so only the live path reaches the route): /api/state is
-routed to an SR champ-select LCU envelope that never changes. No forced
-re-render: every second request must come from the fetch itself. Time moves
-with Playwright's clock. Champion ids are DDragon static champion keys from
+routed to an SR champ-select LCU envelope that never changes. The one
+forced re-render is after the first clock step, inside the back-off, where it
+must ask nothing: every second request must come from the fetch itself. Time
+moves with Playwright's clock. Champion ids are DDragon static champion keys from
 web/data/champions_index.json, not player data; the variants are synthetic
 (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    render_champ_select,
+    settle_answers,
+)
 from tests.snapshot_panels._route_match import on_path
+
+_ROUTE = "/api/loadout/list"
+_HOLD_MS = 1500
+_EACH_HOLD = {"params": [0, _HOLD_MS], "ids": ["at_once", "held"]}
 
 _VARIANTS = {"variants": [
     {"key": "syn_a", "label": "Synthetic A", "keystone": "Electrocute",
@@ -57,22 +70,24 @@ _PAINT = """() => Array.from(document.querySelectorAll(
   .map((r) => r.getAttribute('data-variant'))"""
 
 
-def _run(mock_server, pw_browser, decide, steps):
+def _run(mock_server, pw_browser, decide, steps, hold_ms=0):
     """Open champ select on the live poll path with /api/loadout/list
     answered by decide(phase) -> "ok" | "fail" | "hang" (phase is 0 until
-    the first read, 1 after it), move the clock by each step and read the
-    hit count after each. Returns (reads, painted variant keys)."""
+    the first read, 1 after it), every answer but a hung one kept back
+    hold_ms, move the clock by each step and read the hit count after each. Returns (reads, painted variant keys)."""
     mock_server._store["data"] = {}
     hits = [0]
-    parked = []
+    parked = {}  # ordinal of the request -> its route
     phase = [0]
 
     def _list(route):
         hits[0] += 1
         verdict = decide(phase[0])
         if verdict == "hang":
-            parked.append(route)  # never fulfilled: a hung request
+            parked[hits[0] - 1] = route  # a hung request
             return
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if verdict == "fail":
             route.fulfill(status=503, content_type="application/json",
                           body=json.dumps({"ok": False, "error": "down"}))
@@ -94,17 +109,16 @@ def _run(mock_server, pw_browser, decide, steps):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     reads = []
     try:
         page.goto(mock_server.url + "/#champ-select",
                   wait_until="domcontentloaded", timeout=15_000)
-        for _ in range(100):
-            if hits[0] >= 1:
-                break
-            page.wait_for_timeout(100)
-        page.wait_for_timeout(500)
+        page.wait_for_function("(part) => window.__rcAsked(part) >= 1",
+                               arg=_ROUTE, timeout=15_000)
+        settle_answers(page, _ROUTE, parked)
         reads.append(hits[0])
         phase[0] = 1
         for step in steps:
@@ -112,13 +126,15 @@ def _run(mock_server, pw_browser, decide, steps):
             # next one is due.
             for _ in range(step // 1000):
                 page.clock.run_for(1000)
-                page.wait_for_timeout(20)
-            page.wait_for_timeout(500)
+                settle_answers(page, _ROUTE, parked, quiet_ms=20)
+            settle_answers(page, _ROUTE, parked)
+            if not reads[1:]:
+                render_champ_select(page)
+                settle_answers(page, _ROUTE, parked)
             reads.append(hits[0])
         paint = page.evaluate(_PAINT)
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, parked.values())
     assert not errors, errors[:3]
     return reads, paint
 
@@ -126,13 +142,13 @@ def _run(mock_server, pw_browser, decide, steps):
 _PAINTED = ["syn_a", "syn_b"]
 
 
-@pytest.fixture(scope="module")
-def fail_once(mock_server, pw_browser):
+@pytest.fixture(scope="module", **_EACH_HOLD)
+def fail_once(request, mock_server, pw_browser):
     """The list answers 503 while the page opens, then every later answer
     is good. The draft never changes."""
     return _run(mock_server, pw_browser,
                 lambda phase: "fail" if phase == 0 else "ok",
-                steps=(5_000, 20_000))
+                steps=(5_000, 20_000), hold_ms=request.param)
 
 
 def test_fail_once_route_was_asked(fail_once):
@@ -160,13 +176,13 @@ def test_fail_once_retried_variants_are_painted(fail_once):
         f"the retried variant list never painted: {paint}")
 
 
-@pytest.fixture(scope="module")
-def hung_once(mock_server, pw_browser):
+@pytest.fixture(scope="module", **_EACH_HOLD)
+def hung_once(request, mock_server, pw_browser):
     """The list requests never answer while the page opens; every later
     answer is good."""
     return _run(mock_server, pw_browser,
                 lambda phase: "hang" if phase == 0 else "ok",
-                steps=(5_000, 30_000))
+                steps=(5_000, 30_000), hold_ms=request.param)
 
 
 def test_hung_request_was_pending(hung_once):
@@ -188,11 +204,14 @@ def test_hung_then_answered_is_painted(hung_once):
         f"the variant list after a hung request never painted: {paint}")
 
 
-def test_good_answer_is_asked_once_and_painted(mock_server, pw_browser):
+@pytest.mark.parametrize("hold_ms", _EACH_HOLD["params"],
+                         ids=_EACH_HOLD["ids"])
+def test_good_answer_is_asked_once_and_painted(
+        mock_server, pw_browser, hold_ms):
     """Positive control: with a healthy route the list is asked once for
     the unchanged draft and the chooser paints the saved variants."""
     reads, paint = _run(mock_server, pw_browser, lambda phase: "ok",
-                        steps=(20_000,))
+                        steps=(20_000,), hold_ms=hold_ms)
     assert reads[0] == 1, reads
     assert reads[1] == reads[0], reads
     assert paint == _PAINTED, paint

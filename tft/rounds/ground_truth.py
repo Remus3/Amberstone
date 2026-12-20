@@ -26,13 +26,17 @@ BRIDGE (`sync` / `ingest_game`), idempotent by game id:
     -> `lcu_mh` (schema.GT_SOURCES). gt_player merges with COALESCE, so the
     history fields land beside the EOG placement.
   * gt_status = 'full' once the history record (level / gold / last round
-    for every player) is in, 'partial' with the EOG record only.
+    for every player) is in, 'partial' with the EOG record only. 'full' is
+    never taken back: the rows stay, so a history record that cannot be read
+    in a later run changes nothing.
   A unit or player value outside the store's bounds is dropped from that ONE
   row before it is written (a bad star never drops a whole board), and a
   record that is not an RM-616 schema-1 record is skipped and counted.
   * accuracy - every match the run added or updated is graded at once
     (tft/rounds/accuracy.py write_final_accuracy, oracle B): a bridge-only
-    match has no vision rows, so its fields land with coverage 0.
+    match has no vision rows, so its fields land with coverage 0. An unchanged
+    match is graded again only when its stored grade is missing or differs, so
+    a grading step that failed is made up by the next run.
 
 READS. `final_boards(store, set_id)` is the TFT-08 hand-off to the engine's
 comp catalogue (tft/engine/milestones.records_from_store final_boards=): per match,
@@ -40,6 +44,8 @@ the local player's final board from the most trusted source present
 (GT_SOURCE_ORDER). `lobby_rows(store, set_id, queue_kind)` is the lobby
 view for tft/engine/comps.pair_stats (RM-1095): one plain row per placed
 player of every match, its board from that same one most trusted source.
+These reads raise StoreReadError when the store cannot be read: part of the
+matches, or none, is never passed off as all of them.
 
 BACKFILL (`backfill`, the CLI). `--eog-raw` takes recorder raw tft-eog-stats
 documents (ops/runtime/tft_qa/<stamp>/eog_raw.json; a directory means every
@@ -80,6 +86,7 @@ from tft import tft_set
 from tft.rounds.store import (
     Env,
     RoundStore,
+    StoreReadError,
     default_db_path,
     default_salt_path,
     identity_violations,
@@ -106,6 +113,8 @@ IMPORT_RESULTS = ("imported", "present", "unusable")
 # The RM-616 store layout, as documented in the tft/tft_placement.py docstring.
 _FILE_RE = re.compile(r"^([1-9][0-9]{0,18})\.(eog|history)\.json$")
 _TEXT_MAX = 64
+READ_FAILED = "store read failed"
+WRITES_PENDING = "store writes not finished in time"
 _UNSET = object()
 # SQLite INTEGER is signed 64-bit; the store refuses an int past it, and that
 # refusal drops the WHOLE write the value rides in (s134 true-audit F6 / F9).
@@ -113,7 +122,7 @@ _I64_MAX = 2 ** 63 - 1
 # What a bad record can raise on its way through tp.merge and the row shaping:
 # the game is skipped, never the run (s134 true-audit F4 / F5).
 _SKIP_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError,
-                ArithmeticError, RecursionError)
+                ArithmeticError, RecursionError, StoreReadError)
 
 
 # ---------------------------------------------------------------- RM-616 reads
@@ -135,7 +144,10 @@ def game_ids(store_dir=None) -> list:
     """Every game id with at least one RM-616 file, ascending."""
     try:
         names = [e.name for e in _rm616_dir(store_dir).iterdir() if e.is_file()]
-    except OSError:
+    except FileNotFoundError:            # nothing recorded yet
+        return []
+    except OSError as exc:               # there, but it cannot be listed
+        _log.warning("tft ground truth: RM-616 folder not readable (%s)", type(exc).__name__)
         return []
     ids = {_int(int(m.group(1))) for m in map(_FILE_RE.match, names) if m}
     ids.discard(None)                    # 19 digits can pass the 64-bit range (F9)
@@ -241,7 +253,7 @@ def _gt_key(game_id: int, placement: int, salt: bytes) -> str:
 
 
 def _find_match(store: RoundStore, game_id: int) -> Optional[dict]:
-    return next((m for m in store.list_matches() if m.get("game_id") == game_id), None)
+    return next((m for m in store.list_matches(strict=True) if m.get("game_id") == game_id), None)
 
 
 def _is_local(v) -> bool:
@@ -288,6 +300,8 @@ def _ingest(store: RoundStore, game_id, *, store_dir, salt: bytes, existing: Any
         existing = _find_match(store, gid)
     wanted = sorted(GT_SOURCE_BY_RM616[s] for s in recs)
     full = tp.SOURCE_HISTORY in recs and len(by_place) == len(merged["players"])
+    if existing and existing.get("gt_status") == "full":
+        full = True                      # this run may have read fewer records
     status = "full" if full else "partial"
     if existing and set(existing.get("gt_sources") or []) >= set(wanted) \
             and existing.get("gt_status") == status:
@@ -315,7 +329,7 @@ def _ingest(store: RoundStore, game_id, *, store_dir, salt: bytes, existing: Any
     # player keys: the store's own keys first (local flag, then final standing)
     known = []
     if existing:
-        doc = store.get_match(mid, rounds=False) or {}
+        doc = store.get_match(mid, rounds=False, strict=True) or {}
         known = [p for p in doc.get("players") or [] if isinstance(p, dict)]
     # The store's ONE local key (F3). With two already there, the RM-616 local
     # joins neither and is not added as a third local row.
@@ -371,13 +385,29 @@ def _ingest(store: RoundStore, game_id, *, store_dir, salt: bytes, existing: Any
     return ("updated" if existing else "added"), mid
 
 
+def _grade(store: RoundStore, match_ids: Iterable, counts: dict, *, only_if_changed: bool) -> None:
+    """Write the oracle B accuracy rows of these matches, counted in counts."""
+    from tft.rounds import accuracy as gacc     # accuracy imports this module
+
+    for mid in match_ids:
+        try:
+            rows = gacc.write_final_accuracy(store, mid, only_if_changed=only_if_changed)
+        except _SKIP_ERRORS as exc:
+            _log.warning("tft ground truth: accuracy skipped (%s)", type(exc).__name__)
+            if isinstance(exc, StoreReadError):
+                counts["error"] = READ_FAILED
+            continue
+        counts["accuracy_rows"] += len(rows)
+
+
 def sync(store: RoundStore, *, store_dir=None, salt: Optional[bytes] = None) -> dict:
     """Bridge every RM-616 game into the store, grade every match it added
     or updated (oracle B accuracy rows), and wait for the writes. Returns
     {"games", "added", "updated", "unchanged", "skipped", "accuracy_rows",
-    "dropped"} (+ "error" when the store is not available); never raises."""
-    from tft.rounds import accuracy as gacc     # accuracy imports this module
-
+    "dropped"} (+ "error" when the store is not available, a read of it
+    failed or its writes did not finish in time; a game whose match could not
+    be read is "skipped", and the next sync takes it, as it does a grade that
+    is missing); never raises."""
     counts = dict.fromkeys(("games", *RESULTS, "accuracy_rows", "dropped"), 0)
     if not store.ok:
         counts["error"] = store.error or "store not available"
@@ -386,32 +416,35 @@ def sync(store: RoundStore, *, store_dir=None, salt: Optional[bytes] = None) -> 
     before = store.stats()
     ids = game_ids(store_dir)
     counts["games"] = len(ids)
-    by_gid: dict = {}
-    for m in store.list_matches():
-        if _int(m.get("game_id")):
-            by_gid.setdefault(m["game_id"], m)
-    touched = []
+    try:
+        # newest first, so reversed: the newest row of a game wins
+        by_gid = {m["game_id"]: m for m in reversed(store.list_matches(strict=True))
+                  if _int(m.get("game_id"))}
+    except StoreReadError:  # read as "no matches", every game would be added again
+        counts["error"] = READ_FAILED
+        return counts
+    touched, unchanged = [], []
     for gid in ids:
         try:
             result, mid = _ingest(store, gid, store_dir=store_dir, salt=salt,
                                   existing=by_gid.get(gid))
         except _SKIP_ERRORS as exc:
             _log.warning("tft ground truth: game skipped (%s)", type(exc).__name__)
+            if isinstance(exc, StoreReadError):
+                counts["error"] = READ_FAILED
             result, mid = "skipped", None
         counts[result] += 1
         if mid is not None:
             touched.append(mid)
-    store.flush()
-    if touched:
-        versions = {m["match_id"]: m.get("extractor_version") or "" for m in store.list_matches()}
-        for mid in touched:
-            try:
-                rows = gacc.write_final_accuracy(store, mid, extractor_version=versions.get(mid, ""))
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                _log.warning("tft ground truth: accuracy skipped (%s)", type(exc).__name__)
-                rows = []
-            counts["accuracy_rows"] += len(rows)
-        store.flush()
+        elif result == "unchanged":
+            unchanged.append(by_gid[gid]["match_id"])
+    flushed = store.flush()
+    if flushed:                          # else the rows to grade may not be in yet
+        _grade(store, touched, counts, only_if_changed=False)
+        _grade(store, unchanged, counts, only_if_changed=True)
+        flushed = store.flush()
+    if not flushed:
+        counts["error"] = WRITES_PENDING
     after = store.stats()
     counts["dropped"] = sum(after[k] - before[k] for k in STATS_DROPPED)
     return counts
@@ -491,7 +524,12 @@ def _run(db_path: Path, store_dir, eog_raw, salt: bytes) -> dict:
     store = RoundStore.open(db_path)
     try:
         counts = sync(store, store_dir=store_dir, salt=salt)
-        totals = store_counts(store) if store.ok else {}
+        totals = {}
+        if store.ok:
+            try:
+                totals = store_counts(store)
+            except StoreReadError:
+                counts["error"] = READ_FAILED
     finally:
         store.close()
     return {"eog_raw": imports, "sync": counts, "store": totals}
@@ -535,8 +573,8 @@ def final_boards(store: RoundStore, set_id=None) -> dict:
     champion_api, star, items (api names), cost and source. A match with no
     local player row, or two, is left out (never the first of two)."""
     out = {}
-    for m in store.list_matches(set_id=set_id):
-        doc = store.get_match(m["match_id"], rounds=False)
+    for m in store.list_matches(set_id=set_id, strict=True):
+        doc = store.get_match(m["match_id"], rounds=False, strict=True)
         if not doc:
             continue
         local = _one_local_key(doc.get("players") or [])[0]   # never the FIRST of two (F1)
@@ -561,9 +599,9 @@ def lobby_rows(store: RoundStore, set_id=None, queue_kind=None) -> list:
     apart in pair_stats. Ordered by match_id, then placement. Post-game only
     (RM-892): never a live round input."""
     out = []
-    for m in sorted(store.list_matches(set_id=set_id, queue_kind=queue_kind),
+    for m in sorted(store.list_matches(set_id=set_id, queue_kind=queue_kind, strict=True),
                     key=lambda m: m["match_id"]):
-        doc = store.get_match(m["match_id"], rounds=False)
+        doc = store.get_match(m["match_id"], rounds=False, strict=True)
         if not doc:
             continue
         boards: dict = {}
@@ -586,13 +624,13 @@ def lobby_rows(store: RoundStore, set_id=None, queue_kind=None) -> list:
 def store_counts(store: RoundStore) -> dict:
     """Read-back totals: matches, matches with ground truth, gt_board / gt_player rows."""
     totals = {"matches": 0, "with_gt": 0, "full": 0, "gt_board": 0, "gt_player": 0, "players": 0}
-    for m in store.list_matches():
+    for m in store.list_matches(strict=True):
         totals["matches"] += 1
         if m.get("gt_sources"):
             totals["with_gt"] += 1
         if m.get("gt_status") == "full":
             totals["full"] += 1
-        doc = store.get_match(m["match_id"], rounds=False) or {}
+        doc = store.get_match(m["match_id"], rounds=False, strict=True) or {}
         totals["gt_board"] += len(doc.get("gt_board") or [])
         totals["gt_player"] += len(doc.get("gt_player") or [])
         totals["players"] += len(doc.get("players") or [])

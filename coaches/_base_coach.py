@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from core import anthropic_key as _anthropic_key
+from core.jsonl_append import append_lines
 from core.polled_json import atomic_write_text
 
 _log = logging.getLogger("rc.coaches.base")
@@ -211,7 +212,7 @@ def finite(v, default: float = 0.0) -> float:
     """
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return float(default)
     return f if math.isfinite(f) else float(default)
 
@@ -624,8 +625,7 @@ class BaseCoach(abc.ABC):
             }
             path = _APP_DIR / "data" / "coach_tick_trace.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps(rec) + "\n")
+            append_lines(path, json.dumps(rec) + "\n")
         # Complete raise set: OSError (mkdir / open / write), TypeError or
         # ValueError (float(dur_ms), json.dumps of a non-serializable
         # game_time), AttributeError (struct.get when struct is truthy but not

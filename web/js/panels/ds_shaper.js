@@ -5,11 +5,11 @@
 // SHAPED-EMPHASIS preview from the backend and renders three ASCII lines
 // "LABEL base% -> shaped%".
 //
-// State is NON-PERSISTING by design: a plain module var, NO localStorage. It
-// snaps back to zero on champion change / match end. renderShaperStrip resets
-// the knobs whenever the champion argument differs from the tracked one (a new
-// match = a new champion), and resetShaper() is the explicit zeroing hook the
-// host calls on match end.
+// State is NON-PERSISTING by design: a plain module var, NO localStorage.
+// renderShaperStrip zeroes the knobs whenever the champion argument differs
+// from the tracked one. A second match on the SAME champion keeps them:
+// resetShaper() is the zeroing hook for a match end, but no host calls it yet
+// (S144-T-3128).
 //
 // Route contract (built in parallel - code against it):
 //   GET /api/ds-shape?champion=<name>&damage=<int -2..2>
@@ -23,9 +23,19 @@
 //   blank champion -> 400 { ok:false, error }
 //
 // The pure helper computeShaperQuery() is shared by _refresh and the DOM test.
+//
+// Preview contract (S144-T-3124..3127; pinned by ds_shaper.test.mjs):
+// - Only the newest query paints. A press or a rebuild aborts the request it
+//   supersedes, and an answer to an older query is dropped.
+// - An answer is good only when it is a 2xx with ok === true and a whole
+//   percent in [0, 100] for every axis, baseline and shaped. Anything else is
+//   a failed answer.
+// - A failed answer keeps the good lines already up for the same query, else
+//   shows the "unavailable" note. It is asked again after 5 s, 15 s, then
+//   every 60 s while the strip is in the page; a 4xx is final.
+// - A request that has not answered after 8 s is aborted and counts as failed.
 
-import { escHtml } from '../lib/helpers.js';
-import { dedupFetch } from '../lib/dedup_fetch.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 // ----- module state (NON-persisting; NO localStorage) --------------------
 const _S = { champion: null, damage: 0, survivability: 0, utility: 0 };
@@ -43,7 +53,14 @@ const AXES = [
 const KNOB_MIN = -2;
 const KNOB_MAX = 2;
 const _DEBOUNCE_MS = 180;
-let _debounceTimer = null;
+const _FETCH_TIMEOUT_MS = 8000;
+// Waits before asking again after a failed answer; the last one repeats.
+const _RETRY_MS = [5000, 15000, 60000];
+
+// The newest query's one pending timer (the debounce, or the wait before a
+// retry) and the cancel of its request in flight, if any.
+let _timer = null;
+let _cancelAsk = null;
 
 // S144-U-374: the preview last rendered and the query it answers ('' for the
 // no-champion note). The host rebuilds the whole BUILD pane, this strip
@@ -56,10 +73,10 @@ let _debounceTimer = null;
 // preview is a pure function of the query, so the carry survives
 // resetShaper (a later match on the same champion and knobs shows the same
 // lines until its own fetch lands).
-let _lastOut = { key: null, html: '' };
+let _lastOut = { key: null, html: '', good: false };
 
-// Zero all knobs and forget the tracked champion. The host calls this on match
-// end so the strip snaps back to neutral for the next game.
+// Zero all knobs and forget the tracked champion, for a host to call on match
+// end (none does yet, S144-T-3128).
 export function resetShaper() {
   _S.champion = null;
   _S.damage = 0;
@@ -86,30 +103,30 @@ function _clampKnob(n) {
   return i;
 }
 
-// Render the emphasis preview into outEl from an ok payload. Three ASCII lines
-// "LABEL base -> shaped" using the integer percent fields. Falls back to a
-// dim note when a payload is missing / not ok. `key` (the query the payload
-// answers) records the render for the next rebuild's carry (S144-U-374).
-function _renderOut(outEl, data, key) {
-  if (!outEl) return;
-  if (!data || !data.ok) {
-    outEl.innerHTML = '<span class="bm-shaper-note">shaper preview unavailable</span>';
-    if (key != null) _lastOut = { key, html: outEl.innerHTML };
-    return;
-  }
+// The preview lines of a good answer, or null when `data` is not one.
+function _linesHtml(data) {
+  if (!data || data.ok !== true) return null;
   const base = data.baseline_pct || {};
   const shaped = data.shaped_pct || {};
-  const lines = AXES.map((ax) => {
-    const b = base[ax.field];
-    const sh = shaped[ax.field];
-    const bTxt = (typeof b === 'number') ? String(b) : '-';
-    const shTxt = (typeof sh === 'number') ? String(sh) : '-';
-    return '<div class="bm-shaper-line">'
-      + escHtml(ax.label) + ' ' + escHtml(bTxt) + ' -&gt; ' + escHtml(shTxt)
-      + '</div>';
-  });
-  outEl.innerHTML = lines.join('');
-  if (key != null) _lastOut = { key, html: outEl.innerHTML };
+  const isPct = (n) => Number.isInteger(n) && n >= 0 && n <= 100;
+  if (!AXES.every((ax) => isPct(base[ax.field]) && isPct(shaped[ax.field]))) return null;
+  return AXES.map((ax) => '<div class="bm-shaper-line">'
+    + escHtml(ax.label) + ' ' + base[ax.field] + ' -&gt; ' + shaped[ax.field]
+    + '</div>').join('');
+}
+
+// Paint the answer to query `key` into outEl: three ASCII lines
+// "LABEL base -> shaped", or, for a failed answer (`html` null), the good
+// lines already held for that query, else a dim note. Records the render for
+// the next rebuild's carry (S144-U-374).
+function _renderOut(outEl, html, key) {
+  if (!outEl) return;
+  if (html !== null) {
+    _lastOut = { key, html, good: true };
+  } else if (!(_lastOut.good && _lastOut.key === key)) {
+    _lastOut = { key, html: '<span class="bm-shaper-note">shaper preview unavailable</span>', good: false };
+  }
+  if (outEl.innerHTML !== _lastOut.html) outEl.innerHTML = _lastOut.html;
 }
 
 // The query the preview for `champion` at the current knobs answers: '' with
@@ -118,28 +135,49 @@ function _outKey(champion) {
   return champion ? computeShaperQuery(champion, _S) : '';
 }
 
-// Debounced fetch + render. Rapid clicks coalesce into one network call.
+// Debounced fetch + render. Rapid clicks coalesce into one network call, and
+// whatever the previous query still had pending is cancelled.
 function _refresh(champion, mode, outEl) {
-  if (_debounceTimer) clearTimeout(_debounceTimer);
-  _debounceTimer = setTimeout(() => {
-    _debounceTimer = null;
-    if (!champion) {
-      _renderOut(outEl, null, '');
-      return;
-    }
-    const q = computeShaperQuery(champion, _S);
-    const url = '/api/ds-shape?' + q;
-    let p;
-    try {
-      p = (typeof dedupFetch === 'function') ? dedupFetch(url) : fetch(url);
-    } catch (_e) {
-      p = fetch(url);
-    }
-    Promise.resolve(p)
-      .then((resp) => (resp && typeof resp.json === 'function') ? resp.json() : null)
-      .then((data) => { _renderOut(outEl, data, q); })
-      .catch(() => { _renderOut(outEl, null, q); });
+  clearTimeout(_timer);
+  if (_cancelAsk) _cancelAsk();
+  const q = _outKey(champion);
+  _timer = setTimeout(() => {
+    if (q) _ask(q, outEl, 0);
+    else _renderOut(outEl, null, q);
   }, _DEBOUNCE_MS);
+}
+
+// One request for query `q`; `tries` failed ones went before it.
+function _ask(q, outEl, tries) {
+  if (outEl.isConnected === false) return;  // the pane dropped this strip
+  const ctl = new AbortController();
+  let timeout = null;
+  const settle = (html, final) => {
+    if (_cancelAsk !== cancel) return;  // timed out or superseded already
+    _cancelAsk = null;
+    clearTimeout(timeout);
+    _renderOut(outEl, html, q);
+    if (html !== null || final) return;
+    _timer = setTimeout(() => _ask(q, outEl, tries + 1),
+      _RETRY_MS[Math.min(tries, _RETRY_MS.length - 1)]);
+  };
+  const cancel = () => {
+    _cancelAsk = null;
+    clearTimeout(timeout);
+    ctl.abort();
+  };
+  _cancelAsk = cancel;
+  timeout = setTimeout(() => {
+    settle(null, false);
+    ctl.abort();
+  }, _FETCH_TIMEOUT_MS);
+  fetch('/api/ds-shape?' + q, { signal: ctl.signal })
+    .then((r) => {
+      if (r.ok) return r.json().then((data) => settle(_linesHtml(data), false));
+      releaseBody(r);
+      return settle(null, r.status >= 400 && r.status < 500);
+    })
+    .catch(() => settle(null, false));
 }
 
 // PURE. The spoken word for an axis field ("damage" -> "Damage"): the step

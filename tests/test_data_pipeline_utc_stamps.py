@@ -57,7 +57,7 @@ def test_ddragon_version_downloaded_at_is_utc(tmp_path, monkeypatch, fake_offset
     monkeypatch.setattr(dp, "META", meta)
     monkeypatch.setattr(dp, "_get_live_version", lambda: "99.1.1")
     monkeypatch.setattr(dp, "_fetch_json",
-                        lambda url, timeout=15: {"type": "x", "data": {}})
+                        lambda url, timeout=15: {"type": "x", "data": {"1001": {"name": "Row"}}})
     assert dp.cmd_ddragon(force=True) is True
     doc = json.loads((meta / "ddragon_version.json").read_bytes().decode("utf-8"))
     assert _utc_error_s(doc["downloaded_at"]) < 120, doc["downloaded_at"]

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import io
 import json
 import logging
@@ -52,10 +53,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import http.client
 
 # Vision-relay base. LOOPBACK by default (RM-150) - same reasoning as
 # tools/lcu_agent.py and the tools/liveclient_relay._upload_url precedent:
@@ -294,7 +291,7 @@ def parse_wamp_event(raw: str | bytes) -> tuple[str, str, object] | None:
         return None
     try:
         msg = json.loads(raw)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # RecursionError: nested too deep
         return None
     if not isinstance(msg, list) or len(msg) < 3:
         return None
@@ -369,7 +366,7 @@ def classify_lobby(
         return None
     try:
         qid_int = int(qid)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: 1e999
         return None
     return ("lobby", "joined", qid_int)
 
@@ -653,7 +650,8 @@ def handle_event(topic: str, data: object, queue_id: int | None, *,
         )
         try:
             upload_event_frame(payload)
-        except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
+        except (OSError, http.client.HTTPException, ValueError, RecursionError) as exc:
+            # The last three: a reply cut short, not JSON, or nested too deep.
             log.warning("upload monitor=%s failed: %s", m["monitor"], exc)
             continue
         frames_meta.append({
@@ -793,7 +791,7 @@ def _last_known_queue_id(topic: str, data: object) -> int | None:
             qid = cfg.get("queueId")
             try:
                 _last_queue_id_cache["queue_id"] = int(qid) if qid else None
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 pass
     return _last_queue_id_cache.get("queue_id")
 

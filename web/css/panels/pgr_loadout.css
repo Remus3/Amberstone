@@ -4,6 +4,19 @@
 
 #pgr-loadout-mount[hidden] { display: none; }
 
+/* S144-U-1100: before the first answer the card is drawn for its room, and
+ * only its title and this line show. The card holds the line, so the two
+ * scroll together (S144-U-1103). */
+#pgr-loadout-mount[aria-busy] .pld-card { position: relative; }
+#pgr-loadout-mount[aria-busy] .pld-card * { visibility: hidden; }
+#pgr-loadout-mount[aria-busy] .pld-card .pld-title,
+#pgr-loadout-mount[aria-busy] .pld-card .pld-wait { visibility: visible; }
+.pld-wait {
+  position: absolute;
+  font-size: var(--fs-xs, 16px);
+  color: var(--text-dim, #8b93a7);
+}
+
 .pld-card {
   margin: 4px 0;
   padding: 8px 10px;
@@ -132,4 +145,6 @@
     gap: 4px;
   }
   .pld-label { min-width: 0; }
+  /* S144-U-1100: the rune row is as tall as the augment row here too. */
+  .pld-row-runes .pld-icons { min-height: var(--hit-min, 42px); }
 }

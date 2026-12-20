@@ -28,7 +28,10 @@
 # unit_traits / all_traits for tft_set.roster / trait_names) and drops every
 # prose field (desc, tooltips, ability text): RM-925 hygiene, and nothing here
 # needs the words. Header keys: _set, _source (names the party), _origin,
-# _complete, _content_version, _fetched.
+# _complete, _content_version, _fetched, and _names_carousel: true when a raw
+# augment description names carousel rounds (the fact, never the text; the key
+# is absent otherwise, and always absent from the lcu source). tft_prompt.py
+# reads it (S144-R-242).
 #
 # LCU SHAPES: the field spellings measured in icon_cache.py (planner rows
 # character_id, tfttraits trait_id / set / icon_path, tftitems nameId) are
@@ -106,7 +109,10 @@ VALIDATION_NAME = "tft_set{n}_validation.json"
 PATCHNOTES_SUFFIX = "+" + PATCHNOTES_ORIGIN
 BORROWED_RECIPE = "borrowed-set{m}-recipe"
 _NAME_SWAPS = (("radiant ", "prismatic "), ("prismatic ", "radiant "))
-_CARRY_HEADERS = ("_overlays", "_patch_notes", "_trait_coverage", "_inferred")
+NAMES_CAROUSEL = "_names_carousel"
+_CARRY_HEADERS = (
+    "_overlays", "_patch_notes", "_trait_coverage", "_inferred", NAMES_CAROUSEL,
+)
 
 # Assumed LCU rarity -> shop cost (UNMEASURED live; see the notes above).
 RARITY_COST = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5}
@@ -124,7 +130,13 @@ _MSG_NO_DOC = "League client returned no document"
 _MSG_NO_BYTES = "fetch returned no bytes"
 _MSG_TOO_BIG = "response over the size cap"
 _MSG_NO_FETCHER = "cannot load scripts/fetch_cdragon_tft.py"
-_MSG_NO_VERSION = "no Data Dragon version"
+_MSG_NO_VERSION = "no usable Data Dragon version"
+_MSG_NOT_HTTPS = "refusing a non-https url"
+
+# A Data Dragon release is dotted digits (16.23.1). versions.json is remote
+# input and its first entry goes into every document url, so anything else
+# ("16.23.1/../x", "16.23.1?q", the old "lolpatch_3.7") is refused (S144-T-2919).
+_DDRAGON_VERSION_RE = re.compile(r"\d{1,4}(?:\.\d{1,4}){1,3}")
 
 _UNIT_KEY = operator.itemgetter("cost", "name", "apiName")
 _TRAIT_KEY = operator.itemgetter("name", "apiName")
@@ -191,6 +203,15 @@ def _breakpoints(values: object) -> list:
 
 def _has_trait_data(units: list, traits: list) -> bool:
     return any(u["traits"] for u in units) and any(t["breakpoints"] for t in traits)
+
+
+def _carousel_fact(rows: list, text_key: str) -> dict:
+    # {NAMES_CAROUSEL: True} when an augment's text names carousel rounds, else
+    # {}: no mention is not proof that the set has none, so false is never
+    # written.
+    if any("carousel" in _str(r.get(text_key)).lower() for r in rows):
+        return {NAMES_CAROUSEL: True}
+    return {}
 
 
 def _source_text(origin: str) -> str:
@@ -299,10 +320,11 @@ def from_cdragon_raw(
          "associatedTraits": _strings(a.get("associatedTraits"))}
         for a in _rows(full.get("augments")) if a.get("apiName")
     ]
-    return _finish(_Build(
+    out = _finish(_Build(
         n, "cdragon", _has_trait_data(units, traits), units, traits, items,
         augments, version=content_version, fetched=fetched,
     ))
+    return {**out, **_carousel_fact(_rows(full.get("augments")), "desc")}
 
 
 # -- source 2: the League client's lol-game-data -----------------------------------
@@ -539,11 +561,12 @@ def from_ddragon(
         for t in _dd_named(traits, "breakpoints", token)
     ]
     units = _dd_units(champions, token, _dd_unlockable(unlockable))
-    return _finish(_Build(
+    out = _finish(_Build(
         n=n, origin="ddragon", complete=False, units=units,
         traits=out_traits, items=_dd_named(items, "composition", None),
         augments=_dd_named(augments, "associatedTraits", None), version=version,
     ))
+    return {**out, **_carousel_fact(_dd_rows(augments), "description")}
 
 
 # -- gap fills of a partial extract (s182 C4c) --------------------------------------
@@ -821,13 +844,20 @@ def apply_gap_fills(extract: dict, n: int, root: str | Path | None = None) -> di
 
 def _http_get(url: str) -> bytes:
     if not url.startswith(HTTPS_PREFIX):
-        msg = f"refusing a non-https url: {url[:40]!r}"
+        msg = f"{_MSG_NOT_HTTPS}: {url[:40]!r}"
         raise OSError(msg)
     req = urllib.request.Request(
         f"https://{url[len(HTTPS_PREFIX):]}",
         headers={"User-Agent": USER_AGENT, "Accept": "*/*"}, method="GET",
     )
     with open_consented(req, timeout=HTTP_TIMEOUT_S) as resp:
+        # The opener follows a 3xx, so a redirect to http:// would hand back
+        # a body read in clear text. The url the body came from is checked
+        # too, and a response that cannot say is refused (S144-T-2920).
+        final = getattr(resp, "url", None)
+        if not isinstance(final, str) or not final.startswith(HTTPS_PREFIX):
+            msg = f"{_MSG_NOT_HTTPS} after a redirect: {str(final)[:40]!r}"
+            raise OSError(msg)
         body = resp.read(MAX_DOC_BYTES + 1)
     if len(body) > MAX_DOC_BYTES:
         raise OSError(_MSG_TOO_BIG)
@@ -893,7 +923,7 @@ def _try_lcu(n: int, fetch: Callable[[str, str], bytes]) -> dict | None:
 def _try_ddragon(n: int, fetch: Callable[[str, str], bytes]) -> dict | None:
     versions = _json(fetch("ddragon", DDRAGON_VERSIONS_URL))
     version = _str(versions[0]) if isinstance(versions, list) and versions else ""
-    if not version:
+    if not _DDRAGON_VERSION_RE.fullmatch(version):
         raise ValueError(_MSG_NO_VERSION)
 
     def doc(name: str) -> object:
@@ -1011,6 +1041,53 @@ def refresh(
     return _result(sid, best["_origin"], path, error, complete=best["_complete"])
 
 
+def _row_fault(row: object, kind: str, list_key: str | None) -> str | None:
+    # The first field of one extract row the gap fills cannot use, or None.
+    if not isinstance(row, dict):
+        return f"{kind} row is not an object"
+    for key in ("apiName", "name"):
+        if not isinstance(row.get(key), str):
+            return f"{kind} row {key} is not a string"
+    if kind == "units" and _int(row.get("cost")) is None:
+        return "units row cost is not an integer"
+    if list_key is None:
+        return None
+    values = row.get(list_key)
+    want = int if list_key == "breakpoints" else str
+    if not isinstance(values, list) or not all(
+        isinstance(v, want) and not isinstance(v, bool) for v in values
+    ):
+        return f"{kind} row {list_key} is not a list of {want.__name__}"
+    return None
+
+
+_ROW_LISTS = (("units", "traits"), ("traits", "breakpoints"), ("items", None),
+              ("augments", None))
+
+
+def _malformed(doc: dict) -> str | None:
+    """Return why a runtime extract cannot take the gap fills, or None."""
+    # The fills and _finish index every row (unit traits / cost / name, trait
+    # breakpoints, a hashable item apiName) and sort them, so a hand-damaged
+    # file raised KeyError / TypeError out of reapply, and so out of
+    # `python -m tft.setdata_infer` (S144-T-2917). Every row a builder here
+    # writes passes.
+    overlays = doc.get("_overlays")
+    if overlays is not None and not isinstance(overlays, list):
+        return "_overlays is not a list"
+    for kind, list_key in _ROW_LISTS:
+        rows = doc.get(kind)
+        if rows is None:
+            continue
+        if not isinstance(rows, list):
+            return f"{kind} is not a list"
+        for row in rows:
+            fault = _row_fault(row, kind, list_key)
+            if fault:
+                return fault
+    return None
+
+
 def reapply(n: int, *, root: str | Path | None = None) -> dict:
     """Re-run the gap fills over set n's existing PARTIAL runtime extract.
 
@@ -1027,10 +1104,16 @@ def reapply(n: int, *, root: str | Path | None = None) -> dict:
         return _result(sid, "tracked", tracked, None, complete=done)
     path = tft_set.runtime_path(sid, root)
     doc = tft_set.load_json_file(path)
-    if not doc or doc.get("_set") != sid or not _str(doc.get("_origin")):
+    # `_set` must be the int itself: 19.0 or True compared equal and the
+    # float was written back (S144-T-2918).
+    if not doc or _int(doc.get("_set")) != sid or not _str(doc.get("_origin")):
         return _result(sid, None, None, "no runtime extract to re-apply", complete=False)
     if doc.get("_complete"):
         return _result(sid, doc["_origin"], path, None, complete=True)
+    fault = _malformed(doc)
+    if fault:
+        msg = f"runtime extract malformed ({fault}); run a refresh"
+        return _result(sid, None, None, msg, complete=False)
     filled = apply_gap_fills(doc, sid, root)
     try:
         _atomic_write(path, _encode(filled))

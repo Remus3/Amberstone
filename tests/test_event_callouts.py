@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from core.event_callouts import (
+    _elemental_drake_counts,
     _inhib_lane,
     dragon_soul_callout,
     epic_buff_callouts,
@@ -591,9 +592,10 @@ class DragonSoulCalloutTests(unittest.TestCase):
         # 3 elemental + an Elder for the same side is still 3 elemental.
         evs = [self._drake("ally"), self._drake("ally", "Earth"),
                self._drake("ally", "Cloud"), self._drake("ally", "Elder")]
-        out = dragon_soul_callout(evs)
-        self.assertIsNotNone(out)
-        self.assertIn("soul_point_ally", out["tag"])
+        # S144-T-2936: so it never reads as SECURED, and an Elder take proves a
+        # soul is already held, so no "next drake is SOUL" row either.
+        self.assertEqual(_elemental_drake_counts(evs), {"ally": 3, "enemy": 0})
+        self.assertIsNone(dragon_soul_callout(evs))
         # And an Elder-only side never reads as a soul point or race.
         self.assertIsNone(dragon_soul_callout([self._drake("enemy", "Elder")]))
 
@@ -683,13 +685,11 @@ class DynamicObjectiveRespawnTests(unittest.TestCase):
 
     def test_elder_kill_does_not_anchor_drake_timer(self):
         # An Elder kill is NOT an elemental take; the drake row must NOT key off
-        # it (would give eta 200 = 2000+300-2100). With no elemental kill it
-        # falls back to the static cadence (active at 2100).
+        # it (would give eta 200 = 2000+300-2100). S144-T-2936: an Elder exists
+        # only after Dragon Soul, so there is no elemental drake to time at all.
         cs = next_callouts("sr", 2100.0, 16, 4, max_n=99, objective_events=[
             self._drake(dtype="Elder", t=2000.0)])
-        drake = _by_tag(cs, "dragon")
-        self.assertIsNotNone(drake)
-        self.assertLessEqual(drake["eta_s"], 0.0)  # static-active, not eta 200
+        self.assertIsNone(_by_tag(cs, "dragon"))
 
 
 class CadenceConstantReconciliationTests(unittest.TestCase):

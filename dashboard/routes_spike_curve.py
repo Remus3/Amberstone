@@ -18,7 +18,9 @@ Response shape:
     "mode": "SR",
     "ally":  [{"minute": 0, "power": 12.3}, ... 41 entries],
     "enemy": [{"minute": 0, "power": 14.1}, ... 41 entries],
-    "peaks": {"ally": 23, "enemy": 17},   # first minute crossing 85% of max
+    "peaks": {"ally": 23, "enemy": 17},   # first minute crossing 70% of max
+    "phases": {"ally": {"early": "green", "mid": "yellow", "late": "red"},
+               "enemy": {...}},           # per-phase team comparison
     "cache_key": "...",
     "cached":    false,
     "elapsed_ms": 17
@@ -40,23 +42,24 @@ Scoring (cite DS):
 
   At each minute m in [0..40]:
     level         = min(18, max(1, 1 + int(m*0.45)))
-    gold_proxy    = m * gold_per_min  (SR=380, ARAM=470, ARENA=380, BRAWL=380)
     items_built   = sum(1 for t in (8,15,22,29,35,40) if m >= t)
+                  (the same minutes in every mode)
     item_ids      = canonical first-6 archetype build, trimmed to items_built
     target_armor / target_mr / target_max_hp = fixed credible-fight stats
                   (mode-aware; SR uses 100/50/2500 as the "average enemy
                   mid-game body").
 
-  Each champion's RAW power values are normalized to its own max-of-curve
-  so the units are comparable across archetypes (tank EHP vs carry DPS
-  have very different magnitudes). The TEAM power at minute m is the SUM
-  of the 5 normalized per-champ values at that minute. peaks.<side> =
-  argmax of team curve.
+  Each champion's RAW power values are divided by its own level-18, full
+  six-item value so the units are comparable across archetypes (tank EHP
+  vs carry DPS have very different magnitudes). The TEAM power at minute m
+  is the SUM of the 5 normalized per-champ values at that minute.
+  peaks.<side> = the first minute the team curve reaches 70% of its max.
 
 Caching:
-  - Per-(champ_id, mode, archetype, items-tuple) curve cached 24h in
-    ``_CHAMP_CURVE_CACHE``. 41 floats per entry; 172 champs x 4 modes
-    bound the memory footprint.
+  - Per-(slug, archetype, mode) curve cached 24h in
+    ``_CHAMP_CURVE_CACHE``. 41 floats per entry; champions x archetypes x
+    4 modes bound the memory footprint. A curve a scorer failed on is
+    never cached (S144-T-3165).
   - Per-(sorted_ally_ids, sorted_enemy_ids, mode) full response cached
     5min in ``_RESPONSE_CACHE``. Survives multiple panel polls during a
     single CS session. Each write drops expired entries and caps the cache
@@ -70,8 +73,14 @@ Caching:
 
 Failure modes:
   - len(ally) != 5 or len(enemy) != 5 -> 400
+  - an id that is not a 1-6 digit ASCII decimal -> 400
   - any champion id not resolvable to a DS-known slug -> 400
   - DS snapshot load failure -> 503
+  - a scorer raises or returns a non-finite number for any of the ten
+    champions -> 503 "power curve unavailable" plus one WARNING naming the
+    champion. Nothing built from the fault is cached, so the next request
+    recovers. It used to count as zero power, which drew that team weak
+    (S144-T-3165); do not restore that.
 """
 from __future__ import annotations
 
@@ -79,6 +88,8 @@ import hashlib
 import json
 from dashboard._errors import send_error
 import logging
+import math
+import re
 import threading
 import time
 from pathlib import Path
@@ -86,6 +97,7 @@ from urllib.parse import parse_qs, urlparse
 
 from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
+from core.log_scrub import scrub_log
 from dashboard._dispatch import equals
 
 log = logging.getLogger("rc.web_dashboard")
@@ -143,6 +155,16 @@ _SCORERS: dict[str, str] = {
     "enchanter": "hps",
 }
 
+# Scorer -> (module, function, headline attribute).
+_SCORER_CALLS: dict[str, tuple[str, str, str]] = {
+    "dps":         ("agents.daemon_slayer.dps", "compute_dps", "weighted_dps"),
+    "ability_dps": ("agents.daemon_slayer.ability_dps", "compute_ability_dps", "total_ability_dps"),
+    "burst":       ("agents.daemon_slayer.burst", "compute_burst_damage", "total_burst_damage"),
+    "ehp":         ("agents.daemon_slayer.ehp", "compute_ehp", "blended_ehp"),
+    "hybrid":      ("agents.daemon_slayer.hybrid", "compute_hybrid", "hybrid_score"),
+    "hps":         ("agents.daemon_slayer.hps", "compute_hps", "total_throughput"),
+}
+
 # Caches. Keyed dicts under module-level locks - same single-process
 # pattern as dashboard.builders. Each entry is (built_at, value, patch):
 # the DS patch of the snapshot it was computed from (S144-Q-236), so an
@@ -182,6 +204,20 @@ _ID_TO_SLUG: dict[int, str] | None = None
 # (st_mtime_ns, st_size) of the file the map was read from; None = missing.
 _ID_TO_SLUG_SIG: tuple[int, int] | None = None
 _ID_MAP_LOCK = threading.Lock()
+# The shapes routes_ds_sweep holds its twin map to: a champion key is at most
+# 6 digits, a champion id is ASCII letters / digits. ``int()`` and ``str()``
+# alone took signs, underscores, non-ASCII digits, bools and dicts.
+_CHAMPION_KEY_RE = re.compile(r"[1-9][0-9]{0,5}", re.ASCII)
+_CHAMPION_SLUG_RE = re.compile(r"[A-Za-z0-9]{1,32}", re.ASCII)
+
+
+class _CurveUnavailableError(Exception):
+    """No honest curve exists; the route answers ``status`` with ``public``, a fixed text."""
+
+    def __init__(self, status: int, public: str) -> None:
+        super().__init__(public)
+        self.status = status
+        self.public = public
 
 
 def _read_ds_patch() -> str:
@@ -229,6 +265,17 @@ def _snapshot_tag(snapshot) -> object:
     return getattr(snapshot, "patch", None)
 
 
+def _loaded_tag() -> object:
+    """Load the snapshot and return its cache tag; a failed load is the route's 503."""
+    try:
+        return _snapshot_tag(_load_snapshot())
+    except Exception as exc:
+        # Raw exception text stays in the log; the UI gets a generic
+        # degraded-mode message (never the raw error string).
+        log.warning("spike-curve: snapshot load failed: %s", scrub_log(str(exc)))
+        raise _CurveUnavailableError(503, "DS engine unavailable") from exc
+
+
 def _id_map_signature() -> tuple[int, int] | None:
     try:
         st = _DDRAGON_CHAMPIONS.stat()
@@ -237,13 +284,30 @@ def _id_map_signature() -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size)
 
 
+def _id_map_entry(entry: object) -> tuple[int, str] | None:
+    """Return one DDragon champion row as ``(key, slug)``, or None for a junk row."""
+    if not isinstance(entry, dict):
+        return None
+    key = entry.get("key")
+    slug = entry.get("id")
+    if type(key) is int:
+        key = str(key)
+    if (isinstance(key, str) and _CHAMPION_KEY_RE.fullmatch(key)
+            and isinstance(slug, str) and _CHAMPION_SLUG_RE.fullmatch(slug)):
+        return int(key), slug
+    return None
+
+
 def _load_id_to_slug() -> dict[int, str]:
     """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Garen').
 
     Re-read when the file's (mtime_ns, size) differs from the read the map
     came from (S144-Q-236), so a missing file is retried once it appears and
     a mirror refresh adds a new champion without a restart. A read that
-    fails or yields no entries keeps an already-loaded non-empty map.
+    fails or yields no entries keeps an already-loaded non-empty map. An
+    ``OSError`` (a writer holding the file) says nothing about the content,
+    so it is retried on the next call even when the file does not change
+    (S144-T-3168).
     """
     global _ID_TO_SLUG, _ID_TO_SLUG_SIG
     with _ID_MAP_LOCK:
@@ -254,20 +318,14 @@ def _load_id_to_slug() -> dict[int, str]:
         if sig is not None:
             try:
                 raw = json.loads(_DDRAGON_CHAMPIONS.read_text(encoding="utf-8"))
-                data = raw.get("data", raw)
-                for entry in data.values():
-                    if not isinstance(entry, dict):
-                        continue
-                    key = entry.get("key")
-                    slug = entry.get("id")
-                    if not (key and slug):
-                        continue
-                    try:
-                        mapping[int(key)] = str(slug)
-                    except (TypeError, ValueError):
-                        continue
+                data = raw.get("data", raw) if isinstance(raw, dict) else {}
+                entries = data.values() if isinstance(data, dict) else ()
+                mapping = dict(filter(None, map(_id_map_entry, entries)))
             except Exception as exc:  # noqa: BLE001
-                log.warning("spike-curve: id_to_slug load failed: %s", exc)
+                log.warning("spike-curve: id_to_slug load failed: %s",
+                            scrub_log(str(exc)))
+                if isinstance(exc, OSError):
+                    sig = None
         _ID_TO_SLUG_SIG = sig
         if mapping or not _ID_TO_SLUG:
             _ID_TO_SLUG = mapping
@@ -309,51 +367,22 @@ def _score_one(snapshot, scorer: str, slug: str, level: int,
                target_max_hp: float) -> float:
     """Dispatch one (scorer, slug, level, items) tuple and return the
     headline scalar. Each scorer's value attribute is documented in the
-    module header. Returns 0.0 on any KeyError / scorer-internal failure
-    so one bad champ doesn't sink the whole curve."""
-    try:
-        if scorer == "dps":
-            from agents.daemon_slayer.dps import compute_dps
-            r = compute_dps(snapshot, slug, level=level, item_ids=item_ids,
-                            mode=mode, target_armor=target_armor,
-                            target_mr=target_mr, target_max_hp=target_max_hp)
-            return float(getattr(r, "weighted_dps", 0.0) or 0.0)
-        if scorer == "ability_dps":
-            from agents.daemon_slayer.ability_dps import compute_ability_dps
-            r = compute_ability_dps(snapshot, slug, level=level,
-                                    item_ids=item_ids, mode=mode,
-                                    target_armor=target_armor,
-                                    target_mr=target_mr,
-                                    target_max_hp=target_max_hp)
-            return float(getattr(r, "total_ability_dps", 0.0) or 0.0)
-        if scorer == "burst":
-            from agents.daemon_slayer.burst import compute_burst_damage
-            r = compute_burst_damage(snapshot, slug, level=level,
-                                     item_ids=item_ids, mode=mode,
-                                     target_armor=target_armor,
-                                     target_mr=target_mr,
-                                     target_max_hp=target_max_hp)
-            return float(getattr(r, "total_burst_damage", 0.0) or 0.0)
-        if scorer == "ehp":
-            from agents.daemon_slayer.ehp import compute_ehp
-            r = compute_ehp(snapshot, slug, level=level, item_ids=item_ids,
-                            mode=mode, enemy_ad_share=0.5, enemy_ap_share=0.5)
-            return float(getattr(r, "blended_ehp", 0.0) or 0.0)
-        if scorer == "hybrid":
-            from agents.daemon_slayer.hybrid import compute_hybrid
-            r = compute_hybrid(snapshot, slug, level=level, item_ids=item_ids,
-                               mode=mode, target_armor=target_armor,
-                               target_mr=target_mr, target_max_hp=target_max_hp)
-            return float(getattr(r, "hybrid_score", 0.0) or 0.0)
-        if scorer == "hps":
-            from agents.daemon_slayer.hps import compute_hps
-            r = compute_hps(snapshot, slug, level=level, item_ids=item_ids,
-                            mode=mode)
-            return float(getattr(r, "total_throughput", 0.0) or 0.0)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("spike-curve: %s scorer failed for %s lvl %d items=%s: %s",
-                  scorer, slug, level, item_ids, exc)
-    return 0.0
+    module header. Raises what the scorer raises, and ``ValueError`` on a
+    non-finite value: ``_build_champ_curve`` owns that failure."""
+    from importlib import import_module
+
+    module, func, attr = _SCORER_CALLS[scorer]
+    kwargs = {"level": level, "item_ids": item_ids, "mode": mode}
+    if scorer == "ehp":
+        kwargs.update(enemy_ad_share=0.5, enemy_ap_share=0.5)
+    elif scorer != "hps":
+        kwargs.update(target_armor=target_armor, target_mr=target_mr,
+                      target_max_hp=target_max_hp)
+    compute = getattr(import_module(module), func)
+    power = float(getattr(compute(snapshot, slug, **kwargs), attr))
+    if not math.isfinite(power):
+        raise ValueError(func, power)
+    return power
 
 
 def _champ_curve_cache_key(slug: str, archetype: str, mode: str) -> str:
@@ -376,10 +405,12 @@ def _build_champ_curve(slug: str, archetype: str, mode: str) -> tuple[float, ...
     item 2 a carry is already at ~50%+ of final DPS. Tank items
     interact multiplicatively with level (HP * resists), so a tank at
     level 12 with 2 items is closer to 30% of final EHP. Result: carries
-    cross 85% earlier than tanks - the 'carry spikes earlier than tank'
+    cross 70% earlier than tanks - the 'carry spikes earlier than tank'
     semantic that ``_peak_minute`` keys off.
 
-    Cached 24h per (slug, archetype, mode).
+    Cached 24h per (slug, archetype, mode). Raises ``_CurveUnavailableError``,
+    caching nothing, when the DS patch does not carry the champion or a
+    scorer fails on any point of the curve (S144-T-3165 / 3167).
     """
     cache_key = _champ_curve_cache_key(slug, archetype, mode)
     snapshot = _load_snapshot()
@@ -397,25 +428,27 @@ def _build_champ_curve(slug: str, archetype: str, mode: str) -> tuple[float, ...
     build = _ARCHETYPE_BUILDS.get(archetype, _ARCHETYPE_BUILDS[_FALLBACK_ARCHETYPE])
     _gpm, t_armor, t_mr, t_hp = _MODE_PROFILE.get(mode, _MODE_PROFILE["SR"])
 
-    # Reference value: fully-built level-18 build. The denominator that
-    # makes the curve a 'fraction of end-game potential'. Falls back to
-    # 1.0 if the reference scorer returns 0 (degenerate champ / scorer
-    # combo) to avoid div-by-zero - the curve will be all zeros in that
-    # case, which is the right degenerate render anyway.
-    reference = _score_one(snapshot, scorer, slug, 18, tuple(build), mode,
-                           t_armor, t_mr, t_hp)
-    if reference <= 0.0:
-        reference = 1.0
+    champions = getattr(snapshot, "champions", None)
+    if champions is not None and slug not in champions:
+        raise _CurveUnavailableError(400, "champion not in the DS patch data")
 
-    curve: list[float] = []
-    for minute in range(41):
-        level = _level_at_minute(minute)
-        n_items = _items_at_minute(minute)
-        used = tuple(build[:n_items])
-        val = _score_one(snapshot, scorer, slug, level, used, mode,
-                         t_armor, t_mr, t_hp)
-        curve.append(val / reference)
-    out = tuple(curve)
+    def _score(level: int, item_ids: tuple[str, ...]) -> float:
+        return _score_one(snapshot, scorer, slug, level, item_ids, mode,
+                          t_armor, t_mr, t_hp)
+
+    # Reference value: fully-built level-18 build. The denominator that
+    # makes the curve a 'fraction of end-game potential'. A reference of 0
+    # (degenerate champ / scorer combo) has no fraction, so the curve is all
+    # zeros; dividing by 1.0 instead put raw DPS on a 0..1 scale.
+    try:
+        reference = _score(18, tuple(build))
+        powers = [_score(_level_at_minute(m), tuple(build[:_items_at_minute(m)]))
+                  for m in range(41)]
+    except Exception as exc:
+        log.warning("spike-curve: %s scorer failed for %s in %s: %s: %s",
+                    scorer, slug, mode, type(exc).__name__, scrub_log(str(exc)))
+        raise _CurveUnavailableError(503, "power curve unavailable") from exc
+    out = tuple(p / reference if reference > 0.0 else 0.0 for p in powers)
     with _CHAMP_CURVE_LOCK:
         _CHAMP_CURVE_CACHE[cache_key] = (now, out, tag)
     return out
@@ -528,9 +561,9 @@ def _phase_verdict(ally_curve, enemy_curve):
 
 
 def _parse_csv_ids(raw: str) -> list[int]:
-    """Parse '1,2,3' -> [1,2,3]. Drops blanks; raises ValueError on
-    non-int tokens so the caller can 400 cleanly rather than silently
-    truncating the team."""
+    """Parse '1,2,3' -> [1,2,3]. Drops blanks; raises ValueError on a
+    token that is not a 1-6 digit ASCII decimal so the caller can 400
+    cleanly rather than silently truncating the team."""
     if not raw:
         return []
     out: list[int] = []
@@ -538,7 +571,9 @@ def _parse_csv_ids(raw: str) -> list[int]:
         tok = raw_tok.strip()
         if not tok:
             continue
-        out.append(int(tok))  # raises ValueError on garbage; caller catches
+        if not _CHAMPION_KEY_RE.fullmatch(tok):
+            raise ValueError(tok)
+        out.append(int(tok))
     return out
 
 
@@ -567,9 +602,19 @@ def _response_cache_put(key: str, now: float, payload: dict, tag: object) -> Non
             _RESPONSE_CACHE.pop(oldest, None)
 
 
+def _send_unavailable(h, exc: _CurveUnavailableError) -> None:
+    """Send the fixed-text refusal; a client that has already gone is not an error."""
+    try:
+        h._send(exc.status, json.dumps({
+            "ok": False, "error": exc.public,
+        }).encode(), "application/json")
+    except OSError as send_exc:
+        log.debug("api/spike-curve: client gone: %s", type(send_exc).__name__)
+
+
 def _serve_spike_curve(h) -> None:
     """GET /api/spike-curve - the route entry point."""
-    t0 = time.time()
+    t0 = time.monotonic()
     try:
         qs = parse_qs(urlparse(h.path).query or "")
         try:
@@ -621,32 +666,25 @@ def _serve_spike_curve(h) -> None:
         # the panel can render a sensible "engine offline" banner. Loaded
         # before the response cache so a cached answer is served only
         # while the snapshot is still the patch it was computed from.
-        try:
-            tag = _snapshot_tag(_load_snapshot())
-        except Exception as exc:  # noqa: BLE001
-            # Raw exception text stays in the log; the UI gets a generic
-            # degraded-mode message (never the raw error string).
-            log.warning("spike-curve: snapshot load failed: %s", exc)
-            h._send(503, json.dumps({
-                "ok": False, "error": "DS engine unavailable",
-            }).encode(), "application/json")
-            return
+        tag = _loaded_tag()
 
         # Try the response-level cache. If a hit, the call is purely a
         # dict copy + freshen-timestamp - 100x faster than re-running
         # the 10 champ curves.
         cache_key = _response_cache_key(ally_ids, enemy_ids, mode)
-        now = time.monotonic()  # S144-R-33 (b): ages the cache; t0 times the reply
+        now = time.monotonic()  # S144-R-33 (b)
         with _RESPONSE_LOCK:
             cached = _RESPONSE_CACHE.get(cache_key)
-            if (cached and (now - cached[0]) < _RESPONSE_TTL_S
-                    and cached[2] == tag):
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
+        # S144-T-3166: sent after the lock is released, or one client that
+        # does not read its reply would stall every other request.
+        if (cached and (now - cached[0]) < _RESPONSE_TTL_S
+                and cached[2] == tag):
+            payload = dict(cached[1])
+            payload["cached"] = True
+            payload["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
+            h._send(200, json.dumps(payload).encode("utf-8"),
+                    "application/json")
+            return
 
         ally_curve = _team_curve(tuple(ally_ids), mode, id_to_slug)
         enemy_curve = _team_curve(tuple(enemy_ids), mode, id_to_slug)
@@ -663,12 +701,14 @@ def _serve_spike_curve(h) -> None:
             "phases": _phase_verdict(ally_curve, enemy_curve),
             "cache_key":  cache_key,
             "cached":     False,
-            "elapsed_ms": int((time.time() - t0) * 1000),
+            "elapsed_ms": int((time.monotonic() - t0) * 1000),
         }
 
         _response_cache_put(cache_key, now, payload, tag)
 
         h._send(200, json.dumps(payload).encode("utf-8"), "application/json")
+    except _CurveUnavailableError as exc:
+        _send_unavailable(h, exc)
     except Exception as exc:  # noqa: BLE001
         log.warning("api/spike-curve: %s", exc)
         try:

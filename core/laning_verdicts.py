@@ -254,9 +254,10 @@ def verdict_to_choices(
 def _resolve_patch() -> Optional[str]:
     """Read the active DS patch from current.txt. None if absent, unreadable
     or not one path segment ("..", a separator, a NUL), so the patch can never
-    point the build_orders read outside the DS data dir."""
+    point the build_orders read outside the DS data dir. utf-8-sig: a pointer
+    saved with a BOM (PS 5.1 -Encoding UTF8) is the patch (S144-Q-485)."""
     try:
-        raw = _DS_DATA_DIR.joinpath("current.txt").read_text(encoding="utf-8")
+        raw = _DS_DATA_DIR.joinpath("current.txt").read_text(encoding="utf-8-sig")
     # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
     except (OSError, UnicodeDecodeError):
         return None

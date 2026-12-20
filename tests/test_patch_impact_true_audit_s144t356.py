@@ -208,13 +208,13 @@ def test_a_db_without_a_participants_table_still_reads():
     assert out["n_matches"] == 11 and out["unresolved"] == 0
 
 
-def test_a_closed_injected_connection_is_a_stated_reason():
+def test_a_closed_injected_connection_is_unavailable():
     conn = _mem(_games(222, 5))
     conn.close()
     out = pi.compute_patch_impact(conn=conn, diff_fn=lambda *a, **k: _report(),
                                   patches=PATCHES, key_map=KEY_MAP)
-    assert out["ok"] is True and out["champions"] == []
-    assert out["reason"] == "no readable match history yet"
+    # S144-T-3067: a failed read is no longer worded as "no history yet".
+    assert out == {"ok": False, "source": "unavailable", "error": "query"}
 
 
 # ----- S144-T-1094: wrong-shaped diff reports --------------------------------

@@ -1,8 +1,6 @@
 /* Build Insights "Game Flow" tab - per-minute performance curve
  * (core.perf_curve over the local rewind corpus). Tokens per
- * docs/UI_SCALE_SPEC_V2.md v2.1; ASCII only; no hardcoded px below --fs-xs
- * (SVG chart-glyph font-sizes are user units inside a scaled viewBox, not
- * DOM type - same convention as pgr_winprob.css). */
+ * docs/UI_SCALE_SPEC_V2.md v2.1; ASCII only; no hardcoded px below --fs-xs. */
 
 #bi-flow-mount .pf-controls {
   display: flex;
@@ -52,17 +50,29 @@
   box-shadow: var(--focus-ring);
 }
 #bi-flow-mount .pf-chart {
+  container-type: inline-size;
   width: 100%;
   background: var(--surface-3, #1c1c24);
   border: 1px solid var(--border-soft, #2a2a35);
   border-radius: var(--panel-radius-sm, 10px);
   padding: var(--space-3, 12px);
 }
+/* S144-U-1058: this box is the plot area alone. The axis labels stand in its
+ * margins, outside the stretched .pf-plot, so they are 16 px at every width
+ * (they were 3.9 px in a 320 px window and 38.5 px at 1920). With its
+ * margins the chart keeps the old 600 x 210 shape until that gets too flat
+ * to read. Guard: tests/snapshot_panels/
+ * test_build_insights_chart_labels_readable_s144u1058.py. */
 #bi-flow-mount .pf-svg {
-  width: 100%;
-  height: auto;
   display: block;
+  width: calc(100% - 48px);
+  height: max(140px, calc(35cqi - 36px));
+  margin: 8px 0 28px 48px;
+  overflow: visible;
 }
+#bi-flow-mount .pf-plot { overflow: visible; }
+/* The plot stretches; its lines do not. */
+#bi-flow-mount .pf-plot > * { vector-effect: non-scaling-stroke; }
 #bi-flow-mount .pf-axis { stroke: var(--border-soft, #2a2a35); stroke-width: 1; }
 #bi-flow-mount .pf-grid {
   stroke: var(--border-soft, #2a2a35);
@@ -70,22 +80,18 @@
   stroke-dasharray: 3 4;
   opacity: 0.6;
 }
-#bi-flow-mount .pf-line { fill: none; stroke-width: 2.5; }
+#bi-flow-mount .pf-line { fill: none; stroke-width: 3; }
 #bi-flow-mount .pf-line-win  { stroke: var(--signal-good, #6ec977); }
 #bi-flow-mount .pf-line-loss { stroke: var(--signal-bad, #ff5050); }
 #bi-flow-mount .pf-ylab,
 #bi-flow-mount .pf-xlab {
-  /* operator-exception: SVG chart-glyph font-size is a user-unit inside the
-   * scaled viewBox (preserveAspectRatio="none", width:100%), NOT DOM type, so
-   * it renders >= 13px at the >=600px Game Flow container width - same
-   * convention as pgr_winprob.css and the audit-sibling spike_curve.css. Below
-   * --fs-xs (16px) is intentional here, never a real sub-floor DOM type size. */
-  font-size: 13px;
+  font-size: var(--fs-xs, 16px);
   /* S144-U-205: --text-faint was 3.64-3.94:1 on the chart's --surface-3,
-   * under AA wherever the label renders under large-text size (923 px). */
+   * under AA. */
   fill: var(--text-dim, #9ca3af);
   font-variant-numeric: tabular-nums;
 }
+#bi-flow-mount .pf-ylab,
 #bi-flow-mount .pf-xlab-end { text-anchor: end; }
 #bi-flow-mount .pf-legend {
   display: flex;

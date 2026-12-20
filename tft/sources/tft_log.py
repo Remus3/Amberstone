@@ -48,18 +48,23 @@ blind is exactly the restart duplicate this design exists to prevent. A
 rotated / new log carries new stamps, so its events are new keys and land; no
 state file is written.
 
-FAIL-SOFT, PER EVENT: a `locate` that raises or returns a malformed value
-holds that one event (it ages out like any unplaced event) and never stops
-the others. A stamp more than MAX_FUTURE_S ahead of the clock is dropped on
-read, so it can neither sit in the buffer nor age every waiting event out.
-A failure streak of either poll logs one WARNING (type name only, never a
-path), then DEBUG until a good poll ends the streak.
+FAIL-SOFT, PER EVENT: a `locate` that raises or returns a malformed value, and
+a store write that is refused or raises, holds that one event (it is tried
+again, and ages out like any unplaced event) and never stops the others. A
+stamp more than MAX_FUTURE_S ahead of the clock is dropped on read, and a
+waiting event's age never counts past the clock, so no future stamp can age
+the waiting events out. The buffer bound applies to the events still waiting
+after a pass, never to one that could be placed.
+A missing log is normal and silent. A log that is there but cannot be opened
+is counted (`unreadable`). A failure streak of either poll logs one WARNING
+(type name only, never a path), then DEBUG until a good poll ends the streak.
 """
 from __future__ import annotations
 
 import calendar
 import collections
 import datetime
+import functools
 import json
 import logging
 import os
@@ -101,7 +106,9 @@ def _open_shared(path: Path):
     Windows open() lacks FILE_SHARE_DELETE, so a rename landing while a poll
     holds the file fails with WinError 32 (measured on RC's own day-log:
     tools/lcu_push_watcher.py `_win_open_shared_delete`). POSIX needs nothing.
-    Raises OSError (the message carries no path: it can hold a user name)."""
+    Raises the OSError subclass open() would (FileNotFoundError when the log
+    or its directory is missing, PermissionError when it is refused); the
+    message carries no path, which can hold a user name."""
     if sys.platform != "win32":
         return Path(path).open("rb")
     import ctypes  # noqa: PLC0415 - Windows-only, imported lazily
@@ -115,7 +122,8 @@ def _open_shared(path: Path):
     generic_read, share_all, open_existing, attr_normal = 0x80000000, 0x7, 3, 0x80
     h = create(str(path), generic_read, share_all, None, open_existing, attr_normal, None)
     if not h or h == ctypes.c_void_p(-1).value:
-        raise OSError(ctypes.get_last_error(), "TFT.log open failed")
+        # the 4th argument is a Win32 code; as the 1st it would read as an errno
+        raise OSError(None, "TFT.log open failed", None, ctypes.get_last_error())
     try:
         fd = msvcrt.open_osfhandle(h, os.O_RDONLY | getattr(os, "O_BINARY", 0))
     except OSError:
@@ -230,7 +238,8 @@ class TftLogTail:
         self._at_start = True  # the next bytes begin the file: a BOM may lead them
         self._failing = False  # inside a failure streak (see _log_failure)
         self.stats = {"polls": 0, "bytes": 0, "last_read": 0, "max_read": 0, "lines": 0,
-                      "events": 0, "dropped_long": 0, "rotations": 0, "errors": 0}
+                      "events": 0, "dropped_long": 0, "rotations": 0, "errors": 0,
+                      "unreadable": 0}
 
     @property
     def path(self) -> Path:
@@ -243,7 +252,13 @@ class TftLogTail:
         self.stats["last_read"] = 0
         try:
             events = self._poll()
-        except OSError:  # no log yet / locked / a directory: quiet by design
+        except FileNotFoundError:  # no log yet: quiet by design
+            if self._header is None:
+                self._start = "begin"  # a log created from here on has no history to skip
+            return []
+        except OSError as exc:  # there, but locked / refused / a directory
+            self.stats["unreadable"] += 1
+            _log_failure(self, "open", exc)
             return []
         except Exception as exc:  # noqa: BLE001 - fail-soft: never into the poll loop
             self.stats["errors"] += 1
@@ -329,6 +344,15 @@ def _seconds(value, name: str) -> float:
     return value
 
 
+def _is_place(where: object) -> bool:
+    # a match id with a round number, or with None before the first round
+    if not isinstance(where, tuple) or len(where) != 2:
+        return False
+    mid, seq = where
+    return (isinstance(mid, str) and bool(mid)
+            and (seq is None or (isinstance(seq, int) and not isinstance(seq, bool))))
+
+
 def event_key(kind, ts, payload) -> tuple:
     """The stable identity of one log event: the same line read twice (after a
     restart, or a re-read) maps to the same key."""
@@ -355,6 +379,7 @@ class LogIngest:
         self._seen_mid = None
         self._seen = set()  # event_key()s already in the store for _seen_mid
         self._failing = False  # inside a failure streak (see _log_failure)
+        self._pass_failed = False  # something raised during the current pass
         self.stats = {"read": 0, "written": 0, "pending": 0, "dropped_buffer": 0,
                       "dropped_stale": 0, "dropped_future": 0, "duplicates": 0,
                       "write_dropped": 0, "locate_errors": 0, "key_load_failed": 0, "errors": 0}
@@ -362,14 +387,22 @@ class LogIngest:
     def poll(self) -> int:
         """Read new events and write every placeable one; returns how many
         were written (enqueued). Never raises."""
+        self._pass_failed = False
+        written = self._guarded("ingest", self._poll)
+        if not self._pass_failed:
+            self._failing = False
+        return written or 0
+
+    def _guarded(self, what: str, call: Callable) -> object:
+        # call(), or None when it raises. Wrapped around each store call so one
+        # match or event cannot stall the rest; the streak outlives the pass
         try:
-            written = self._poll()
+            return call()
         except Exception as exc:  # noqa: BLE001 - fail-soft
+            self._pass_failed = True
             self.stats["errors"] += 1
-            _log_failure(self, "ingest", exc)
-            return 0
-        self._failing = False
-        return written
+            _log_failure(self, what, exc)
+            return None
 
     def _seen_for(self, match_id) -> Optional[set]:
         """The tft_log event keys the store holds for this match (one read per
@@ -403,15 +436,15 @@ class LogIngest:
             return None
         if where is None:
             return None
-        if not isinstance(where, tuple) or len(where) != 2:
+        if not _is_place(where):
             self.stats["locate_errors"] += 1
-            _log.debug("tft log: locate returned a %s", type(where).__name__)
+            _log.debug("tft log: locate returned a malformed %s", type(where).__name__)
             return None
         return where
 
-    def _hold(self, ev, keep) -> None:
+    def _hold(self, ev, keep, now: float) -> None:
         """Keep an unplaced event, or age it out once the log has moved on."""
-        if self._newest - ev.ts > self.max_pending_age_s:
+        if min(self._newest, now) - ev.ts > self.max_pending_age_s:
             self.stats["dropped_stale"] += 1
         else:
             keep.append(ev)
@@ -426,9 +459,6 @@ class LogIngest:
             self._pending.append(ev)
             if self._newest is None or ev.ts > self._newest:
                 self._newest = ev.ts
-        while len(self._pending) > self.buffer_max:
-            self._pending.popleft()
-            self.stats["dropped_buffer"] += 1
         keep, written, unknown = collections.deque(), 0, set()
         for ev in self._pending:
             if now < ev.ts + self.settle_s:
@@ -436,25 +466,32 @@ class LogIngest:
                 continue
             where = self._where(ev.ts)
             if where is None:
-                self._hold(ev, keep)
+                self._hold(ev, keep, now)
                 continue
             mid, seq = where
-            seen = None if mid in unknown else self._seen_for(mid)
+            seen = None if mid in unknown else self._guarded(
+                "key load", functools.partial(self._seen_for, mid))
             if seen is None:  # the match's keys could not be read: never write blind
                 if mid not in unknown:
                     unknown.add(mid)
                     self.stats["key_load_failed"] += 1
-                self._hold(ev, keep)
+                self._hold(ev, keep, now)
                 continue
             key = event_key(ev.kind, ev.ts, ev.payload)
             if key in seen:
                 self.stats["duplicates"] += 1
                 continue
-            if self.store.put_event(mid, ev.kind, ev.payload, ts=ev.ts, round_seq=seq, src=SRC):
+            if self._guarded("write", functools.partial(
+                    self.store.put_event, mid, ev.kind, ev.payload, ts=ev.ts,
+                    round_seq=seq, src=SRC)):
                 seen.add(key)
                 written += 1
-            else:
+            else:  # a full queue is transient: try again next poll
                 self.stats["write_dropped"] += 1
+                self._hold(ev, keep, now)
+        while len(keep) > self.buffer_max:
+            keep.popleft()
+            self.stats["dropped_buffer"] += 1
         self._pending = keep
         self.stats["pending"] = len(keep)
         self.stats["written"] += written

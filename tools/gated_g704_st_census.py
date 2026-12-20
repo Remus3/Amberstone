@@ -54,7 +54,8 @@ USAGE (from the repo root or a worktree)
     python tools/gated_g704_st_census.py --state FILE  (grade a saved /api/state)
     add --json for one JSON object, --data-root DIR to read DIR/data/match_metrics.db
 Exit 0 = done (a state view: in game); 1 = state view but no game in the
-sample; 2 = the store is absent or unreadable, or the source parse failed.
+sample; 2 = the store is absent or unreadable, the source parse failed, or a
+state view got no sample (``state: NO SAMPLE`` and why; nothing is graded).
 """
 from __future__ import annotations
 
@@ -73,6 +74,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.gated_frame_readback import main_checkout  # noqa: E402
+from tools.hand_saved_text import read_hand_saved
 
 JS_REL = Path("web") / "js" / "panels" / "right_now.js"
 HTML_REL = Path("web") / "index.html"
@@ -242,6 +244,15 @@ def fetch_state(url: str = STATE_URL) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
+def read_state(path: str) -> tuple[dict | None, str]:
+    """Return the saved ``/api/state`` object, or None and why it is no sample."""
+    try:
+        body = json.loads(read_hand_saved(Path(path)))
+    except (OSError, ValueError, RecursionError) as exc:
+        return None, type(exc).__name__
+    return (body, "") if isinstance(body, dict) else (None, "not a JSON object")
+
+
 def census(root: Path = _ROOT) -> dict:
     rows = stat_rows((root / JS_REL).read_text(encoding="utf-8"))
     html_ids = html_stat_ids((root / HTML_REL).read_text(encoding="utf-8"))
@@ -262,6 +273,8 @@ def render(out: dict) -> str:
                      f" ({db['first']} .. {db['last']}); unmapped keys {db['unmapped'] or 'none'}")
         live = sorted(k for k, v in db["keys"].items() if v["live_matches"])
         lines.append(f"db: keys with a live-streamed value: {live or 'none'}")
+    if "state_error" in out:
+        lines.append(f"state: NO SAMPLE - {out['state_error']}")
     g = out.get("state")
     if g is not None:
         lines.append(f"state: in_game {g['in_game']} mode {g['mode_key']} game_time_s {g['game_time_s']}")
@@ -291,16 +304,14 @@ def main(argv: list[str] | None = None) -> int:
     out: dict = {"census": c, "db": db}
     rc = 0 if db is not None else 2
     if a.live or a.state:
-        if a.state:
-            try:
-                st = json.loads(Path(a.state).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                st = None
+        st, why = read_state(a.state) if a.state else (fetch_state(), "no /api/state answer")
+        if st is None:
+            out["state_error"] = why
+            rc = 2
         else:
-            st = fetch_state()
-        out["state"] = grade_state(st, c["rows"])
-        if rc == 0 and not out["state"]["in_game"]:
-            rc = 1
+            out["state"] = grade_state(st, c["rows"])
+            if rc == 0 and not out["state"]["in_game"]:
+                rc = 1
     print(json.dumps(out, indent=1, sort_keys=True) if a.json else render(out))
     return rc
 

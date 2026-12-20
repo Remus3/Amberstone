@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import fnmatch
 import importlib.util
+import os
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PureWindowsPath
@@ -75,8 +76,24 @@ class SecretRefused(RailViolation):
     """The text looks like a secret; it is neither typed nor logged."""
 
 
-def _basename(name: str) -> str:
-    return PureWindowsPath(str(name or "")).name.strip()
+def _as_text(name: object) -> str:
+    """Return `name` as text: bytes and os.PathLike decode, None reads as ''."""
+    if name is None:
+        return ""
+    if isinstance(name, (bytes, os.PathLike)):
+        return os.fsdecode(name)
+    return str(name)
+
+
+def _basename(name: object) -> str:
+    return PureWindowsPath(_as_text(name)).name.strip()
+
+
+def _one_or_many(items: object) -> list:
+    """Treat a lone str / bytes / os.PathLike as ONE item, never as characters."""
+    if isinstance(items, (str, bytes, os.PathLike)):
+        return [items]
+    return list(items)
 
 
 def _matches(name: str, patterns: Iterable[str]) -> bool:
@@ -101,7 +118,7 @@ def assert_not_denied(name: str, what: str = "target") -> None:
 
 def game_running(names: Iterable[str]) -> str | None:
     """Return the first running image name that means a game is live, else None."""
-    for n in names:
+    for n in _one_or_many(names):
         if _matches(n, GAME_PROCESS_PATTERNS):
             return _basename(n)
     return None
@@ -151,10 +168,27 @@ def stop_paths(repo: Path) -> list[Path]:
     return out
 
 
-def check_stop(paths: Iterable[Path]) -> None:
-    """Refuse every action while any STOP file in `paths` exists."""
-    for p in paths:
-        if Path(p).exists():
+def _stop_present(path: Path) -> bool:
+    """Report whether a STOP entry exists at `path`, failing CLOSED."""
+    # os.lstat, not Path.exists(): a dangling symlink named STOP is still the
+    # operator's STOP. Only a definite absence (no such file, or a parent that
+    # is not a directory) reads as absent; any other error - an unreadable
+    # parent, a NUL byte, an over-long name - reads as present, because a kill
+    # switch that cannot be checked must not be read as off.
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, ValueError):
+        return True
+    return True
+
+
+def check_stop(paths: Iterable[Path] | Path | str) -> None:
+    """Refuse every action while any STOP file in `paths` (or one path) exists."""
+    # A lone str or os.PathLike is one path, never iterated per character.
+    for p in _one_or_many(paths):
+        if _stop_present(Path(p)):
             msg = f"refused: kill switch {Path(p).name} is present (ADR-019 rail d)"
             raise KillSwitchEngaged(msg)
 
@@ -176,6 +210,22 @@ def _credential_patterns() -> ModuleType:
     return credential_patterns
 
 
+def _neutral(text: str, cp: ModuleType) -> str:
+    """Return `text` with the scanner's line pragma defused, length unchanged."""
+    # scan_text exempts any line carrying PRAGMA; text bound for a keyboard or
+    # an evidence log is never a fixture, so the pragma must not exempt it. One
+    # character of each occurrence is swapped, never deleted, so no token
+    # around it shrinks and no nested occurrence can re-assemble (the pragma
+    # has no self-overlap, so one pass leaves none).
+    pragma = cp.PRAGMA
+    cut = pragma.index(":")
+    return text.replace(pragma, pragma[:cut] + ";" + pragma[cut + 1:])
+
+
+def _scan(text: str, cp: ModuleType) -> bool:
+    return bool(cp.scan_text(_neutral(text, cp)))
+
+
 def _env_secret_values(env: Mapping[str, str] | None) -> list[str]:
     if not env:
         return []
@@ -187,7 +237,7 @@ def _env_secret_values(env: Mapping[str, str] | None) -> list[str]:
 def looks_secret(text: str, env: Mapping[str, str] | None = None) -> bool:
     """Report whether `text` carries a credential token or a secret env value."""
     text = str(text)
-    if _credential_patterns().scan_text(text):
+    if _scan(text, _credential_patterns()):
         return True
     return any(v in text for v in _env_secret_values(env))
 
@@ -202,7 +252,7 @@ def redact(text: str, env: Mapping[str, str] | None = None) -> str:
     parts = [REDACTED if p and not p.isspace() and cp.scan_text(p) else p
              for p in parts]
     out = "".join(parts)
-    if cp.scan_text(out):  # a pattern that spans tokens: mask everything
+    if _scan(out, cp):  # a pattern that spans tokens: mask everything
         return REDACTED
     return out
 

@@ -23,9 +23,18 @@ player id is used). The page clock is moved past the back-off with Date.now
 only. The same reads cover the 5-phase audit numbers of the card: it stays
 role tooltip, keeps its name row first, gains the stats row and nothing else,
 and the page gains no sideways overflow.
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and each test also runs with every answer kept back 1500 ms ("held").
 """
 import json
 
+import pytest
+
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    settle_answers,
+)
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _FAIL_TTL_MS = 30_000
@@ -37,26 +46,15 @@ _SHAPE_OK = {
     "shaped_pct": {"damage": 50, "survivability": 25, "utility": 25},
 }
 
-# web/js/lib/lol_descriptions.js asks for the same route, so requests are
-# counted by the module that made them: the fetch caller's frame in the call
-# stack (the same counter as test_lol_descriptions_dict_retry.py).
-_COUNT_CALLERS = """(() => {
-  const real = window.fetch.bind(window);
-  window.__dictItemCallers = [];
-  window.fetch = function (url, opts) {
-    if (String(url).includes('/api/dictionary/items')) {
-      const lines = String(new Error().stack || '').split(String.fromCharCode(10));
-      window.__dictItemCallers.push(lines[2] || '');
-    }
-    return real(url, opts);
-  };
-})();"""
+_ITEMS = "/api/dictionary/items"
+_HOLD_MS = 1500
 
 
 def _calls(page, module):
-    return page.evaluate(
-        "(m) => (window.__dictItemCallers || [])"
-        ".filter((s) => s.includes(m)).length", module)
+    # web/js/lib/lol_descriptions.js asks for the same route, so requests are
+    # counted by the module that made them.
+    return page.evaluate("([p, m]) => window.__rcAsked(p, m)",
+                         [_ITEMS, module])
 
 
 _CARD = """() => {
@@ -90,23 +88,26 @@ def _hover_card(page, name):
         " && !!t.firstElementChild"
         " && t.firstElementChild.textContent === nm; }",
         arg=name, timeout=3_000)
-    page.wait_for_timeout(200)
+    settle_answers(page, _ITEMS)
     return page.evaluate(_CARD)
 
 
+@pytest.mark.parametrize("hold_ms", [0, _HOLD_MS], ids=["at_once", "held"])
 def test_item_card_regains_its_stats_after_a_failed_items_dictionary(
-        mock_server, pw_browser):
+        hold_ms, mock_server, pw_browser):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
-    page.add_init_script(_COUNT_CALLERS)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     hits = {"items": 0}
     current = {"body": None}
 
     def items(route):
         hits["items"] += 1
+        if hold_ms:
+            page.wait_for_timeout(hold_ms)
         if current["body"] is None:
             route.fulfill(status=500, content_type="application/json",
                           body='{"error": "dictionary_read_failed"}')
@@ -123,7 +124,7 @@ def test_item_card_regains_its_stats_after_a_failed_items_dictionary(
         page.goto(mock_server.url + "/?ui_mock=1&mode=sr#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_selector(ICON, timeout=10_000)
-        page.wait_for_timeout(800)
+        settle_answers(page, _ITEMS)
         item_id = page.locator(ICON).nth(0).get_attribute("data-radial-item")
         name = page.locator(ICON).nth(0).evaluate(
             "el => (el.querySelector('img') || {}).alt || ''")
@@ -151,8 +152,7 @@ def test_item_card_regains_its_stats_after_a_failed_items_dictionary(
         _hover_card(page, name)
         hits_kept = _calls(page, "items_index.js")
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page, ())
 
     assert not errors, errors[:3]
     assert item_id and name, (item_id, name)

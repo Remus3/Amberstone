@@ -336,3 +336,145 @@ def test_a_pointer_drag_keeps_its_value_across_a_repaint(mock_server, pw_browser
         assert errors == [], errors
     finally:
         ctx.close()
+
+
+def _drag_to(page, ctl, start, stop):
+    """Press on the slider `ctl` at `start` (a share of its width) and move to
+    `stop`, button still down. Returns (box, mid-height)."""
+    box = page.locator(ctl).bounding_box()
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(box["x"] + box["width"] * start, y)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * stop, y, steps=4)
+    return box, y
+
+
+_MARK = "ctl => { window.__oldCtl = document.querySelector(ctl); }"
+_TWO_TURNS = "() => new Promise(r => setTimeout(() => setTimeout(r, 0), 0))"
+
+
+@pytest.mark.parametrize("moves_on", [False, True], ids=["released", "dragged-on"])
+@pytest.mark.parametrize("kind", ["op", "sz"])
+def test_a_reset_during_a_drag_repaints_once_the_drag_ends(
+    mock_server, pw_browser, kind, moves_on,
+):
+    """RM-2220: Alt+Shift+R with a slider held. The held slider is not torn
+    down, and the repaint it put off runs on release: the slider then shows
+    what the panel is at (the default, or the value dragged to afterwards)."""
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl(kind, page.evaluate(_ROWS)[0]["target"])
+        box, y = _drag_to(page, ctl, 0.6, 0.3)
+        mid = page.locator(ctl).input_value()
+        assert mid != "100", "the drag moved nothing, so this proves nothing"
+        page.evaluate(_MARK, ctl)
+        page.evaluate("() => window.__rcOverlayReset()")
+        assert page.evaluate("() => window.__oldCtl.isConnected"), (
+            "the reset destroyed the slider under the pointer"
+        )
+        want = "100"
+        if moves_on:
+            page.mouse.move(box["x"] + box["width"] * 0.1, y, steps=4)
+            want = page.locator(ctl).input_value()
+            assert want not in (mid, "100"), ("the drag stopped following", want)
+        page.mouse.up()
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == want
+        assert page.locator(ctl).get_attribute("aria-valuetext") == f"{want}%"
+        assert page.evaluate(_FOCUSED, ctl), f"the repaint dropped focus from {ctl}"
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_the_blur_of_another_slider_does_not_end_a_drag(mock_server, pw_browser):
+    """RM-2220: pressing one slider blurs the one that had focus. That blur ends
+    its own slider's interaction, not the drag that has just begun."""
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        target = page.evaluate(_ROWS)[0]["target"]
+        page.locator(_ctl("op", target)).focus()
+        ctl = _ctl("sz", target)
+        box, y = _drag_to(page, ctl, 0.6, 0.4)
+        mid = page.locator(ctl).input_value()
+        page.evaluate(_REPAINT, [ctl, "repaint-blur"])
+        assert page.evaluate("() => window.__oldCtl.isConnected"), (
+            "the repaint destroyed the slider under the pointer"
+        )
+        page.mouse.move(box["x"] + box["width"] * 0.1, y, steps=4)
+        end = page.locator(ctl).input_value()
+        assert int(end) < int(mid), ("the drag stopped following", mid, end)
+        page.mouse.up()
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == end, "the repaint lost the dragged value"
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_a_drag_left_by_blur_still_gets_its_repaint(mock_server, pw_browser):
+    """Focus taken off the held slider ends its drag, so the repaint it put off
+    runs then, and the focus lands where it was going."""
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        target = page.evaluate(_ROWS)[0]["target"]
+        ctl, other = _ctl("op", target), _ctl("sz", target)
+        _drag_to(page, ctl, 0.6, 0.3)
+        page.evaluate(_MARK, ctl)
+        page.evaluate("() => window.__rcOverlayReset()")
+        page.evaluate("ctl => document.querySelector(ctl).focus()", other)
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == "100"
+        assert page.evaluate(_FOCUSED, other), "the repaint dropped the new focus"
+        page.mouse.up()
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_escape_during_a_drag_leaves_the_closed_menu_alone(mock_server, pw_browser):
+    """Escape with a slider held closes the menu; the repaint still waiting is
+    dropped, because the next open paints the menu fresh anyway."""
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl("op", page.evaluate(_ROWS)[0]["target"])
+        _drag_to(page, ctl, 0.6, 0.3)
+        page.evaluate(_MARK, ctl)
+        page.evaluate("() => window.__rcOverlayReset()")
+        page.keyboard.press("Escape")
+        page.mouse.up()
+        page.evaluate(_TWO_TURNS)
+        assert page.evaluate(
+            "() => document.querySelector('#ovx-launcher-menu.ovx-menu-open')"
+        ) is None
+        assert page.evaluate("() => window.__oldCtl.isConnected"), (
+            "a closed menu was repainted"
+        )
+        page.evaluate(_TAP_LAUNCHER)
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        assert page.locator(ctl).input_value() == "100"
+        assert errors == [], errors
+    finally:
+        ctx.close()
+
+
+def test_a_plain_drag_repaints_nothing(mock_server, pw_browser):
+    """Nor does one that follows a drag whose repaint has already run."""
+    ctx, page, errors, _head = _open_league(pw_browser, mock_server)
+    try:
+        ctl = _ctl("op", page.evaluate(_ROWS)[0]["target"])
+        _drag_to(page, ctl, 0.6, 0.3)
+        page.evaluate(_MARK, ctl)
+        page.evaluate("() => window.__rcOverlayReset()")
+        page.mouse.up()
+        page.wait_for_function(_REPAINTED, timeout=5_000)
+        _drag_to(page, ctl, 0.6, 0.3)
+        page.evaluate(_MARK, ctl)
+        page.mouse.up()
+        page.evaluate(_TWO_TURNS)
+        assert page.evaluate("() => window.__oldCtl.isConnected"), (
+            "a release with no repaint waiting rebuilt the menu"
+        )
+        assert errors == [], errors
+    finally:
+        ctx.close()

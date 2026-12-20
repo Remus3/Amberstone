@@ -15,6 +15,11 @@ specifically requested matches had already rotated out and were unrecoverable.
 Run as a scheduled task so the OS owns it, not a chat session. Idempotent by
 construction: it re-enables an already-enabled task never, and only mines when
 the corpus has grown since the last mine.
+
+Exit code: 0 when the pass did its work or had none, 1 when something went wrong
+(a probe with no usable answer, a re-enable that did not take, a miner that
+failed). The task runs under pythonw.exe, so that code is the only thing it
+leaves behind. An ingest can run under either interpreter, so both are asked for.
 """
 from __future__ import annotations
 
@@ -34,6 +39,8 @@ TASK = "RC-ReplayRosterPull"
 RATES = ROOT / "data" / "event_pattern_rates.json"
 BUSY_PATTERNS = ("timeline_ingest", "build_rank_baselines",
                  "replay_roster_pull", "ladder_role_scout")
+# The states a task that still fires can be in; anything else is no answer.
+LIVE_STATES = ("Ready", "Running", "Queued")
 
 
 # CREATE_NO_WINDOW: this module runs under a pythonw.exe-hosted scheduled task
@@ -54,16 +61,23 @@ def _ps(cmd: str) -> str:
         return f"<error {exc}>"
 
 
-def busy() -> list:
-    """Which ingest processes still hold the Riot rate budget."""
+def busy() -> list | None:
+    """Which ingest processes still hold the Riot rate budget; None when unknown."""
+    # One ingest that was seen is an answer. With none seen, a probe that failed
+    # means one may be running unseen, and that is not the same as none.
     running = []
+    unknown = False
     for pat in BUSY_PATTERNS:
-        n = _ps("(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+        # Stop: a failed query would otherwise count no rows and print 0.
+        n = _ps("(Get-CimInstance Win32_Process -Filter "
+                "\"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction Stop | "
                 f"Where-Object {{ $_.CommandLine -like '*{pat}*' }} | "
                 "Measure-Object).Count")
-        if n.isdigit() and int(n) > 0:
+        if not n.isdigit():
+            unknown = True
+        elif int(n) > 0:
             running.append(pat)
-    return running
+    return None if unknown and not running else running
 
 
 def task_state() -> str:
@@ -87,6 +101,36 @@ def needs_mine() -> bool:
     return timelines_count() > prev
 
 
+def _keep_task_enabled(state: str) -> tuple[bool, str]:
+    """Re-enable the roster task if it is Disabled. Returns (ok, what happened)."""
+    if state in LIVE_STATES:
+        return True, f"{TASK} already {state}"
+    if state != "Disabled":
+        return False, f"cannot read the state of {TASK}: {state or 'no answer'}"
+    _ps(f"Enable-ScheduledTask -TaskName '{TASK}' | Out-Null")
+    after = task_state()
+    if after in LIVE_STATES:
+        return True, f"re-enabled {TASK} -> {after}"
+    return False, f"could not re-enable {TASK}: state is {after or 'unknown'}"
+
+
+def _run_miner() -> tuple[bool, str]:
+    """Run the pattern miner once. Returns (ok, the end of its output)."""
+    try:
+        res = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "mine_event_patterns.py"),
+             "--out", str(RATES)],
+            capture_output=True, text=True, errors="replace", cwd=str(ROOT), timeout=3600,
+            check=False, creationflags=_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"miner did not finish: {exc}"
+    tail = "\n".join((res.stdout or "").strip().splitlines()[-12:])
+    err = (res.stderr or "").strip()[-500:]
+    if res.returncode != 0:
+        return False, f"{tail}\nminer failed, exit {res.returncode}: {err}".lstrip()
+    return True, tail or err
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Replay chain watchdog.")
     ap.add_argument("--status", action="store_true",
@@ -96,33 +140,30 @@ def main(argv=None) -> int:
     running = busy()
     state = task_state()
     n = timelines_count()
-    print(f"timelines={n} task={TASK}:{state} busy={running or 'none'}")
+    seen = "unknown" if running is None else running or "none"
+    print(f"timelines={n} task={TASK}:{state} busy={seen}")
 
     if args.status:
         return 0
 
+    if running is None:
+        print("cannot tell whether an ingest is running - nothing changed")
+        return 1
     if running:
         print("ingest still running - nothing to do")
         return 0
 
-    if state == "Disabled":
-        _ps(f"Enable-ScheduledTask -TaskName '{TASK}' | Out-Null")
-        print(f"re-enabled {TASK} -> {task_state()}")
-    else:
-        print(f"{TASK} already {state}")
+    ok, message = _keep_task_enabled(state)
+    print(message)
 
     if needs_mine():
         print("corpus grew since last mine - running miner")
-        res = subprocess.run(
-            [sys.executable, str(ROOT / "tools" / "mine_event_patterns.py"),
-             "--out", str(RATES)],
-            capture_output=True, text=True, errors="replace", cwd=str(ROOT), timeout=3600,
-            check=False, creationflags=_NO_WINDOW)
-        tail = (res.stdout or "").strip().splitlines()[-12:]
-        print("\n".join(tail) or (res.stderr or "").strip()[-500:])
+        mined, message = _run_miner()
+        ok = ok and mined
+        print(message)
     else:
         print("miner up to date")
-    return 0
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

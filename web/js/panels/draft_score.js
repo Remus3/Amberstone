@@ -40,6 +40,13 @@
 // unrelated re-render re-asked with no back-off. Now a request settles as
 // failed after 15 s, a failed draft is held off 15 s and then asks the
 // caller to render once more, at most 3 times in a row.
+//
+// S144-T-3008..3011 (true-audit): the fifth enemy pick no longer hides the
+// card while (or because) the full-draft answer is missing - the same ally
+// comp's ally-only answer, whose matchup row reads "no data", stands in;
+// only a body that says ok: true is an answer; an answer stamped in the
+// future (the wall clock stepped back) is asked again; an enemy list that is
+// not a full five is the ally-only draft in the key as it is on the wire.
 
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
@@ -120,10 +127,15 @@ function _own(table, key) {
     ? table[key] : null;
 }
 
+// The route takes a full enemy five or none, so any other list is "no enemy".
+function _fullEnemy(enemyIds) {
+  return (Array.isArray(enemyIds) && enemyIds.length === 5) ? enemyIds : null;
+}
+
 function _cacheKey(allyIds, enemyIds, queueIds) {
   const a = (allyIds || []).slice().sort((x, y) => x - y).join(',');
-  const e = (enemyIds && enemyIds.length)
-    ? (enemyIds).slice().sort((x, y) => x - y).join(',') : '';
+  const enemy = _fullEnemy(enemyIds);
+  const e = enemy ? enemy.slice().sort((x, y) => x - y).join(',') : '';
   const q = (queueIds && queueIds.length) ? queueIds.join(',') : '';
   return `${a}|${e}|${q}`;
 }
@@ -227,20 +239,20 @@ function draftScoreHtml(payload) {
 export function fetchDraftScore(allyIds, enemyIds, queueIds, onLand) {
   if (!Array.isArray(allyIds) || allyIds.length !== 5) return;
   const key = _cacheKey(allyIds, enemyIds, queueIds);
-  const fresh = _DS_CACHE[key] && _DS_TS[key]
-    && (Date.now() - _DS_TS[key]) < _DS_TTL_MS;
+  // A negative age is a stamp from before the wall clock stepped back.
+  const age = Date.now() - _DS_TS[key];
+  const fresh = !!_DS_CACHE[key] && age >= 0 && age < _DS_TTL_MS;
   if (fresh || _DS_GUARD.busy(key)) return;
   const params = { ally: allyIds.join(',') };
-  if (Array.isArray(enemyIds) && enemyIds.length === 5) {
-    params.enemy = enemyIds.join(',');
-  }
+  const enemy = _fullEnemy(enemyIds);
+  if (enemy) params.enemy = enemy.join(',');
   if (Array.isArray(queueIds) && queueIds.length) {
     params.queue = queueIds.join(',');
   }
   const qs = new URLSearchParams(params);
   const land = () => { if (typeof onLand === 'function') onLand(); };
   _DS_GUARD.get(key, '/api/draft-score?' + qs.toString(),
-    (data) => data.ok !== false,
+    (data) => data.ok === true,
     (data) => {
       _DS_CACHE[key] = data;
       _DS_TS[key] = Date.now();
@@ -249,8 +261,11 @@ export function fetchDraftScore(allyIds, enemyIds, queueIds, onLand) {
     land);
 }
 
+// The answer for this draft, else the same ally comp's ally-only answer
+// (S144-T-3008), else null.
 export function getCachedDraftScore(allyIds, enemyIds, queueIds) {
-  return _DS_CACHE[_cacheKey(allyIds, enemyIds, queueIds)] || null;
+  return _DS_CACHE[_cacheKey(allyIds, enemyIds, queueIds)]
+    || _DS_CACHE[_cacheKey(allyIds, null, queueIds)] || null;
 }
 
 export function getDraftScoreCacheCount() {

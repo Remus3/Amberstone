@@ -65,13 +65,10 @@ _CENSUS = {
     "core/aram_item_interaction.py": 1,
     "core/damage_mix.py": 1,
     "core/death_recap.py": 1,
-    "core/decision_detector.py": 1,
+    "core/decision_detector.py": 2,
     "core/ds_capability_gap.py": 4,
-    # S144-P-1106: 1 -> 2 on purpose. With the dead ai_bar try gone, the
-    # per-coach _last_vision reset try is the loop's last statement, which is
-    # the shape ruff flags; it stays per coach so one slotted coach cannot
-    # cost the others their forced scan (S144-T-1297).
     "core/hotkeys.py": 2,
+    "core/laning_cv_overrides.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "core/live_game_gate.py": 1,
     "core/liveclient_cache.py": 1,
@@ -88,7 +85,6 @@ _CENSUS = {
     "core/vision_tesseract.py": 1,
     "dashboard/_context.py": 1,
     "dashboard/_deterministic_coaching.py": 1,
-    "dashboard/routes_draft_elo.py": 2,
     "dashboard/routes_ds_statcheck.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_pickban.py": 1,
@@ -110,6 +106,7 @@ _CENSUS = {
     "ops/rc_supervisor.py": 3,
     "ops/rc_transactional_deploy.py": 1,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
+    "scripts/audit_api_surface.py": 1,
     "scripts/rewind_scraper.py": 1,
     "tft/rounds/store.py": 1,
     "tft/setdata_infer.py": 1,
@@ -134,6 +131,7 @@ _CENSUS = {
     "tools/keybind_listener.py": 1,
     "tools/moon_sync_poller.py": 1,
     "tools/phase_watcher.py": 2,
+    "tools/rofl_dedupe.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/run_phase2_perf.py": 1,
     "tools/screen_agent.py": 1,
@@ -207,8 +205,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 111
-    assert len(_CENSUS) == 91
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 113
+    assert len(_CENSUS) == 93
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -230,9 +229,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 111
-    assert dict(loops) == {"For": 104, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 103, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 113
+    assert dict(loops) == {"For": 106, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 104, 2: 8, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

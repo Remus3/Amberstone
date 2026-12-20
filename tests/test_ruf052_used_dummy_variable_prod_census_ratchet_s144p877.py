@@ -84,13 +84,12 @@ _CENSUS = {
     "coaches/_adaptation_common.py": 1,
     "coaches/_base_coach.py": 17,
     "coaches/adaptation_hint_cli.py": 4,
-    "coaches/aram_coach.py": 54,
+    "coaches/aram_coach.py": 53,
     "coaches/arena_coach.py": 20,
-    "coaches/brawl_coach.py": 24,
+    "coaches/brawl_coach.py": 22,
     "coaches/loadout_resolver.py": 3,
     "coaches/tft_coach.py": 3,
     "core/archetype_picks.py": 2,
-    "core/build_order.py": 1,
     "core/cost_tracker.py": 2,
     "core/daemon_slayer_client.py": 21,
     "core/event_callouts.py": 2,
@@ -120,7 +119,7 @@ _CENSUS = {
     "game_reader/snapshot_normalizer.py": 11,
     "lcu/champ_select_shape.py": 4,
     "lcu/lcu_client.py": 2,
-    "lcu/lcu_postgame_collector.py": 2,
+    "lcu/lcu_postgame_collector.py": 1,
     "lcu/lcu_rune_writer.py": 2,
     "lcu/snapshot_shape.py": 6,
     "main.py": 11,
@@ -131,7 +130,7 @@ _CENSUS = {
     "ops/rc_transactional_deploy.py": 1,
     "performance_tracker.py": 39,
     "scripts/data_pipeline.py": 1,
-    "tft/tft_coach_engine.py": 77,
+    "tft/tft_coach_engine.py": 59,
     "tft/tft_live_analysis.py": 28,
     "tft/tft_vision_reader.py": 2,
     "tools/calibrate_vision.py": 1,
@@ -144,15 +143,18 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 2,
     "tools/screen_agent.py": 1,
     "tools/strip_smart_quotes.py": 3,
-    "vision_server/_inference.py": 11,
+    "vision_server/_inference.py": 10,
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
 # S144-P-1244: -3 more (core/config_validator.py _KNOWN_MODES, _KNOWN_FEATURES, _VALID_DECISIONS hoisted).
-_KINDS = {"assign": 591, "except": 74}
-_POSITIONS = 628
-_MULTIPLICITY = {1: 591, 2: 37}
-_DISTINCT_NAMES = 551
+# s144 true-audit cycle 827: -1 (vision_server/_inference.py _raw_txt).
+# S144-R-99: tft/tft_coach_engine.py (the level clamp moved out of _parse_response, the round sanitiser removed): -18.
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_KINDS = {"assign": 567, "except": 74}
+_POSITIONS = 604
+_MULTIPLICITY = {1: 567, 2: 37}
+_DISTINCT_NAMES = 530
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -240,8 +242,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 665
-    assert len(_CENSUS) == 84
+    assert sum(_CENSUS.values()) == 641
+    assert len(_CENSUS) == 83
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
 

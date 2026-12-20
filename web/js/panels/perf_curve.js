@@ -16,6 +16,8 @@
 //   /data/ui_mock/perf_curve.json, every other pair
 //   /data/ui_mock/perf_curve_<mode>_<metric>.json, each the measured payload
 //   (renders without a populated rewind DB; S144-U-566).
+//   Only a body with ok: true that names no other mode or metric than the pair
+//   asked for is an answer (S144-T-3035, S144-T-3037).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-key cache +
 // TTL, guarded fetch (S144-U-638), sig-dedup, no DOM writes outside
@@ -49,7 +51,8 @@ let _sig = '';
 let _mode = 'aram';
 let _metric = 'gold';
 
-// SVG geometry (unitless; CSS scales responsively).
+// SVG geometry (unitless). The plot area stretches to its CSS box; the axis
+// labels stand outside it, so nothing scales them (S144-U-1058).
 const VB_W = 600;
 const VB_H = 210;
 const PAD_L = 46;
@@ -162,14 +165,17 @@ function _avg(v) {
 // a whole number >= 0 has no place on the axis and is dropped; a series
 // average that is not a finite amount >= 0 is null - a gap in its line and
 // "not available" in the hidden list, like a minute too thin to trust.
-// Rows are kept in minute order, so the lines never double back.
+// Rows are kept in minute order, one per minute (the first sent; S144-T-3038),
+// so the lines never double back.
 function _rows(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
+  const seen = new Set();
   raw.forEach((r) => {
     if (!r || typeof r !== 'object') return;
     const m = _finite(r.minute);
-    if (m === null || m < 0 || !Number.isInteger(m)) return;
+    if (m === null || m < 0 || !Number.isInteger(m) || seen.has(m)) return;
+    seen.add(m);
     out.push({ minute: m, win_avg: _avg(r.win_avg), loss_avg: _avg(r.loss_avg) });
   });
   return out.sort((a, b) => a.minute - b.minute);
@@ -270,19 +276,22 @@ function _svg(minutes) {
   // The axis labels ("25.0k", "0:00") are painted only: the img's name
   // carries the range and the hidden list the values (S144-U-400).
   return (
-    `<svg class="pf-svg" viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="none" ` +
+    `<svg class="pf-svg" ` +
     `role="img" aria-label="Average ${_esc(_unit())} per minute, wins vs losses, ` +
     `from ${Math.max(0, Math.floor(xMin))} to ${_esc(_minutesWords(Math.floor(xMax)))}">` +
+    `<svg class="pf-plot" viewBox="${PAD_L} ${PAD_T} ${PLOT_W} ${PLOT_H}" ` +
+    `preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">` +
     `<line class="pf-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="pf-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
     `<line class="pf-grid" x1="${PAD_L}" y1="${yMid.toFixed(1)}" x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     (lossPts ? `<polyline class="pf-line pf-line-loss" points="${lossPts}"></polyline>` : '') +
     (winPts ? `<polyline class="pf-line pf-line-win" points="${winPts}"></polyline>` : '') +
-    `<text class="pf-ylab" aria-hidden="true" x="4" y="${(yTop + 4).toFixed(0)}">${_esc(_fmtVal(yMax))}</text>` +
-    `<text class="pf-ylab" aria-hidden="true" x="4" y="${(yMid + 4).toFixed(0)}">${_esc(_fmtVal(yMax / 2))}</text>` +
-    `<text class="pf-ylab" aria-hidden="true" x="4" y="${yBot.toFixed(0)}">0</text>` +
-    `<text class="pf-xlab" aria-hidden="true" x="${PAD_L}" y="${(VB_H - 8).toFixed(0)}">0:00</text>` +
-    `<text class="pf-xlab pf-xlab-end" aria-hidden="true" x="${(PAD_L + PLOT_W).toFixed(0)}" y="${(VB_H - 8).toFixed(0)}">${_esc(_fmtMmSs(xMax))}</text>` +
+    `</svg>` +
+    `<text class="pf-ylab" aria-hidden="true" x="-6" y="0%" dy="0.35em">${_esc(_fmtVal(yMax))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="-6" y="50%" dy="0.35em">${_esc(_fmtVal(yMax / 2))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="-6" y="100%" dy="0.35em">0</text>` +
+    `<text class="pf-xlab" aria-hidden="true" x="0%" y="100%" dy="1.4em">0:00</text>` +
+    `<text class="pf-xlab pf-xlab-end" aria-hidden="true" x="100%" y="100%" dy="1.4em">${_esc(_fmtMmSs(xMax))}</text>` +
     `</svg>`
   );
 }
@@ -435,25 +444,42 @@ function _loading() {
       `${what} game-flow stats...</div>`, true));
 }
 
+// S144-T-3037: the route echoes the mode and metric it computed for. A body
+// naming another than its request asked for is a failed answer, asked again;
+// before, its curve was captioned as the asked-for pair's and kept for 5
+// minutes. A body that does not name one is taken as is.
+function _forRequest(data, mode, metric) {
+  const names = (k, want) =>
+    !Object.prototype.hasOwnProperty.call(data, k) || data[k] === want;
+  return names('mode', mode) && names('metric', metric);
+}
+
 /** Render the Game Flow tab. Idempotent - safe on every tab activation. */
 export function renderPerfCurve() {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
   const key = _key();
+  const mode = _mode;
+  const metric = _metric;
   const now = Date.now();
   const cached = _CACHE[key];
   // A stale answer still paints (the sig skips an unchanged rebuild) while
   // the refresh is out, so a mode or metric pressed back to never shows the
   // one it left under its own selected button.
   if (cached) _paint(cached);
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  // S144-T-3036: an answer stamped in the future (the wall clock stepped
+  // back) is stale, not fresh until the clock catches up.
+  const age = now - _TS[key];
+  if (cached && age >= 0 && age < _TTL_MS) return;
   // S144-U-694: the failed mark is restored when no ask starts (in flight,
   // or held off after a failure); a started ask clears it, and its own
   // failure sets it again.
   const wasFailed = !!_FAILED[key];
   _FAILED[key] = false;
   const started = _GUARD.get(key, _url(),
-    (data) => data.ok !== false,
+    // S144-T-3035: only ok: true is an answer. A body without it was kept
+    // for 5 minutes and read "Not enough ARAM games ... tracked yet."
+    (data) => data.ok === true && _forRequest(data, mode, metric),
     (data) => {
       _FAILED[key] = false;
       _CACHE[key] = data; _TS[key] = Date.now();

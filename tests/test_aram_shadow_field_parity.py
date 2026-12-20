@@ -174,12 +174,8 @@ def test_reset_item_points_at_first_item_when_only_consumables_owned(tmp_path):
     )
 
 
-def test_reset_item_counts_owned_build_items_out_of_order(tmp_path):
-    """Owning items 1 and 3 is two build items bought - point at index 2.
-
-    ARAM lets a player buy off-order. The count is a MEMBERSHIP count, so an
-    out-of-order purchase advances the pointer rather than mis-indexing.
-    """
+def test_reset_item_names_the_gap_when_items_are_bought_out_of_order(tmp_path):
+    """Owning items 1 and 3 leaves item 2 to buy, never item 3 again."""
     target = tmp_path / "aram_coach_shadow.jsonl"
     owned_ids = [_KALISTA_BUILD_IDS[0], _KALISTA_BUILD_IDS[2], _TRINKET_ID]
     shadow_log_aram_coach(
@@ -192,8 +188,8 @@ def test_reset_item_counts_owned_build_items_out_of_order(tmp_path):
     )
 
     det = _read_row(target)["deterministic"]
-    assert _KALISTA_THIRD_ITEM in det["reset_item"], (
-        f"expected index 2 for two owned build items, got: {det['reset_item']!r}"
+    assert "Berserker's Greaves" in det["reset_item"], (
+        f"expected the unowned 2nd build item, got: {det['reset_item']!r}"
     )
 
 

@@ -117,7 +117,10 @@ def _any_release_receivers(fn: ast.AST) -> set[str]:
 
 def _finally_helper_release_receivers(fn: ast.AST, helpers: dict[str, ast.FunctionDef]) -> set[str]:
     """S144-Q-232: receivers a ``finally`` of ``fn`` passes POSITIONALLY to a module-level function that releases
-    the parameter at that same position (``_release_ledger_lock(fl)`` -> ``fl.release()``)."""
+    the parameter at that same position (``_release_ledger_lock(fl)`` -> ``fl.release()``).
+
+    S144-Q-480: binding stops at the first starred argument, which fills an unknown number of slots. A helper that
+    releases through ``*args`` (``for lk in locks: lk.release()``) is not matched: no parameter name is released."""
     out: set[str] = set()
     for m in ast.walk(fn):
         if not isinstance(m, ast.Try):
@@ -130,6 +133,8 @@ def _finally_helper_release_receivers(fn: ast.AST, helpers: dict[str, ast.Functi
                 params = [a.arg for a in helper.args.posonlyargs + helper.args.args]
                 released = _any_release_receivers(helper)
                 for i, arg in enumerate(k.args):
+                    if isinstance(arg, ast.Starred):
+                        break
                     if i < len(params) and params[i] in released:
                         out.add(ast.unparse(arg))
     return out
@@ -290,6 +295,28 @@ def test_detector_reads_a_release_handed_to_a_module_helper_in_a_finally() -> No
         site = _sites(src)[0]
         assert site["helper_release"] is False, why
         assert _row_obligation_failures("x.py", site, "HELPER", "fl"), why
+
+
+def test_helper_binding_stops_at_the_first_starred_argument() -> None:
+    """S144-Q-480: a starred argument fills an unknown number of slots, so no argument after it has a known position.
+
+    ``_rel(*rest, fl)`` against ``def _rel(x, y): y.release()`` bound ``fl`` to ``y`` by raw index and read a
+    HELPER release; with ``rest`` empty ``fl`` lands on ``x``, which is never released. Arguments BEFORE the first
+    starred one keep their slot. Measured 2026-12-17 over the git index: no live ``finally`` hands a starred argument
+    to a module-level function, and no releasing module-level function takes ``*args``.
+    """
+    base = ("def _rel(x, y=None):\n    y.release()\n"
+            "def f(rest):\n    fl = L()\n    fl.acquire()\n    try:\n        work()\n"
+            "    finally:\n        _rel(None, fl)\n")
+    assert _sites(base)[0]["helper_release"] is True
+    after_star = base.replace("_rel(None, fl)", "_rel(*rest, fl)")
+    s = _sites(after_star)[0]
+    assert s["helper_release"] is False, "an argument after a starred one was bound to a fixed slot"
+    assert _row_obligation_failures("x.py", s, "HELPER", "fl")
+    before_star = base.replace("    y.release()\n", "    x.release()\n").replace("_rel(None, fl)", "_rel(fl, *rest)")
+    assert _sites(before_star)[0]["helper_release"] is True, "an argument before the first starred one keeps its slot"
+    starred_itself = base.replace("_rel(None, fl)", "_rel(None, *[fl])")
+    assert _sites(starred_itself)[0]["helper_release"] is False
 
 
 def test_the_docstring_restates_no_count_of_the_rows() -> None:

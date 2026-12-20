@@ -191,7 +191,7 @@ def test_owned_legendary_count_survives_a_wrong_shaped_catalog(ds):
 def test_next_build_item_survives_a_list_build_orders(ds):
     _write_items(ds, {"data": _GOOD_ITEMS})
     _write_raw(ds, "build_orders_sr.json", '{"build_orders": ["Aatrox"]}')
-    assert dc._next_build_item("Aatrox", "sr", 0) is None
+    assert dc._next_build_item("Aatrox", "sr", []) is None
 
 
 # ---------------------------------------------------------------- F1 orders

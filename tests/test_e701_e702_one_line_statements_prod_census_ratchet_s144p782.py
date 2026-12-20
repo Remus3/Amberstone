@@ -47,6 +47,7 @@ pytestmark = pytest.mark.skipif(
 _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _BLOCK_FIELDS = ("body", "orelse", "finalbody")
 
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # repo-relative file -> exact production finding count, per rule.
 _E701 = {
     "app/__init__.py": 15,
@@ -68,7 +69,7 @@ _E701 = {
     "dashboard/_state_builder.py": 4,
     "dashboard/routes_loadout.py": 5,
     "dashboard/routes_replay_events.py": 3,
-    "game_reader/snapshot_normalizer.py": 39,
+    "game_reader/snapshot_normalizer.py": 38,
     "lcu/lcu_client.py": 2,
     "lcu/lcu_postgame_collector.py": 2,
     "lcu/lcu_rune_writer.py": 2,
@@ -76,9 +77,7 @@ _E701 = {
     "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 7,
     "ops/audit/lolmath_ds_sweep/gen_md.py": 14,
     "performance_tracker.py": 70,
-    "scripts/build_champion_benchmarks.py": 1,
-    "scripts/data_pipeline.py": 14,
-    "scripts/db_size_monitor.py": 4,
+    "scripts/data_pipeline.py": 6,
     "scripts/team_planner_sync.py": 2,
     "tft/tft_coach_engine.py": 8,
     "tft/tft_live_analysis.py": 33,
@@ -95,29 +94,27 @@ _E702 = {
     "dashboard/builders.py": 5,
     "dashboard/builders_home.py": 4,
     "dashboard/routes_diag.py": 15,
-    "dashboard/routes_loadout.py": 6,
     "dashboard/routes_state.py": 5,
-    "dashboard/routes_static.py": 7,
     "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 9,
     "ops/audit/lolmath_ds_sweep/gen_md.py": 10,
     "ops/loop/claude_stub.py": 1,
     "ops/loop/loop_controller.py": 2,
     "performance_tracker.py": 56,
     "scripts/data_pipeline.py": 4,
-    "scripts/db_size_monitor.py": 2,
     "scripts/team_planner_sync.py": 3,
-    "tft/tft_live_analysis.py": 43,
+    "tft/tft_live_analysis.py": 42,
     "tft/tft_state_reader.py": 17,
     "tools/lcu_agent.py": 1,
     "tools/run_phase2_perf.py": 13,
 }
 
 # E701 owner split: (owning node type, block field) of the statement that follows the colon.
+# S144-P-1390: four one-line if / else pairs left scripts/data_pipeline.py (14 -> 6).
 _E701_OWNERS = {
-    ("If", "body"): 218,
-    ("ExceptHandler", "body"): 75,
-    ("Try", "body"): 53,
-    ("If", "orelse"): 19,
+    ("If", "body"): 212,
+    ("ExceptHandler", "body"): 73,
+    ("Try", "body"): 51,
+    ("If", "orelse"): 15,
     ("With", "body"): 1,
 }
 
@@ -215,11 +212,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert (sum(_E701.values()), len(_E701)) == (366, 37)
-    assert (sum(_E702.values()), len(_E702)) == (227, 21)
-    assert sum(_E701_OWNERS.values()) == 366
-    assert len({*_E701, *_E702}) == 45
-    assert len(_E701.keys() & _E702.keys()) == 13
+    assert (sum(_E701.values()), len(_E701)) == (352, 35)
+    assert (sum(_E702.values()), len(_E702)) == (211, 18)
+    assert sum(_E701_OWNERS.values()) == 352
+    assert len({*_E701, *_E702}) == 42
+    assert len(_E701.keys() & _E702.keys()) == 11
 
 
 def test_every_e701_site_is_a_colon_before_a_block():
@@ -235,7 +232,7 @@ def test_every_e701_site_is_a_colon_before_a_block():
         owners = _owners_after_colon(tree, row, col)
         assert len(owners) == 1, f"{rel}:{row}:{col} opens {len(owners)} blocks on its line: {owners}"
         split[owners[0]] += 1
-    assert sum(split.values()) == 366
+    assert sum(split.values()) == 352
     assert split == _E701_OWNERS
 
 
@@ -251,7 +248,7 @@ def test_every_e702_site_is_a_semicolon_between_siblings():
         assert _source_char(lines, row, col) == ";", f"{rel}:{row}:{col} is not a semicolon"
         assert _siblings_around(tree, row, col) == 1, f"{rel}:{row}:{col} does not join two sibling statements"
         total += 1
-    assert total == 227
+    assert total == 211
 
 
 def test_probe_is_live():

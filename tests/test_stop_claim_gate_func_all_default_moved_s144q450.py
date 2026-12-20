@@ -35,6 +35,11 @@ DECISIONS (recorded in the commit):
   not read: `h(){ shift; g ${@:--n}; }; f(){ h "$@"; }; f a b` passes
   `b` (the verifier's round-1 refutation). A single-quoted `h '$@'` is
   then a fail-open miss (STILL_MISSED).
+
+S144-P-1345: one `_bypass_targets` walk of these shapes takes 3 to 9 s, and
+the tests below ask for the same walk up to three times per reading, so each
+(shape, reading) is walked once and its answer shared
+(tests/_stop_claim_walks.py).
 """
 from __future__ import annotations
 
@@ -42,6 +47,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 _G = "g(){ git -C ../rc commit $1; }; "
@@ -114,11 +120,14 @@ STILL_MISSED = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("caller", "rc", "other"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -139,8 +148,8 @@ def _before(func, *args, **kwargs):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_counts_at_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_counts_at_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert gate._has_bypass_outer(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
@@ -148,16 +157,16 @@ def test_counts_at_rc(shape, tmp_path):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_OTHER)
-def test_counts_at_other_not_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_counts_at_other_not_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["other"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC + NOW_AT_OTHER)
-def test_each_new_count_was_a_miss_before(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_each_new_count_was_a_miss_before(shape, repos):
+    caller, rc_common = repos
     assert _before(gate._has_bypass, shape) is False
     assert _before(gate._bypass_targets, shape, caller) == []
     assert _before(gate._bypass_hits_rc, shape, caller, rc_common) is False
@@ -174,32 +183,32 @@ def test_each_new_count_needs_the_shift_reading(shape):
 
 
 @pytest.mark.parametrize("shape", NOT_RUN)
-def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_shape_bash_does_not_run_is_not_counted(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", UNCHANGED_AT_RC)
-def test_an_unchanged_shape_counted_before(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_an_unchanged_shape_counted_before(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize("shape", STILL_MISSED)
-def test_still_missed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_still_missed(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize(
     "shape", NOW_AT_RC + NOW_AT_OTHER + UNCHANGED_AT_RC + NOT_RUN)
-def test_the_targets_keep_the_old_answer_as_prefix(shape, tmp_path):
-    caller, _ = _repos(tmp_path)
+def test_the_targets_keep_the_old_answer_as_prefix(shape, repos):
+    caller, _ = repos
     before = _before(gate._bypass_targets, shape, caller)
     assert gate._bypass_targets(shape, caller)[:len(before)] == before
 

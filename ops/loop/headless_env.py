@@ -144,6 +144,19 @@ def _log_rotation() -> Optional[ModuleType]:
     return mod
 
 
+# The same append as core/jsonl_append.append_lines, kept here because a bare
+# script run cannot import core and an audit row must not depend on a file load.
+def _append_row(path: Path, row: dict) -> None:
+    """Append one JSON row, ending a half-written last line first. Raises OSError."""
+    data = (json.dumps(row, sort_keys=True) + "\n").encode("ascii")
+    with path.open("a+b") as fh:
+        if fh.seek(0, 2):
+            fh.seek(-1, 2)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        fh.write(data)
+
+
 def _cap_refusal_log() -> None:
     """Rotate REFUSAL_LOG BEFORE the next append when it is at or over the cap.
 
@@ -172,8 +185,7 @@ def _cap_refusal_log() -> None:
         note = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "caller": "headless_env",
                 "reason": "log_rotation_refused", "error": type(err).__name__,
                 "pid": os.getpid()}
-        with path.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(note, sort_keys=True) + "\n")
+        _append_row(path, note)
     except Exception:  # noqa: BLE001 - the cap is best effort; the row is not
         return
 
@@ -184,8 +196,7 @@ def _log_refusal(caller: str, reason: str) -> None:
     _cap_refusal_log()
     try:
         REFUSAL_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with REFUSAL_LOG.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(row, sort_keys=True) + "\n")
+        _append_row(REFUSAL_LOG, row)
     except OSError:
         pass
     try:

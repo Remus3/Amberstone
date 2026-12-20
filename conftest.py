@@ -46,4 +46,5 @@ _install_anthropic_key_guard()
 # (a rootdir conftest may declare pytest_plugins) rather than re-exported.
 # tests._suite_shard: the --rc-shard / --rc-suite-report options CI runs the
 # full suite with; both are inert unless given.
-pytest_plugins = ["tests._class_state_release", "tests._httperror_close", "tests._suite_shard"]
+pytest_plugins = ["tests._class_state_release", "tests._httperror_close", "tests._suite_shard",
+                  "tests._tracked_db"]

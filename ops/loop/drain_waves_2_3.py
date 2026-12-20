@@ -259,31 +259,38 @@ def _fill(text: str, values: dict) -> str:
     return text
 
 
-def _last_json(text: str):
-    """The last top-level JSON object in a run's final text, or None."""
-    if not text:
-        return None
+def _last_json(text: str, key: str):
+    """The last top-level JSON object holding `key` in a run's final text, or None."""
+    # Scan forward and step over each object read: the last "{" in the text
+    # opens the last NESTED object, which is one row of the result and not the
+    # result. `key` keeps a row of a cut-off result from passing as the whole.
+    last = None
     dec = json.JSONDecoder()
-    i = text.rfind("{")
+    i = (text or "").find("{")
     while i >= 0:
         try:
-            obj, _end = dec.raw_decode(text[i:])
-            if isinstance(obj, dict):
-                return obj
+            obj, end = dec.raw_decode(text, i)
         except ValueError:
-            pass
-        i = text.rfind("{", 0, i)
-    return None
+            end = i + 1
+        except RecursionError:
+            break  # every later brace is as deep: a retry at each took 10 s
+        else:
+            if key in obj:
+                last = obj
+        i = text.find("{", end)
+    return last
 
 
-def _read_result(path: Path, final_text: str):
+def _read_result(path: Path, final_text: str, key: str):
+    # `key` is a field the run's prompt requires: items, per_item or merged. The
+    # file is read as bytes, so one saved with a byte order mark still reads.
     try:
-        obj = json.loads(path.read_text(encoding="utf-8"))
+        obj = json.loads(path.read_bytes())
         if isinstance(obj, dict):
             return obj
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         pass
-    return _last_json(final_text)
+    return _last_json(final_text, key)
 
 
 # ---------------------------------------------------------------- plan
@@ -391,7 +398,8 @@ def _ensure_worktree(tag: str, key: str) -> Path:
         WT_BASE.mkdir(parents=True, exist_ok=True)
         err, attempt = "", 0
         for attempt in range(1, WT_ADD_TRIES + 1):
-            exists = _git("rev-parse", "--verify", "--quiet", branch).returncode == 0
+            # refs/heads/: a tag of the same name is not the branch (RM-2099).
+            exists = _git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
             args = (["worktree", "add", str(wt), branch] if exists
                     else ["worktree", "add", "-b", branch, str(wt), "origin/main"])
             r = _git(*args)
@@ -444,7 +452,7 @@ def _slice(tag: str, note: str, key: str, rows_file: str, base_sha: str,
     _progress(p["build_task"], 0, "build run starting", BUILD_TIMEOUT_S, "running")
     b = _spawn(build_prompt(tag, note, key, rows_file, base_sha), task=p["build_task"],
                extra=BUILD_EXTRA, cwd=wt, timeout=BUILD_TIMEOUT_S)
-    entry["build"] = _read_result(p["build_result"], b["result"])
+    entry["build"] = _read_result(p["build_result"], b["result"], "items")
     if entry["build"] is None:
         entry["error"] = f"build produced no result ({b['error'] or 'rc=' + str(b['rc'])})"
         _progress(p["build_task"], 100, entry["error"], 0, "failed")
@@ -453,7 +461,7 @@ def _slice(tag: str, note: str, key: str, rows_file: str, base_sha: str,
     _progress(p["verify_task"], 0, "verifier run starting", VERIFY_TIMEOUT_S, "running")
     v = _spawn(verify_prompt(tag, key), task=p["verify_task"], extra=VERIFY_EXTRA,
                cwd=wt, timeout=VERIFY_TIMEOUT_S)
-    entry["verdict"] = _read_result(p["verify_result"], v["result"])
+    entry["verdict"] = _read_result(p["verify_result"], v["result"], "per_item")
     if entry["verdict"] is None:
         entry["error"] = f"verifier produced no verdict ({v['error'] or 'rc=' + str(v['rc'])})"
         _progress(p["verify_task"], 100, entry["error"], 0, "failed")
@@ -523,7 +531,7 @@ def run_wave(wave: dict, state: dict) -> dict:
     _progress(f"{tag}-merge", 0, "merger run starting", MERGE_TIMEOUT_S, "running")
     m = _spawn(merge_prompt(tag, not_run), task=f"{tag}-merge", extra=MERGE_EXTRA, cwd=ROOT,
                timeout=MERGE_TIMEOUT_S)
-    res = _read_result(DRAIN_DIR / f"{tag}.merge.json", m["result"])
+    res = _read_result(DRAIN_DIR / f"{tag}.merge.json", m["result"], "merged")
     if not isinstance(res, dict):
         res = {"merged": [], "dropped": [], "pushed": False, "main_sha": "",
                "halted_reason": f"merger produced no result ({m['error'] or 'rc=' + str(m['rc'])})"}

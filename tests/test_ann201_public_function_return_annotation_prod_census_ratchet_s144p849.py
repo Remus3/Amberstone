@@ -58,7 +58,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "app/__init__.py": 2,
-    "core/aftergame_summary.py": 2,
     "core/build_order_precompute.py": 1,
     "core/build_planner/coherence.py": 1,
     "core/carry_benchmarks.py": 1,
@@ -143,7 +142,6 @@ _CENSUS = {
     "scripts/fetch_cdragon_pbe.py": 6,
     "scripts/fetch_tft_icons.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
-    "scripts/retrofill_match_metrics.py": 2,
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 2,
     "scripts/team_planner_sync.py": 5,
@@ -177,9 +175,7 @@ _CENSUS = {
     "tools/pseudo_screen_overlay.py": 2,
     "tools/recover_match_via_match_v5.py": 2,
     "tools/repin_subagent_cli.py": 3,
-    "tools/rewrite_sha_citations.py": 1,
     "tools/rofl_archiver.py": 3,
-    "tools/rofl_dedupe.py": 1,
     "tools/session_checklist.py": 1,
     "tools/sibling_name_sweep.py": 5,
     "tools/sibling_sweep_ci.py": 1,
@@ -190,10 +186,11 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 465 sites.
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _ASYNC = 2
 _METHODS = 53
-_RETURNS_VALUE = 406
-_GENERATORS = 10
+_RETURNS_VALUE = 402
+_GENERATORS = 9
 _DECORATED = 7
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -270,8 +267,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 459
-    assert len(_CENSUS) == 130
+    assert sum(_CENSUS.values()) == 453  # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert len(_CENSUS) == 126
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -316,7 +313,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 459
+    assert total == 453
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_returns == _RETURNS_VALUE
@@ -336,7 +333,7 @@ def test_the_ann201_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 459
+    assert len(found) == 453
 
 
 def test_probe_flags_the_unannotated_public_def_but_not_the_near_misses():

@@ -100,7 +100,7 @@ _CENSUS = {
     'agents/daemon_slayer/threatrange.py': 1,
     'agents/daemon_slayer/waveclear.py': 1,
     'agents/daemon_slayer/zonecontrol.py': 1,
-    'agents/supervisor.py': 2,
+    'agents/supervisor.py': 1,
     'app/_game_lifecycle.py': 3,
     'coach_integration/_coach.py': 3,
     'coach_integration/_sr_prompt.py': 1,
@@ -113,8 +113,7 @@ _CENSUS = {
     'coaches/aram_team_analyzer.py': 1,
     'coaches/arena_coach.py': 1,
     'coaches/brawl_coach.py': 1,
-    "coaches/champ_select_coach.py": 1,
-    'coaches/loadout_resolver.py': 1,
+    'coaches/champ_select_coach.py': 1,
     'core/build_order.py': 1,
     'core/build_planner/planner.py': 1,
     'core/build_planner/replan.py': 1,
@@ -123,6 +122,7 @@ _CENSUS = {
     'core/daemon_slayer_client.py': 1,
     'core/daemon_slayer_resolver.py': 1,
     'core/ds_calibration_agreement.py': 1,
+    'core/duration_winrate.py': 1,
     'core/highlight_reel.py': 1,
     'core/item_wpa.py': 1,
     'core/log_setup.py': 1,
@@ -168,7 +168,7 @@ _CENSUS = {
     'docs/_rsc_score/calibrate_rep.py': 2,
     'docs/_rsc_score/tally_ab.py': 1,
     'docs/_rsc_score/tally_cal.py': 2,
-    'game_reader/snapshot_normalizer.py': 3,
+    'game_reader/snapshot_normalizer.py': 2,
     'lcu/lcu_postgame_collector.py': 1,
     'lcu/lcu_rune_writer.py': 1,
     'lcu/snapshot_shape.py': 1,
@@ -195,7 +195,6 @@ _CENSUS = {
     'scripts/data_pipeline.py': 1,
     'scripts/discover_champion_codes.py': 1,
     'scripts/repair_tft_match_rows.py': 1,
-    'scripts/retrofill_match_metrics.py': 1,
     'scripts/rewind_catchup.py': 1,
     'scripts/rewind_scraper.py': 1,
     'scripts/team_planner_sync.py': 1,
@@ -265,7 +264,7 @@ _CENSUS = {
     'tools/run_packaged_smoke.py': 1,
     'tools/run_phase2_perf.py': 2,
     'tools/shadow_archive_split.py': 1,
-    'tools/sibling_name_sweep.py': 4,
+    'tools/sibling_name_sweep.py': 3,
     'tools/stop_claim_gate.py': 12,
     'tools/strip_em_dashes.py': 1,
     'tools/strip_smart_quotes.py': 1,
@@ -283,14 +282,27 @@ _CENSUS = {
 # s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 52 -> 54 (task-route-off branch).
 # s144 S144-P-1109: lane/repo 5c42a9201f (S144-P-1106) dropped the dead overlay status-bar reads from
 # coaches/aram_coach.py, so Coach._run_coach 144 -> 133.
+# s144 S144-Q-543: Coach._run_coach 133 -> 132 (the write result is tested where it is made).
 # s144 S144-P-1262: ops/loop/loop_controller.py main 88 -> 89 (the vetted slot width is read once into `lanes`).
+# S144-R-99: tft/tft_coach_engine.py (the level clamp moved out of _parse_response, the round sanitiser removed): 85 -> 54.
+# S144-R-94: tft/tft_coach_engine.py _build_prompt 185 -> 180 (the roll-odds block moved to _roll_odds_lines).
+# s144 S144-Q-544: aram / arena coach _run_coach 132 -> 133, 97 -> 98 (the stamp waits for the write).
+# S144-R-240: tools/ladder_role_scout.py main 87 -> 89 (an empty ladder leaves the stored list alone).
+# S144-R-239: tools/build_rank_baselines.py main 69 -> 73 (the sample day and the patches of each cohort).
+# S144-Q-547: tools/mine_event_patterns.py main 59 -> 61 (a corpus with no usable game leaves the stored rates alone).
+# S144-Q-548: tools/build_rank_baselines.py main 73 -> 71 (two helpers took the match-list loop and the skip rule).
+# S144-Q-551: tools/ladder_role_scout.py main 89 -> 94 (a thin run leaves a larger stored list alone).
+# S144-P-1363: agents/supervisor.py Supervisor._file_post_game_summary 52 -> 47, under the limit.
+# S144-P-1378: the --log-file open moved to core.jsonl_append.open_log_sink; three
+# tools/ main() lost two statements each (ladder_role_scout, timeline_ingest, build_rank_baselines).
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    51: 14, 52: 10, 53: 16, 54: 10, 55: 11, 56: 9, 57: 9, 58: 12, 59: 8, 60: 7, 61: 5, 62: 7, 63: 9, 64: 10, 65: 4,
-    66: 2, 67: 4, 68: 6, 69: 6, 70: 5, 71: 3, 72: 1, 73: 7, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
-    82: 3, 83: 3, 85: 1, 87: 6, 88: 1, 89: 3, 92: 1, 93: 2, 94: 2, 95: 3, 96: 1, 97: 4, 98: 1, 99: 3, 100: 2, 102: 2,
-    103: 2, 107: 4, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 133: 2, 135: 3, 139: 1, 155: 1, 162: 1,
-    170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1, 319: 1,
-    342: 1, 347: 1, 380: 1, 729: 1, 131: 2, 120: 1,
+    51: 15, 52: 8, 53: 16, 54: 11, 55: 9, 56: 9, 57: 9, 58: 12, 59: 8, 60: 6, 61: 4, 62: 7, 63: 10, 64: 10, 65: 5,
+    66: 5, 67: 3, 68: 6, 69: 4, 70: 5, 71: 4, 72: 1, 73: 8, 74: 1, 75: 1, 76: 2, 77: 2, 78: 2, 79: 2, 80: 2, 81: 3,
+    82: 3, 83: 3, 85: 1, 87: 5, 89: 3, 92: 2, 93: 3, 94: 1, 95: 2, 96: 1, 97: 4, 98: 2, 99: 3, 100: 2, 102: 2, 103: 2,
+    107: 3, 110: 2, 111: 1, 116: 2, 120: 1, 123: 1, 126: 1, 127: 1, 129: 2, 131: 2, 133: 2, 135: 3, 139: 1, 155: 1,
+    162: 1, 170: 1, 180: 1, 182: 1, 189: 1, 193: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1,
+    319: 1, 342: 1, 347: 1, 380: 1, 729: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -366,11 +378,12 @@ def test_census_totals():
     # s144 S144-Q-430: +1 tools/stop_claim_gate.py `_func_calls` (51), and lane
     # growth moved `_memo_has_bypass` 52 -> 54 and `_placed_reading` 95 -> 107; on purpose.
     # s144 S144-Q-465: `_placed_reading` 107 -> 108 (the child-piece mark); on purpose.
+    # s144 S144-Q-542: CoachIntegration._write_fields 64 -> 65 (a lost write drops the signature); on purpose.
     # s144 S144-Q-473: +1 tools/stop_claim_gate.py `_has_bypass_walk` (56),
     # and `_placed_reading` 108 -> 120 (the group reading); on purpose.
-    assert sum(_CENSUS.values()) == 275
-    assert len(_CENSUS) == 211
-    assert sum(_SIZES.values()) == 275
+    assert sum(_CENSUS.values()) == 271
+    assert len(_CENSUS) == 210
+    assert sum(_SIZES.values()) == 271
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -395,11 +408,11 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 237, "method": 36, "async method": 2}
+    assert kinds == {"function": 235, "method": 34, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 275
+    assert len(positions) == 271
     assert mains == 45
-    assert sum(1 for n in sizes.elements() if n < 60) == 99
+    assert sum(1 for n in sizes.elements() if n < 60) == 97
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

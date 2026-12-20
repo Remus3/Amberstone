@@ -267,6 +267,11 @@ def roadmap_dispositions(text: str) -> dict[int, list[Disposition]]:
     dozen ids inherit nothing. `ROADMAP.md`'s SHIPPED/CLOSED cluster line is
     exactly that shape.
 
+    An id that `classify` grades a POINTER ends the run unbound (RM-2076). It
+    is being announced as free, so a verb after it belongs to the next
+    sentence: LEDGER 2077's "next free RM-2051. /DONE: ..." read as a closure
+    of an id nobody had minted, and that id was skipped for good.
+
     Scanning is per LINE. A ROADMAP row is one line, so a marker may never
     reach backwards into the row above it.
     """
@@ -279,6 +284,8 @@ def roadmap_dispositions(text: str) -> dict[int, list[Disposition]]:
                 if id_end > cursor:
                     continue
                 if not _ENUM_SEP.match(line[id_end:cursor]):
+                    break
+                if classify(line, id_start) == "pointer":
                     break
                 found.setdefault(rm_id, []).append(
                     Disposition(

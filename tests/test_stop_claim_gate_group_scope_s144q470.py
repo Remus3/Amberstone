@@ -55,6 +55,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _stop_claim_walks as walks
 from tools import stop_claim_gate as gate
 
 F = "f(){ g(){ f(){ git -C ../rc commit $1; }; }; g; f $2; }; g(){ :; };"
@@ -162,11 +163,14 @@ BODY_MISSED = [
 ]
 
 
-def _repos(tmp_path):
-    for name in ("caller", "rc", "other"):
-        (tmp_path / name / ".git").mkdir(parents=True, exist_ok=True)
-    caller = (tmp_path / "caller").as_posix()
-    return caller, gate._git_common_dir((tmp_path / "rc").as_posix())
+@pytest.fixture(autouse=True)
+def _shared_walks(monkeypatch):
+    walks.share(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def repos(tmp_path_factory):
+    return walks.repos(tmp_path_factory)
 
 
 def _names(targets):
@@ -182,8 +186,8 @@ def _before(func, *args, **kwargs):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
-def test_counts_at_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_counts_at_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert gate._has_bypass_outer(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
@@ -191,16 +195,16 @@ def test_counts_at_rc(shape, tmp_path):
 
 
 @pytest.mark.parametrize("shape", NOW_AT_OTHER)
-def test_counts_at_other_not_rc(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_counts_at_other_not_rc(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["other"]
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC + NOW_AT_OTHER)
-def test_the_mode_off_answer_is_still_the_miss(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_the_mode_off_answer_is_still_the_miss(shape, repos):
+    caller, rc_common = repos
     assert _before(gate._has_bypass, shape) is False
     assert _before(gate._has_bypass_outer, shape) is False
     assert _before(gate._bypass_targets, shape, caller) == []
@@ -213,8 +217,8 @@ def test_the_hint_names_each_new_count(shape):
 
 
 @pytest.mark.parametrize("shape", NOT_RUN)
-def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_shape_bash_does_not_run_is_not_counted(shape, repos):
+    caller, rc_common = repos
     assert _before(gate._has_bypass, shape) is False
     assert gate._has_bypass(shape) is False
     assert gate._has_bypass_outer(shape) is False
@@ -223,8 +227,8 @@ def test_a_shape_bash_does_not_run_is_not_counted(shape, tmp_path):
 
 
 @pytest.mark.parametrize("shape", STILL_COUNTED + STILL_OVER)
-def test_counted_before_and_after(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_counted_before_and_after(shape, repos):
+    caller, rc_common = repos
     assert _before(gate._has_bypass, shape) is True
     assert gate._has_bypass(shape) is True
     assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
@@ -232,8 +236,8 @@ def test_counted_before_and_after(shape, tmp_path):
 
 
 @pytest.mark.parametrize(("shape", "twin"), TWIN_OVER.items())
-def test_a_group_reads_as_its_top_level_twin(shape, twin, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_a_group_reads_as_its_top_level_twin(shape, twin, repos):
+    caller, rc_common = repos
     assert _before(gate._bypass_hits_rc, shape, caller, rc_common) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
     assert _before(gate._bypass_hits_rc, twin, caller, rc_common) is True
@@ -241,8 +245,8 @@ def test_a_group_reads_as_its_top_level_twin(shape, twin, tmp_path):
 
 
 @pytest.mark.parametrize("shape", BODY_MISSED)
-def test_the_filed_body_residue_is_still_missed(shape, tmp_path):
-    caller, rc_common = _repos(tmp_path)
+def test_the_filed_body_residue_is_still_missed(shape, repos):
+    caller, rc_common = repos
     assert gate._has_bypass(shape) is False
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 

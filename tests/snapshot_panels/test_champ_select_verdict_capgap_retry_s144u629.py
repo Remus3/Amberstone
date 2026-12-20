@@ -24,16 +24,25 @@ more render, at most _CSV_REC_RETRY_MAX (3) times in a row per key.
 
 This drives the REAL poll path (no ui_mock: both fetches read a fixture file
 under ?ui_mock=1, so only the live path reaches the routes): /api/state is
-routed to an ARAM champ-select LCU envelope that never changes. No forced
-re-render: every second request must come from the fetch itself. Time moves
-with Playwright's clock. Champion ids are DDragon static champion keys from
+routed to an ARAM champ-select LCU envelope that never changes. The one
+forced re-render is after the first clock step, inside the back-off, where it
+must ask nothing: every second request must come from the fetch itself. Time
+moves with Playwright's clock. Champion ids are DDragon static champion keys from
 web/data/champions_index.json, not player data; payloads are synthetic
 (RM-906).
+S144-Q-524: every step waits for the answers it asked for, not a fixed time,
+and the "held" cases keep each answer back 1500 ms.
 """
 import json
 
 import pytest
 
+from tests.snapshot_panels._answer_watch import (
+    WATCH_ANSWERS,
+    close_watched,
+    render_champ_select,
+    settle_routes,
+)
 from tests.snapshot_panels._route_match import on_path
 
 # S144-U-659 (RM-1506): the matcher is written at the call site; a bare name
@@ -42,6 +51,11 @@ _ROUTES = {
     "verdict": "/api/aram-comp-verdict",
     "capgap": "/api/ds-preview",
 }
+_HOLD_MS = 1500
+# One load per case, shared by the tests that read it.
+_CASES = [(name, hold_ms) for name in sorted(_ROUTES)
+          for hold_ms in (0, _HOLD_MS)]
+_CASE_IDS = [f"{name}-held" if hold_ms else name for name, hold_ms in _CASES]
 
 _VERDICT = {"ok": True, "recommendation": "stay", "swap_to": "",
             "variant_to": "", "reason": "Synthetic comp holds.",
@@ -92,20 +106,25 @@ def _is_capgap(route):
             and bool(body.get("enemies")))
 
 
-def _run(mock_server, pw_browser, target, decide, steps):
+def _run(mock_server, pw_browser, target, decide, steps, hold_ms=0):
     """Open champ select on the live poll path (the target's envelope) with
     the two routes answered
     by decide(name, phase) -> "ok" | "fail" | "hang" (phase is 0 until the
-    first read, 1 after it), move the clock by each step and read the hit
-    counts after each. Returns (reads, paint)."""
+    first read, 1 after it), every answer but a hung one kept back hold_ms,
+    move the clock by each step and read the hit counts after each. Returns (reads, paint)."""
     mock_server._store["data"] = {}
     envelope = _envelope(target)
     hits = dict.fromkeys(_ROUTES, 0)
-    parked = []
+    # Every request to the route, counted in hits or not: the parked ordinals
+    # are the page's own.
+    sent = dict.fromkeys(_ROUTES, 0)
+    parked = {path: {} for path in _ROUTES.values()}
     phase = [0]
 
     def _handler(name):
         def _route(route):
+            ordinal = sent[name]
+            sent[name] += 1
             if name == "capgap" and not _is_capgap(route):
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps(_DS_BODY))
@@ -113,8 +132,10 @@ def _run(mock_server, pw_browser, target, decide, steps):
             hits[name] += 1
             verdict = decide(name, phase[0])
             if verdict == "hang":
-                parked.append(route)  # never fulfilled: a hung request
+                parked[_ROUTES[name]][ordinal] = route  # a hung request
                 return
+            if hold_ms:
+                page.wait_for_timeout(hold_ms)
             if verdict == "fail":
                 route.fulfill(status=503, content_type="application/json",
                               body=json.dumps({"ok": False,
@@ -139,17 +160,18 @@ def _run(mock_server, pw_browser, target, decide, steps):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(WATCH_ANSWERS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     reads = []
     try:
         page.goto(mock_server.url + "/#champ-select",
                   wait_until="domcontentloaded", timeout=15_000)
-        for _ in range(100):
+        for _ in range(150):
             if hits[target] >= 1:
                 break
             page.wait_for_timeout(100)
-        page.wait_for_timeout(500)
+        settle_routes(page, parked)
         reads.append(dict(hits))
         phase[0] = 1
         for step in steps:
@@ -157,13 +179,16 @@ def _run(mock_server, pw_browser, target, decide, steps):
             # next one is due.
             for _ in range(step // 1000):
                 page.clock.run_for(1000)
-                page.wait_for_timeout(20)
-            page.wait_for_timeout(500)
+                settle_routes(page, parked, quiet_ms=20)
+            settle_routes(page, parked)
+            if not reads[1:]:
+                render_champ_select(page)
+                settle_routes(page, parked)
             reads.append(dict(hits))
         paint = page.evaluate(_PAINT)
     finally:
-        page.close()
-        ctx.close()
+        close_watched(ctx, page,
+                      [r for left in parked.values() for r in left.values()])
     assert not errors, errors[:3]
     return reads, paint
 
@@ -175,15 +200,15 @@ def _first_paint(target, paint):
 _PAINTED = {"verdict": "STAY", "capgap": "Anti-tank"}
 
 
-@pytest.fixture(scope="module", params=sorted(_ROUTES))
+@pytest.fixture(scope="module", params=_CASES, ids=_CASE_IDS)
 def fail_once(request, mock_server, pw_browser):
     """The target answers 503 while the page opens, then every later answer
     is good; every other route always answers. The draft never changes."""
-    target = request.param
+    target, hold_ms = request.param
     reads, paint = _run(
         mock_server, pw_browser, target,
         lambda name, phase: "fail" if name == target and phase == 0 else "ok",
-        steps=(5_000, 20_000))
+        steps=(5_000, 20_000), hold_ms=hold_ms)
     return target, reads, paint
 
 
@@ -213,15 +238,15 @@ def test_fail_once_retried_answer_is_painted(fail_once):
         f"{target}: the retried answer never painted: {paint}")
 
 
-@pytest.fixture(scope="module", params=sorted(_ROUTES))
+@pytest.fixture(scope="module", params=_CASES, ids=_CASE_IDS)
 def hung_once(request, mock_server, pw_browser):
     """The target's requests never answer while the page opens; every
     later answer, and every answer of the other route, is good."""
-    target = request.param
+    target, hold_ms = request.param
     reads, paint = _run(
         mock_server, pw_browser, target,
         lambda name, phase: "hang" if name == target and phase == 0 else "ok",
-        steps=(5_000, 30_000))
+        steps=(5_000, 30_000), hold_ms=hold_ms)
     return target, reads, paint
 
 
@@ -243,13 +268,14 @@ def test_hung_then_answered_is_painted(hung_once):
         f"{target}: the answer after a hung request never painted: {paint}")
 
 
-@pytest.mark.parametrize("target", sorted(_ROUTES))
-def test_good_answer_is_asked_once_and_painted(target, mock_server,
+@pytest.mark.parametrize(("target", "hold_ms"), _CASES, ids=_CASE_IDS)
+def test_good_answer_is_asked_once_and_painted(target, hold_ms, mock_server,
                                                pw_browser):
     """Positive control: with healthy routes the target is asked once for
     the unchanged draft and its surface paints."""
     reads, paint = _run(mock_server, pw_browser, target,
-                        lambda name, phase: "ok", steps=(20_000,))
+                        lambda name, phase: "ok", steps=(20_000,),
+                        hold_ms=hold_ms)
     assert reads[0][target] == 1, reads
     assert reads[1] == reads[0], reads
     assert _first_paint(target, paint) == _PAINTED[target], paint

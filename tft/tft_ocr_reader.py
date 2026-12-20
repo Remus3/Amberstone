@@ -109,6 +109,10 @@ _THRESHOLD = 140
 # capture bursts, not the 2 s poll).
 _LIVE_FIELDS = ("stage", "level", "gold", "own_hp")
 
+# Seconds between looks at the client's settings file for a changed resolution
+# or UI scale (one stat; the profile is loaded again only when it changed).
+_PROFILE_RECHECK_S = 30.0
+
 # A gold count is at most 999; a longer digit run is a misread (S144-T-2311).
 _GOLD_MAX_DIGITS = 3
 
@@ -324,7 +328,7 @@ class TftOcrReader:
 
     ``engine`` / ``profile`` are seams for tests; by default the Tesseract CLI
     engine of ``tft.cv.ocr_fields`` and the region profile for the resolution
-    the local client is configured to (``load_client_profile``).
+    and UI scale the local client is set to (``load_client_profile``).
     """
 
     def __init__(self, engine=None, profile=None) -> None:
@@ -338,7 +342,9 @@ class TftOcrReader:
         self._region_overrides: dict = {}  # legacy save_debug_crops calibration
         self._engine = engine
         self._profile = profile
-        self._profile_loaded = profile is not None
+        self._profile_pinned = profile is not None
+        self._profile_checked = None  # time.monotonic() of the last settings look
+        self._profile_sig = None  # client_ini_signature() of the loaded profile
         if self._engine is None:
             try:
                 from tft.cv.ocr_fields import TesseractEngine
@@ -381,18 +387,28 @@ class TftOcrReader:
     def _region(self, field: str) -> tuple:
         return self._region_overrides.get(field, _REGIONS[field])
 
+    # The profile follows the client's settings file. The signature is taken
+    # before the read, so a write that lands between the two is seen at the
+    # next look. A file that cannot be seen keeps the last answer: the client
+    # may be rewriting it.
     def _get_profile(self):
-        if not self._profile_loaded:
-            self._profile_loaded = True
+        now = time.monotonic()
+        last = self._profile_checked
+        if not self._profile_pinned and (last is None or now - last >= _PROFILE_RECHECK_S):
+            self._profile_checked = now
             try:
-                from tft.cv.profile import load_client_profile
+                from tft.cv.profile import client_ini_signature, load_client_profile
+                sig = client_ini_signature()
+                if last is not None and (sig is None or sig == self._profile_sig):
+                    return self._profile
+                self._profile_sig = sig
                 self._profile = load_client_profile()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("TftOcrReader: region profile load failed: %s", exc)
                 self._profile = None
             if self._profile is None:
                 logger.warning("TftOcrReader: no TFT region profile for this client "
-                               "resolution; OCR fields read absent")
+                               "resolution and UI scale; OCR fields read absent")
         return self._profile
 
     def read_frame_fields(self, full_img, fields=_LIVE_FIELDS) -> dict:

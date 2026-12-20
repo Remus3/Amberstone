@@ -137,10 +137,8 @@ def test_spend_ledger_read_per_state(tmp_path, state):
     if state == POPULATED:
         assert spend["total_usd"] == 0.5 and spend["calls"] == 2
         assert t.banner_state() == "warn"
-    elif state == EMPTY:
-        assert spend == {}  # valid dict, returned verbatim
-        assert t.banner_state() == "ok"
     else:
+        # EMPTY ({}) included: every field is filled in (S144-T-3237).
         assert spend == ct._empty_ledger()
         assert t.banner_state() == "ok"
     assert t.allow_call() is True

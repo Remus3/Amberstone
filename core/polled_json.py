@@ -254,7 +254,12 @@ def read_json_dict(path: Path, default: Optional[dict] = None) -> dict:
     """
     fallback = copy.deepcopy(dict(default)) if default else {}
     try:
-        raw = Path(path).read_bytes().decode("utf-8")
+        # S144-T-2742 (lane 8 s144 cycle 682): utf-8-sig drops ONE leading
+        # byte-order mark, which Windows PowerShell 5.1 and older Notepad
+        # write and json.loads(bytes) itself accepts; plain utf-8 kept
+        # U+FEFF and a good file read as the default. Every other byte
+        # decodes exactly as utf-8. The oss/win32_atomic_io twin matches.
+        raw = Path(path).read_bytes().decode("utf-8-sig")
     except OSError:
         # FileNotFoundError is an OSError; so is a directory or a locked file.
         return fallback

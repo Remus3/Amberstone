@@ -219,8 +219,8 @@ def _say(msg: str) -> None:
         try:
             LOG.parent.mkdir(parents=True, exist_ok=True)
             note = _rotate_log(LOG)
-            with LOG.open("a", encoding="ascii", errors="replace", newline="\n") as fh:
-                fh.write(note + line + "\n")
+            text = (note + line + "\n").encode("ascii", errors="replace").decode("ascii")
+            jsonl_append.append_lines(LOG, text)
         except OSError:
             pass
         if sys.stdout is not None:
@@ -282,6 +282,11 @@ try:
     from core import log_rotation
 except ModuleNotFoundError:
     log_rotation = _load_by_path("rc_core_log_rotation", ROOT / "core" / "log_rotation.py")
+# S144-P-1378: the shared append ends a half-written last line first; bound the same way.
+try:
+    from core import jsonl_append
+except ModuleNotFoundError:
+    jsonl_append = _load_by_path("rc_core_jsonl_append", ROOT / "core" / "jsonl_append.py")
 LOG_MAX_BYTES = log_rotation.DEFAULT_MAX_BYTES
 LOG_BACKUPS = log_rotation.DEFAULT_BACKUP_COUNT
 

@@ -8537,7 +8537,7 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   falloff 1,125. (3) ARENA IS ENEMY-LESS, A WRITER DEFECT: all 715 Arena rows have
   `enemy_champions` [] and `scaling.enemy_count` 0. `_shadow_log_hints` reads
   `state.get("enemies")` (`coaches/_base_coach.py:811`), but the Arena state carries its roster
-  under `teams` with no `enemies` key (`coaches/arena_coach.py:1351`). The logged rows read
+  under `teams` with no `enemies` key (`coaches/arena_coach.py:1336`). The logged rows read
   "outscale" because they predate `9a9b23e42` (2026-11-06); at HEAD no enemies reads "even"
   (`core/ds_scaling_hint.py:148`), so a new Arena row would still carry no matchup signal. Filed as
   S144-G-146 (coach code, outside this lane's write set). Exclude the 715 Arena rows from any
@@ -8563,8 +8563,8 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   game-time stage), so the about-117-matchups effective sample stands. (2) ARENA DEFECT STILL OPEN
   (S144-G-146): all 715 Arena rows still `enemy_champions` []; cites drifted, logic unchanged:
   `_shadow_log_hints` `coaches/_base_coach.py:788`, its `state.get("enemies")` loop now `:814` (was
-  `:811`, D400 slice `1348b6665`); the Arena state's `"teams"` key now `coaches/arena_coach.py:1352`
-  (was `:1351`), and `arena_coach.py` still writes no `"enemies"` key; the no-enemy "even" branch
+  `:811`, D400 slice `1348b6665`); the Arena state's `"teams"` key now `coaches/arena_coach.py:1336`
+  (was `:1352`), and `arena_coach.py` still writes no `"enemies"` key; the no-enemy "even" branch
   is now `core/ds_scaling_hint.py:149`-`:150` (was `:148`, D413 blank line `e6c395237`). (3) WRITER
   HARDENED, VERDICT UNCHANGED: `6b7f0a5dc` (2026-11-14) made `core/ds_coach_shadow.py`
   `log_coach_hints` (`:96`, `SHADOW_PATH` `:33`) strict JSON, null-safe and lock-guarded, and a

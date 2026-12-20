@@ -284,12 +284,19 @@ its twin by the same shape:
 The pin parses each module (no import, so no side effects) and checks that
 the name is no longer bound at top level while its authority stays, and that
 no other tracked text file names it as a whole token.
+
+S144-P-1346: the tracked text is about 800 MB and a regex search per dead
+name over all of it took 263 s, so a scan runs the regex only for a name the
+text holds at all (a plain substring check, about 6 s for the same tree).
 """
 from __future__ import annotations
 
 import ast
 import re
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from tests._repo_walk import REPO_ROOT, tracked_relpaths
 
@@ -418,10 +425,27 @@ def _top_level_names(rel: str) -> set[str]:
     return names
 
 
+def _whole_tokens(names: tuple[str, ...], text: str) -> list[str]:
+    # The substring check first: it decides nearly every file, and the regex
+    # alone is over 40 times slower on the tracked tree (S144-P-1346).
+    return [n for n in names if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+
+
 def _token_hits(text: str) -> list[str]:
-    # `n in text` is a C-speed prefilter (RM-2227): a word-bounded hit implies
-    # the substring, so the regex only runs on the rare file that names one.
-    return [n for n in _DEAD if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+    return _whole_tokens(_DEAD, text)
+
+
+def _text_offenders(root: Path, rels: list[str]) -> list[str]:
+    offenders = []
+    for rel in sorted(rels):
+        try:
+            data = (root / rel).read_bytes()
+        except OSError:
+            continue
+        if b"\0" in data[:4096]:
+            continue
+        offenders.extend(f"{rel}: {n}" for n in _token_hits(data.decode("utf-8", "replace")))
+    return offenders
 
 
 def test_dead_constants_are_not_bound():
@@ -443,23 +467,40 @@ def test_no_tracked_text_names_a_dead_constant():
     tracked = tracked_relpaths()
     assert tracked is not None, "git ls-files failed: no tracked-file list"
     assert len(tracked) > 1000, "the tracked-file walk returned almost nothing"
-    offenders = []
-    for rel in sorted(tracked):
-        if rel == _THIS:
-            continue
-        try:
-            data = (REPO_ROOT / rel).read_bytes()
-        except OSError:
-            continue
-        if b"\0" in data[:4096]:
-            continue
-        hits = _token_hits(data.decode("utf-8", "replace"))
-        offenders.extend(f"{rel}: {n}" for n in hits)
+    offenders = _text_offenders(REPO_ROOT, [rel for rel in tracked if rel != _THIS])
     assert not offenders, offenders
 
 
+def test_the_text_scan_finds_planted_names(tmp_path):
+    plants = {
+        "a.py": b"x = mod.CLASS_IDS\nBASE_SECONDS = 5\n",
+        "b.md": b"MY_CLASS_IDS, then `CLASS_IDS`\n",
+        "c.txt": b"\xff\xfeFONT_MIME\xff damaged bytes around the name\n",
+        "near.py": b"CLASS_IDS_2 = find_listeners(MY_BASE_SECONDS)\n",
+        "binary.bin": b"\0CLASS_IDS\n",
+        "clean.py": b"x = 1\n",
+    }
+    for rel, data in plants.items():
+        (tmp_path / rel).write_bytes(data)
+    assert _text_offenders(tmp_path, [*plants, "gone.py"]) == [
+        "a.py: BASE_SECONDS",
+        "a.py: CLASS_IDS",
+        "b.md: CLASS_IDS",
+        "c.txt: FONT_MIME",
+    ]
+
+
+def test_a_text_without_a_dead_name_runs_no_regex(monkeypatch):
+    def no_search(pattern, _text):
+        pytest.fail(f"regex run on a text that holds no dead name: {pattern}")
+
+    monkeypatch.setitem(globals(), "re", SimpleNamespace(search=no_search))
+    assert _token_hits("runs_needed(waves)") == []
+    assert _py_token_hits("herald, void, turret = _challenges_objectives(blob)") == []
+
+
 def _py_token_hits(text: str) -> list[str]:
-    return [n for n in _PY_DEAD if n in text and re.search(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])", text)]
+    return _whole_tokens(_PY_DEAD, text)
 
 
 def test_no_tracked_python_names_a_module_local_dead_name():

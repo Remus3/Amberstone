@@ -64,6 +64,7 @@ _CENSUS = {
     "core/queue_modes.py": 2,
     "core/replay_narrative_shadow.py": 5,
     "core/vision_fusion.py": 8,
+    "dashboard/routes_personal_build.py": 1,
 }
 
 
@@ -129,8 +130,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 41
-    assert len(_CENSUS) == 14
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 42
+    assert len(_CENSUS) == 15
     assert max(_CENSUS.values()) == 8
     assert _CENSUS["core/vision_fusion.py"] == 8
     assert sum(n for rel, n in _CENSUS.items() if rel in _RESERVED) == 2
@@ -153,10 +155,10 @@ def test_every_site_is_an_unbound_builtin_dunder_call():
         receivers[func.value.id] += 1
         dunders[func.attr] += 1
         checked += 1
-    assert checked == 41
-    assert dict(receivers) == {"str": 21, "int": 5, "float": 5, "object": 4, "list": 3, "tuple": 1, "base": 2}, f"the receiver split moved: {dict(receivers)}"
+    assert checked == 42
+    assert dict(receivers) == {"str": 22, "int": 5, "float": 5, "object": 4, "list": 3, "tuple": 1, "base": 2}, f"the receiver split moved: {dict(receivers)}"
     assert dict(dunders) == {
-        "__str__": 18, "__setattr__": 4, "__len__": 3, "__int__": 2, "__float__": 5, "__gt__": 1,
+        "__str__": 19, "__setattr__": 4, "__len__": 3, "__int__": 2, "__float__": 5, "__gt__": 1,
         "__iter__": 6, "__repr__": 1, "__pos__": 1,
     }, f"the dunder split moved: {dict(dunders)}"
 

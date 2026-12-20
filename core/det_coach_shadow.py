@@ -30,6 +30,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.jsonl_append import append_lines
+
 log = logging.getLogger("rc.det_coach_shadow")
 
 # Default shadow path - project root is two levels above this file (core/).
@@ -232,8 +234,7 @@ def log_det_coaching(
             line = json.dumps(record, allow_nan=False)
 
             target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("a", encoding="utf-8", newline="\n") as fh:
-                fh.write(line + "\n")
+            append_lines(target, line + "\n")
             _LAST_SIG[str(target)] = sig
 
         return record

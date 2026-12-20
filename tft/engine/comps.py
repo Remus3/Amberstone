@@ -776,13 +776,12 @@ def _summarise(members: list, setdata: SetData) -> dict:
         sets: Counter = Counter()
         freq: Counter = Counter()
         for b in members:
-            for unit in b.units:
-                if unit.api == carry_api:
-                    held = carry_items(unit, setdata)
-                    if held:
-                        sets[held] += 1
-                    freq.update(held)
-                    break
+            # S144-R-97: a board can hold the carry twice; read the copy board_carry picks.
+            unit = board_carry(tuple(x for x in b.units if x.api == carry_api), setdata)
+            if unit is not None:
+                held = carry_items(unit, setdata)
+                sets[held] += 1
+                freq.update(held)
         item_sets = [{"items": list(s), "names": [setdata.item_name(i) for i in s], "games": c}
                      for s, c in sorted(sets.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_ITEM_SETS]]
         carry = dict(_unit_row(carry_api, setdata, carry_games[carry_api] / n), item_sets=item_sets,

@@ -30,8 +30,16 @@ never an explicit `nsis.license` (measured, s185 C38).
 
 One parser reads the pages; each output has its own renderer, so each file stays
 byte-identical to what its original generator wrote. The rc-gep renderer is
-strict: a tag in <main> the parser does not know, or a block nested in a block,
-is an error (extend the generator), never silently dropped.
+strict: a tag in <main> the parser does not know, a block nested in a block, or
+a block or link left open, is an error (extend the generator), never silently
+dropped. The rc-shell renderer tolerates those (it loses no text over them) but
+both renderers refuse a page whose <main> holds no text or holds text outside
+any block, because that text would be missing from the installer
+(S144-T-2895, S144-T-2896).
+
+Exit codes: 0 written / up to date, 1 --check found a stale file, 2 a source
+page could not be read or rendered (one stderr line; nothing is written - every
+target renders before the first write, S144-T-2899).
 
 Deterministic: stdlib only, no timestamps. Guards (fail when a tracked file
 drifts from the site pages; re-run this script after editing either page):
@@ -50,11 +58,15 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Where core.polled_json is imported from; main() reads _PROJECT_ROOT at call
+# time, so a test may point the tool at another tree without breaking imports.
+_IMPORT_ROOT = _PROJECT_ROOT
 SITE_BASE = "https://amberstone.lol/"
 # (repo-relative source, public page name), in license order.
 SOURCES = (("site/terms.html", "terms.html"), ("site/privacy.html", "privacy.html"))
@@ -92,14 +104,17 @@ def default_sources(root: Path = _PROJECT_ROOT) -> tuple[Path, ...]:
 class _LegalText(HTMLParser):
     """Collect (tag, segments) blocks from <main>, skipping the table of contents.
 
-    Tolerant: an unknown tag or a nested block is recorded in ``problems``, and
-    the renderer decides whether that is an error.
+    Tolerant: an unknown tag, a nested block or a block / link left open is
+    recorded in ``problems`` (its text is still kept), and the renderer decides
+    whether that is an error. Text in <main> outside any block cannot be kept;
+    it is recorded in both ``problems`` and ``lost`` (S144-T-2896).
     """
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.blocks: list[Block] = []
         self.problems: list[str] = []
+        self.lost: list[str] = []
         self._in_main = False
         self._skip_depth = 0
         self._block: str | None = None
@@ -129,6 +144,9 @@ class _LegalText(HTMLParser):
                 self.problems.append(f"nested block <{tag}> inside <{self._block}>")
         elif tag == "a":
             if self._block is not None:
+                if self._link is not None:
+                    self.problems.append("unclosed <a> before another <a>")
+                    self._flush_link()
                 self._link = (a.get("href", ""), [])
             else:
                 self.problems.append("unexpected <a> in <main>; extend the generator")  # outside a block
@@ -138,8 +156,36 @@ class _LegalText(HTMLParser):
         elif tag not in _INLINE:
             self.problems.append(f"unexpected <{tag}> in <main>; extend the generator")
 
+    def _flush_link(self) -> None:
+        if self._link is not None:
+            href, parts = self._link
+            self._segs.append(("link", href, "".join(parts)))
+            self._link = None
+
+    def _end_block(self) -> None:
+        if self._block is None:
+            return
+        if self._link is not None:
+            self.problems.append(f"unclosed <a> inside <{self._block}>")
+            self._flush_link()
+        self.blocks.append((self._block, self._segs))
+        self._block, self._segs = None, []
+
+    def _end_open_block(self, where: str) -> None:
+        if self._block is not None:
+            self.problems.append(f"unclosed <{self._block}> at {where}")
+            self._end_block()
+
+    def close(self) -> None:
+        """Flush the buffered input, then keep any block still open at the end."""
+        super().close()
+        if self._in_main:
+            self._end_open_block("end of input")
+
     def handle_endtag(self, tag: str) -> None:
         if tag == "main":
+            if self._in_main and not self._skip_depth:
+                self._end_open_block("</main>")
             self._in_main = False
             return
         if not self._in_main:
@@ -151,19 +197,24 @@ class _LegalText(HTMLParser):
         if self._skip_depth:
             return
         if tag == "a" and self._link is not None:
-            href, parts = self._link
-            self._segs.append(("link", href, "".join(parts)))
-            self._link = None
+            self._flush_link()
         elif tag == self._block:
-            self.blocks.append((tag, self._segs))
-            self._block, self._segs = None, []
+            self._end_block()
 
     def handle_data(self, data: str) -> None:
-        if self._in_main and not self._skip_depth and self._block is not None:
-            if self._link is not None:
-                self._link[1].append(data)
-            else:
-                self._segs.append(("text", data))
+        if not self._in_main or self._skip_depth:
+            return
+        if self._block is None:
+            stray = " ".join(data.split())
+            if stray:
+                msg = f"text outside a block in <main>: {stray[:40]!r}"
+                self.problems.append(msg)
+                self.lost.append(msg)
+            return
+        if self._link is not None:
+            self._link[1].append(data)
+        else:
+            self._segs.append(("text", data))
 
 
 def parse_page(html: str) -> _LegalText:
@@ -182,16 +233,19 @@ def link_suffix(href: str, text: str) -> str:
 
     The suffix is `` (<target>)`` for an external, mailto or site-relative link
     whose target the text does not already show; an empty string otherwise.
+    An href with a scheme (``https:``, ``tel:``) is shown as written, fragment
+    included, never site-prefixed; any other href (``faq.html``, ``/faq.html``,
+    ``//host/x``) resolves against the site, without its fragment (S144-T-2898).
     """
     href = href.strip()
     if not href or href.startswith("#"):
         return ""
     if href.startswith("mailto:"):
         target = href[len("mailto:"):]
-    elif href.startswith(("http://", "https://")):
+    elif urlsplit(href).scheme:
         target = href
     else:
-        target = SITE_BASE + href.split("#", 1)[0]
+        target = urldefrag(urljoin(SITE_BASE, href))[0]
     return "" if target in text else " (" + target + ")"
 
 
@@ -200,6 +254,8 @@ def _shell_text(segs: list[Segment]) -> str:
     for seg in segs:
         if seg[0] == "text":
             out.append(seg[1])
+        elif seg[0] == "br":
+            out.append(" ")  # S144-T-2897: a line break separates words
         elif seg[0] == "link":
             out += [seg[2], link_suffix(seg[1], seg[2])]
     return " ".join("".join(out).split())
@@ -209,10 +265,17 @@ def page_lines(html: str) -> list[str]:
     """Render one legal page as rc-shell plain-text lines.
 
     Headings are upper-cased; paragraphs and ``- `` list items are one per line.
+
+    Raises:
+        ValueError: when <main> holds text outside any block, or no text at all.
+
     """
+    parser = parse_page(html)
+    if parser.lost:
+        raise ValueError(parser.lost[0])
     out: list[str] = []
     prev = ""
-    for tag, segs in parse_page(html).blocks:
+    for tag, segs in parser.blocks:
         text = _shell_text(segs)
         if not text:
             continue
@@ -227,13 +290,17 @@ def page_lines(html: str) -> list[str]:
             out.append("- " + text)
         else:
             out += [text, ""]
+    if not out:
+        msg = "no <main> text found"
+        raise ValueError(msg)
     return out
 
 
 def render_shell(sources: Sequence[Path] | None = None) -> str:
     """Render the rc-shell license text: ASCII, LF line ends, one trailing newline.
 
-    A non-ASCII character in a source page raises UnicodeEncodeError.
+    A non-ASCII character in a source page raises UnicodeEncodeError (a
+    ValueError); a page with no <main> text raises ValueError (S144-T-2895).
     """
     pages = default_sources() if sources is None else tuple(sources)
     lines = list(HEADER)
@@ -363,19 +430,25 @@ def render(target: str, sources: Sequence[Path] | None = None) -> str:
     return TARGETS[target].renderer(sources)
 
 
-def write(target: str, root: Path = _PROJECT_ROOT) -> bool:
-    """Write one target atomically; True when its bytes changed.
+def _rendered(target: str, root: Path) -> bytes:
+    return render(target, default_sources(root)).encode("ascii")
+
+
+def _matches(out: Path, data: bytes) -> bool:
+    return out.is_file() and out.read_bytes() == data
+
+
+def _write_bytes(out: Path, data: bytes) -> bool:
+    """Write ``data`` to ``out`` atomically unless it already holds it; True on a write.
 
     RM-258 / RM-261: through core.polled_json.atomic_write_bytes (per-writer
     scratch name, fsync, bounded WinError 5 retry), never a hand-rolled
     destination-derived tmp then rename.
     """
-    out = root / TARGETS[target].output
-    data = render(target, default_sources(root)).encode("ascii")
-    if out.is_file() and out.read_bytes() == data:
+    if _matches(out, data):
         return False
     out.parent.mkdir(parents=True, exist_ok=True)
-    project = str(_PROJECT_ROOT)
+    project = str(_IMPORT_ROOT)
     if project not in sys.path:
         sys.path.insert(0, project)
     from core.polled_json import atomic_write_bytes
@@ -384,28 +457,55 @@ def write(target: str, root: Path = _PROJECT_ROOT) -> bool:
     return True
 
 
-def is_current(target: str, root: Path = _PROJECT_ROOT) -> bool:
+def write(target: str, root: Path | None = None) -> bool:
+    """Write one target atomically; True when its bytes changed."""
+    root = _PROJECT_ROOT if root is None else root
+    return _write_bytes(root / TARGETS[target].output, _rendered(target, root))
+
+
+def is_current(target: str, root: Path | None = None) -> bool:
     """Return True when the tracked file equals what the generator renders."""
-    out = root / TARGETS[target].output
-    return out.is_file() and out.read_bytes() == render(target, default_sources(root)).encode("ascii")
+    root = _PROJECT_ROOT if root is None else root
+    return _matches(root / TARGETS[target].output, _rendered(target, root))
+
+
+def _one_line(exc: BaseException) -> str:
+    return " ".join(f"{type(exc).__name__}: {exc}".split())
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Write the license texts, or with --check exit 1 when one is stale."""
+    """Write the license texts, or with --check exit 1 when one is stale.
+
+    Every selected target renders before anything is written or compared, so
+    a source page that cannot be read or rendered is exit 2 with one stderr
+    line and no file touched (S144-T-2899), never a traceback whose exit 1
+    reads like "stale" to a --check caller.
+    """
     ap = argparse.ArgumentParser(description="Generate the installer license texts.")
     ap.add_argument("--target", choices=[*TARGETS, "all"], default="all", help="which output (default all)")
     ap.add_argument("--check", action="store_true", help="exit 1 if a file is stale")
     args = ap.parse_args(argv)
+    root = _PROJECT_ROOT
     names = list(TARGETS) if args.target == "all" else [args.target]
+    try:
+        rendered = {name: _rendered(name, root) for name in names}
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"build_installer_license: cannot render: {_one_line(exc)}\n")
+        return 2
     stale = 0
     for name in names:
         output = TARGETS[name].output
-        if args.check:
-            ok = is_current(name)
-            stale += not ok
-            state = "up to date" if ok else "STALE - run tools/build_installer_license.py"
-        else:
-            state = "written" if write(name) else "unchanged"
+        out = root / output
+        try:
+            if args.check:
+                ok = _matches(out, rendered[name])
+                stale += not ok
+                state = "up to date" if ok else "STALE - run tools/build_installer_license.py"
+            else:
+                state = "written" if _write_bytes(out, rendered[name]) else "unchanged"
+        except OSError as exc:
+            sys.stderr.write(f"build_installer_license: {output}: {_one_line(exc)}\n")
+            return 2
         sys.stdout.write(f"{output}: {state}\n")
     return 1 if stale else 0
 

@@ -25,7 +25,8 @@ no behaviour, so the sites are counted, not rewritten. The census includes packa
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 146 findings in 106 files (counts quoted above are
-earlier measurements; the pinned constants below are authoritative).
+earlier measurements; the pinned constants below are authoritative). S144-P-1271 cleared one bare
+comprehension site in ops/loop/loop_controller.py (``_format_directive_chain``): 145 findings in 106 files.
 """
 from __future__ import annotations
 
@@ -70,9 +71,9 @@ _CENSUS = {
     "agents/daemon_slayer/rank.py": 1,
     "agents/daemon_slayer/spike_markers.py": 2,
     "coaches/adaptation_hint_cli.py": 2,
+    "coaches/brawl_coach.py": 1,
     "composition_advisor.py": 1,
     "core/augment_shadow.py": 1,
-    "core/decision_detector.py": 1,
     "core/live_benchmark_band_shadow.py": 1,
     "core/live_event_hub.py": 1,
     "core/log_rotation.py": 1,
@@ -91,7 +92,7 @@ _CENSUS = {
     "ops/loop/executor.py": 1,
     "ops/loop/inbox_tick.py": 1,
     "ops/loop/interrupt.py": 1,
-    "ops/loop/loop_controller.py": 2,
+    "ops/loop/loop_controller.py": 1,
     "ops/loop/repo_review.py": 2,
     "scripts/patch_champion.py": 1,
     "scripts/rewind_catchup.py": 1,
@@ -105,7 +106,6 @@ _CENSUS = {
     "tools/build_rank_baselines.py": 1,
     "tools/build_third_party_notices.py": 1,
     "tools/console_flash_attribute.py": 2,
-    "tools/credential_history_scan.py": 1,
     "tools/credential_patterns.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 1,
     "tools/ds_allyamp_build.py": 1,
@@ -153,7 +153,6 @@ _CENSUS = {
     "tools/progress_watch.py": 2,
     "tools/pytest_guard.py": 1,
     "tools/rc_facts.py": 1,
-    "tools/rewrite_sha_citations.py": 1,
     "tools/rm_id_registry.py": 1,
     "tools/stop_claim_gate.py": 3,
     "tools/validate_loadouts.py": 1,
@@ -231,8 +230,10 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 146
-    assert len(_CENSUS) == 106
+    # S144-T-2868: -1 row, tools/credential_history_scan.py run_push now extends.
+    # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 143
+    assert len(_CENSUS) == 104
 
 
 def test_every_site_is_a_loop_append_and_shape_split_holds():
@@ -246,8 +247,8 @@ def test_every_site_is_a_loop_append_and_shape_split_holds():
         assert in_loop, f"{rel}:{row}:{col} is not a bare .append statement in a for body"
         assert message in (_EXTEND, _COMPREHENSION), message
         split[(message == _EXTEND, guarded)] += 1
-    assert sum(split.values()) == 146
-    assert split == {(True, False): 97, (True, True): 24, (False, False): 10, (False, True): 15}
+    assert sum(split.values()) == 143
+    assert split == {(True, False): 95, (True, True): 23, (False, False): 10, (False, True): 15}
 
 
 def test_probe_is_live():

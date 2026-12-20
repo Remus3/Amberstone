@@ -67,6 +67,10 @@ recorded board now hides one unit at the 923x1280 companion size and at
 480x800 (was none) and three at 768x1024 (was one); the items board four
 at 1024x768 (was one). The pinned-scroll case scrolls 145 px, one row of
 the taller third row.
+
+S144-U-1056 (a column is as wide as its longest word when the row has room)
+put "Fiddlesticks" back on one line at 923x1280 and 480x800, so the recorded
+board hides no unit there again.
 """
 import copy
 import json
@@ -173,14 +177,15 @@ _SIZES = [(1920, 920), (1440, 900), (1199, 920), (1100, 900), (1024, 768),
           (923, 1280), (768, 1024), (640, 900), (480, 800)]
 
 # Units below the box per size, measured (S144-U-291, re-measured for the
-# wrapped unit name in S144-U-300, headless) and
+# wrapped unit name in S144-U-300 and its fitted columns in S144-U-1056,
+# headless) and
 # pinned as constants so the sweep has an expectation worked out apart from
 # the code's counting. The recorded board is mostly a no-cue check now (its
 # third row fits whole at three columns); the items board carries the cue.
 _EXPECTED_BELOW = {
     "recorded": {(1920, 920): 0, (1440, 900): 0, (1199, 920): 0,
-                 (1100, 900): 0, (1024, 768): 0, (923, 1280): 1,
-                 (768, 1024): 3, (640, 900): 0, (480, 800): 1},
+                 (1100, 900): 0, (1024, 768): 0, (923, 1280): 0,
+                 (768, 1024): 3, (640, 900): 0, (480, 800): 0},
     "items": {(1920, 920): 0, (1440, 900): 2, (1199, 920): 3,
               (1100, 900): 1, (1024, 768): 4, (923, 1280): 4,
               (768, 1024): 3, (640, 900): 3, (480, 800): 4},
@@ -318,11 +323,11 @@ def test_cue_counts_the_units_below_the_box(w, h, board, mock_server,
 def test_companion_size_shows_the_hidden_row(mock_server, pw_browser):
     # The RM-1766 FUTURE case, at the 923x1280 companion size: three
     # columns. The recorded board's third row (one no-item chip) fitted
-    # whole in the 252 px box after S144-U-291; since S144-U-300 the second
-    # row holds "Fiddlesticks" on two lines, so the third row's one chip
-    # ("Vi") is below again and the cue says "+1 BELOW". Seven units of
-    # three items each are five-line chips there, one whole row, so four
-    # units are below and the cue says so.
+    # whole in the 252 px box after S144-U-291, not after S144-U-300 (the
+    # second row held "Fiddlesticks" on two lines), and does again since
+    # S144-U-1056 gives that name its one line: nothing below, no cue.
+    # Seven units of three items each are five-line chips there, one whole
+    # row, so four units are below and the cue says so.
     ctx, page, errors = _open(pw_browser, mock_server, 923, 1280)
     try:
         rec = page.evaluate(_MEASURE)
@@ -330,8 +335,8 @@ def test_companion_size_shows_the_hidden_row(mock_server, pw_browser):
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    assert rec["cols"] == 3 and rec["below"] == 1, rec
-    assert _shown(rec["cue"]) and rec["cue"]["text"] == "+1 BELOW", rec["cue"]
+    assert rec["cols"] == 3 and rec["below"] == 0, rec
+    assert not _shown(rec["cue"]), rec["cue"]
     ctx, page, errors = _open(pw_browser, mock_server, 923, 1280,
                               _items_board())
     try:

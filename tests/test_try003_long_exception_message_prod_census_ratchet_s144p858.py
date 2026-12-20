@@ -170,6 +170,7 @@ _CENSUS = {
     "core/replay_seek.py": 12,
     "core/resolved_wr.py": 1,
     "core/riot_api.py": 1,
+    "core/riot_api_cache.py": 1,
     "core/riot_retry.py": 9,
     "core/rofl_archive.py": 2,
     "core/rofl_stats_backfill.py": 12,
@@ -272,6 +273,7 @@ _CENSUS = {
     "scripts/repair_tft_match_rows.py": 12,
     "scripts/rewind_catchup.py": 4,
     "scripts/tft_patch_delta.py": 6,
+    "scripts/validate_build_data.py": 6,
     "tft/assets/icon_cache.py": 7,
     "tft/cv/ocr_fields.py": 2,
     "tft/cv/profile.py": 35,
@@ -297,6 +299,7 @@ _CENSUS = {
     "tools/champion_loadout_sweep_item_s8.py": 4,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 1,
+    "tools/cost_health_watchdog.py": 1,
     "tools/credential_history_scan.py": 3,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_build_orders_generate.py": 1,
@@ -350,6 +353,7 @@ _CENSUS = {
     "tools/gated_lx11_minimap_check.py": 22,
     "tools/gated_tft15_planner.py": 1,
     "tools/gated_tft_lt02r.py": 3,
+    "tools/gen_state_schema.py": 1,
     "tools/hotfix_ranged_only_melee_loadouts.py": 1,
     "tools/hotkey_listener.py": 1,
     "tools/ignored_prune_manifest.py": 1,
@@ -412,13 +416,14 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 102,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 606, "SystemExit": 84, "RuntimeError": 82, "TypeError": 55, "InputError": 45,
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_TOP_EXCEPTIONS = {"ValueError": 610, "SystemExit": 84, "RuntimeError": 82, "TypeError": 55, "InputError": 45,
                    "ParseError": 36, "Refused": 35, "ConfigError": 30}
-_DISTINCT_EXCEPTIONS = 123   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
-_MULTI_LINE_CALLS = 407
+_DISTINCT_EXCEPTIONS = 124   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
+_MULTI_LINE_CALLS = 408
 _ATTRIBUTE_CALLEES = 22
-_FSTRING_FIRST_ARG = 1157
-_LITERAL_FIRST_ARG = 469
+_FSTRING_FIRST_ARG = 1164
+_LITERAL_FIRST_ARG = 471
 _TWO_ARG_CALLS = 1
 
 
@@ -489,14 +494,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1626
-    assert len(_CENSUS) == 325
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 102
+    assert sum(_CENSUS.values()) == 1635
+    assert len(_CENSUS) == 329
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 105
     assert max(_CENSUS.values()) == 102
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 103
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 447
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 77
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 350
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 105
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 449
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 78
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 351
     assert sum(1 for rel in _CENSUS if rel.startswith("ops/")) == 38
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 282
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/")) == 205
@@ -551,7 +556,7 @@ def test_every_site_is_a_whole_raise_call():
             assert len(call.args) == 1, f"{rel}:{first}: {len(call.args)} positional arguments"
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1626
+    assert sum(names.values()) == 1635
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(8)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

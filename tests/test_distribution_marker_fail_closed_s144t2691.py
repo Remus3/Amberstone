@@ -45,7 +45,7 @@ def test_marker_present_as_a_directory_is_distributed(tmp_path):
 def test_dangling_marker_link_is_distributed(tmp_path):
     link = tmp_path / distribution.MARKER_NAME
     try:
-        os.symlink(tmp_path / "gone", link)
+        link.symlink_to(tmp_path / "gone")
     except (OSError, NotImplementedError):
         pytest.skip("symlink creation not permitted on this host")
     assert not link.exists()
@@ -89,7 +89,7 @@ def test_env_flag_still_forces_on_and_never_off(tmp_path, monkeypatch):
 
 def test_default_root_is_this_checkout_and_unmarked():
     # The operator's own checkout carries no marker (the personal tool).
-    assert distribution._PROJECT_ROOT == Path(distribution.__file__).resolve().parent.parent
+    assert Path(distribution.__file__).resolve().parent.parent == distribution._PROJECT_ROOT
     assert not os.path.lexists(distribution._PROJECT_ROOT / distribution.MARKER_NAME)
     assert distribution.is_distribution() is False
 

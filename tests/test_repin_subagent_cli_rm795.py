@@ -434,13 +434,13 @@ def test_cli_refusal_exits_3_and_names_the_code(tmp_path, capsys):
 
 def test_the_real_pin_file_has_exactly_one_line_the_tool_rewrites():
     text = repin.PIN_FILE.read_text(encoding="ascii")
-    assert repin.PIN_FILE.name == "test_subagent_prompt_flag.py"
+    assert repin.PIN_FILE.relative_to(repin.ROOT).as_posix() == "ops/loop/subagent_cli.py"
     assert len(repin.PIN_RE.findall(text)) == 1, "an empty match would pass vacuously"
     assert "\r" not in text
 
 
 def test_the_pin_test_names_the_tool_in_its_failure_message():
-    text = repin.PIN_FILE.read_text(encoding="ascii")
+    text = (repin.ROOT / "tests" / "test_subagent_prompt_flag.py").read_text(encoding="ascii")
     assert "tools/repin_subagent_cli.py" in text.split("def test_cli_version_still_matches")[1]
 
 

@@ -141,6 +141,7 @@ _CENSUS = {
     "core/replay_seek.py": 12,
     "core/resolved_wr.py": 1,
     "core/riot_api.py": 1,
+    "core/riot_api_cache.py": 1,
     "core/riot_retry.py": 7,
     "core/rofl_archive.py": 2,
     "core/rofl_stats_backfill.py": 11,
@@ -227,6 +228,7 @@ _CENSUS = {
     "scripts/repair_tft_match_rows.py": 11,
     "scripts/rewind_catchup.py": 3,
     "scripts/tft_patch_delta.py": 5,
+    "scripts/validate_build_data.py": 5,
     "tft/assets/icon_cache.py": 6,
     "tft/cv/ocr_fields.py": 2,
     "tft/cv/profile.py": 28,
@@ -285,6 +287,7 @@ _CENSUS = {
     "tools/gated_lx11_minimap_check.py": 11,
     "tools/gated_tft15_planner.py": 1,
     "tools/gated_tft_lt02r.py": 3,
+    "tools/gen_state_schema.py": 1,
     "tools/hotfix_ranged_only_melee_loadouts.py": 1,
     "tools/hotkey_listener.py": 1,
     "tools/ignored_prune_manifest.py": 1,
@@ -332,11 +335,12 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 73,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 440, "RuntimeError": 61, "TypeError": 38, "SystemExit": 37, "ParseError": 34, "Refused": 30}
-_DISTINCT_EXCEPTIONS = 117   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
-_MULTI_LINE_FSTRINGS = 192
+# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+_TOP_EXCEPTIONS = {"ValueError": 443, "RuntimeError": 61, "TypeError": 38, "SystemExit": 37, "ParseError": 34, "Refused": 30}
+_DISTINCT_EXCEPTIONS = 118   # REL-4 s185 C39: updater.ShellTooOldError (2 sites moved off ManifestError)
+_MULTI_LINE_FSTRINGS = 193
 _ATTRIBUTE_CALLEES = 16
-_FIELD_SPLIT = {1: 712, 2: 361, 3: 74, 4: 21, 5: 1}
+_FIELD_SPLIT = {1: 716, 2: 364, 3: 74, 4: 21, 5: 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -402,14 +406,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1169
-    assert len(_CENSUS) == 261
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 84
+    assert sum(_CENSUS.values()) == 1176
+    assert len(_CENSUS) == 264
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 86
     assert max(_CENSUS.values()) == 73
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 77
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 283
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 58
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 263
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 78
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 284
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 59
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 264
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 200
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -446,7 +450,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
         fields[sum(isinstance(v, ast.FormattedValue) for v in node.exc.args[0].values)] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1169
+    assert sum(names.values()) == 1176
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

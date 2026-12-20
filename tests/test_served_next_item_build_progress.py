@@ -104,26 +104,15 @@ def _recall_lines(out: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# The primitive: characterization of the two indexes.
+# The primitive.
 # ---------------------------------------------------------------------------
 
-def test_raw_slot_count_over_indexes_and_correct_index_resolves():
-    """Pins the exact before/after the served fix turns on.
-
-    6 = the raw slot count (4 legendaries + trinket + potion) -> off the end of
-    a 6-entry order -> None. 4 = the honest build progress -> Yun Tal Wildarrows.
-    """
-    assert dc._next_build_item("Kalista", "sr", 6) is None
-    resolved = dc._next_build_item("Kalista", "sr", 4)
-    assert resolved is not None
-    assert resolved[0] == "Yun Tal Wildarrows"
-    assert resolved[1] == _NEXT_ITEM_COST
-
-
-def test_owned_build_item_count_ignores_trinket_and_potion():
+def test_next_item_ignores_trinket_and_potion():
+    """4 order items + trinket + potion is 6 slots; the next item is the fifth."""
     gs = _gs(4)
-    assert dc._owned_build_item_count(
-        "Kalista", "sr", gs["my_item_ids"], gs["items"]) == 4
+    resolved = dc._next_build_item(
+        "Kalista", "sr", gs["my_item_ids"], gs["items"])
+    assert resolved == ("Yun Tal Wildarrows", _NEXT_ITEM_COST)
 
 
 # ---------------------------------------------------------------------------
