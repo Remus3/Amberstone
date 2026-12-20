@@ -210,7 +210,8 @@ install on natural quit, never mid-game (`rc-shell/src/main.js:267`).
   `ops/install_startup.bat:31` create a Startup-folder shortcut to
   `ops/rc_league_watcher.ps1`, the exact thing intent 3 forbids. Exclude it
   from every bundle; retire it with the cutover.
-- S9 Task coupling in the restarters. The frozen supervisor relaunches Phase
+- S9 Task coupling in the restarters. (Phase 3 half DONE s202 C9: the watcher
+  starts nothing, the service host restarts Phase 3.) The frozen supervisor relaunched Phase
   3 only through `schtasks /Run RC-Phase3-Supervisor`
   (`ops/rc_supervisor.py:482`); on a machine without that task it fails each
   cooldown (bounded by its breaker) and logs noise. `DsWatchdog` prefers
@@ -1368,10 +1369,7 @@ backend root today (WA9).
   lock, and never deletes it) and the uninstaller user-data prompt
   (`rc-shell/installer/uninstaller.nsh`, default No, `/S` and updater runs
   keep data). Still open: WA9 (backend runtime state still under the install
-  dir), the FROZEN `ops/rc_supervisor.py` `_Phase3Watcher` (`schtasks /Run
-  RC-Phase3-Supervisor` on a missing Phase 3 lockfile, every profile; a
-  task-started Phase 3 would sit outside the job where that task is still
-  registered), and the live Quit proof (REL-5:
+  dir) and the live Quit proof (REL-5:
   `python tools/perf/process_inventory.py --exe-dir "%LOCALAPPDATA%\Programs\Amberstone" --ports 8888,8889,8860 --expect-empty`
   after Quit).
 

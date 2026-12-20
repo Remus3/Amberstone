@@ -367,16 +367,21 @@ def _new_id() -> str:
 # heartbeat_stale / status.json main-app schema).
 #
 # Watches agents/state/lockfile (written by agents.supervisor every 5s, see
-# agents/supervisor.py HEARTBEAT_INTERVAL). Restarts the
-# RC-Phase3-Supervisor scheduled task via `schtasks /Run` (preserves the
-# task's run-as-Admin + HIGHEST run-level context - don't Popen
-# `pythonw -m agents.supervisor` directly from here).
+# agents/supervisor.py HEARTBEAT_INTERVAL). It only ever ENDS a hung or
+# stale-code process. Starting one is the launcher's job: since the
+# 2026-10-31 cutover Phase 3 is the service host's `phase3_supervisor`
+# (ops/launcher/services.json, restart: always), so a start from here would
+# sit outside the host's job object.
+#
+# s202 C9 (operator-approved frozen edit 2026-12-20, two changes): a
+# stale-code kill waits, up to a limit, while a supervisor task is running;
+# and the `schtasks /Run` of the unregistered RC-Phase3-Supervisor task is gone.
 #
 # REL-7 / WA9 (operator-approved frozen edit 2026-12-09): the packaged
 # profile sets RC_PHASE3_TASK_ROUTE=off (ops/launcher/services.json). It runs
 # no Phase 3, and a task-started Phase 3 would sit outside the service host's
 # job object, so with the route off the watcher only reports
-# "task_route_off" and never runs schtasks. Dev keeps the task route.
+# "task_route_off" and never acts.
 PHASE3_TASK_ROUTE_ENV = "RC_PHASE3_TASK_ROUTE"
 _PHASE3_TASK_ROUTE_OFF = frozenset({"off", "0", "false", "no"})
 
@@ -389,9 +394,9 @@ def phase3_task_route_allowed(environ: dict[str, str] | None = None) -> bool:
 
 
 class _Phase3Watcher:
-    """Detects Phase 3 supervisor death or heartbeat staleness and
-    re-launches its scheduled task. Restart events surface via the parent
-    Supervisor's _record_incident + status.json.
+    """Detects Phase 3 supervisor death or heartbeat staleness, ends a hung
+    or stale-code process and leaves the relaunch to the service host.
+    Events surface via the parent Supervisor's _record_incident + status.json.
 
     Default thresholds:
       - heartbeat staleness: 30s (~6 missed 5s heartbeats - tolerates
@@ -405,7 +410,13 @@ class _Phase3Watcher:
 
     _HEARTBEAT_STALE_S = 30.0
     _RESTART_COOLDOWN_S = 30.0
-    _SCHED_TASK_NAME = "RC-Phase3-Supervisor"
+    # A state the watcher cannot fix is reported when it starts, then hourly,
+    # so it stays in the 24 h incident summary without filling the log.
+    _REPORT_REPEAT_S = 3600.0
+    _LAUNCHER_SERVICE = "phase3_supervisor"
+    # The host rewrites launcher_status.json every few seconds; past this
+    # age (the shell's own limit) its content says nothing about now.
+    _LAUNCHER_STATUS_STALE_S = 30.0
 
     # Stale-code detection (2026-05-18). `python -m agents.supervisor`
     # imports its code once at process start and has no restart_trigger
@@ -414,11 +425,17 @@ class _Phase3Watcher:
     # never picked up keystone 3eb2e2d, silently broadcasting un-mirrored
     # WS health). When the process is otherwise healthy but its
     # `started_at` predates the newest mtime in its import chain, restart
-    # it via the SAME cooldown + CircuitBreaker + schtasks path. The
+    # it via the SAME cooldown + CircuitBreaker + kill path. The
     # grace margin absorbs the import->lockfile-write gap + clock skew.
     # Self-limiting: the restarted process's started_at moves past the
     # mtimes (one restart per deploy); the budget bounds any pathology.
     _STALE_CODE_GRACE_S = 5.0
+    # Longest a stale-code kill waits for running tasks, counted from the
+    # first deferral and shared by back-to-back tasks. Equal to
+    # _RECONCILE_STALE_S (agents/_supervisor_common.py), the age at which the
+    # supervisor itself gives up on an in_progress row, and twice the default
+    # task timeout (DEFAULT_SPAWN_TIMEOUT_SEC, 900 s).
+    _MAX_DEFERRAL_S = 1800.0
     _WATCHED_CODE_FILES = (
         "dashboard/_state_builder.py",
         "dashboard/_liveclient.py",
@@ -447,6 +464,8 @@ class _Phase3Watcher:
     ) -> None:
         self._project_root = project_root
         self._lockfile = lockfile_path or (project_root / "agents" / "state" / "lockfile")
+        self._queue_log = self._lockfile.with_name("task_queue.jsonl")
+        self._launcher_status = runtime_dir / "launcher_status.json"
         self._log = log_fn
         self._restarter = restarter or self._default_restarter
         self._pid_alive = pid_alive_fn or _pid_alive
@@ -464,44 +483,42 @@ class _Phase3Watcher:
         self._last_age_s: Optional[float] = None
         self._last_acted_at: Optional[str] = None
 
-    @staticmethod
-    def _default_restarter(task_name: str, stale_pid: Optional[int] = None) -> bool:
-        """Restart the Phase 3 scheduled task.
+        # Stale-code deferral: the process it belongs to, when it began, the
+        # task last seen running, and the queue file that answer came from.
+        self._defer_key: tuple | None = None
+        self._defer_since: float | None = None
+        self._running_task: str | None = None
+        self._queue_seen: tuple | None = None
 
-        The task is MultipleInstancesPolicy=IgnoreNew, so a bare
-        `schtasks /Run` is refused (0x800710E0) while an instance is
-        still alive - which is exactly the `stale_code` trigger (the
-        process is healthy, it just imported old code) and a hung
-        `stale_heartbeat` (process alive but not beating). When the
-        recorded pid is still alive, terminate it first so the
-        scheduler can launch a fresh instance. taskkill /F is used
-        deliberately (never Stop-Process - it hangs the MCP pipe, per
+        self._reported_state: str | None = None
+        self._reported_mono = 0.0
+
+    @staticmethod
+    def _default_restarter(stale_pid: int | None = None) -> bool:
+        """End the recorded Phase 3 process; True when it is gone.
+
+        The service host relaunches it (restart: always). taskkill /F is
+        used deliberately (never Stop-Process - it hangs the MCP pipe, per
         the project hard rule).
         """
         try:
-            if stale_pid and _pid_alive(int(stale_pid)):
-                subprocess.run(
-                    ["taskkill", "/F", "/PID", str(int(stale_pid))],
-                    capture_output=True, timeout=10,
-                    creationflags=(0x08000000 if os.name == "nt" else 0),
-                )
-                # Wait for the process to actually exit so the task slot
-                # is released before /Run (else IgnoreNew still refuses).
-                # Bounded - if it outlives the wait the next watcher tick
-                # retries cleanly (pid now dead -> a plain /Run works).
-                deadline = time.monotonic() + 5.0
-                while time.monotonic() < deadline:
-                    if not _pid_alive(int(stale_pid)):
-                        break
-                    time.sleep(0.25)
-            result = subprocess.run(
-                ["schtasks", "/Run", "/TN", task_name],
+            if not stale_pid or not _pid_alive(int(stale_pid)):
+                return True
+            subprocess.run(
+                ["taskkill", "/F", "/PID", str(int(stale_pid))],
                 capture_output=True, timeout=10,
                 creationflags=(0x08000000 if os.name == "nt" else 0),
             )
-            return result.returncode == 0
+            # Bounded wait for the exit - a process that outlives it is
+            # retried after the cooldown.
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                if not _pid_alive(int(stale_pid)):
+                    return True
+                time.sleep(0.25)
         except (OSError, subprocess.SubprocessError, ValueError):
-            return False
+            pass
+        return False
 
     def _read_lockfile(self) -> Optional[Dict[str, Any]]:
         if not self._lockfile.exists():
@@ -577,14 +594,101 @@ class _Phase3Watcher:
             return None
         return newest
 
+    def _find_running_task(self, started: float) -> str | None:
+        """Return the id of the task that the process started at ``started`` is running."""
+        # The queue file is the only record of it: the heartbeat carries no
+        # task, and deterministic tasks have no child process. The newest row
+        # of a task wins; a row older than the process was left by a crashed
+        # predecessor. A torn or foreign line is skipped. An OSError is the
+        # caller's to handle.
+        seen = set()
+        for line in reversed(self._queue_log.read_bytes().split(b"\n")):
+            try:
+                row = json.loads(line)
+                tid, status = str(row["task"]["id"]), row["task"]["status"]
+                stamp = datetime.fromisoformat(row["ts"]).timestamp()
+            except (ValueError, TypeError, KeyError, RecursionError):
+                continue
+            if stamp < started:
+                break
+            if status == "in_progress" and tid not in seen:
+                return tid
+            seen.add(tid)
+        return None
+
+    def _defer_for_task(self, data: dict[str, Any], now_mono: float) -> bool:
+        """Say whether a stale-code kill must wait for a running task."""
+        started = self._started_at_epoch(data) or 0.0
+        key = (data.get("pid"), started)
+        if key != self._defer_key:
+            self._defer_key = key
+            self._defer_since = self._running_task = self._queue_seen = None
+        if (self._defer_since is not None
+                and now_mono - self._defer_since >= self._MAX_DEFERRAL_S):
+            return False
+        try:
+            st = self._queue_log.stat()
+            seen = (st.st_mtime_ns, st.st_size)
+            if seen != self._queue_seen:
+                self._running_task = self._find_running_task(started)
+                self._queue_seen = seen
+        except FileNotFoundError:
+            self._running_task = None
+        except OSError:
+            # The compactor's lock refuses readers. Unknown is not idle: keep
+            # the last answer, still inside the limit, and read again next tick.
+            self._running_task = self._running_task or "unknown (queue unreadable)"
+            self._queue_seen = None
+        if self._running_task is None:
+            return False
+        if self._defer_since is None:
+            self._defer_since = now_mono
+            self._log(f"phase3 stale_code -- kill deferred up to {self._MAX_DEFERRAL_S:.0f}s, "
+                      f"task {self._running_task} is running (pid={data.get('pid')})")
+        return True
+
+    def _launcher_gave_up(self) -> bool:
+        """Say whether a live service host has stopped relaunching Phase 3."""
+        try:
+            doc = json.loads(self._launcher_status.read_text(encoding="utf-8"))
+            updated = datetime.fromisoformat(doc["updated"]).timestamp()
+            states = {svc["name"]: svc["state"] for svc in doc["services"]}
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return False
+        return (abs(time.time() - updated) <= self._LAUNCHER_STATUS_STALE_S
+                and states.get(self._LAUNCHER_SERVICE) == "failed")
+
+    def _held_state(self, trigger: str, data: dict[str, Any] | None,
+                    pid: int, now_mono: float) -> str | None:
+        """Name the reason not to kill, or None when a kill is due."""
+        if trigger == "stale_code":
+            return "stale_code_deferred" if self._defer_for_task(data or {}, now_mono) else None
+        if (self._last_restart_mono is not None
+                and now_mono - self._last_restart_mono < self._RESTART_COOLDOWN_S):
+            return None   # the gap after our own kill reads "cooldown"
+        if self._launcher_gave_up():
+            return "launcher_gave_up"   # the recorded pid may be reused by now
+        return None if pid and self._pid_alive(pid) else "awaiting_launcher"
+
+    def _report_due(self, state: str, now_mono: float) -> bool:
+        """Say whether a repeated state is due an incident: on change, then hourly."""
+        if (state == self._reported_state
+                and now_mono - self._reported_mono < self._REPORT_REPEAT_S):
+            return False
+        self._reported_state = state
+        self._reported_mono = now_mono
+        return True
+
     def check(self) -> Dict[str, Any]:
-        """Inspect Phase 3 health; restart if dead/stale + budget allows.
+        """Inspect Phase 3 health; end a hung or stale-code process if budget allows.
 
         Result keys:
           state: "healthy" | "stale_heartbeat" | "dead_pid" | "missing_lockfile"
                   | "stale_code" | "restarting" | "restart_invocation_failed"
                   | "cooldown" | "restart_blocked" | "task_route_off"
+                  | "stale_code_deferred" | "awaiting_launcher" | "launcher_gave_up"
           pid, heartbeat_age_s, acted: bool, plus trigger / cooldown detail
+          report: True when the state is due an incident (absent = False)
         """
         data = self._read_lockfile()
         pid = int(data.get("pid", 0)) if isinstance(data, dict) else 0
@@ -636,6 +740,7 @@ class _Phase3Watcher:
 
         if not unhealthy:
             self._last_state = state
+            self._reported_state = None
             return {"state": state, "pid": pid or None,
                     "heartbeat_age_s": age_s, "acted": False}
 
@@ -645,6 +750,15 @@ class _Phase3Watcher:
                     "heartbeat_age_s": age_s, "acted": False, "trigger": state}
 
         now_mono = self._clock()
+        held = self._held_state(state, data, pid, now_mono)
+        if held:
+            self._last_state = held
+            report = held != "stale_code_deferred" and self._report_due(held, now_mono)
+            if report:
+                self._log(f"phase3 {state} -- {held} (age={age_s}s pid={pid or None})")
+            return {"state": held, "pid": pid or None, "heartbeat_age_s": age_s,
+                    "acted": False, "trigger": state, "report": report}
+
         if self._last_restart_mono is not None:
             since = now_mono - self._last_restart_mono
             if since < self._RESTART_COOLDOWN_S:
@@ -661,17 +775,18 @@ class _Phase3Watcher:
                     "trigger": state,
                     "budget_cooldown_s": round(self._budget.seconds_until_reset(), 1)}
 
-        ok = self._restarter(self._SCHED_TASK_NAME, pid or None)
+        ok = self._restarter(pid or None)
         self._last_restart_mono = now_mono
         self._last_acted_at = utc_now()
         result_state = "restarting" if ok else "restart_invocation_failed"
         self._last_state = result_state
         self._log(
-            f"phase3 {state} -- schtasks /Run {self._SCHED_TASK_NAME} "
-            f"{'OK' if ok else 'FAILED'} (age={age_s}s pid={pid or None})"
+            f"phase3 {state} -- kill {'OK, the launcher restarts it' if ok else 'FAILED'} "
+            f"(age={age_s}s pid={pid or None} deferred_task={self._running_task})"
         )
         return {"state": result_state, "pid": pid or None,
-                "heartbeat_age_s": age_s, "acted": True, "trigger": state}
+                "heartbeat_age_s": age_s, "acted": True, "trigger": state,
+                "report": self._report_due(result_state, now_mono) or ok}
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -683,7 +798,8 @@ class _Phase3Watcher:
             "stale_threshold_s":    self._HEARTBEAT_STALE_S,
             "stale_code_grace_s":   self._STALE_CODE_GRACE_S,
             "restart_cooldown_s":   self._RESTART_COOLDOWN_S,
-            "scheduled_task":       self._SCHED_TASK_NAME,
+            "max_deferral_s":       self._MAX_DEFERRAL_S,
+            "launcher_service":     self._LAUNCHER_SERVICE,
             "budget":               self._budget.to_dict(),
         }
 
@@ -1578,17 +1694,20 @@ class Supervisor:
         except Exception as exc:
             self.log(f"phase3_watcher error (non-fatal): {exc}")
             return
-        if not result.get("acted"):
+        if not result.get("report"):
             return
         trigger = result.get("trigger", "unknown")
         state = result.get("state", "unknown")
         detail = (
-            f"age={result.get('heartbeat_age_s')}s "
+            f"{state} age={result.get('heartbeat_age_s')}s "
             f"pid={result.get('pid')}"
         )
-        severity = "WARN" if state == "restarting" else "ERROR"
+        # The incident log rewrites an action or result outside its own lists
+        # to "none" / "ok", so the state travels in the detail.
+        pending = state in {"restarting", "awaiting_launcher"}
         self._record_incident(
-            severity, f"phase3_{trigger}", "phase3_restart", state, detail=detail
+            "WARN" if pending else "ERROR", f"phase3_{trigger}", "none",
+            "pending" if pending else "failed", detail=detail
         )
 
     #  -  -  Main loop  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  -  - 

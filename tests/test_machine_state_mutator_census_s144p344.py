@@ -129,10 +129,6 @@ _SITES = {
         "frozen supervisor: kills the app Popen it owns after terminate times out",
     ("ops/rc_supervisor.py", "call:terminate", "Supervisor.stop_app"):
         "frozen supervisor: terminates the app Popen it owns",
-    ("ops/rc_supervisor.py", "str:schtasks", "_Phase3Watcher._default_restarter"):
-        "frozen supervisor: `schtasks /Run` of the existing Phase 3 task; creates or changes nothing",
-    ("ops/rc_supervisor.py", "str:schtasks", "_Phase3Watcher.check"):
-        "frozen supervisor: log text naming the /Run it performed; executes nothing",
     ("ops/rc_supervisor.py", "str:taskkill", "_Phase3Watcher._default_restarter"):
         "frozen supervisor: taskkill /F /PID of the stale Phase 3 pid it recorded",
     ("tools/build_portable.py", "str:register-scheduledtask", "module"):

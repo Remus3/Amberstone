@@ -13,7 +13,7 @@ S603 sites and 73 S607 sites in 116 (rule, file) rows (re-pinned at the s180 rep
   per-site review, not a rewrite, so the sites are counted, not changed; a new one is a new finding.
 - S607 (partial executable path): the first argv element of every one of the 73 sites is a bare name from a small
   closed vocabulary - ``git`` (48), ``powershell.exe`` (7), ``taskkill`` (6), ``powershell`` (4), ``tasklist`` (2),
-  ``schtasks`` (2), ``cmdkey`` (1), ``wmic`` (1), ``cmd`` (1), ``gh`` (1) - all resolved through PATH on purpose (RC
+  ``schtasks`` (1), ``cmdkey`` (1), ``wmic`` (1), ``cmd`` (1), ``gh`` (1) - all resolved through PATH on purpose (RC
   runs on one Windows box where these live in System32 or the git / gh installs; a full path would hard-code a
   machine path, which this repo never writes). ``test_s607_executable_vocabulary_is_closed`` pins the counts, so a new
   tool name, or a computed first element, is a new finding: justify it and add it here.
@@ -66,7 +66,7 @@ _CENSUS = {
     ('S603', 'ops/loop/repo_review.py'): 1,
     ('S603', 'ops/migrate/e_move_helpers.py'): 1,
     ('S603', 'ops/rc_dev_runtime.py'): 2,
-    ('S603', 'ops/rc_supervisor.py'): 5,
+    ('S603', 'ops/rc_supervisor.py'): 4,
     ('S603', 'scripts/audit_api_surface.py'): 1,
     ('S603', 'scripts/data_commit_prefix.py'): 1,
     ('S603', 'scripts/install_hooks.py'): 2,
@@ -135,7 +135,7 @@ _CENSUS = {
     ('S607', 'ops/loop/queue_loop.py'): 2,
     ('S607', 'ops/loop/repo_review.py'): 2,
     ('S607', 'ops/rc_dev_runtime.py'): 1,
-    ('S607', 'ops/rc_supervisor.py'): 3,
+    ('S607', 'ops/rc_supervisor.py'): 2,
     ('S607', 'scripts/audit_api_surface.py'): 1,
     ('S607', 'scripts/install_hooks.py'): 2,
     ('S607', 'scripts/precommit_pycompile.py'): 1,
@@ -176,7 +176,7 @@ _S607_VOCABULARY = {
     "taskkill": 7,
     "powershell": 4,
     "tasklist": 1,
-    "schtasks": 2,
+    "schtasks": 1,
     "wmic": 1,
     "cmd": 1,
     "gh": 1,
@@ -242,7 +242,7 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 113, "S607": 73}  # s202 -1 each (cmdkey probe retired); S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
+    assert dict(per_rule) == {"S603": 112, "S607": 72}  # s202 -2 each (cmdkey probe retired; rc_supervisor schtasks /Run removed, C9); S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
     assert len(_CENSUS) == 123
 
 
@@ -262,7 +262,7 @@ def test_s603_sites_never_ask_for_a_shell():
                         f"{rel}:{row} passes shell= other than a literal False"
                     )
         checked += 1
-    assert checked == 113
+    assert checked == 112
 
 
 def test_s607_executable_vocabulary_is_closed():

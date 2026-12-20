@@ -68,7 +68,7 @@ _BASELINE = {
     "ops/loop/drain_waves_2_3.py": 1,
     "ops/loop/loop_controller.py": 2,
     "ops/rc_dev_runtime.py": 1,
-    "ops/rc_supervisor.py": 3,
+    "ops/rc_supervisor.py": 2,
     "tools/build_portable.py": 1,
     "tools/credential_history_scan.py": 1,
     "tools/run_packaged_smoke.py": 6,

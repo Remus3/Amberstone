@@ -153,7 +153,7 @@ _CENSUS = {
     "ops/loop/slots.py": 2,
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_state_validator.py": 1,
-    "ops/rc_supervisor.py": 5,
+    "ops/rc_supervisor.py": 4,
     "ops/rc_transactional_deploy.py": 3,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "scripts/audit_ddragon_items.py": 1,
@@ -254,7 +254,7 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert sum(_CENSUS.values()) == 190
+    assert sum(_CENSUS.values()) == 189
     assert len(_CENSUS) == 130
 
 
@@ -276,9 +276,9 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert valued == {True: 178, False: 12}
-    assert finally_ == {False: 184, True: 6}
-    assert handlers == {1: 172, 2: 17, 3: 1}
+    assert valued == {True: 177, False: 12}
+    assert finally_ == {False: 183, True: 6}
+    assert handlers == {1: 171, 2: 17, 3: 1}
 
 
 def test_probe_is_live():

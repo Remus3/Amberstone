@@ -73,9 +73,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # A scheduled-task REGISTRATION command. Two deliberate narrowings:
 #
-#   * ``schtasks /Run`` (ops/rc_supervisor) is out of scope - it is issued by
-#     code, not pasted by a human, and tests/test_rc_supervisor_phase3_watcher
-#     already covers it.
+#   * ``schtasks /Run`` is out of scope - it is issued by code, not pasted by
+#     a human.
 #   * the command must NAME its task on the same line (``/TN`` or
 #     ``-TaskName``). MEASURED 2026-09-11: without that lookahead the extractor
 #     also swept up ordinary PROSE mentioning the cmdlets - the repair notes in

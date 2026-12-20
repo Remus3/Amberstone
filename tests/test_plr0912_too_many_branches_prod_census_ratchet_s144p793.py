@@ -370,8 +370,9 @@ _CENSUS = {
 # S144-P-1363: agents/supervisor.py Supervisor._file_post_game_summary 19 -> 18 (two try / except reads went).
 # S144-P-1390: scripts/data_pipeline.py cmd_runes (15) and cmd_icons (13) left the census.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+# s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 16 -> 18 (a held kill is reported, not run).
 _SIZES = {
-    13: 77, 14: 57, 15: 47, 16: 43, 17: 36, 18: 16, 19: 23, 20: 17, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
+    13: 77, 14: 57, 15: 47, 16: 42, 17: 36, 18: 17, 19: 23, 20: 17, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
     4, 28: 6, 29: 2, 30: 4, 31: 3, 32: 2, 34: 2, 36: 2, 37: 3, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 49: 2, 50: 1,
     51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }

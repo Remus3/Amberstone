@@ -14,9 +14,9 @@ Ruling: docs/rulings/2026-12-09-frozen-file-edits-wa9.md.
   from a hard-coded ``project_root / ops / runtime``.
 - ops/rc_supervisor.py ``_Phase3Watcher`` never runs the
   RC-Phase3-Supervisor scheduled task when ``RC_PHASE3_TASK_ROUTE`` reads
-  off, which the packaged profile sets (it runs no Phase 3 at all, and a
-  task-started Phase 3 would sit outside the host's job object); dev keeps
-  the task route.
+  off, which the packaged profile sets (it runs no Phase 3 at all). Since
+  s202 C9 no profile starts that task: dev only ends a hung or stale-code
+  process and the launcher restarts it.
 
 ``tests/conftest.py`` pins ``RC_STATE_ROOT`` to a tmp root, so nothing here
 can resolve under the real per-user folder.
@@ -199,15 +199,16 @@ def test_phase3_watcher_never_runs_the_task_when_the_route_is_off(tmp_path, monk
     assert result["trigger"] == "missing_lockfile"
 
 
-def test_phase3_watcher_keeps_the_task_route_in_dev(tmp_path, monkeypatch):
+def test_phase3_watcher_stays_active_in_dev(tmp_path, monkeypatch):
     from ops import rc_supervisor as sup
 
     monkeypatch.delenv(sup.PHASE3_TASK_ROUTE_ENV, raising=False)
     restarter = MagicMock(return_value=True)
     result = _watcher(tmp_path, restarter).check()
-    restarter.assert_called_once()
-    assert result["acted"] is True
-    assert result["state"] == "restarting"
+    # s202 C9: the launcher starts Phase 3, so a missing one is only reported.
+    restarter.assert_not_called()
+    assert result["state"] == "awaiting_launcher"
+    assert result["report"] is True
 
 
 def test_packaged_profile_turns_the_phase3_task_route_off():

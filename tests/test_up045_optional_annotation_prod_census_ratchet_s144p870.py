@@ -10,7 +10,7 @@ carries ``from __future__ import annotations`` (under a py39 target the annotati
 and ``X | None`` would be a TypeError), so the census is also a count of modules that could take the new spelling
 today. By directory: core 1136, tools 676, agents 330, ops 292, tft 173, dashboard 99, coaches 43, lcu 36,
 coach_integration 19, lib 7, oss 1. Three rows are frozen files (core/game_snapshot.py 7,
-ops/rc_dev_runtime.py 6, ops/rc_supervisor.py 31) and four are packaging-owned ops/launcher modules (202 sites):
+ops/rc_dev_runtime.py 6, ops/rc_supervisor.py 30) and four are packaging-owned ops/launcher modules (202 sites):
 counted, never edited, pinned by name so a frozen or launcher file gaining or losing a row is a visible edit.
 
 The sites are counted, not rewritten, on purpose: the rule is cosmetic, ``Optional[X]`` is valid on every supported
@@ -257,7 +257,7 @@ _CENSUS = {
     "ops/rc_incident_log.py": 3,
     "ops/rc_self_monitor.py": 11,
     "ops/rc_state_validator.py": 7,
-    "ops/rc_supervisor.py": 31,
+    "ops/rc_supervisor.py": 30,
     "ops/rc_transactional_deploy.py": 6,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "tft/engine/compare.py": 2,
@@ -359,7 +359,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "core": 1125, "tools": 675, "agents": 332, "ops": 291, "tft": 176, "dashboard": 98, "coaches": 43,
+    "core": 1125, "tools": 675, "agents": 332, "ops": 290, "tft": 176, "dashboard": 98, "coaches": 43,
     "lcu": 36, "coach_integration": 19, "lib": 7, "oss": 1,
 }
 
@@ -421,14 +421,14 @@ def test_census_totals():
     # s144 S144-T-2699: -1 core/riot_api_cache.py (RiotApiCache.get_ttl now
     # reads dict | list | None).
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert sum(_CENSUS.values()) == 2803
+    assert sum(_CENSUS.values()) == 2802
     assert len(_CENSUS) == 299
     totals: Counter = Counter()
     for rel, n in _CENSUS.items():
         totals[rel.split("/")[0]] += n
     assert dict(totals) == _DIR_TOTALS
     assert {rel for rel in _CENSUS if rel in _FROZEN_ROWS} == _FROZEN_ROWS
-    assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN_ROWS) == 44
+    assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN_ROWS) == 43
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/launcher/")) == 202
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py",
                 "app/__init__.py", "app/_loop.py", "app/_health_monitor.py", "app/_remediation.py",

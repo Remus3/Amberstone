@@ -1,6 +1,6 @@
 """Unit tests for ops/rc_supervisor.py:_Phase3Watcher - the subordinate
-watch that detects Phase 3 supervisor death / heartbeat staleness and
-re-launches the RC-Phase3-Supervisor scheduled task.
+watch that detects Phase 3 supervisor death / heartbeat staleness and ends
+a hung or stale-code process; the launcher's service host restarts it.
 
 Watcher is dependency-injected with stub clock / pid-checker / restarter,
 so no Phase 3 supervisor needs to be running. Lockfile is a temp file the
@@ -100,15 +100,15 @@ def _build_watcher(tmp_dir: Path, *, restarter=None, pid_alive=None, clock=None)
 
 
 class LockfileReadingTests(unittest.TestCase):
-    def test_missing_lockfile_triggers_restart(self) -> None:
+    def test_missing_lockfile_waits_for_the_launcher(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             w, _lf, restarter, _clk, _logs = _build_watcher(Path(td))
             r = w.check()
-        self.assertEqual(r["state"], "restarting")
+        # No lockfile -> no pid -> nothing to kill; the launcher starts it.
+        self.assertEqual(r["state"], "awaiting_launcher")
         self.assertEqual(r["trigger"], "missing_lockfile")
-        self.assertTrue(r["acted"])
-        # No lockfile -> pid 0 -> the watcher passes None as the stale pid.
-        restarter.assert_called_once_with("RC-Phase3-Supervisor", None)
+        self.assertFalse(r["acted"])
+        restarter.assert_not_called()
 
     def test_malformed_lockfile_treated_as_missing(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -116,7 +116,7 @@ class LockfileReadingTests(unittest.TestCase):
             lf.write_text("not-json{", encoding="utf-8")
             r = w.check()
         self.assertEqual(r["trigger"], "missing_lockfile")
-        self.assertTrue(r["acted"])
+        self.assertEqual(r["state"], "awaiting_launcher")
 
     def test_lockfile_without_heartbeat_field_treated_as_missing(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -153,17 +153,17 @@ class UnhealthyTriggerTests(unittest.TestCase):
         restarter.assert_called_once()
         self.assertGreater(r["heartbeat_age_s"], 100)
 
-    def test_dead_pid_triggers_restart_even_with_fresh_heartbeat(self) -> None:
+    def test_dead_pid_is_detected_even_with_fresh_heartbeat(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             w, lf, restarter, _clk, _logs = _build_watcher(
                 Path(td), pid_alive=lambda pid: False,
             )
             _write_lockfile(lf, 9999, datetime.now(timezone.utc))
             r = w.check()
-        self.assertEqual(r["state"], "restarting")
+        self.assertEqual(r["state"], "awaiting_launcher")
         self.assertEqual(r["trigger"], "dead_pid")
-        self.assertTrue(r["acted"])
-        restarter.assert_called_once()
+        self.assertFalse(r["acted"])
+        restarter.assert_not_called()
 
     def test_naive_heartbeat_assumed_utc(self) -> None:
         """heartbeat_at without timezone should be treated as UTC."""
@@ -262,9 +262,9 @@ class ToDictTests(unittest.TestCase):
             d = w.to_dict()
         for k in ("last_state", "last_pid", "last_heartbeat_age_s",
                   "last_acted_at", "stale_threshold_s", "restart_cooldown_s",
-                  "scheduled_task", "budget"):
+                  "launcher_service", "max_deferral_s", "budget"):
             self.assertIn(k, d, f"key {k} missing from to_dict()")
-        self.assertEqual(d["scheduled_task"], "RC-Phase3-Supervisor")
+        self.assertEqual(d["launcher_service"], "phase3_supervisor")
         self.assertEqual(d["last_state"], "unknown")
 
     def test_to_dict_reflects_check_state(self) -> None:
@@ -320,8 +320,8 @@ class StaleCodeDetectionTests(unittest.TestCase):
         self.assertEqual(res["trigger"], "stale_code")
         self.assertEqual(res["state"], "restarting")
         # stale_code keeps the process alive -> its pid is threaded to
-        # the restarter so it can be killed before schtasks /Run.
-        r.assert_called_once_with("RC-Phase3-Supervisor", 9999)
+        # the restarter so it can be killed.
+        r.assert_called_once_with(9999)
         self.assertTrue(any("phase3 stale_code" in ln for ln in logs))
 
     def test_agents_package_py_also_watched(self) -> None:
@@ -494,66 +494,16 @@ class StaleCodeToDictTests(unittest.TestCase):
 
 
 class DefaultRestarterTests(unittest.TestCase):
-    """The production _default_restarter must terminate an alive stale
-    pid before `schtasks /Run` (the task is IgnoreNew - /Run alone is
-    refused with 0x800710E0 while an instance is live), and must NOT
-    taskkill when the pid is already dead or not supplied. The DI tests
-    above stub the restarter, so this is the only coverage of the real
-    kill-then-run path."""
+    """The production _default_restarter ends the recorded pid and nothing
+    else (s202 C9: the launcher restarts it). The DI tests above stub the
+    restarter, so this and test_rc_supervisor_phase3_deferral_s202c9.py are
+    the only coverage of the real kill path."""
 
-    @staticmethod
-    def _fake_run_collector(calls):
-        def fake_run(args, **kw):
-            calls.append(list(args))
-            m = MagicMock()
-            m.returncode = 0
-            return m
-        return fake_run
-
-    def test_alive_pid_killed_before_run(self) -> None:
-        calls = []
-        # alive at the gate check, dead immediately after kill so the
-        # bounded wait loop exits without a real sleep.
-        alive = MagicMock(side_effect=[True, False])
-        with pytest.MonkeyPatch.context() as mp, \
-             mock.patch.object(rc_sup, "_pid_alive", alive):
-            _scoped_run(mp, self._fake_run_collector(calls))
-            ok = _Phase3Watcher._default_restarter("RC-Phase3-Supervisor", 4242)
-        self.assertTrue(ok)
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0], ["taskkill", "/F", "/PID", "4242"])
-        self.assertEqual(
-            calls[1], ["schtasks", "/Run", "/TN", "RC-Phase3-Supervisor"])
-
-    def test_dead_pid_no_taskkill(self) -> None:
-        calls = []
-        with pytest.MonkeyPatch.context() as mp, \
-             mock.patch.object(rc_sup, "_pid_alive", lambda _p: False):
-            _scoped_run(mp, self._fake_run_collector(calls))
-            ok = _Phase3Watcher._default_restarter("RC-Phase3-Supervisor", 4242)
-        self.assertTrue(ok)
-        self.assertEqual(
-            calls, [["schtasks", "/Run", "/TN", "RC-Phase3-Supervisor"]])
-
-    def test_no_pid_no_taskkill(self) -> None:
-        calls = []
+    def test_taskkill_that_cannot_run_returns_false(self) -> None:
         with pytest.MonkeyPatch.context() as mp, \
              mock.patch.object(rc_sup, "_pid_alive", lambda _p: True):
-            _scoped_run(mp, self._fake_run_collector(calls))
-            ok = _Phase3Watcher._default_restarter("RC-Phase3-Supervisor", None)
-        self.assertTrue(ok)
-        self.assertEqual(
-            calls, [["schtasks", "/Run", "/TN", "RC-Phase3-Supervisor"]])
-
-    def test_run_nonzero_returns_false(self) -> None:
-        def fake_run(args, **kw):
-            m = MagicMock()
-            m.returncode = 1
-            return m
-        with pytest.MonkeyPatch.context() as mp, \
-             mock.patch.object(rc_sup, "_pid_alive", lambda _p: False):
-            _scoped_run(mp, fake_run)
-            ok = _Phase3Watcher._default_restarter("RC-Phase3-Supervisor", None)
+            _scoped_run(mp, OSError("no taskkill"))
+            ok = _Phase3Watcher._default_restarter(4242)
         self.assertFalse(ok)
 
 

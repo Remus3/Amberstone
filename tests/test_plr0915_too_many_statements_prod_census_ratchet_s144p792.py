@@ -296,8 +296,9 @@ _CENSUS = {
 # S144-P-1378: the --log-file open moved to core.jsonl_append.open_log_sink; three
 # tools/ main() lost two statements each (ladder_role_scout, timeline_ingest, build_rank_baselines).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+# s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 54 -> 61 (a held kill is reported, not run).
 _SIZES = {
-    51: 15, 52: 8, 53: 16, 54: 11, 55: 9, 56: 9, 57: 9, 58: 12, 59: 8, 60: 6, 61: 4, 62: 7, 63: 10, 64: 10, 65: 5,
+    51: 15, 52: 8, 53: 16, 54: 10, 55: 9, 56: 9, 57: 9, 58: 12, 59: 8, 60: 6, 61: 5, 62: 7, 63: 10, 64: 10, 65: 5,
     66: 5, 67: 3, 68: 6, 69: 4, 70: 5, 71: 4, 72: 1, 73: 8, 74: 1, 75: 1, 76: 2, 77: 2, 78: 2, 79: 2, 80: 2, 81: 3,
     82: 3, 83: 3, 85: 1, 87: 5, 89: 3, 92: 2, 93: 3, 94: 1, 95: 2, 96: 1, 97: 4, 98: 2, 99: 3, 100: 2, 102: 2, 103: 2,
     107: 3, 110: 2, 111: 1, 116: 2, 120: 1, 123: 1, 126: 1, 127: 1, 129: 2, 131: 2, 133: 2, 135: 3, 139: 1, 155: 1,
@@ -412,7 +413,7 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
     assert dict(sizes) == _SIZES
     assert len(positions) == 271
     assert mains == 45
-    assert sum(1 for n in sizes.elements() if n < 60) == 97
+    assert sum(1 for n in sizes.elements() if n < 60) == 96
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

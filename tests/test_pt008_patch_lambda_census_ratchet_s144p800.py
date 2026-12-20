@@ -72,7 +72,7 @@ _CENSUS = {
     "tests/test_loop_adjudicator.py": 1,
     "tests/test_p2w1_dash_c.py": 1,
     "tests/test_p2w1_dash_e.py": 2,
-    "tests/test_rc_supervisor_phase3_watcher.py": 3,
+    "tests/test_rc_supervisor_phase3_watcher.py": 1,
     "tests/test_rewind_duplicate_children.py": 4,
     "tests/test_rewind_timeline_429_retry.py": 3,
     "tests/test_riot_api_negative_cache_rm163.py": 2,
@@ -155,7 +155,7 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 119
+    assert sum(_CENSUS.values()) == 117
     assert len(_CENSUS) == 53
 
 
