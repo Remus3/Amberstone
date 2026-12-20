@@ -6,9 +6,10 @@ character would spell without escapes (``'say "hi"'``). 180 findings in 102 modu
 fix. The fix changes quoting only: the ``ast.dump`` of every one of the 102 modules is identical before and after, so
 no string value, f-string or docstring changed.
 
-Five modules stay on the baseline because someone else owns them: four vendored kit files under ``ops/fleet_kit/``
+Six modules stay on the baseline because someone else owns them: five vendored kit files under ``ops/fleet_kit/``
 (byte-pinned by the kit MANIFEST, never edited locally) and ``tests/test_launcher_key_read_rm810.py`` (PKG, in
-``lane_exclusions_s144.txt``). The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
+``lane_exclusions_s144.txt``). ``fleet_checklist.py`` joined them at kit v39 (s202). The run uses NO
+config (``--isolated``) so a per-file-ignore cannot hide a finding.
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ _RULES = ("Q003",)
 # The baseline only shrinks: a new finding fails, and an entry that stops offending fails test_baseline_is_exact.
 _BASELINE: set[str] = {
     "ops/fleet_kit/fleet_board.py",  # kit-owned, byte-pinned by MANIFEST.json
+    "ops/fleet_kit/fleet_checklist.py",  # kit-owned, 1 finding since kit v39 (s202)
     "ops/fleet_kit/fleet_identity.py",  # kit-owned
     "ops/fleet_kit/fleet_rewrite.py",  # kit-owned
     "ops/fleet_kit/fleet_watch.py",  # kit-owned
