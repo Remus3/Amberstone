@@ -50,7 +50,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    'agents/_supervisor_common.py': 1,
     'agents/_supervisor_ephemeral.py': 1,
     'agents/supervisor.py': 1,
     'coaches/voice_coach.py': 1,
@@ -224,8 +223,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 94  # s185 C47: C45b +1 build_shell, C46 +2 tools/perf; s194 W50-RC-1 +1; S144-Q-431, S144-Q-541 +1 each
-    assert len(_CENSUS) == 93
+    assert sum(_CENSUS.values()) == 93  # s202 -1 _supervisor_common; s185 C47: C45b +1 build_shell, C46 +2 tools/perf; s194 W50-RC-1 +1; S144-Q-431, S144-Q-541 +1 each
+    assert len(_CENSUS) == 92
     assert {rel for rel, n in _CENSUS.items() if n > 1} == {"tools/bootstrap_env_check.py"}
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 57  # S144-Q-431 +1 census_pins_for; S144-Q-541 +1 dependabot_lock_check
     assert {rel for rel in _CENSUS if rel in _FROZEN_ROWS} == _FROZEN_ROWS
@@ -239,7 +238,7 @@ def test_every_site_is_a_subprocess_import():
     kinds: Counter = Counter()
     for rel, row, start, end in _prod_findings():
         kinds[_classify((REPO_ROOT / rel).read_text(encoding="utf-8"), row, start, end)] += 1
-    assert dict(kinds) == {("plain", "module"): 90, ("plain", "nested"): 2, ("alias", "nested"): 2}
+    assert dict(kinds) == {("plain", "module"): 89, ("plain", "nested"): 2, ("alias", "nested"): 2}
 
 
 def test_rule_is_preview_only():

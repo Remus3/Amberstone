@@ -45,7 +45,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # (rule, repo-relative file) -> exact production finding count.
 _CENSUS = {
-    ('S603', 'agents/_supervisor_common.py'): 1,
     ('S603', 'coaches/voice_coach.py'): 1,
     ('S603', 'core/daemon_slayer_client.py'): 2,
     ('S603', 'core/data_retention.py'): 1,
@@ -116,7 +115,6 @@ _CENSUS = {
     ('S603', 'tools/sibling_sweep_ci.py'): 1,
     ('S603', 'tools/truth_gate.py'): 3,
     ('S603', 'tools/upstream_drift_check.py'): 1,
-    ('S607', 'agents/_supervisor_common.py'): 1,
     ('S607', 'coaches/voice_coach.py'): 2,
     ('S607', 'core/daemon_slayer_client.py'): 1,
     ('S607', 'core/data_retention.py'): 1,
@@ -179,7 +177,6 @@ _S607_VOCABULARY = {
     "powershell": 4,
     "tasklist": 1,
     "schtasks": 2,
-    "cmdkey": 1,
     "wmic": 1,
     "cmd": 1,
     "gh": 1,
@@ -245,8 +242,8 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 114, "S607": 74}  # S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
-    assert len(_CENSUS) == 125
+    assert dict(per_rule) == {"S603": 113, "S607": 73}  # s202 -1 each (cmdkey probe retired); S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
+    assert len(_CENSUS) == 123
 
 
 def test_s603_sites_never_ask_for_a_shell():
@@ -265,7 +262,7 @@ def test_s603_sites_never_ask_for_a_shell():
                         f"{rel}:{row} passes shell= other than a literal False"
                     )
         checked += 1
-    assert checked == 114
+    assert checked == 113
 
 
 def test_s607_executable_vocabulary_is_closed():

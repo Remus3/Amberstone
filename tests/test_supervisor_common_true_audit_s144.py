@@ -44,7 +44,7 @@ from pathlib import Path
 import pytest
 
 from agents import _supervisor_common as common
-from tests._module_view import bind_module_view, bind_subprocess
+from tests._module_view import bind_module_view
 from tests._timing_budget import fleet_test_guard
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -108,15 +108,13 @@ def test_sentinel_conflict_with_an_impossible_pid_is_reported_not_raised(state, 
 def test_windows_live_pid_never_reads_dead_when_the_spawned_probe_fails(monkeypatch):
     """The measured fail-open: os.kill raises WinError 87 for a live pid
     (no-console child) and the tasklist probe times out - the live pid read
-    dead. The answer must come from neither."""
+    dead. The answer must come from neither; since s202 the module imports no
+    subprocess, so it has no probe to spawn."""
     def _kill(_pid, _sig):
         raise OSError(22, "The parameter is incorrect", None, 87)
 
-    def _check_output(*_a, **_kw):
-        raise subprocess.TimeoutExpired(cmd="tasklist", timeout=5)
-
     bind_module_view(monkeypatch, common, "os", kill=_kill)
-    bind_subprocess(monkeypatch, common, check_output=_check_output)
+    assert not hasattr(common, "subprocess")
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
                              creationflags=_NO_WINDOW)
     try:

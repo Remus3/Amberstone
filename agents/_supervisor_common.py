@@ -16,7 +16,6 @@ import logging
 import os
 import re
 import socket
-import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -151,11 +150,6 @@ WEB_PORT = _env_port("RC_PHASE3_WEB_PORT", 8890)
 # the `_port_available` preflight probe; S144-T-1272).
 BIND_HOST = _local_hosts.BIND_HOST
 HEARTBEAT_INTERVAL = 5.0
-# Legacy 2-PC SMB-push target (Game-PC LAN IP). Retired post-1PC (ADR-011):
-# Game-PC is out of the pipeline, so the cross-machine push path is dead and
-# this is only read by the no-op smb_credential_present() safeguard. Kept for
-# the re-exported surface + tests; do not wire new cross-machine writes to it.
-SMB_TARGET = "192.0.2.237"
 
 # AUDIT P-audit3-h03 (2026-04-22): pin the framework version the code
 # was built against. On startup, resolved_decisions.json must match.
@@ -970,20 +964,3 @@ def refresh_lock() -> None:
         payload["sentinel_conflicts"] = _SENTINEL_CONFLICTS
         payload["sentinel_conflict_pid"] = _SENTINEL_CONFLICT_PID
     _atomic_write_json(LOCKFILE, payload)
-
-
-# -------- cmdkey check ------------------------------------------------
-
-def smb_credential_present(target: str = SMB_TARGET) -> bool:
-    if not sys.platform.startswith("win"):
-        return False
-    try:
-        out = subprocess.check_output(
-            ["cmdkey", f"/list:{target}"], text=True, errors="replace", timeout=5, stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except (subprocess.SubprocessError, OSError) as e:
-        log.warning("cmdkey probe failed: %s", e)
-        return False
-    # Windows English localisation outputs "Target:" when an entry exists.
-    return "Target:" in out or "target=" in out.lower()

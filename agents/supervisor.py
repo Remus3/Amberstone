@@ -100,7 +100,6 @@ from agents._supervisor_common import (
     IDLE_ANALYZE_SEC,
     LOCKFILE,
     LOG_ROOT,
-    SMB_TARGET,
     STATE_DIR,
     WARM_UI_CHECK_INTERVAL_SEC,
     WARM_UI_CLOSE_GRACE_SEC,
@@ -129,7 +128,6 @@ from agents._supervisor_common import (
     refresh_lock,
     release_lock_files,
     release_lock_ownership,
-    smb_credential_present,
 )
 from agents._supervisor_ephemeral import (
     EphemeralSpawnFailed,
@@ -152,7 +150,6 @@ __all__ = [
     "IDLE_ANALYZE_SEC",
     "LOCKFILE",
     "LOG_ROOT",
-    "SMB_TARGET",
     "STATE_DIR",
     "WARM_UI_CHECK_INTERVAL_SEC",
     "WARM_UI_CLOSE_GRACE_SEC",
@@ -190,7 +187,6 @@ __all__ = [
     "release_lock_files",
     "release_lock_ownership",
     "shutil",
-    "smb_credential_present",
     "spawn_ephemeral_llm",
     "start_web_server",
     "subprocess",
