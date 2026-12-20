@@ -59,6 +59,13 @@ v30 (SUPERVISION-STALL): past 2x (floor 300 s) the suffix is STALE instead of OV
 scan() and the CLI `python fleet_checklist.py stale [DIR ...]` list the running
 progress rows past OVERRUN or STALE (ruling docs/rulings/2026-11-08-sweep2-candidates.md
 item 1), read before any status answer; exit 3 when a STALE row exists.
+
+v39 (KIT-TOW-CHECKLIST-RENDER, ruling 2026-12-19-tow-kit-defects D1): the CLI
+renders too - `python fleet_checklist.py render --session <n> [--remaining]
+[--note TEXT] < rows.json` reads the checklist JSON on stdin (a list of
+{"id","task","state","eta_s","started","pct"} rows, or a progress file with
+"checklist") and prints exactly render(..., cap=True), so an interactive
+session renders through the kit, never by hand. `stale` is unchanged.
 """
 
 import contextlib
@@ -479,12 +486,76 @@ def stale_lines(hits):
             f"eta {fmt_half_min(h['eta_s'] or 0)}, step {h['step']}" for h in hits]
 
 
+USAGE = ("usage: fleet_checklist.py stale [DIR ...]\n"
+         "       fleet_checklist.py render --session <n> [--remaining] [--note TEXT] < rows.json")
+
+
+def rows_from_json(raw):
+    """v39: checklist rows from JSON text - a list of {"id","task","state",
+    "eta_s","started","pct"} or a progress file's {"checklist": [...]}. Each
+    row goes through item(); ValueError or TypeError on any bad shape."""
+    doc = json.loads(raw)
+    if isinstance(doc, dict):
+        doc = doc.get("checklist")
+    if not isinstance(doc, list):
+        raise TypeError("checklist JSON must be a list of rows or {\"checklist\": [...]}")
+    rows = []
+    for r in doc:
+        if not isinstance(r, dict):
+            raise TypeError("each checklist row must be an object")
+        rows.append(item(r.get("id"), r.get("task"), r.get("state"), r.get("eta_s"),
+                         r.get("pct"), r.get("started")))
+    return rows
+
+
+def render_cli(args, stdin=None, now=None):
+    """v39 (KIT-TOW-CHECKLIST-RENDER, ruling 2026-12-19-tow-kit-defects D1):
+    `render --session <n> [--remaining] [--note TEXT]` reads the checklist JSON
+    on stdin and returns (rc, text): the item-13a block render() prints, with
+    the 20-row cap applied as Checklist.start() does."""
+    session, note, remaining, i = None, None, False, 0
+    while i < len(args):
+        a = args[i]
+        if a == "--session" and i + 1 < len(args):
+            session, i = args[i + 1], i + 2
+        elif a == "--note" and i + 1 < len(args):
+            note, i = args[i + 1], i + 2
+        elif a == "--remaining":
+            remaining, i = True, i + 1
+        else:
+            return 2, USAGE
+    try:
+        session = int(session)
+        if session < 1:
+            raise ValueError
+    except (TypeError, ValueError):
+        return 2, "fleet_checklist render: --session <n> must be a positive integer"
+    stream = sys.stdin if stdin is None else stdin
+    try:
+        raw = stream.buffer.read() if hasattr(stream, "buffer") else stream.read()
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8-sig")
+        rows = rows_from_json(raw or "[]")
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return 2, f"fleet_checklist render: {e}"
+    return 0, render(session, rows, note=note, remaining=remaining, now=now, cap=True)
+
+
 def main(argv=None):
-    """CLI: `stale [DIR ...]` (default ops/loop/control/progress under the cwd).
-    Exit 3 when any STALE hit, else 0; 2 on a usage error."""
+    """CLI: `stale [DIR ...]` (default ops/loop/control/progress under the cwd),
+    exit 3 when any STALE hit, else 0; `render --session <n>` (v39) prints the
+    item-13a block for the checklist JSON on stdin. 2 on a usage error."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "render":
+        rc, text = render_cli(argv[1:])
+        if rc:
+            _write(sys.stderr, text)
+            return rc
+        for ln in text.split("\n"):
+            emit(ln)
+        return 0
     if not argv or argv[0] != "stale":
-        _write(sys.stderr, "usage: fleet_checklist.py stale [DIR ...]")
+        _write(sys.stderr, USAGE)
         return 2
     hits = scan(argv[1:] or [Path.cwd() / DEFAULT_PROGRESS])
     for text in stale_lines(hits):

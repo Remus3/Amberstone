@@ -93,8 +93,8 @@ index where the real entry is still the snapshot's; an entry restaged
 meanwhile is left staged (stderr line). A pathspec commit (`-- <paths>`
 without -i/-a) is checked on the paths git records (`git diff --name-only
 HEAD -- <paths>`), not the whole staged set. Staged paths with no claim by
---owner are reported on stderr and logged (event unowned-staged), not
-refused, and a read-back after the commit warns on any path the check did
+--owner are reported on stderr and logged (event unowned-staged, v39 with
+kind lane|agent|main and a sample of the first 5 paths), not refused, and a read-back after the commit warns on any path the check did
 not see (event commit-extra-paths). `cherry-pick` runs lock only and claims
 for --owner every index entry it changed; filter-repo / filter-branch /
 rebase / replace are refused (history rewrites go through fleet_rewrite.py
@@ -497,6 +497,29 @@ def unowned_staged(top, paths, owner):
     return out
 
 
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+UNOWNED_SAMPLE = 5
+
+
+def owner_kind(owner):
+    """v39 (KIT-V39-UNOWNED-REVIEW, ruling 2026-12-19-kit-v38-unowned-strict):
+    'main' when the agent part is main, 'agent' for <uuid>.<agent>, else 'lane'."""
+    sess, _, agent = str(owner or "").partition(".")
+    if agent == "main":
+        return "main"
+    if UUID_RE.match(sess) and agent:
+        return "agent"
+    return "lane"
+
+
+def unowned_row(top, owner, loose):
+    """The unowned-staged log row: v37 fields plus v39 kind and sample."""
+    rel = [claims.rel_in(p, top) for p in loose]
+    return {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "unowned-staged",
+            "owner": owner, "kind": owner_kind(owner), "count": len(loose),
+            "first": rel[0], "sample": rel[:UNOWNED_SAMPLE]}
+
+
 def check_claims(top, commit_args, owner, lister=None, now=None):
     paths = commit_paths(top, commit_args, lister)
     hits = claims.foreign_claims(paths, owner, now)
@@ -775,9 +798,7 @@ def run(argv, cwd=None, runner=None, **kw):
                     _say(f"gitlock: {len(loose)} commit path(s) not claimed by --owner "
                          f"(first: {first}); "
                          "commit with a pathspec or `git add` your own files by name")
-                    _log(main, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "unowned-staged",
-                                "owner": owner, "count": len(loose),
-                                "first": claims.rel_in(loose[0], top)})
+                    _log(main, unowned_row(top, owner, loose))
                 head0 = _git_out(top, "rev-parse", "HEAD")
                 rc = runner(cmd)
             if copy is not None:

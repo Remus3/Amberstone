@@ -46,7 +46,7 @@ TEMPLATE = ROOT / "ops" / "claude_settings.example.json"
 # Kit v32 (MAIN 2026-11-16 1947 ORDER, cumulative) superseded v31
 # (manifest 6359f695...899a3829d, block 6205943c...bedea5ee); the pins below
 # now hold the v32 bytes (25 files, FLEET-COMMON items 17 and 18 changed).
-V26_MANIFEST_SHA256 = "22a3f2016ed07075f8a9aa5c3d01948fe12d7286c35c962231369e02c26ca02f"
+V26_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"
 V26_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 END = "<!-- FLEET-COMMON END -->"
 
@@ -106,11 +106,11 @@ def test_the_vendored_kit_is_the_v26_order_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V26_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 38 and len(man["files"]) == 25
+    assert man["version"] == 39 and len(man["files"]) == 25
     assert "fleet_hook.sh" in man["files"]
     assert man["common_block_sha256"] == V26_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (38, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (39, 0)
     for name, want in man["files"].items():
         assert hashlib.sha256((KIT / name).read_bytes()).hexdigest() == want, name
     assert fh.conformance(ROOT) == []

@@ -55,7 +55,7 @@ KIT = ROOT / "ops" / "fleet_kit"
 # Kit v32 (MAIN 2026-11-16 1947 ORDER, cumulative) superseded v31
 # (manifest 6359f695...899a3829d, block 6205943c...bedea5ee); the pins below
 # now hold the v32 bytes (25 files, FLEET-COMMON items 17 and 18 changed).
-V24_MANIFEST_SHA256 = "22a3f2016ed07075f8a9aa5c3d01948fe12d7286c35c962231369e02c26ca02f"
+V24_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"
 V24_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
 # A drive-rooted spelling of the default sidecar root (any drive, either slash).
@@ -85,10 +85,10 @@ def test_the_vendored_kit_is_the_v24_order_bytes():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V24_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 38 and len(man["files"]) == 25
+    assert man["version"] == 39 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V24_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (38, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (39, 0)
     for name, want in man["files"].items():
         assert hashlib.sha256((KIT / name).read_bytes()).hexdigest() == want, name
 
@@ -112,11 +112,12 @@ def test_the_common_block_carries_item_19_after_item_18_and_conforms():
 # ---------------------------------------------------------------- step 3
 
 def test_the_chart_palette_keeps_vw_in_slot_nine_and_al_tenth():
-    """v24 added VW as slot 9; kit v33 (AL-KIT-CHART) appends AL as slot 10."""
+    """v24 added VW as slot 9; kit v33 (AL-KIT-CHART) appends AL as slot 10;
+    kit v39 appends GT (11) and TOW (12)."""
     tok = json.loads((KIT / "tokens.json").read_text(encoding="ascii"))
     order = tok["chart_order"]
-    assert len(order) == 10 and len(set(order)) == 10
-    assert order[8] == "VW" and order[9] == "AL"
+    assert len(order) == 12 and len(set(order)) == 12
+    assert order[8:] == ["VW", "AL", "GT", "TOW"]
     for mode in ("light", "dark"):
         assert len(tok["chart"][mode]) == len(order), mode
     assert (tok["chart"]["light"][8], tok["chart"]["dark"][8]) == ("#0497ae", "#14a1b7")

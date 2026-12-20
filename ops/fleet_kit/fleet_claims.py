@@ -110,6 +110,15 @@ named", "@argsfile", "$(...)", "variable expansion", "directory") at the end
 of its reason and as the row's "shape". The shapes and the decision are
 unchanged from v37.
 
+v39 (KIT-RC-GITCONFIG-DENY, RC S197 hooks outage: a lane verifier's unquoted
+path unset core.hooksPath for 4.5 hours, every guard hook off): DENY a
+`git config` call that changes core.hooksPath - a value set, --unset /
+--unset-all / --replace-all / --add, the `set` / `unset` subcommands, a
+remove/rename of the [core] section - and any `git config --edit` / `edit`
+(it can change the same key). The key is shared by every worktree of the
+tree. Reads (`--get`, `get`, `--list`, the bare key) and one-command
+overrides (`git -c core.hooksPath= ...`) stay allowed.
+
 Pure stdlib. No machine path, account id or repo name appears in this file.
 """
 
@@ -869,6 +878,54 @@ def _bare_git(command, cwd, project, verbs):
     return None
 
 
+_CFG_KEY = "core.hookspath"
+_CFG_READ = frozenset(("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l",
+                       "--list", "get", "list"))
+_CFG_WRITE = frozenset(("--unset", "--unset-all", "--replace-all", "--add", "set", "unset"))
+_CFG_SECTION = frozenset(("--remove-section", "--rename-section", "remove-section",
+                          "rename-section"))
+_CFG_VALUED = frozenset(("--file", "-f", "--blob", "--type", "--default", "--comment",
+                         "--value", "--fixed-value"))
+
+_CFG_KEPT = _CFG_READ | _CFG_WRITE | _CFG_SECTION | {"--edit", "-e"}
+
+
+def gitconfig_write(command):
+    """v39 KIT-RC-GITCONFIG-DENY: a short description when a segment runs a
+    `git config` that edits the config or changes core.hooksPath, else None."""
+    for seg in _segments(command):
+        if read_only_search(_words(seg)):
+            continue
+        words = _words(seg)
+        while words and _ENVSET.match(words[0]):
+            words = words[1:]
+        g = _git_verb(words)
+        if not g or g[0] != "config":
+            continue
+        args, plain, i = g[1], [], 0
+        while i < len(args):
+            a = args[i]
+            if a in _CFG_VALUED and i + 1 < len(args):
+                i += 2
+                continue
+            if not a.startswith("-") or a in _CFG_KEPT:
+                plain.append(a)
+            i += 1
+        low = [w.lower() for w in plain]
+        if "--edit" in low or "-e" in low or (low and low[0] == "edit"):
+            return "git config --edit"
+        if any(w in _CFG_SECTION for w in low) and "core" in low:
+            return "git config section core"
+        if _CFG_KEY not in low:
+            continue
+        if any(w in _CFG_READ for w in low):
+            continue
+        k = low.index(_CFG_KEY)
+        if any(w in _CFG_WRITE for w in low) or len(low) > k + 1:
+            return "core.hooksPath"
+    return None
+
+
 _PYTEST_INFO = frozenset(("--version", "-V", "-h", "--help", "--co", "--collect-only",
                           "--fixtures", "--markers", "--fixtures-per-test"))
 _PYTEST_WORD = re.compile(r"(?:^|[/\\])(?:py\.test|pytest)(?:\.exe)?$", re.IGNORECASE)
@@ -1158,6 +1215,11 @@ def decide_shell(payload, me, now, ttl_s):
     if verb:
         return "deny", ("GITLOCK: run `git {}` through fleet_gitlock.py: "
                         "python <kit>/fleet_gitlock.py run --owner {} -- git {} ...".format(verb, me or "<owner>", verb))
+    cfg = gitconfig_write(command)
+    if cfg:
+        return "deny", (f"GITCONFIG: {cfg} changes the git config every worktree shares "
+                        "(core.hooksPath turns the guard hooks off); reads (--get) are "
+                        "fine, a real change is the operator's")
     helper = owner_flag_missing(command, me)
     if helper:
         return "deny", (f"CLAIMS: pass your own owner id to {helper}: run --owner {me} -- ...")

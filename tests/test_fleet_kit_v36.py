@@ -33,15 +33,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
-V36_MANIFEST_SHA256 = "22a3f2016ed07075f8a9aa5c3d01948fe12d7286c35c962231369e02c26ca02f"  # v38 manifest (kit now v38)
+V36_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"  # v39 manifest (kit now v39)
 V36_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 # Section 1 of the ORDER: the files v36 changed since v35, then those v35 changed since v34.
 V36_FILE_SHA256 = {
-    "fleet_headless.py": "015b807d54fea8837509a4eee78fb9e9776e234aa65497b9d9fe34185db179d7",
+    "fleet_headless.py": "7703878346b4f962db058b30dd90448ab13cfe92c2bb58d7ea3cbfac6e93e265",
     "fleet_lanes.py": "aa8386b7666ed81d472c47a4fbea9dfe0477fd27be70bb96debcb7a2c678d66b",
     "fleet_statusline.js": "cbedb5f3f9770372360fd73c6105db031b3e410482c5b786f66d70e1d3da5723",
-    "tokens.json": "dc0fd5e5ba604704e3a321aa49581ceb2643b138d9c8e124fe83ee95ccbab26c",
-    "fleet_suite_gate.py": "c5961053f1a4abfd8f45aed938a422a54c67b5c10b6268b008f0844c1da6b8f9",
+    "tokens.json": "1ac2fe47166112385afa477f95538461dacb3d9acd4545205e13f3eee20e9e1f",
+    "fleet_suite_gate.py": "84d1a433999f89591f90f86e69750ee5f97b182ec7ee7023a28d5de35db95e4f",
     "fleet_inbox.py": "648af18b3b73b1520ed43eea2c1e876cc0f1b3ee44b7e5cdd8e3471052c10e8c",
 }
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
@@ -56,14 +56,14 @@ def _load(name):
     return mod
 
 
-def test_the_vendored_kit_still_carries_the_v36_files_at_v38_bytes_and_conforms():
+def test_the_vendored_kit_still_carries_the_v36_files_at_v39_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V36_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 38 and len(man["files"]) == 25
+    assert man["version"] == 39 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V36_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (38, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (39, 0)
     for name, want in V36_FILE_SHA256.items():
         assert man["files"][name] == want, name
     checked = 0

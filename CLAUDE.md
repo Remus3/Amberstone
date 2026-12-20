@@ -280,6 +280,8 @@ RC channel code: `RC`. Kit conformance: `tests/test_fleet_kit_conformance.py`. E
 
 **KIT v38 (MAIN 2026-12-13 1550, cumulative).** A lane acquire refuses `disk_floor` below `min_free_gb` (default 25 GB, 0 = off; only MAIN sets it). `archive --auto` also moves old dated records, never carried items. `ops/fleet_kit/*.py` is under RC's ruff config, no exemption: a finding there is a defect report to MAIN. Guard `tests/test_fleet_kit_v38.py`.
 
+**KIT v39 (MAIN 2026-12-19 2046, cumulative).** The claims hook denies a `git config` that changes `core.hooksPath` (reads stay allowed; a real change is the operator's); it reads the command line only, so `run_lane.ps1` keeps its own hooks-off refusal. Interactive checklists render via `fleet_checklist.py render --session <n>`. An `--exclusive` suite stops blocking other trees past 3600 s. Pre-push reads annotated tags. Guard `tests/test_fleet_kit_v39.py`.
+
 **AGENT PINS (MAIN ORDER 2026-11-14 0930 O4).** Every Agent spawn names model and effort; `.claude/agents/*.md` frontmatter pins both (verifier: sonnet, medium); `tools/done.md` carries them outside its byte-pinned blocks.
 
 **PYTEST BASETEMP (MAIN FIX TEMP-1, 2026-10-09).** No `--basetemp` inside a session scratchpad: default tmp_path, or if truly needed the ONE fixed `<scratchpad>/pytest-basetemp` (rootdir `conftest.py` refuses any other). Guard `tests/test_pytest_basetemp_scratchpad_temp1.py`.

@@ -417,6 +417,16 @@ v36 (KIT-QUIET-WINDOW, ruling 2026-12-04-w49-ss-quiet-window; Fleet Insights W49
   pause row reason quiet, status refused.
 - fleet_statusline: BUSYnn at 8 or more live Claude sessions (tokens state busy).
 
+v39 (daily kit train; cumulative over v38):
+- KIT-LW-VERIFY-COMMIT: public verify_kit_commit(main_root, commit, files):
+  True only when commit is HEAD or an ancestor of MAIN's HEAD and every named
+  file is byte-identical to MAIN's <kit dir>/<name> at that commit (files: a
+  {name: sha256} map or local file paths). Replaces trees' use of the
+  private _git. Fail closed.
+- Other kit files: fleet_gitlock unowned-staged kind + sample, fleet_claims
+  git config core.hooksPath deny, fleet_checklist `render`, fleet_suite_gate
+  exclusive hold budget, fleet_identity tag check, tokens.json GT/TOW slots.
+
 Pure stdlib. No machine path, account id or repo name appears in this file.
 """
 
@@ -436,7 +446,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-KIT_VERSION = 38
+KIT_VERSION = 39
 KIT_PATCH = 0
 TMPDIR_ENV = "CLAUDE_CODE_TMPDIR"  # v22: headless child temp root (sidecar)
 SCRATCH_ENV = "FLEET_SCRATCH"  # v33 E-ROOT-KIT K2: a headless run's scratch dir (sidecar)
@@ -2582,6 +2592,37 @@ def verify_main(note_path, main_outbox, rel=None, git=None):
     if len(head_oid) != 1 or len(staged) < 2 or staged[1] != head_oid[0]:
         return False
     return hashlib.sha256(blob).hexdigest() == want
+
+
+KIT_DIR_REL = "fleet-kit"
+
+
+def verify_kit_commit(main_root, commit, files, kit_dir=KIT_DIR_REL, git=None):
+    """v39 KIT-LW-VERIFY-COMMIT: True only when `commit` is MAIN's HEAD or an
+    ancestor of it and every file in `files` is byte-identical to MAIN's
+    <kit_dir>/<name> at `commit`. files: a {name: sha256 hex} map, or an
+    iterable of local file paths (name = file name, hash of its bytes). An
+    empty set, a name with a path part, or any git or read error = False
+    (fail closed). Git runs with replace refs off and no console window."""
+    try:
+        if isinstance(files, dict):
+            want = {str(k): str(v).lower() for k, v in files.items()}
+        else:
+            want = {Path(f).name: sha256_file(Path(f)) for f in files}
+        if not want or not re.fullmatch(r"[0-9a-fA-F]{7,64}", str(commit or "")):
+            return False
+        if any(not n or "/" in n or "\\" in n or n in (".", "..") for n in want):
+            return False
+        top = Path(_git(main_root, "rev-parse", "--show-toplevel", git=git)
+                   .decode("utf-8").strip())
+        _git(top, "merge-base", "--is-ancestor", str(commit), "HEAD", git=git)
+        for name, sha in want.items():
+            blob = _git(top, "cat-file", "blob", f"{commit}:{kit_dir}/{name}", git=git)
+            if hashlib.sha256(blob).hexdigest() != sha:
+                return False
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- conformance

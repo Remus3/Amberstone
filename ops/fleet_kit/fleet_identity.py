@@ -96,6 +96,11 @@ config is never cloned): set it before the first push.
 fleet_gitlock.py imports is_ai_or_bot() / operator_idents() and refuses a
 commit whose resolved author or committer is a Claude or bot identity.
 Messages name a commit by short hash and a class, never an address or name.
+v39 (KIT-ID-TAGS, AL REPORT 2026-11-29 item 4 rest): pre-push also reads every
+pushed refs/tags/* whose object is an annotated tag (`git cat-file -t`): the
+tagger must be the operator (classes ai-or-bot-tagger / non-operator-tagger)
+and the tag message is checked like a commit message. A tag that cannot be
+read refuses the push (fail closed). Lightweight tags carry no tagger.
 Pure stdlib. No machine path, account id, address or repo name in this file.
 """
 
@@ -457,7 +462,55 @@ def absent_old_tips(cwd, stdin_text):
             if len(ln.split()) == 2 and ln.split()[1] == "missing"} & olds
 
 
-def pre_push(remote, stdin_text, cwd=None, idents=None, runner=None, advertised_reader=None):
+_TAGGER = re.compile(r"^tagger (.*?) <([^>]*)>")
+
+
+def pushed_tags(stdin_text):
+    """v39: the local shas of the pushed refs/tags/* (deletes skipped)."""
+    out = []
+    for ln in (stdin_text or "").splitlines():
+        parts = ln.split()
+        if (len(parts) == 4 and not ZERO.match(parts[1])
+                and (parts[0].startswith("refs/tags/") or parts[2].startswith("refs/tags/"))):
+            out.append(parts[1])
+    return out
+
+
+def read_tag(cwd, sha):
+    """v39: {sha, tn, te, msg} for an annotated tag object, {} for a
+    lightweight tag (a commit or other object), None when git cannot tell."""
+    kind = _git(cwd, "cat-file", "-t", sha)
+    if kind is None:
+        return None
+    if kind.strip() != "tag":
+        return {}
+    body = _git(cwd, "cat-file", "tag", sha)
+    if body is None:
+        return None
+    head, _, msg = body.partition("\n\n")
+    tn = te = ""
+    for ln in head.split("\n"):
+        m = _TAGGER.match(ln)
+        if m:
+            tn, te = m.group(1), m.group(2)
+    return {"sha": sha, "tn": tn, "te": te, "msg": msg}
+
+
+def tag_violations(tag, idents):
+    """v39: [(short sha, class)] for one annotated tag; a tag with no tagger
+    line reads as non-operator-tagger."""
+    out = []
+    short = tag["sha"][:10]
+    n, a = tag.get("tn"), tag.get("te")
+    if not is_operator(n, a, idents):
+        out.append((short, "ai-or-bot-tagger" if is_ai_or_bot(n) or is_ai_or_bot(a)
+                    else "non-operator-tagger"))
+    out += [(short, c) for c in message_violations(tag.get("msg") or "")]
+    return out
+
+
+def pre_push(remote, stdin_text, cwd=None, idents=None, runner=None, advertised_reader=None,
+             tag_reader=None):
     cwd = cwd or os.getcwd()
     idents = operator_idents(cwd) if idents is None else idents
     if not idents:
@@ -483,6 +536,15 @@ def pre_push(remote, stdin_text, cwd=None, idents=None, runner=None, advertised_
             _say("IDENTITY: push refused - could not list the pushed commits")
             return 1
         found += violations(rows, idents)
+    # v39 KIT-ID-TAGS: a runner (test double) has no object store; tag_reader stands in
+    reader = tag_reader or (None if runner else (lambda sha: read_tag(cwd, sha)))
+    for sha in pushed_tags(stdin_text) if reader else ():
+        tag = reader(sha)
+        if tag is None:
+            _say("IDENTITY: push refused - could not read a pushed tag object")
+            return 1
+        if tag:
+            found += tag_violations(tag, idents)
     if found:
         _report(found, "push")
         _log(cwd, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "pre-push-refused",

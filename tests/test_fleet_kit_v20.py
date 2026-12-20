@@ -45,7 +45,7 @@ KIT = ROOT / "ops" / "fleet_kit"
 # Kit v32 (MAIN 2026-11-16 1947 ORDER, cumulative) superseded v31
 # (manifest 6359f695...899a3829d, block 6205943c...bedea5ee); the pins below
 # now hold the v32 bytes (25 files, FLEET-COMMON items 17 and 18 changed).
-V20_MANIFEST_SHA256 = "22a3f2016ed07075f8a9aa5c3d01948fe12d7286c35c962231369e02c26ca02f"
+V20_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"
 
 
 def _load(name):
@@ -63,9 +63,9 @@ def test_the_vendored_kit_is_the_v20_order_bytes():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V20_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 38
+    assert man["version"] == 39
     assert len(man["files"]) == 25
-    assert _load("fleet_headless").KIT_VERSION == 38
+    assert _load("fleet_headless").KIT_VERSION == 39
     assert _load("fleet_headless").KIT_PATCH == 0
 
 

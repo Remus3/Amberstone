@@ -174,6 +174,13 @@ v35 ROLLOUT-MEM-ADMIT (MAIN ruling 2026-12-03-rollout-mem-admit; LW FIX 2042):
      shows "now ?" and reserves 0, as in v21).
  22. Every durations line (admitted or refused) gains free_commit_mb, read
      at admission or refusal (absent where it cannot be read).
+v39 KIT-TOW-GATE-EXCL-BUDGET (ruling 2026-12-19-tow-kit-defects D2):
+ 23. EXCLUSIVE BUDGET: past EXCL_MAX_S (3600 s; env FLEET_SUITE_EXCL_MAX_S,
+     a positive number) a live exclusive holder stops blocking: regular slots
+     and the lane reopen to other waiters. Memory admission, the CPU cap and
+     one suite per tree still apply (a same-tree waiter still waits), and the
+     run is never killed. Its durations line gains "exclusive_overrun_s"
+     (hold past the budget); `status` marks the holder exclusive-overrun.
 Pure stdlib plus the sibling kit files fleet_claims.py and fleet_gitlock.py.
 """
 
@@ -221,6 +228,8 @@ CPU_WINDOW_S = 1.0
 POLL_S = 1.0
 ENV_DEADLINE = "FLEET_SUITE_DEADLINE"  # v35: epoch seconds; `run --deadline` wins
 DEADLINE_SLACK_S = 120.0  # v35: expected hold + this must fit before the deadline
+ENV_EXCL_MAX = "FLEET_SUITE_EXCL_MAX_S"
+EXCL_MAX_S = 3600.0  # v39: an exclusive hold blocks other trees this long at most
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
@@ -649,6 +658,35 @@ def holder_records(d, alive=None, started=None):
     return out
 
 
+def excl_max_s(env=None):
+    """v39: the exclusive hold budget in seconds (env FLEET_SUITE_EXCL_MAX_S,
+    a positive number, else EXCL_MAX_S)."""
+    env = os.environ if env is None else env
+    try:
+        v = float(env.get(ENV_EXCL_MAX, ""))
+    except (TypeError, ValueError):
+        return EXCL_MAX_S
+    return v if v > 0 and math.isfinite(v) else EXCL_MAX_S
+
+
+def excl_overrun_s(rec, now, cap=None):
+    """v39: seconds an exclusive holder record is past the budget (0.0 while
+    within it), or None for a record that is not exclusive. A record with no
+    readable start stays within the budget (blocks, as before v39)."""
+    if not (rec or {}).get("exclusive"):
+        return None
+    st = rec.get("start")
+    if not isinstance(st, (int, float)):
+        return 0.0
+    over = float(now) - float(st) - (excl_max_s() if cap is None else float(cap))
+    return over if over > 0 else 0.0
+
+
+def excl_blocking(rec, now, cap=None):
+    """v39: True while an exclusive holder still blocks other waiters."""
+    return excl_overrun_s(rec, now, cap) == 0.0
+
+
 def _why_code(why):
     """v35: the refusal row's why for an acquire() wait reason."""
     if "exclusive" in why:
@@ -729,7 +767,7 @@ def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
                 hold = holder_records(d, alive, started)
                 busy = bool(tree) and any(r.get("tree") == tree for _k, r in hold)
                 set_ticket(ticket, tree_busy=busy or None)
-                if any(r.get("exclusive") for _k, r in hold):
+                if any(excl_blocking(r, t) for _k, r in hold):
                     why = "an exclusive run"
                 elif busy:
                     why = f"the {tree} suite already running (one per tree)"
@@ -843,12 +881,13 @@ def _dur(sec):
 
 def gate_state(d, n, alive=None, started=None, clock=time.time, me=None):
     """Read-only snapshot (nothing is removed): {"n", "lane", "holders":
-    [{slot, lane, tree, cmd, label, held_s, exclusive}], "queue": [{pos,
+    [{slot, lane, tree, cmd, label, held_s, exclusive, exclusive_overrun}], "queue": [{pos,
     tree, cmd, label, waiting_s, short, tree_busy, exclusive, me}]} - holders
     by slot, the queue in FIFO (name) order, dead or reused records skipped."""
     d = Path(d)
     now = clock()
     holders = []
+    cap = excl_max_s()
     for k in range(MAX_SLOTS):
         p = _slot(d, k)
         if not p.exists() or not slot_live(p, alive, started):
@@ -859,7 +898,8 @@ def gate_state(d, n, alive=None, started=None, clock=time.time, me=None):
                         "tree": doc.get("tree") or "?", "cmd": doc.get("cmd") or "",
                         "label": doc.get("label") or "",
                         "held_s": (now - st) if isinstance(st, (int, float)) else None,
-                        "exclusive": bool(doc.get("exclusive"))})
+                        "exclusive": bool(doc.get("exclusive")),
+                        "exclusive_overrun": bool(excl_overrun_s(doc, now, cap))})
     q = d / QUEUE
     try:
         names = sorted(x.name for x in q.glob("t-*.json"))
@@ -904,6 +944,8 @@ def status_lines(state):
         kind = "lane" if h["lane"] else f"slot {h['slot']}"
         held_for = "?" if h["held_s"] is None else _dur(h["held_s"])
         marks = " exclusive" if h["exclusive"] else ""
+        if h.get("exclusive_overrun"):
+            marks = " exclusive-overrun"
         out.append(f"  {kind:<7} {h['tree']:<18} {h['label'] or h['cmd'] or '?':<28} "
                    f"held {held_for}{marks}")
     for w in state["queue"]:
@@ -1736,6 +1778,9 @@ def run(argv, cwd=None, runner=None, dirty=dirty_paths, d=None, **kw):
                 "hold_s": round(hold, 3), "exit": rc}
         if exclusive:
             line["exclusive"] = True
+            over = hold - excl_max_s()
+            if over > 0:
+                line["exclusive_overrun_s"] = round(over, 3)  # v39
         if isinstance(stats.get("cpu_pct"), (int, float)):
             line["cpu_pct"] = round(stats["cpu_pct"], 1)
         if stats.get("commit_wait_s", 0) > 0:
