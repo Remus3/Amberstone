@@ -101,8 +101,8 @@ def test_a_leak_is_left_for_the_hooks(mock_server, pw_browser):
 
 def test_the_hooks_released_the_previous_tests_leak(mock_server, pw_browser):
     sink = _LEAK["sink"]
-    if sink is None:
-        pytest.skip("needs the test above, which leaves the leak")
+    # Not a skip: run alone, this test has nothing to check and must say so.
+    assert sink is not None, "run test_a_leak_is_left_for_the_hooks first"
     try:
         assert not sink.done()
         assert not getattr(sink, "_asyncio_awaited_by", None)
