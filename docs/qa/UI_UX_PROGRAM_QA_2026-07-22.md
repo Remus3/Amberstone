@@ -10438,3 +10438,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Ruling: a rebuild is counted in nodes built, not in image requests. An empty image request log does not prove a still panel; a watch on its nodes and src does. The two guards that assert an empty log on a still feed (S144-U-986, S144-U-987) have that watch.
 - Checked by breaking the page: a rebuild on every tick, two rebuilds in one task and a hidden portrait each turn the portrait guard red.
 - Reverses if: the card gets a mount of its own for the waiting state, or a browser asks again for an image the page holds.
+
+### S144-U-1116 (s144 uiux cycle 1026, 2026-12-19) - the overlay menu opens on screen wherever its square was dragged
+
+- Found by a probe of what opens or moves in the overlay. At rest the overlay was clean: ten mock modes at two scales, no overlap, no cut text, no page error.
+- Defect (measured headless at 1366x768, 1920x1080 and 2560x1440): the square can be dragged anywhere, but its menu always hung under it and to its right. With the square at the right or the bottom edge every control was off the window (32 of 32 in SR, 14 of 14 in TFT). Halfway down the left edge 17 to 20 of 32 were off in SR. The menu is the only in-game way back to a hidden panel.
+- Second defect: a window that shrank left the square itself off the screen, because the resize pass goes through the panel registry and the square is not in it.
+- Fix: `_placeMenu` in web/js/lib/overlay_layout.js, on every repaint of the menu, every move of the square and every resize. The menu slides left until it fits, opens above the square when it does not fit under it and there is more room above, and scrolls inside the room it has. web/css/overlay.css holds the height cap and the rule for the open-above side.
+- Ruling: the menu flips, the square does not move. The square stays where the operator put it.
+- Ruling: halfway down the screen the SR menu is shorter (about 525 px in place of 756) and scrolls. Opening beside the square would keep it taller, but it would no longer hang off the square it belongs to.
+- The menu's width is now `min-content`, the same 256 px as before. Without it the box grew as it slid left, and with a square set to 1.6 size it ran 5 px off the window.
+- 5-phase audit (headless, 18 states: SR and TFT, three sizes, three corners): STRUCTURE - 7 px between square and menu on either side, no sideways scroll; the default corner draws as before. TYPOGRAPHY - sizes unchanged. HIT-TARGETS - every row is 42 px. ASCII - none added. HIERARCHY - unchanged. No page errors.
+- Guard: tests/snapshot_panels/test_overlay_menu_opens_on_screen_s144u1116.py (44 cases; 35 failed on the old page) and one case in web/js/lib/overlay_layout.test.mjs. Four deliberate breaks each turn it red.
+- Reverses if: the menu stops being a child of the square, for example a fixed panel of its own.

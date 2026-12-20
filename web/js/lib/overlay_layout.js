@@ -1359,6 +1359,7 @@ function _installLauncher(el, w, onTap) {
     // the default scale 1, but a hand-edited layout JSON can carry a scale.
     el.style.left = _scalePos(c.x, lscale) + "px";
     el.style.top = _scalePos(c.y, lscale) + "px";
+    _placeMenu();
   });
   const end = (e) => {
     if (!down) return;
@@ -1374,6 +1375,55 @@ function _installLauncher(el, w, onTap) {
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
+}
+
+// S144-U-1116: where the open menu goes. The square can be dragged anywhere, but
+// the menu always hung under it and to its right, so at the right or the bottom
+// edge every control was off the window, and the menu is the only in-game way
+// back to a hidden panel. It now slides left until it fits, opens above the
+// square when it does not fit under it and there is more room above, and scrolls
+// inside the room it has. In the default corner nothing changes.
+// MENU_GAP is the 7 px the CSS leaves between the square and the menu.
+// Both helpers are pure, in window px.
+const MENU_GAP = 7;
+const MENU_EDGE = 8;
+
+// Above or under the square (box `sq`) for a menu `mh` high, and the room there.
+function _menuSide(sq, mh, H, gap = MENU_GAP, edge = MENU_EDGE) {
+  const below = H - edge - sq.bottom - gap;
+  const above = sq.top - gap - edge;
+  const up = mh > below && above > below;
+  return { up, room: Math.max(0, up ? above : below) };
+}
+
+// How far a menu `mw` wide moves from `left` to stay inside the window.
+function _menuShift(left, mw, W, edge = MENU_EDGE) {
+  return Math.max(edge, Math.min(left, W - edge - mw)) - left;
+}
+
+// Place the open menu for where the square is now. Run on every repaint of the
+// menu, every move of the square and every resize.
+function _placeMenu() {
+  if (!_menuOpen()) return;
+  try {
+    const menu = _menuEl;
+    const p = _posFor(LAUNCHER);
+    const z = _bodyZoom();
+    const k = z * (Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1);
+    const top = menu.scrollTop;
+    menu.style.removeProperty("--ovx-menu-room"); // measure it at its own height
+    const sq = menu.parentElement.getBoundingClientRect();
+    const at = _menuSide(sq, menu.getBoundingClientRect().height, window.innerHeight,
+      MENU_GAP * k, MENU_EDGE * z);
+    menu.classList.toggle("ovx-menu-up", at.up);
+    menu.style.setProperty("--ovx-menu-room", Math.floor(at.room / k) + "px");
+    // The width last: a capped menu grows a scrollbar, which makes it wider.
+    const mw = menu.getBoundingClientRect().width;
+    menu.style.left = _menuShift(sq.left, mw, window.innerWidth, MENU_EDGE * z) / k + "px";
+    if (menu.scrollTop !== top) menu.scrollTop = top;
+  } catch (_e) {
+    // headless stub: the menu hangs under the square, as the CSS places it.
+  }
 }
 
 function _setMenu(open) {
@@ -1685,6 +1735,7 @@ function _renderMenu(menu) {
     keys.appendChild(row);
   }
   menu.appendChild(keys);
+  _placeMenu(); // before the focus restore, which puts the scroll back
 
   // Re-establish focus on the SAME control (by key, not node identity) so a
   // keyboard operator keeps their place across the rebuild. No-op when focus
@@ -1707,6 +1758,7 @@ function _ensureLauncher() {
       _menuEl = (el.querySelector && el.querySelector(".ovx-launcher-menu")) || _menuEl;
       _applyPos(el, _posFor(LAUNCHER));
       _makeHotkeyHint(el, LAUNCHER);
+      _placeMenu();
       return el;
     }
     const host = document.body;
@@ -1872,6 +1924,7 @@ export function initOverlayLayout() {
       const el = document.querySelector(w.sel);
       if (el && !_midDrag(el, w.id)) _applyPos(el, _posFor(w));
     }
+    _ensureLauncher(); // S144-U-1116: not in the registry, so it was left off-screen
   });
 
   // S134 N9: a game-family switch (body data-ovx-game from overlay_tft.js, or
@@ -1964,6 +2017,8 @@ export const _internals = {
   _midDrag,
   _clampXY,
   _effectiveXY,
+  _menuSide,
+  _menuShift,
   _fitDefault,
   MIN_VISIBLE,
   LS_KEY,

@@ -318,3 +318,21 @@ test("S144-U-977: only a record that adds or removes an element schedules a re-p
   assert.strictEqual(_recordMovesElements(null), false);
   assert.strictEqual(_recordMovesElements({}), false);
 });
+
+test("S144-U-1116: the menu opens on the side with room and stays inside the window", () => {
+  const { _menuSide, _menuShift } = _internals;
+  const sq = (top) => ({ top, bottom: top + 34 });
+  // It fits under the square: under it, whatever the room above.
+  assert.deepStrictEqual(_menuSide(sq(24), 700, 1080), { up: false, room: 1007 });
+  assert.deepStrictEqual(_menuSide(sq(540), 491, 1080), { up: false, room: 491 });
+  // It does not fit under: above when there is more room there, else capped under.
+  assert.deepStrictEqual(_menuSide(sq(540), 492, 1080), { up: true, room: 525 });
+  assert.deepStrictEqual(_menuSide(sq(1032), 700, 1080), { up: true, room: 1017 });
+  assert.deepStrictEqual(_menuSide(sq(400), 900, 1080), { up: false, room: 631 });
+  // A window smaller than the square gives no room, never a negative height.
+  assert.strictEqual(_menuSide(sq(0), 700, 30).room, 0);
+  assert.strictEqual(_menuShift(24, 256, 1920), 0);
+  assert.strictEqual(_menuShift(1872, 256, 1920), -216);
+  assert.strictEqual(_menuShift(2, 256, 1920), 6);
+  assert.strictEqual(_menuShift(50, 400, 300), -42); // wider than the window: left edge
+});

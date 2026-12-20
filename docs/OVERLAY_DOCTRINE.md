@@ -376,6 +376,8 @@ reminder fails it.
 | `w-tft-planner` | `Ctrl+Shift+A` (TFT field, s182 Comp Book card: its ACTIVE list selects a comp) | top right, beside the drag handle |
 | ON/OFF icon  | `Ctrl+Shift+O`                                              | tooltip and the launcher menu (see below)|
 
+- The launcher's menu opens inside the window wherever the square was dragged: above the
+  square when it does not fit under it, slid left at the right edge (S144-U-1116).
 - `Ctrl+Shift+A` is the reminder because PASSIVE is click-through until the ACTIVE
   flip. It is the Win32-listener key, the one that delivers while the game holds focus.
 - The ON/OFF icon is its own window sized to the icon, so a visible line does not fit;
