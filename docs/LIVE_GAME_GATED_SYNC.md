@@ -151,7 +151,7 @@ subtracted from it. Check this line's history before adjusting the tally for any
 Per gate: G1 6 / G2 41 / G3 12 / G4 28 / G5 10 / G6 3 / G7 18. Of these, 9 carry a PARKED/HOLD
 tag (3 inline at G5-10 / G7-16 / G7-19, 6 in the PARKED section) and 1 (G3-15) is a cross-reference
 that adds no new work. G3-03 was BLOCKED ON WIRING on 2026-10-24 until RM-850 shipped the same day
-(`14f804fc2`, LEDGER 1816); it is drainable again. G3-13 was BLOCKED ON WIRING on 2026-10-24
+(`14f804fc2`, LEDGER 1816); since 2026-11-08 it waits on one saved build (see the row). G3-13 was BLOCKED ON WIRING on 2026-10-24
 until RM-860 shipped the next day (`9b51bc90f` + `32f625d4c`, LEDGER 1832); it is drainable again
 (re-tagged 2026-10-27, s144 lane gated cycle 8). G1-03 was re-tagged the same day (draft lobby
 only); no count moved. G4-02 / G4-03 / G4-04 / G4-05 were tagged BLOCKED ON WIRING on 2026-11-06
@@ -4177,6 +4177,38 @@ survivability flips below cannot roll otherwise.
   an ARAM build whose label names a damage type the champion does not lean, or sustain (e.g. an
   "AP" row on an AD champion, a "crit" row on an AP one). Precondition carried: launcher
   `halted` since 2026-11-01T02:17:21Z.
+  **RE-CHECK (lane 9 PREP s144 cycle 317, 2026-12-19, source read at `dd73faab9`; no game up; NOT a
+  tick).** Still blocked, but on ONE thing: a saved build with the right label. The check also gets a
+  freshness rule, because the banner can be about an earlier team.
+  (a) The keyword fix is NOT needed to unblock; this corrects "(a) AND (b)" above. The substring hit
+  on `aram-collapsed` needs another row to be the active build. With the curated row active (the page
+  posted `current_variant` `aram-collapsed` by itself in a headless run) the engine skips it, and an
+  all-AD team with a saved row "AP Caitlyn" gave `variant`, that row, "adds magic damage". With the
+  saved row active, the same team still gave the false `aram-collapsed`. So keep the curated row
+  active until the banner has been read. The keyword test is unchanged on every lane.
+  (b) Today, main checkout store, read-only: `--all --reachable-only` gives 172 champions, 0 genuine.
+  Saved builds exist for Caitlyn and Vayne only, and those match only on "crit", a gap they close
+  themselves.
+  (c) What the operator needs to save, on the User Builds page: one build (at least one item) whose
+  label holds a word from the engine's list. The engine reads the label, never the items, so it should
+  be true of the build. Saved builds are offered in ARAM too. "lifesteal" or "sustain" works for any
+  champion outside `_SUSTAIN` in `core/aram_comp_verdict.py`. It shows when nobody on the team is in
+  that set and the team has no earlier gap (range, damage, frontline, engage) that a bench champion or
+  a build fixes. "AP" on an AD champion needs an all-AD team, and a range gap with a bench fix still
+  comes first. Then run `python tools/gated_g303_variant_reach.py <champ>` from the main checkout:
+  `genuine_gaps` must not be empty.
+  (d) KNOWN DEFECT: a banner can be about another team. Measured headless on this tree: after a
+  VARIANT had landed, it stayed up through the next draft, a bench change and a draft with two allies
+  known, and it stayed after the new question failed with 503. A new answer does replace it. The fix
+  is `886cd9848c` on `lane/uiux`, not on local main at this read (`git merge-base --is-ancestor
+  886cd9848c main`, exit 0 = landed).
+  (e) ADDED TO THE PREDICATE. Read `GET :8889/latest-lcu` `data.champ_select` (`my_champion`,
+  `my_team`, `bench`), reload the page, read the banner, then read the relay again. Grade only if both
+  relay reads hold the same three values; otherwise repeat. The reload drops any old verdict, so the
+  banner answers for the team on screen. A banner read without the reload is NO_RESULT, and so is
+  "loading..." (the fixed page's wait text). The rest of the amended predicate stands.
+  (f) The launcher is `running` today, which ends the `halted` note above. Re-read it before the
+  lobby. The headless runs used made-up teams and answers and do not close this row.
 
 ### In-game
 
