@@ -76,6 +76,14 @@ _Competitor-lift teardown RECORDS (what was already shipped, what is closed, do-
   - (e) A dead phase 3 with a missing or stale launcher status now stays WARN / pending; it used to be ERROR.
   - **Acceptance.** Each item is fixed with a test, or closed here with a reason. If the operator approves RM-2246 and RM-2248, ask to include (d) and (e).
 
+## S202 suite-time filing (2026-12-20) - RM-2250 (what the s202 C13 heap-walk fix does not cover)
+
+- **RM-2250 OPEN (Tier-1, tests / box; gated: none) - The local whole suite had already doubled, from about 45 to 89 minutes at `-n 4`, before the RM-2132 heap walk was added.**
+  - **Evidence.** The whole run at kit v38 took about 45 minutes at `-n 4`, and the s200 run took 89 minutes at `-n 4`. Both times come from the s202 session brief and were not measured again. Neither run had the walk of `5b4889a1e0`; s202 C13 removed it, so that fix cannot win this time back.
+  - **Suspected cause, not measured.** Browser test files under `tests/snapshot_panels/` grew from 540 (`d1c9f94a92`, kit v38) to 832 (`92305ea0b3`, s200), and to 973 at the s202 base `419631aa09` (all three counted with `git ls-tree`). Nobody has measured how much of the extra time is theirs. Other candidates: the rest of the suite, worker memory, and load on the box.
+  - **Build.** Take per-file times from one graded whole run. Split them into browser files and all others, and the browser time into page load, fixed waits and everything else. Then pick the cheapest fix, for example one page shared by a module's tests, or fewer fixed waits.
+  - **Acceptance.** The split is recorded with numbers, and the growth link is confirmed or refuted. Then either a fix with whole-suite times before and after at the same `-n`, or a recorded reason to accept the time. No test is dropped just to save time.
+
 ## S185 C55 filings (2026-12-09) - RM-2176..RM-2182, indexed in ROADMAP NOW (s185 C55 merger, after the C54 + C56 landing; evidence `<sidecar>\RC\Walk\c55\summary.json`; next free RM-2183)
 
 - **RM-2176 OPEN (Tier-1; packaged) - The packaged champion pill has no fallback source.** `dashboard/_phase3_local.py` answers `/api/locked-champion` with `{"champion": null, "source": null}` because its helper `agents/agent5_ui/champion_fallback.py` lives in the Phase 3 tree, which `tools/build_portable.py` `R_PHASE3` keeps out of the bundle. Acceptance: the helper moves out of `agents/` (e.g. `core/`), the agents tree imports it from there, the local answer calls it, and the bundle's import-closure check stays green.
