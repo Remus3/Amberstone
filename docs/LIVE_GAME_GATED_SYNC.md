@@ -151,7 +151,7 @@ subtracted from it. Check this line's history before adjusting the tally for any
 Per gate: G1 6 / G2 41 / G3 12 / G4 28 / G5 10 / G6 3 / G7 18. Of these, 9 carry a PARKED/HOLD
 tag (3 inline at G5-10 / G7-16 / G7-19, 6 in the PARKED section) and 1 (G3-15) is a cross-reference
 that adds no new work. G3-03 was BLOCKED ON WIRING on 2026-10-24 until RM-850 shipped the same day
-(`14f804fc2`, LEDGER 1816); it is drainable again. G3-13 was BLOCKED ON WIRING on 2026-10-24
+(`14f804fc2`, LEDGER 1816); since 2026-11-08 it waits on one saved build (see the row). G3-13 was BLOCKED ON WIRING on 2026-10-24
 until RM-860 shipped the next day (`9b51bc90f` + `32f625d4c`, LEDGER 1832); it is drainable again
 (re-tagged 2026-10-27, s144 lane gated cycle 8). G1-03 was re-tagged the same day (draft lobby
 only); no count moved. G4-02 / G4-03 / G4-04 / G4-05 were tagged BLOCKED ON WIRING on 2026-11-06
@@ -187,6 +187,21 @@ stays OPEN; no count moved.
 G4-15 got an AGE CHECK and a per-game card on 2026-11-06 (s144 lane gated cycle 91: the in-game
 surface is the overlay, not the dashboard, since 2026-06-27; champ select stays on the companion); it
 is standing and never closes; no count moved.
+G2-36 was tagged BLOCKED ON WIRING and the G7-04 glance marked not takeable on 2026-12-19 (s144 lane
+gated cycle 306: both ask for a panel inside the coaching grid, which no view and not the overlay
+shows); both stay OPEN; no count moved.
+G5-03 got a new SURFACE and PREDICATE on 2026-12-19 (s144 lane gated cycle 307: the panel it named is
+in that same hidden grid, the boot shows in the Active Match BUILD rows, and no boot anvil is needed);
+it stays OPEN; no count moved.
+G5-09 was tagged BLOCKED ON WIRING on 2026-12-19 (s144 lane gated cycle 308: no build row an operator
+can see is told about augments, so Runaan's cannot drop out of one); it stays OPEN; no count moved.
+G2-31 got a surface check on 2026-12-19 (s144 lane gated cycle 309: its controls work in the overlay
+page, but the ring misses the cursor when the overlay zoom is not 1 and the reset button does not
+repaint the row); it stays OPEN; no count moved.
+G2-31's slider drag got its own checks on 2026-12-19 (s144 lane gated cycle 311: both slider sets work in
+the overlay page; the shell's window fade is still unseen); it stays OPEN; no count moved.
+G2-31's B2/B3/C5 captures were defined and given checks on 2026-12-19 (s144 lane gated cycle 312: three
+of the marks they ask for cannot appear where the row expects them); it stays OPEN; no count moved.
 The 2026-08-12 `hz_choice_shadow` game_id row was filed as a SECOND "G3-14"; it is G3-16 since
 2026-10-24 and, like G6-04, was never in the 111 (its commit `0dc5dbd0d` did not touch this line).
 G5-11 (the focus-board Arena team layout, filed 2026-10-27 by s144 lane gated cycle 11) was never in
@@ -518,6 +533,31 @@ INFO `:40-41`; OBS source default `Game Capture` `core/obs_frame_source.py:222`;
 2026-11-01T02:17:21Z). The 2026-10-27 listener and its baseline are gone; the next listener starts
 from code carrying all four commits above, provided its checkout is at or past `b45f95028`.
 
+**S6 RE-CHECK (lane 9 PREP s144 cycle 302, 2026-12-19, source read at `bad3df7d46`; NOT a tick; no
+game up; PASS, (a) to (e), the added predicate (4) and the SUBSTITUTION check unchanged).** (1) **A
+new listener is up and (a) reads it.** `python -B tools/gated_vision_pillow.py --json` at
+11:10 local: exit 0, process created 2026-12-19 10:46:12 local, both `stats_tie` booleans true,
+`stats.obs_lane` carries `bad_payload` (so it runs RM-1215 or later and predicate (4) applies), every
+`obs_lane` / `gdi_lane` / `capture_skip` counter 0, `frame_upload.calls` 0. `pil_loaded` is false and
+the other three `s6` checks None because no frame has been taken since start, the expected idle
+reading. `python -B tools/gated_frame_readback.py --json` in the same minute: exit 1, HTTP 404
+`no_frame_yet`. That idle readback itself moved the counters (same pid, read after it): `obs_lane.ws_error`
+and `capture_skip.not_foreground` each rose by 1, because the GET tries an OBS fetch, then the GDI grab.
+So the OBS round trip failed at that time (down, refused, closed or timed out), and a game without an
+`obs` frame can read PARTIAL at best. Both runs
+of (a) are still taken around the game; this baseline replaces neither.
+(2) **`f229a44bdb` changed `/upload-frame` and the self-grab, not the decode (b) rests on.** An upload
+whose base64 is not strict, or whose header Pillow cannot read, is now REFUSED (`bad_image_b64`,
+`undecodable_image`), so (b)'s "the body's claim only when that header is unreadable" now applies
+only when Pillow itself is absent. Each refusal still goes through `_record`, so (a)'s lifetime count
+of 0 still excludes every upload. One self-grab runs at a time, and a request that finds one in flight
+serves the cached frame: (b)'s `age_s` <= 5 already covers that. (3) **Cites at HEAD:**
+`_maybe_obs_frame` `vision_server/_frame.py:194`, `Image.open` `:236` plus `img.load()` `:237`,
+`_note_obs_fetch_failure` `:267`, `_downscaled` `:273`, `_maybe_self_grab` `:436`, `_frame_dims`
+`:537`, `handle_upload_frame` `:565` (refusals `_record` `:582`, success `:694`);
+`OBS_LANE_FAILURES` `vision_server/_stats.py:67`, `get_stats` `:229`; `ocr_crops`
+`core/moon_proxy.py:192` still has no production caller.
+
 **RM-752 follow-up READY (lane 9, s144 cycle 2, PREP only, no game up; NOT ticked): does Riot's
 `:2999` accept a TLSv1_2-floor, default-cipher handshake, so `tools/liveclient_relay.py` can drop its
 deliberate TLSv1 floor plus `ALL:@SECLEVEL=0` ciphers?** The question is the `Reverses if:` of
@@ -541,8 +581,10 @@ Predicate, stated before any game. Both runs give the same `verdict`, and each r
 - `relay_parity` true: a fail-closed pin. The tool hashes the canonical parse tree of every
   top-level relay statement that is TLS-relevant: it builds or tunes `_ssl_ctx`, makes a request,
   imports or names a TLS / HTTP module, or names `LIVE_URLS` / `fetch_live` / `_try_one`. Today
-  that is the imports, `LIVE_URLS`, the `_ssl_ctx` block, `_try_one`, `fetch_live`, `upload` and
-  `loop`. The hash must equal `_RELAY_TLS_SHA256`, which was set when `relay_context()` was checked
+  (re-read 2026-12-19) that is the imports, `LIVE_URLS`, the `_ssl_ctx` block, `_try_one`,
+  `fetch_live`, `_upload_url_problem`, `_NoRedirect`, `_build_direct_opener`, `upload` and `_tick`
+  (`loop` left the set when `_tick` took over its body). The hash must equal `_RELAY_TLS_SHA256`,
+  which was set when `relay_context()` was checked
   against that code.
   - Any change there reads false, including a later override, an `options |=`, an alias, the
     floor moved under an `if` or into a function, a request that passes another context, and
@@ -618,6 +660,22 @@ relay's context, not the relay's object.
   under an OpenSSL the relay may not load. Record which leg failed. Idle 2026-11-08: `state`
   `halted` (updated 2026-11-01T02:17:21Z), relay entry `halted`, `pid` null, so there is
   nothing to compare.
+- Day-of comparison REHEARSED idle, 2026-12-19 11:10 local (s144 gated c302; no game, NOT a tick),
+  the first comparison this row records against a running relay. Every leg was readable and held:
+  `profile` `dev`, `mode` `owned`, relay entry `running` with a `pid`; that process (created
+  10:46:08 local) is a `pythonw.exe` in the probe's `sys.executable` directory; its script file is
+  byte-equal to the main checkout's relay. It says nothing about a later launch, so it is re-read on
+  the day. Same minute, `python -B tools/gated_tls_2999_probe.py --json`: all four contexts
+  `refused` (2024 .. 2529 ms), `relay_parity` true, `listener.names` empty, verdict NOT-YET, exit 1,
+  Python 3.14.4, OpenSSL 3.0.19 27 Jan 2026; `liveclient_envelope` `status` 404 (nothing relayed),
+  which is the idle reading, not a dead relay.
+- The relay code this row reads changed in `637eac2d5c` and `8b3c3e0e8e` (body cap and JSON-object
+  check on the `:2999` read, loopback-only upload with no proxy and no redirect, upload reply
+  read). The pin was re-set with each; `_ssl_ctx`, the `:2999` request and `LIVE_URLS` are the same,
+  so the predicate stands. For the RAISE read-back: an upload the vision server refuses is now
+  logged as `upload failed: ...` in `logs/liveclient_relay.log` (once per change of failure, repeats
+  only at DEBUG), so an absent `agent_push` envelope with that line as the latest upload state,
+  stamped inside the game window, is an upload fault, not a TLS one.
 - The tick line records `openssl` and the day-of comparison.
 - `relay_parity` pins the relay's TLS-relevant code, which the rebuild was checked against.
 - Who owns the port: `listener` and `listener_after` must each name League of Legends.exe alone,
@@ -757,7 +815,8 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   payload cached. Both renderers skip a repaint on an unchanged payload signature, and the champ-select
   gates hide the card directly on "no champion yet" without clearing that signature (RM-1162, from the s144 gated c38 report).
   So on the operator's long-lived rc-shell page the SECOND champ select on the same champion is
-  expected to FAIL; that is the defect, not a probe error. (The `_csvComputeSig` render gate is NOT a
+  expected to FAIL; that is the defect, not a probe error (STALE: fixed 2026-11-14, see the cycle 303
+  re-check below). (The `_csvComputeSig` render gate is NOT a
   cause: `_csvScheduleRender` clears the section signature before every post-fetch re-render.)
   **PROBE (read-only):** `python tools/gated_g101_cs_cards.py snippet` prints an async expression; in
   the real dashboard tab (operator Chrome DevTools console, or headless Chromium on
@@ -807,7 +866,8 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   paths only; ui_mock makes it NOT evidence.
   **DRAIN STEPS (SR draft or blind, own champion LOCKED):** (a) wait about 5 s after the lock with no
   pick change, then on the page as it is (no reload) run the snippet,
-  save, grade - a FAIL here on a second same-champion select is RM-1162 live evidence, keep it; (b)
+  save, grade - a FAIL here on a second same-champion select is RM-1162 live evidence, keep it
+  (STALE: since the fix it is a NEW defect, see the cycle 303 re-check below); (b)
   press F5, wait about 15 s with no pick change, run the snippet, save, grade. The PASS bundle plus its
   `captured_at`, queue id and per-card lines is the render evidence; no champion id goes into this file.
   The per-page UI-audit ritual the residual also asks for stays an operator-present act (it needs a
@@ -817,6 +877,27 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   GET of `/api/ds-skill-order` / `/api/personal-build` or a POST of `/api/build-order` is compute only,
   and the page-cache tie proves only that the drawn text is THIS champion's. Only a bundle from the real
   tab, origin, lock and page age checked, ticks this.
+  **AGE RE-CHECK (lane 9 PREP s144 cycle 303, 2026-12-19, S144-G-216; source read at `755f9a3211`; NOT a
+  tick, NOT a re-open; still READY for an SR draft or blind select).** No game this window (`/api/state`
+  mode_key `client`, liveclient empty, LCU phase None at 11:36 local).
+  (1) THE FOURTH TRAP IS FIXED, so its prediction is withdrawn. `renderDsSkillOrder` (`145f9206b3`) and
+  `renderPersonalBuild` (`b522f5eaf3`), both 2026-11-14, now skip a repaint only when the signature
+  matches AND the card's hidden state is the one the payload paints. Lock A, no pick, lock A again shows
+  both cards: `tests/test_gated_g101_cs_cards.py` `test_stale_signature_trap_is_fixed` runs both
+  renderers under node (for the personal build card it sets `hidden` by hand, as the gate does). A
+  HIDDEN_WITH_DATA FAIL is therefore a NEW defect to file, not RM-1162, although the grader's note still
+  names RM-1162. The BACKLOG RM-1162 row still reads OPEN (closure proposed to the merger).
+  (2) GRADER DEFECT, measured: the tool CANNOT return PASS for 21 of the 173 champions. Since
+  `8c27aa0e2a` (2026-11-11) both cards print the display name (`champDisplayName`), while `grade_dsso`
+  and `grade_pbw` compare that text with the payload's `champion`, which is the DDragon id. Run on a
+  bundle whose only change is id `MonkeyKing` / text `Wukong`, both cards grade INCONCLUSIVE ("render
+  lag") and no recapture clears it. It hits every champion whose `nameById` value in
+  `web/data/champions_index.json` differs from its id: names with a space, apostrophe or other
+  punctuation, plus Wukong, LeBlanc and Renata Glasc. RULE FOR THE DRAIN until the tool is fixed
+  (filed as S144-G-216): lock a champion whose display name equals its id (152 of 173, for example Jinx
+  or Ahri). On one of the 21 that INCONCLUSIVE is the tool's, not the page's; never read it as a PASS.
+  (3) The strip has a third no-chip state, `data-bo-state` `failed` ("build order unavailable right
+  now", `f3b985275a`); the grader already reads it INCONCLUSIVE. `empty` is still unreachable (RM-1163).
 - **G1-02** `[CS-CAPTURE]` (was A5) rc-shell PRE-GAME LOBBY `lcu.lobby.members[]` render (YOUR MAINS /
   PARTY / MY TOP-8; if empty, capture the agent's live `/lol-lobby/v2/lobby` read + `_slim_lobby_member`
   output) + eyeball the overlay surface gate `bc4625d8` (companion in lobby/CS, lean HUD once
@@ -930,7 +1011,8 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   skips a repaint when the payload signature is unchanged (`cc_conditional_pressure.js`
   `renderCcConditionalPressure`, the `_CCP_SIG` early return), but the gate hides the chip directly
   without clearing that signature, so a chip hidden once stays hidden for a later identical payload -
-  a hidden chip is graded only on a dashboard RELOADED in this lobby. A fourth, MEASURED 2026-10-30 in
+  a hidden chip is graded only on a dashboard RELOADED in this lobby (trap FIXED 2026-11-14; the reload
+  rule stays, see the cycle 303 re-check below). A fourth, MEASURED 2026-10-30 in
   headless Chromium on the `?ui_mock=1&mode=sr#champ-select` fixture: the SHOWN `#view-champ-select`
   keeps its `hidden` attribute while its computed display is `block`, so view and chip are graded on
   rendered boxes (`getClientRects`), never on a `hidden` attribute. A fifth: "committed" ids include
@@ -1009,6 +1091,28 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   the live dashboard on `https://127.0.0.1:8888`, which no task starts since the 2026-10-31 launcher
   cutover (rc-shell `--profile dev` only); at 2026-11-09T09:13-06:00 the :8888 curl was empty and
   `:2999` answered nothing, so no game and no lobby this window.
+  **AGE RE-CHECK (lane 9 PREP s144 cycle 303, 2026-12-19, S144-G-217; source read at `755f9a3211`; NOT a
+  tick, NOT a re-open; still READY for a draft lobby).** Same idle probe as G1-01.
+  (1) TRAP 3 IS FIXED: `b522f5eaf3` (2026-11-14) makes `renderCcConditionalPressure` repaint a chip the
+  gate hid when the same payload returns. Keep the reload step anyway: the grader still requires a page
+  aged 10 to 90 s before it grades a hidden chip.
+  (2) GRADER DEFECT, measured: a correct chip can grade INCONCLUSIVE for good. Since `14abf35153`
+  (2026-11-14) the page no longer draws the route's `tier`. It derives the badge from the two chain
+  totals it prints, with a 0.3 s margin (`_chainTier`), while the route still bands the ratio of the
+  per-champion AVERAGES, and the grader's route tie still wants `route.tier` == the drawn tier.
+  Reproduced: the real renderer's markup for totals 1.1 s ally / 1.025 s enemy (route `good`) draws EVEN
+  and grades INCONCLUSIVE, "render lag". How often the two rules differ, over 1500 random SR rosters
+  per shape, scored offline with the route's own `_compute` and a Python copy of the margin rule:
+  195 at 5 v 5, 321 at 5 v 1, 249 at 3 v 2, 124 at 1 v 1 (8 to 21 percent; random rosters, not
+  real drafts).
+  (3) PREDICATE AMENDED before any lobby: the tier is tied to the chain totals, not to `route.tier`.
+  With ally total A and enemy total E from the bundle's `route` (`ally_total_cc_seconds`,
+  `enemy_total_cc_seconds`), the drawn tier must be `bad` iff E > A + 0.3, `good` iff A > E + 0.3, else
+  `warn`; every other clause stands. Until the tool is fixed (filed as S144-G-217): when the ONLY gap
+  printed is "rendered tier / seconds differ from the route body", compare the two drawn seconds with A
+  and E (within 0.05 s) and the drawn tier with this rule by hand from the saved bundle. Both hold = PASS
+  by the amended predicate, recorded with A, E, the drawn tier and `route.tier`. Either misses = capture
+  again, as before.
 - **G1-04** (was A4 + QA24) LOBBY1 top-8 friend-invite live verify (`b9cb0092`) + the QA24 non-friend
   invite path end-to-end + the operator-reported defect that inviting others does not send unless the
   confirm dialog is accepted. BLOCKED ON: a real invite target / second account. SOURCE:
@@ -2500,10 +2604,10 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `getBoundingClientRect()` centre is within 12 px of the click point (or clamped 6 px inside the
   viewport) and the whole ring is inside `innerWidth` x `innerHeight`; FAIL = ring offset by about
   (z - 1) x the click coordinates, or clipped. With z = 1 record "not reproducible at z = 1"; that is
-  neither a pass nor a fail. CHECK M (sub-item 1): watch the Meta Build row for at least 30 s (three
+  neither a pass nor a fail. CHECK M (sub-item 1; REPLACED below, cycle 310): watch the Meta Build row for at least 30 s (three
   refetch windows) with no level-up and no purchase; PASS iff its item order is identical at every
   sighting; FAIL = the order changes while neither level nor owned items changed. After a purchase the
-  only allowed change is the bought item moving to the owned-first block. CHECK S (sub-item 2): click `+` on DMG; PASS iff the
+  only allowed change is the bought item moving to the owned-first block. CHECK S (sub-item 2; REPLACED below, cycle 310): click `+` on DMG; PASS iff the
   `.bm-shaper-val` for DMG steps by 1 within about 1 s and the game did not take the click (no
   move order); FAIL = no step, or the click went through to the game. EVIDENCE CONTRACT: P1 body with
   fetch time, mode, game_time, z, and per check the click point, the ring rect or the value before /
@@ -2511,10 +2615,90 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   (it asserts the word `zoom` appears, not the arithmetic), and `ds_shaper.test.mjs` drives a DOM
   shim; neither saw the click-through overlay, so neither answers whether the ring LANDED under the
   cursor or the step LANDED in game. Nothing ticked; no count moved.
+  **CHECK S AND CHECK M REPLACED (lane 9 PREP s144 cycle 310, 2026-12-19, source read at `0f2ef137b`; no
+  game up; NOT a tick, nothing struck).** The old CHECK M grades a correct row FAIL, and the old CHECK S
+  can PASS without touching the complaint it came from.
+  THE STEPPERS MOVE A PREVIEW, NEVER AN ITEM. Measured headless on the overlay page at 1920x1080 (zoom 1)
+  and 2560x1440 (`ovscale=1.3333`): all six buttons are the top element under their own centre and sit in a
+  click-through zone; a press steps the level and repaints the three lines under the strip
+  ("DMG 50 -> 53"). No item row changed, and the re-rank requests the page sent next carried no shaper level:
+  the press handler asks `/api/ds-shape` and nothing else. That is how
+  `web/js/panels/ds_shaper.js` is written, and it fits the LEDGER 859 report "no visible effect" (an
+  inference; the report does not say what the operator looked at). Preview-only is deliberate: making the
+  levels re-rank items is the FUTURE row "Item Shaper full re-rank engine seam" in `BACKLOG.md`, an operator
+  decision plus engine work. A game cannot settle it.
+  UTIL `-` FROM 0 STEPS ITS OWN LEVEL AND MOVES NO LINE, BY DESIGN. `dashboard/routes_ds_shape.py` starts
+  utility at 0 percent for everyone, so there is nothing to lower, and it never lets a minus raise an axis
+  (RM-1447). Real route handler, the 20 champions in the archetype table plus five that use its default:
+  every other first press moved its own line, UTIL `-` moved none.
+  META HOLDS STILL WHEN ITS INPUTS DO. Real engine on a private port, 12 champions, SR, level 11, empty
+  inventory, the shown order echoed back as the page does: four refetches, 0 of 12 orders moved. But the
+  plan is aimed at the live enemies' items, which the old rule ignored: one enemy buying one armor item
+  moved 2 of 12 orders, one new item on each of the five moved 7 of 12. And a purchase does not put the
+  bought item in front: the route leaves owned items out, so the icon leaves the Meta row. Buying the first
+  item also moved the boots one slot later in 12 of 12.
+  (S) one axis at a time, the other two at 0: click `+`, read, click `-` back to 0, then the next axis. PASS iff
+  each `+` steps its level by 1 and raises the right-hand number on its own line within about 1 s, and the
+  game takes no move order. Do not stack the presses: with all three at 1 they cancel out, so the lines read
+  as if nothing was pressed and a working UTIL button would grade FAIL.
+  Do not grade the item rows. UTIL `-` from 0 moving no line is not a FAIL.
+  (M) in the overlay page console, every 8 s or so for at least 30 s, with your champion and mode filled in:
+  `[...document.querySelectorAll('#am-build-body .bm-meta img')].map(i => (i.getAttribute('src').match(/item\/(\d+)/) || [])[1])`
+  `fetch('/api/build-order', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({champion: 'Jinx', mode: 'SR', level: 11, items: []})}).then(r => r.json()).then(j => console.log(JSON.stringify(j.target_stats)))`
+  The second line only reads: it prints the enemy armor, MR and HP the planner is using. Keep its level fixed at 11.
+  PASS iff the ids are identical at every reading while your level, your items and that printout all stay
+  the same. FAIL = the ids change while all three stayed the same. If any of the three changed, restart the
+  window: that is INCONCLUSIVE. If its `source` value changes, record that too; the planner then switched
+  between live enemy data and its fallback curve. Do not grade the row across a purchase.
+  EVIDENCE CONTRACT: the P1 body, z, and per reading the time, the ids and the printout; for (S) the level and
+  the line before and after each press. SUBSTITUTION: these runs used a plain browser on a fixture and an
+  engine fed made-up enemies. They show what a press and a refetch do; they cannot show that the shell
+  captured the click over League, or that the row held still with real enemies.
 
 ### `[BATCH OVERLAY-INTERACT]` - overlay up, one pass of click / drag / hover
 
 - **RM-1272** `[NEW ROW 2026-11-05]` phase surfaces and hotkey reminders, live half; the build read a mock capture only (`?ui_mock=1`, LEDGER 2031). CHECK in a real game after an rc-shell relaunch: reminders show Ctrl+Shift+A on `w-launcher` and `w-build`; the read-only IPC returns the shell's binding map; the field strips to the launcher over the end-of-game screen; hidden `w-lead` and `w-callouts` stay hidden. Not counted in the OPEN figure above.
+  **RM-1272 CHECKS WRITTEN (lane 9 PREP s144 cycle 313, 2026-12-19, source read at `3e7446bb4`; no game
+  up; NOT a tick, nothing struck).** The one-sentence CHECK above holds four claims. Two are ready, one
+  can be seen only by luck, and one cannot be graded in a live game at all.
+  - HIDDEN `w-lead` AND `w-callouts` "STAY HIDDEN" IS EMPTY IN A LIVE GAME. The server blanks both feeds
+    while a game is live (`LIVE_SUPPRESSED_ENVELOPE_FIELDS` in `dashboard/_state_builder.py`), so both stay
+    off whether or not the hide works. The fix behind the claim (`f86835b1f`) matters only when they have
+    content, so `test_the_hidden_gate_beats_every_widget_display_rule`, on a mock page, is its only proof.
+    CHECK HIDE below grades the general per-panel hide on a panel that does have live data. It would pass
+    with that fix reverted, so never cite it for `w-lead` or `w-callouts`.
+  - THE END-OF-GAME STRIP IS SHORT. It needs a post-game phase while `liveclient` is still filled.
+    `/api/state` drops `liveclient` once it is over 5 s old, and the shell then hides the whole window at
+    its next poll (every 2 s). If the phase arrives later than that, the window just goes away. That is
+    correct, and it is not evidence for the strip.
+  - `w-ovds` carries a reminder too. `w-choices` has one that never shows in a live game, because its
+    content is blanked as well. Every reminder is hidden in a fight, by design.
+  Measured headless on the overlay page, SR and ARAM, 1920x1080 and 2560x1440, with a stand-in shell
+  bridge: the reminder is drawn on `w-launcher`, `w-build` and `w-ovds`, and on none of them with
+  `data-fight` set to 1. A post-game phase with the feed still up leaves only the launcher.
+  Precondition: rc-shell relaunched, overlay up, a live SR or ARAM game, P1
+  `curl -sk https://127.0.0.1:8888/api/state` -> `mode_key`, `liveclient.game_time_s`, fetch time.
+  (REMINDERS) out of a fight, in the overlay page console:
+  `JSON.stringify({ipc: await rcShell.getOverlayHotkeys(), phase: document.body.dataset.ovxPhase, fight: document.body.dataset.fight || '', hints: [...document.querySelectorAll('.ovx-hotkey-hint')].map(h => [h.parentElement.dataset.ovxId, h.textContent, h.getBoundingClientRect().width > 0])})`
+  PASS iff `ipc` is `active` Ctrl+Shift+A, `visible` Ctrl+Shift+O, `hide` Alt+Shift+O, `reset` Alt+Shift+R;
+  `w-launcher`, `w-build` and `w-ovds` each read Ctrl+Shift+A and `true`; and the operator can read the
+  text on all three over the game. "getOverlayHotkeys is not a function" means the shell was not
+  relaunched: redo it. A panel the operator has hidden reads `false`: show it first. `fight` "1" is
+  INCONCLUSIVE. The text alone does not prove the shell was asked, because the page falls back to the same
+  four keys; the `ipc` part does.
+  (HIDE) tap the menu square and switch "Next Buy" off while it is showing an item. PASS iff it disappears
+  at once, is still gone 60 s later, and comes back when switched on again. If it is empty, use "Stats".
+  (END) before the game ends, start this logger in the overlay page console:
+  `window.__ovxLog = []; setInterval(() => { const on = [...document.querySelectorAll('.ovx-widget')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.dataset.ovxId).join(' '); const k = document.body.dataset.ovxPhase + ': ' + on; const l = window.__ovxLog; if (!l.length || l[l.length - 1][1] !== k) l.push([new Date().toISOString(), k]); }, 250)`
+  Watch the overlay as the game closes, then read `JSON.stringify(window.__ovxLog)`. PASS iff the operator
+  sees the panels go and the menu square stay over the end-of-game screen, and the log has a
+  `post-game` line at that time that names no panel except `w-launcher`. FAIL = panels still on screen while the newest line starts
+  `post-game`. Panels on screen while it starts `in-game` is INCONCLUSIVE: the phase had not arrived. The
+  whole overlay going at once is NO EVIDENCE, even with a `post-game` line, because the page keeps
+  running after its window is hidden. The small ON/OFF icon is a separate window: ignore it.
+  EVIDENCE CONTRACT: the P1 body, the console output of each check, the time of each sighting, and what the
+  operator saw. SUBSTITUTION: the console reads the page, not the screen, so no check closes on its output
+  alone. The measurements above had no game, no shell window and no real end of game.
 - **RM-1384** `[NEW ROW 2026-11-05]` the overlay window in champ select and loading, a DECISION owed to a live session (operator, chat 2026-11-05, VERBATIM: "RM-1384 - NOT SURE - WAIT FOR LIVE GATED"; LEDGER 2054; row in `BACKLOG.md`, OPEN). `liveGameFromState` (`rc-shell/src/overlay_state.js`) is unchanged by RM-1272, so the phase table's champ select and loading rows are true of the field but paint no pixel in normal play, and the companion carries them. CHECK in one session that passes through champ select and a loading screen (a practice-tool lobby does both), rc-shell relaunched: record whether the overlay window shows in each phase and whether it should, against the S134 T1 measured rule; if it should, read the phase table back live in both phases. Gated on a live session, never closed synthetically. Not counted in the OPEN figure above.
 - **G2-31** (was B25) Overlay build-module interaction round-trips: D1 tooltip hover (LEDGER 780
   flagged rune icons render with NO hover tooltip - fix pending), D2 right-click radial + zone
@@ -2571,6 +2755,117 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `tests/test_item_overrides_persist.py` prove the store and the reorder on fixtures; only an
   over-the-HUD sighting answers whether the click LANDED in the click-through overlay and the order
   SURVIVED a live re-rank. Settings-slider drag and the B2/B3/C5 captures stay as filed.
+  **SURFACE CHECK + TWO DEFECTS (lane 9 PREP s144 cycle 309, 2026-12-19, source read at `4dd89b98d`; no
+  game up; NOT a tick, nothing struck). The item icons, the ring and the reset button are drawn
+  and clickable in the overlay (the settings slider was not checked), but two parts of CHECK D2/D3
+  fail in code today.** Measured headless: overlay page, SR
+  fixture, five Daemon Slayer icons, at 1920x1080 (zoom 1) and 2560x1440 (`ovscale=1.3333`).
+  WORKS at both sizes: each icon is the top element under its own centre and sits in a click-through
+  zone; the item card shows the right name beside its icon; LATE moves the icon one slot and holds
+  through a forced repaint; MUTE removes it; "Reset item status" is in the DS Controls widget
+  (`w-ovds`), drawn and clickable.
+  DEFECT 1, THE RING MISSES THE CURSOR when the zoom is not 1 (G2-30 sub-item (5), S144-G-117, still
+  not fixed). At 1080p the ring is centred on the click. At 1440p its centre is 189 px below the click
+  and 4 to 104 px to the right (further for icons further right), and its top edge is 82 px below the
+  cursor. `_open` in `overlay_item_radial.js` writes left / top without dividing by the zoom; with
+  that division tried in the probe all five rings landed within 1 px.
+  DEFECT 2, RESET LOOKS DEAD (S144-G-227). `#ovset-reset-items` clears the override store but nothing
+  repaints the pane, and the pane's repaint signature does not include overrides. A muted item stayed
+  gone and the order stayed changed through a further tick with the same inputs; the canonical order
+  came back only at a forced repaint. In a game that means the next time something the pane draws
+  changes, for example a purchase. The button also sends `reset-item-status`, which nothing in
+  `rc-shell/src` handles.
+  CHECK D1 above is unchanged and can run now. CHECK D2/D3 is REPLACED by these four. Read z and the row
+  in the overlay page console, before and after each step:
+  `[getComputedStyle(document.body).zoom, [...document.querySelectorAll('#am-build-body .bm-live [data-radial-item]')].map(e => e.dataset.radialItem)]`
+  (D2 OPEN) right-click an icon: PASS iff the ring opens centred on the cursor (within 12 px, or held 6 px
+  inside the screen edge) and the game takes no move order. At z = 1 a PASS covers z = 1 only. At any
+  other z expect FAIL until S144-G-117 lands; that is the known defect, not a new one.
+  (D2 LATE) only while NO icon in the row is owned (no check mark): owned items are sorted to the front
+  after the shift, so a swap past one shows nothing. Pick any icon but the last. PASS iff it and its
+  right neighbour swap at once. With an owned icon in the row record INCONCLUSIVE, not FAIL.
+  (D3 HOLD) MUTE one icon and wait two re-rank windows (8 s): FAIL iff it comes back before any reset.
+  If it stays away, the PASS counts only once the same icon returns after the reset below; that
+  shows the engine was still ranking it and the mute was what hid it. Do not grade HOLD on a LATE swap:
+  LATE is one slot later than the newest ranking, so a re-rank may move the icon with nothing broken.
+  (D3 RESET) with that icon muted, click "Reset item status" and time its return. Do it three times,
+  muting again each time, with no purchase or level-up in between: PASS iff it is back within 1 s all
+  three times. One quick return proves nothing, because any repaint in that second brings it back.
+  Expect FAIL until S144-G-227 lands; an icon that returns only at a later change is that FAIL.
+  EVIDENCE CONTRACT: as above, plus z and both console readings per step. SUBSTITUTION: the probe used a
+  plain browser on a fixture, with no game window under it. It shows the controls are reachable in
+  the page; it cannot show that the shell captured the click, that League did not also take it, or
+  that the order held through a real re-rank.
+  **SLIDER DRAG READY (lane 9 PREP s144 cycle 311, 2026-12-19, source read at `d806b5b19`; no game up;
+  NOT a tick). This is the part cycle 309 left out, and no defect was found in either slider set.** There are two
+  slider sets. "Opacity" in the DS Controls widget (`#ovset-opacity`) fades the whole HUD. The overlay
+  menu (the square at the top left) has an `op` and an `sz` slider per panel. Measured headless on the
+  overlay page at 1920x1080 and 2560x1440 (`ovscale=1.3333`), with a stand-in shell bridge and with none:
+  the HUD slider and the Build panel's two sliders follow a mouse drag, keep their value when the pane
+  repaints in the middle of the drag, and keep following when the pointer slides far off the control. The
+  shell's own hover script reported "left the zone" only after the button came up. Build settled at
+  opacity 0.3 at `op` 30 and 1.6 times its width at `sz` 160. The other panels' sliders were not dragged.
+  Inside the shell the page itself never fades (body opacity stays 1 on purpose): the shell fades the
+  window. So do not grade the HUD slider on page CSS. Two checks, overlay up in a live game and PASSIVE
+  (no hotkey), noting the starting values and putting them back at the end:
+  (SLIDER HUD) set "Opacity" to 100 first, then drag it to about 50 in one slow drag and release. PASS iff every HUD widget
+  fades as the thumb moves, the champion takes no move order, and the fade is still there 5 s after the
+  release. Then, in the overlay page console, `(await rcShell.getOverlaySettings()).overlayOpacity`
+  equals the slider value / 100. That line reads the saved file: it proves the save, never the fade.
+  (SLIDER PANEL) tap the menu square, drag Build `op` to 30, then Build `sz` to 160. PASS iff Build alone
+  fades and then grows, and the game takes no click. Wait 1 s before judging, the fade takes 0.4 s. Read
+  `(e => [e.style.opacity, getComputedStyle(e).opacity, getComputedStyle(e).zoom])(document.querySelector('#view-active-match .am-pane-build'))`:
+  expect 0.3, 0.3, 1.6. Run both checks outside a fight (`document.body.dataset.fight` not "1"): in a
+  fight a style rule can hold panels at full opacity, so a reading there is INCONCLUSIVE, not FAIL. The
+  DS Controls widget, slider included, is also meant to hide in a fight but does not today: the rule in
+  `overlay.css` that shows it outranks the one that hides it (S144-G-228). Once that is fixed the slider
+  vanishes in a fight by design.
+  WATCH (source read only, not measured): every step of the HUD slider makes the shell re-show the kept
+  dashboard window and, on a single monitor, re-arrange it (`applyOverlaySettings` in
+  `rc-shell/src/main.js`). Record whether the dashboard jumps in front of the game or moves during the
+  drag. If it does, file that as its own defect; it does not change the two verdicts.
+  EVIDENCE CONTRACT: the P1 body with fetch time, mode and game_time, the slider value before and after,
+  the console readings, and what the HUD and the champion did during the drag. SUBSTITUTION: the probe
+  had no shell window and no game under it, so it cannot show that the window faded or that League got
+  no click.
+  **B2/B3/C5 CAPTURES DEFINED + READY (lane 9 PREP s144 cycle 312, 2026-12-19, source read at
+  `2936ec909`; no game up; NOT a tick, nothing struck).** They are the live looks LEDGER 670, 671 and 672
+  left owed: C5 and B2 the build module itself (three item rows), B3 the owned grey, the part-built
+  count and ring, and the Meta row's right-click. As first written, parts of them cannot PASS:
+  - The fight-model knob row (B2) is gone from the module, and the Meta row's right-click cycle (B3) was
+    removed (`29fc5b0e1`). A right-click on a Meta icon does nothing now; that is correct.
+  - OWNED GREY SHOWS IN THE ULTIMATE ROW ONLY. The Daemon Slayer and Meta rows leave owned items out.
+  - SWAP CANNOT APPEAR (S144-G-229). The route marks an unowned item "swap" only if a sell or swap action
+    names it, and those actions only ever name items you own.
+  - PART DOES NOT MEAN "PART BUILT" (S144-G-229). It lights only if the plan lists a component of something
+    you already own. Owning a component shows the count and ring, never PART.
+  - THE NEXT BAND AND THE CYAN OUTLINE ARE TWO DIFFERENT ANSWERS. The outline is the first unowned icon;
+    NEXT is the build plan's own choice. Do not grade one against the other.
+  Measured, real engine on a private port: 12 champions, SR, level 11, no live enemies, six inventories each:
+  empty, one component, and 1, 2, 3 and 6 items (72 cases). Owned items were in the Daemon Slayer or Meta row in 0 cases, SWAP and
+  PART in 0. Below six items NEXT was in the Daemon Slayer row in 59 of 60 cases, on the
+  outlined icon in 28. With six items both rows were empty in all 12. Forcing sell and swap actions
+  through the route (23 of 32 ticks had one) still gave no "swap".
+  Drawn headless on the overlay page at 1920x1080 and 2560x1440 (`ovscale=1.3333`): the three rows, the
+  grey with its check mark, the outline, the NEXT band, the count and the ring all paint, and every icon
+  is the top element under its own centre.
+  Run these in one SR game, overlay up. Read the rows in the overlay page console at each step:
+  `[...document.querySelectorAll('#am-build-body .bm-row[aria-label]')].map(r => r.getAttribute('aria-label') + ': ' + [...r.querySelectorAll('.bm-strip > *')].map(c => [(c.querySelector('img') || {alt: c.textContent}).alt, c.matches('.bm-owned') && 'OWNED', c.matches('.bm-next') && 'OUTLINE', (c.querySelector('.bm-state') || {}).textContent, (c.querySelector('.bm-pip') || {}).textContent].filter(Boolean).join(' ')).join(' | '))`
+  (ROWS, for B2 and C5) with three items or fewer: PASS iff Daemon Slayer, Meta Build and Ultimate Build are
+  all on screen over the game with item icons in them, matching the printout, and no icon is cut off. If
+  a row is still empty 10 s after the overlay opened, that is FAIL.
+  (COUNT, for B3) buy one component of an item in any row, one its recipe lists once (B. F. Sword for
+  Infinity Edge). PASS iff that icon then shows 1 over the recipe's number of parts, with a partly
+  filled ring. Do not use a part listed twice: one Dagger reads 2/3 on Phantom Dancer, a known miscount
+  (S144-T-2999).
+  (OWNED, for B3) finish an item that is in the Ultimate row. PASS iff it turns grey with a check mark and
+  moves to the left end there, and leaves the other two rows. If no item you finish is in that row,
+  INCONCLUSIVE.
+  (NEXT, for C5) PASS iff at some reading the band is readable on one icon, and never on more than one. No band in
+  a reading is INCONCLUSIVE, not FAIL.
+  EVIDENCE CONTRACT: the P1 body with fetch time, mode and game_time, the printout, and what was seen on the
+  screen at that moment. SUBSTITUTION: the printout reads the page, not the screen, so it never closes a
+  check alone. The page runs had no game and no shell window, and the engine runs had no live enemies.
 - **G2-32** `[NEW ROW 2026-07-18]` RM-05 round-2 drag/move system live-verify (LEDGER 914 S2,
   `14a5ccc5`; `web/js/lib/overlay_layout.js` - `_effectiveXY` drag origin + window-level pointer
   capture + handle-only border hit-test, `_clampXY` semantics preserved). Verify EACH panel, including
@@ -2625,6 +2920,39 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   only proves a drop reached disk through the live IPC; neither shows the panel FOLLOWED the cursor,
   that the window stayed interactive mid-drag, or that a border press stayed inert over a live HUD.
   Those are the eyeball halves, and the row does not close without them.
+  **CHECK C AND THE DIFF RULE CORRECTED (lane 9 PREP s144 cycle 315, 2026-12-19, source read at
+  `fe566e3ab`; no game up; NOT a tick).** Measured headless with a real mouse on the overlay page, mock
+  SR and ARAM games, 1920x1080 and 2560x1440 (`ovscale` 1.3333). The fixes still hold there: in PASSIVE
+  only the handle moved a panel, and in ACTIVE a border press moved nothing on all seven panels shown.
+  (1) DS CONTROLS HAS NO CONTENT DRAG. `#am-pane-ovds` is in `_NO_BODY_DRAG`, so a content press on
+  `w-ovds` never drags it, in ACTIVE either; only its handle does. Old CHECK C would grade that FAIL.
+  Read from source, not measured: `w-choices` (`#rn-choices`) is the same. In `w-build` the buttons do
+  not drag (about a quarter of its area); the rest does. `w-call`, `w-stats`, `w-nextbuy`,
+  `w-objgauges` and `w-arambalance` dragged by content. So CHECK C reads: a content press drags that
+  panel and no other, for those five and for `w-build` off its buttons; for `w-ovds` and `w-choices`
+  it must drag nothing.
+  (2) A BORDER PRESS NEEDS A CONTROL. ACTIVE ends by itself after `activeRevertSec` (20 s by default,
+  and in the saved settings), and after that no content press drags either. So right after each inert border
+  press, drag a panel by its content: the same one, or another one for `w-ovds`, whose knobs also work
+  in PASSIVE and so prove nothing. If that drag does nothing, the border press is NO RESULT, not PASS.
+  (3) UN-HIDE FIRST, THEN SNAP. In the saved layout (file time 2026-12-14T04:54Z) only `w-build`,
+  `w-nextbuy` and the launcher are shown of the live set; `w-call`, `w-stats`, `w-ovds`, `w-objgauges`
+  and `w-arambalance` are hidden by the operator. Show each from the launcher menu, wait one second,
+  and only then run `snap`. That menu click also writes the page's whole layout to disk, so the
+  snap starts from what the page holds. With nothing to show, hide one panel and show it again. Hide
+  them again after the final `diff`.
+  (4) THE DIFF RULE: an undragged panel must not read MOVED. UNMOVED and NOT_STORED are both fine (a
+  panel that was never moved or hidden has no stored entry); the old text accepted UNMOVED only.
+  (5) BUILD CHANGES HEIGHT WHEN COACH CALL MOVES. BUILD stops below Coach Call when they share a
+  column. In the mock SR game at 1920x1080, dragging Coach Call 40 px down dropped BUILD's GAP chip and
+  put its top edge 121 px lower; without a drag it never changed. That is the refit, not a wrong-panel
+  drag: BUILD's left edge and stored position stay as they were.
+  (6) A COVERED HANDLE CANNOT BE GRABBED. With BUILD dropped partly under DS Controls, a press on
+  BUILD's handle landed on DS Controls and nothing moved. Keep the tested handle clear of other
+  panels; a covered one is NO RESULT.
+  (7) CHECK A's scale and lower-half cases come free: the saved BUILD is at scale 0.6 in the lower
+  half. On a copy of that layout it followed the mouse within 1 px at every step, at both sizes.
+  Still live only: the real shell window, its hover zones, and all of it over a game.
 - **G2-33** `[NEW ROW 2026-07-18]` ~~PR enemy-spell chip cooldown timer live-verify (LEDGER 914 S3,
   `b827f782`; `web/js/panels/enemy_spells.js` - upgraded-Smite displayNames + cd=0 sticky "USED" chip).~~
   **MIS-FILED, CLASS 1: the code under test was deleted (lane 9 PREP s144 c65, RM-1511, source read at
@@ -2875,6 +3203,27 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
 - **G2-36** (was B1) Build-chooser pushes correct runes/items/spells MID-GAME to LCU (3-variant +
   Experimental row). RENDER + generic-build path confirmed 2026-07-04 (Zilean support); the mid-game
   LCU PUSH LOG LINE is still owed - no push line captured in any drain. SOURCE: LEDGER 779.
+  **BLOCKED ON WIRING (lane 9 PREP s144 cycle 306, 2026-12-19, source read at `6d36153f3`; S144-G-222;
+  no game up; NOT a tick, not struck). Do not spend a game on this row: the build row it tells you to
+  click is never on screen.** (1) WHY: the switcher (`#ib-builds-block` in `#item-build`) sits in the
+  top-level `.coaching-grid` of `web/index.html`. `web/css/panels/header.css` sets that grid
+  `display: none` for all 12 `VIEW_IDS`, and `web/css/overlay.css` hides `.coaching-grid > .panel` in
+  the overlay shell. Same class as the augment block (s189-S4) and RM-2189. (2) MEASURED headless on
+  the real page at 1920x920 with a stubbed two-build list: for `sr`, `aram` and `brawl`, the two rows
+  are in the DOM in every one of the 12 views and neither has a layout box; a real click in Active
+  Match times out and no `/api/loadout/apply` request is sent. The overlay (`sr`, `aram`) gives no box
+  either. CONTROL: with the hiding lifted, both rows get a box and the same row's click sends
+  `push_items: true`, so the chooser code works and only its place is wrong. (3) THE 2026-07-04 "RENDER
+  confirmed" above is not evidence for this panel: Active Match already hid the `main` element that
+  held the grid (`3aba502a4`, 2026-05-10), the rows threw a ReferenceError on every render until `6957f98b1`
+  (2026-11-15), and LEDGER 779's one B1 phrase is "Zilean support -> DS generic build,
+  correct-by-construction". (4) EFFECT ON THE CHECK BELOW: nobody can click, so it would read
+  `NO_PUSH`, which the predicate grades FAIL. That would be a false FAIL on a push that was never
+  asked for. UNBLOCKS WHEN the chooser is moved to a view that shows it, or the row is retired with
+  the panel (a build or product call, not live work). FIRST STEP of any later drain, before the click:
+  `[...document.querySelectorAll('#ib-build-list .cs-build-row')].filter(r => r.getClientRects().length).length`
+  in the page the operator is looking at must be 2 or more; 0 = still BLOCKED, record it, no verdict.
+  Never click a hidden row from script to get the line: that proves the queue, not the switcher.
   **READY (lane 9 PREP s144 cycle 41, source read at `946280252`; NOT a tick).** Four measured facts
   shape the check. (1) The mid-game push is ITEMS ONLY by design, so "runes/items/spells MID-GAME"
   overstates the row: the in-game switcher (`web/js/panels/item_build.js` `_ibMaybeRenderBuilds` ->
@@ -2896,8 +3245,9 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `brawl` (`_ibMaybeRenderBuilds`).
   PROBE (read-only; `tools/gated_g236_loadout_push.py`, tests `tests/test_gated_g236_loadout_push.py`):
   in game, save `curl -sk https://127.0.0.1:8888/api/state` to gitignored `s1.json`; click a build
-  row in ITEM BUILD (`_ibOnRowClick` clears the applied key, so any row click pushes, but a click
-  while the panel reads `pushing...` is dropped); wait 5 s (the agent drains every 0.5 s,
+  row in ITEM BUILD (`_ibOnRowClick` clears the applied key, so any row click pushes; since
+  `6957f98b1` a click on another row while the panel reads `pushing...` is sent when that push
+  settles, no longer dropped); wait 5 s (the agent drains every 0.5 s,
   `CMD_INTERVAL`); save the state again to
   `s2.json`; then run `python tools/gated_g236_loadout_push.py log logs/lcu_agent.log --before-state
   s1.json --after-state s2.json --champion "<champion display name>" --json` (if the log rolled over in the
@@ -3035,7 +3385,7 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   pill changed (2 x 10 s plus a 10 s repaint allowance: a floor for the panel's own latency, not a
   proven bound). The
   2026-07-20 drain's tightest gap was 9.02 pct, three times the band, so the precondition is rare:
-  expect `NO_RESULT` more often than not.
+  expect `NO_RESULT` more often than not. (Not on Jinx, Caitlyn or Jhin: see REPEATABLE TICK below.)
   PROBE (`tools/gated_g238_top_pick_flip.py`, tests `tests/test_gated_g238_top_pick_flip.py`): when
   the overlay's HEADER level pill changes (not the stats panel), note the moment; wait at least 30 s
   (and stay before the next level-up, item purchase or enemy purchase); glance at the overlay's Meta Build row; then at once run `python
@@ -3072,6 +3422,36 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   panel keeps its old order when its own POST fails (`j.ok` false), so a HELD on a tick where the
   route was failing is stale; a `capture` that refuses ("route gave no plan") voids that tick, and an
   intermittent DS error in the RC log during the window voids it too.
+  **REPEATABLE TICK (lane 9 PREP s144 cycle 314, 2026-12-19, source read at `56a6fb4c3`; no game up; NOT a
+  tick).** The check no longer needs a lucky near-tie. On three champions the greedy top pick changes at a
+  known level, so one planned level-up grades the row.
+  WHY: for a burst carry (`core/ds_champion_fight_length.py`, which maps Jinx, Caitlyn and Jhin) the rows are
+  ordered by a burst-weighted score, but `_pick_top_safe` and the grader compare each row's `delta`, which is
+  plain DPS. Infinity Edge (3031) has the higher `delta`, so once shown it is kept even after The Collector
+  (6676) ranks first.
+  Measured with the production planner and the running engine (1.293.0, patch 16.24.1), Berserker's Greaves
+  (3006) as the only item, levels 6 to 16, SR and ARAM, three enemy stat lines from squishy to tanky. The
+  order was the same for all three stat lines, because these champions are scored against a fixed squishy
+  target. First level where 6676 ranks above 3031: Jinx 10 on SR and 9 in ARAM; Caitlyn 9; Jhin 9.
+  RECIPE (Practice Tool SR; own ONLY 3006, so sell any starting item): Jinx at level 9, or Caitlyn or Jhin at
+  level 8. Wait 30 s, glance, `capture`: the first unowned item in the Meta Build row should be Infinity Edge.
+  Gain ONE level, buy nothing, wait 30 s after the HEADER level pill changes, glance, `capture`, then `grade`.
+  Precondition on the second line: `greedy_order[0]` is NOT 3031. If it still is, a patch moved the
+  crossing: gain another level and repeat. If the first glance does not show 3031, reload nothing and start
+  again from a lower level.
+  PASS = `grade` reads PASS, with the operator seeing Infinity Edge still first. FAIL = The Collector is
+  first. Run through the real route in process, the grader told the two apart on all three champions: with the
+  shown order sent back the pick stayed 3031 and graded PASS; with it left out the pick became 6676 and
+  graded FAIL.
+  READ IT RIGHT: a PASS here shows that the panel sends back what it shows and that the route keeps it. It
+  does NOT show the 3 pct margin, because the gap on `delta` is far below zero (-35 to -51 pct). So
+  `tightest_gap_pct` goes negative on these champions: never set it beside the 9.02 baseline. The pair is
+  Infinity Edge and The Collector, not the PD and Kraken pair in the row title; it is the same code path.
+  That the hold compares a different number from the one that ranks the rows is a product question, filed as
+  S144-G-230: on Jinx at level 15 Lord Dominik's Regards (3036) leads 3031 by 33 pct on the ranking score
+  and 3031 is still kept.
+  SUBSTITUTION: all of this was computed with no game and no page. Only the two glances at the overlay are
+  render evidence.
 - **G2-39** (was B29) QA6 fullscreen-detect "switch to Borderless" hint + QA13 UIPI elevation-parity
   detect final validation. Low-confidence inferred rows - **build headless first**.
   **READY, BLOCKED ON BUILD (lane 9 PREP s144 cycle 53, source read at `c85a76ae0`; NOT a tick).** No
@@ -3627,6 +4007,20 @@ survivability flips below cannot roll otherwise.
   with the relay down too). The 2026-10-25 idle gaps were measured under the task-run agent.
   They are informational only: each verdict takes `g_nat` from its own pre-click baseline
   window, so no re-measure is needed.
+  **RE-CHECK (lane 9 PREP s144 cycle 315, 2026-12-19, source read at `fe566e3ab`; no game up; NOT a
+  tick).** The check still holds, and (vi) is met today: the launcher is `running` and so is its
+  `lcu_agent` (this also ends the `halted` notes in G3-02). That pid runs `lcu_agent.py`, created
+  2026-12-19T16:46:08Z, and `tools/lcu_agent.py` and `lcu/` on local main have not changed since.
+  Re-read both before the champ select.
+  (a) Swap path since `07c96e843`: `_signal_state_refresh`, `capture_state`, `lcu_request` and the
+  five constants are identical. `drain_once`, `_cmd_poll_loop` and `_state_push_loop` changed only how
+  they build log lines (same text). `post` and `get` now go through `open_local` (loopback only).
+  `execute_command` first asks `_distribution_refusal`: a distribution build refuses every swap, so
+  the probe reads NO_RESULT there. Use the dev launch.
+  (b) Idle rehearsal from the main checkout, 17:40:52 to 17:41:12 local: `--watch 20` gave 20
+  captures, median gap 1.018 s, longest poll gap 0.088 s (the limit is 0.3 s), no swap, NO_RESULT,
+  exit 0. So the probe reads the live relay, and its polls are dense enough at idle for a FAIL to count.
+  It says nothing about a swap.
 - **G3-02** (was A10) KEYSTONE residual: operator visual reassurance of the rendered bench (data path
   proven; no capture pursued). SOURCE: ROADMAP.md:100.
   **PREP 2026-10-25 (lane 9 s133 cycle 8; NOT a tick). PRUNE CANDIDATE for a human.** The KEYSTONE bug
@@ -3701,6 +4095,31 @@ survivability flips below cannot roll otherwise.
   `:1655`. Cite that MOVED: `_serve_web_asset` is now `dashboard/routes_static.py:74` (was `:68`).
   Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-14T00:34-06:00).
   The predicate and the SUBSTITUTION rule above are unchanged.
+  **RE-CHECK (lane 9 PREP s144 cycle 316, 2026-12-19, source read at `0945c4afb`; no game up; NOT a
+  tick).** The row can be graded, but two of its rules were out of date and one known defect can
+  fail it.
+  (a) A failed icon now shows `?`, not a blank cell (`4ff189393`, on local main): the `<img>` is
+  replaced by the text. This replaces the blank-cell part of (iii). PASS still needs one `<img>` per
+  cell with `naturalWidth > 0`. A `?` has two causes: the id is not in the index, or the icon file
+  did not load. Run the (iv) join to tell them apart.
+  (b) KNOWN DEFECT, can FAIL this row. `_csvComputeSig` leaves the bench out, and the page skips
+  drawing while that signature is unchanged. Measured headless on this tree with the ARAM mock: a
+  bench that shrank, emptied or changed order with both teams unchanged kept the old 10 cells. A
+  bench change that came with a teammate's new champion was drawn correctly. From the code, a swap
+  or a reroll changes both, so most changes should draw; a capture that has only the bench change
+  would not. That split has not been seen live. The fix is `4865ab155c` on `lane/uiux`, not on local
+  main at this read. Before grading, run `git merge-base --is-ancestor 4865ab155c main` (exit 0 =
+  landed; if it landed under another sha, look for `bench:` in `_csvComputeSig`).
+  (c) The page also runs behind the relay, so one mismatch just after a change is not a FAIL. Read
+  `GET :8889/latest-lcu` `data.champ_select.bench`, then the cells, then the relay again at least
+  5 s after the first read. Grade only if both relay reads hold the same bench, in the same order;
+  otherwise read again. This replaces the "within 2 s" rule. Do not reload the page first: a reload
+  draws the bench fresh and hides (b). If the cells still differ, the row is FAIL. Name (b) as the
+  cause only if the fix is not landed and a reload makes the cells match.
+  (d) Preconditions read 2026-12-19T18:10:26-06:00: the index is 16.24.1 in the main checkout and as
+  served by :8888, the mirror holds only 16.24.1, and 173 of 173 icons are present. The launcher and
+  its `lcu_agent` are `running`. Re-read both before the champ select.
+  (e) Headless tests and the mock do not close this row. It still needs a real ARAM champ select.
 - **G3-03** `[CS-SCENARIO - UNBLOCKED 2026-10-24 by RM-850; was BLOCKED ON WIRING the same day]` (was C2) Comp-verdict VARIANT
   branch still unobserved (SWAP + STAY validated at LGS2; never surfaced in-game 2026-07-04). Soundness
   discharged headless (OQ22). **WHY IT NEVER ROLLED (lane 9 PREP s133, source read at `373c693bb`,
@@ -3758,6 +4177,38 @@ survivability flips below cannot roll otherwise.
   an ARAM build whose label names a damage type the champion does not lean, or sustain (e.g. an
   "AP" row on an AD champion, a "crit" row on an AP one). Precondition carried: launcher
   `halted` since 2026-11-01T02:17:21Z.
+  **RE-CHECK (lane 9 PREP s144 cycle 317, 2026-12-19, source read at `dd73faab9`; no game up; NOT a
+  tick).** Still blocked, but on ONE thing: a saved build with the right label. The check also gets a
+  freshness rule, because the banner can be about an earlier team.
+  (a) The keyword fix is NOT needed to unblock; this corrects "(a) AND (b)" above. The substring hit
+  on `aram-collapsed` needs another row to be the active build. With the curated row active (the page
+  posted `current_variant` `aram-collapsed` by itself in a headless run) the engine skips it, and an
+  all-AD team with a saved row "AP Caitlyn" gave `variant`, that row, "adds magic damage". With the
+  saved row active, the same team still gave the false `aram-collapsed`. So keep the curated row
+  active until the banner has been read. The keyword test is unchanged on every lane.
+  (b) Today, main checkout store, read-only: `--all --reachable-only` gives 172 champions, 0 genuine.
+  Saved builds exist for Caitlyn and Vayne only, and those match only on "crit", a gap they close
+  themselves.
+  (c) What the operator needs to save, on the User Builds page: one build (at least one item) whose
+  label holds a word from the engine's list. The engine reads the label, never the items, so it should
+  be true of the build. Saved builds are offered in ARAM too. "lifesteal" or "sustain" works for any
+  champion outside `_SUSTAIN` in `core/aram_comp_verdict.py`. It shows when nobody on the team is in
+  that set and the team has no earlier gap (range, damage, frontline, engage) that a bench champion or
+  a build fixes. "AP" on an AD champion needs an all-AD team, and a range gap with a bench fix still
+  comes first. Then run `python tools/gated_g303_variant_reach.py <champ>` from the main checkout:
+  `genuine_gaps` must not be empty.
+  (d) KNOWN DEFECT: a banner can be about another team. Measured headless on this tree: after a
+  VARIANT had landed, it stayed up through the next draft, a bench change and a draft with two allies
+  known, and it stayed after the new question failed with 503. A new answer does replace it. The fix
+  is `886cd9848c` on `lane/uiux`, not on local main at this read (`git merge-base --is-ancestor
+  886cd9848c main`, exit 0 = landed).
+  (e) ADDED TO THE PREDICATE. Read `GET :8889/latest-lcu` `data.champ_select` (`my_champion`,
+  `my_team`, `bench`), reload the page, read the banner, then read the relay again. Grade only if both
+  relay reads hold the same three values; otherwise repeat. The reload drops any old verdict, so the
+  banner answers for the team on screen. A banner read without the reload is NO_RESULT, and so is
+  "loading..." (the fixed page's wait text). The rest of the amended predicate stands.
+  (f) The launcher is `running` today, which ends the `halted` note above. Re-read it before the
+  lobby. The headless runs used made-up teams and answers and do not close this row.
 
 ### In-game
 
@@ -5237,6 +5688,23 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   for that comp, taken in a live game. A `?ui_mock=1` render seeds the chip from a fixture
   (`AM_MOCK_FIXTURES`) and proves nothing here. Grader: `tools/gated_g412_capgap_chip.py`, tests
   `tests/test_gated_g412_capgap_chip.py`.
+  **OVERLAY ROOM CHECK, ADDED TO STEP (5) AND THE PREDICATE (lane 9 PREP s144 cycle 304, source read
+  at `5e80f9760d`, 2026-12-19; NOT a tick, no game up).** The overlay can hide this chip for lack of
+  room while the dashboard shows it. `#am-sugg-capability-gap` carries `data-ovx-drop="capgap"` with
+  `data-ovx-drop-first="bottom"` (`web/index.html`, `7a7295a781`, 2026-12-03, after this block was
+  written): in a bottom-anchored `w-build` (the default place) `_fitDropGroups`
+  (`web/js/lib/overlay_layout.js`) drops it FIRST, and gives it back only when a later drop made room.
+  MEASURED headless this cycle (the `?ui_mock=1&mode=sr` fixture with four COUNTER chips, default
+  layout, 1920x1080 at scale 1 and 2560x1440 at ovscale 1.333): with no DEFENSE row the chip is
+  dropped on the overlay and shown on the dashboard; with a DEFENSE row it is shown and COUNTER and
+  THREATS are dropped. With `w-call` moved out of the BUILD column (x 1000) every section shows
+  (1920x1080 with and without a DEFENSE row, 2560x1440 with one only). SO, before the game, the
+  operator drags Coach Call sideways off the BUILD column (or drags BUILD to another column).
+  PREDICATE CHANGE: grader RENDER_MATCH with no GAP chip on the overlay is NO EVIDENCE, not a FAIL,
+  until it is read again with that room made; still missing then = FAIL. CORRECTION to the LIVE-ONLY
+  RISK above: since `cc65b23498` (2026-11-08, S144-U-219) the client no longer posts all 10 players
+  when `_resolveMyTeam` is null. It posts nothing and hides the chip; the grader already ports that
+  rule and prints ROSTER_BAD.
 - **G4-13** (was B38) RC2 P3.3/S0 pulse-rationing remaining eyeball: confirm the suppressed pulses
   were all benign re-emits AND the Emergency tier / one-shot Urgent cross still glows (lethal cues need
   real combat pressure - the item-598 capture verified only the suppression half).
@@ -5290,6 +5758,41 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   and widget layout differ there). Only the operator's eyeball of the overlay plus the read of the
   suppressed list ticks G4-13; never tick on the grade alone. Grader:
   `tools/gated_g413_pulse_ration.py`, tests `tests/test_gated_g413_pulse_ration.py`.
+  **AGE CHECK CORRECTED: WHILE B4 WORKS, THE GLOW HALF CANNOT HAPPEN IN A LIVE SR / ARAM GAME (lane 9
+  PREP s144 cycle 304, source read at `5e80f9760d`, 2026-12-19; NOT a tick, NOT struck, no game up).** The
+  READY block above says "not stale"; that is wrong. The glow shipped 2026-06-22. B4-a `25540ababa`
+  (2026-08-12, RM-189) then blanked `action`, `immediate`, `next` and `choices` in the served coach
+  payload while a game is live (`dashboard/_state_builder.py` `LIVE_SUPPRESSED_FIELDS`), and
+  `renderRightNow` applies the same blanking itself (`withoutLiveDirectives`, `5d5e727f38`,
+  2026-10-30). Every cue that can arm needs one of those fields: urgent_headline and lethal need a
+  band, which comes from `action` only, and choices needs `choices`. The other three inputs
+  (`spike_crossed`, `objective_steal_now`, `lethal_incoming`) have no producer in the repo. MEASURED
+  this cycle: 320 payloads (headline, HP, choices, dead or alive, SR and ARAM) through the real
+  `suppress_live_directives`, then the real `classifyAction` / `signalFromState` / `selectPrimary` /
+  `shouldPulse` under node: 320 of 320 read cue `none` and 0 arm; the same payloads unblanked arm 256.
+  So a whole game grades NO_ARMED, and "keep recording" never ends.
+  ONE PATH LEANS ON THE CLIENT GATE ALONE: the `:8891` push (`agents/agent2_backend/file_ingest.py`)
+  sends the coach file without the B4 blanking, and the page blanks it only while its last
+  `/api/state` had a sr / aram / arena / brawl `mode_key` AND a non-empty `liveclient` (tft also
+  passes on the LCU phase). If `liveclient` drops to {} mid-game (the G4-19 class), a pushed headline
+  can still arm a glow. That would be a B4 leak, not a pass for this row; the inverse check below is
+  what catches it.
+  A FALSE PASS TO REFUSE: the grader checks that the game is live only at the dump. A recorder armed
+  on the loading screen (`liveclient` still {}, so the page's own gate is open) can log one pre-game
+  cross with its glow, and the dump taken in game then grades RATIONED (reproduced this cycle on a
+  synthetic log). That is not combat evidence. Arm the recorder only after `/api/state` shows
+  `mode_key` sr / aram with a non-empty `liveclient`.
+  WHAT A GAME CAN STILL ANSWER, the INVERSE check (same probe, recorder armed as above, 5 minutes or
+  more). PASS iff the grade is NO_ARMED with `armed` and `suppressed` both empty, every `stamp` record
+  in `_scratch/g413_log.json` has cue `none` and pulse `0`, the log holds no `glow` record, and
+  `coach.action` in `_scratch/g413_state.json` is null or empty. FAIL iff any stamp has another cue or
+  any glow is logged: a live imperative reached the page, which is a B4 compliance defect (record the
+  stamp, its time and `game_time_s`). Every other verdict keeps its meaning above. SUBSTITUTION: a
+  pass shows one headless page stayed quiet; it says nothing about the operator's eyeball, and it
+  never ticks the glow half.
+  PROPOSAL (a human decides): retire the glow half as ruled out by B4, as G2-28 did for its mounts, or
+  re-scope it to a cue B4 allows. Both halves of the row text ("suppressed pulses were benign", "still
+  glows") describe live headlines that are no longer served.
 - **G4-14** (was B39) RC2 P4.1-P4.5 composited-over-a-real-League-game eyeballs at 2560x1440
   borderless: DPI/dock sizing; opacity recede + idle dim + hover zones + drag strip; separated-window
   arrangement; `#ovset` panel selector + Interact-now; Re-arrange + Show dashboard. **P4.6 IS this
@@ -5356,6 +5859,37 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   then a keepCompanion-ON operator gets the dashboard snapped top-left on every in-game show. (B)
   drop or re-point the #ovset panel-set segment, as RM-1272 item 10 dropped the hotkey row. (C)
   re-base the `resolveSeparatedCompanionBounds` node tests on a full-screen overlay.
+  **CHECK (iv) CORRECTED: IN A LIVE GAME MOST COACH UPDATES CANNOT WAKE THE HUD (lane 9 PREP s144 cycle
+  305, source read at `da67aaa6e1`, 2026-12-19; NOT a tick, NOT struck, no game up).** Check (iv) above
+  ends "the next coach update wakes them". As written it can read a false FAIL. `overlay_idle.js` wakes
+  on a change in the rendered TEXT of five mounts (`IDLE_MOUNT_IDS`), and B4 leaves three of them
+  (`#rn-lead`, `#rn-choices`, `#rn-callouts`) with nothing to paint in a live game. In the fourth,
+  `#am-call-body`, only the OBJECTIVE line still comes from the coach (`withoutLiveDirectives`,
+  `2593abc1ed`). MEASURED headless this cycle (the real overlay page at 1920x1080, real renderers, real
+  idle handle forced idle before each step, synthetic SR and ARAM payloads, same result in both): with
+  the live gate closed, a new `action`, `immediate`, `next`, `choices`, or callouts plus lead did NOT
+  wake it; a new `objective` did, and so did an objective going empty. With the gate open every one of
+  those woke it. A repeat of the same payload, or a change of clock, gold and cs only, never did.
+  The fifth mount, `#am-build-body`, wakes on a changed build row by source; that was not measured.
+  THE DIM IS SMALL: it is opacity 0.85 (`web/css/overlay.css` section 6, `4569a76d72`, 2026-10-25),
+  not the 0.35 the 2026-06-20 ledger line below still names. "No dim seen" is weak evidence by eye.
+  REPLACEMENT FOR (iv), stated before any game: note the OBJECTIVE line, keep the cursor off every
+  widget and press nothing in the HUD. PASS iff the widgets dim slightly after about 8 s in which
+  neither the OBJECTIVE line nor a build row changed, AND they return to full when one of those two
+  next changes on screen. FAIL iff they stay dim through a visible change of either, or a dim never
+  comes in a full 20 s in which neither changed. If the operator cannot tell 0.85 from full, or
+  neither line changed after the dim, (iv) is NO EVIDENCE, not a FAIL. A cursor move over a widget or
+  a key press also wakes it, so a wake that follows one does not count.
+  THE FIGHT RULE, checked: `body[data-fight]` holds the HUD at full opacity and hides the OBJECTIVE
+  line (`web/css/overlay.css` section 7), which would read as "no dim". MEASURED this cycle with the
+  real `renderRightNow`: 32 live payloads (fight, lethal, push and empty headlines, HP 5 and 100, with
+  and without choices, SR and ARAM) never set it; with the gate open the same run turned it on. The
+  three edge flags (`spike_crossed`, `objective_steal_now`, `lethal_incoming`) have no producer today
+  and were not probed. So no fight hold is expected in a live game while B4 works. If the OBJECTIVE line vanishes while the HUD stays
+  at full, (iv) is NO EVIDENCE, and the cause is worth a look as a possible B4 leak (see G4-13).
+  EVIDENCE, added for (iv): the OBJECTIVE text before and after, and the local time of the dim and of
+  the wake. SUBSTITUTION: the headless run shows which inputs COMPUTE a wake; it never shows the dim
+  or the wake over a real game, and it ticks nothing.
 - **G4-15** (was B40) Live UI watch STANDING ritual (items 243/244): tick champ-select + in-game
   dashboard vs `/api/state` each ranked game. **Standing per-game, never one-shot - it does not close.**
   **READY (lane 9 PREP s144 cycle 91, S144-G-82, source read at `4f1027e1b`, 2026-11-06; NOT a
@@ -5526,6 +6060,23 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   and proves nothing here; a chip seen after the game ends is the stale last paint, not a
   pass. Grader: `tools/gated_g416_counter_chips.py`, tests
   `tests/test_gated_g416_counter_chips.py`.
+  **OVERLAY ROOM CHECK, ADDED TO STEP (5) AND THE PREDICATE (lane 9 PREP s144 cycle 304, source read
+  at `5e80f9760d`, 2026-12-19; NOT a tick, no game up).** The overlay can hide the whole COUNTER row
+  for lack of room while the dashboard shows it. Since `7f54865d50` (2026-11-09, S144-U-283, after
+  this block was written) the row carries `data-ovx-drop="counter"` and `_fitDropGroups`
+  (`web/js/lib/overlay_layout.js`) drops THREATS, then COUNTER, then DEFENSE when the `w-build` widget
+  runs out of height. MEASURED headless this cycle (the `?ui_mock=1&mode=sr` fixture with four COUNTER
+  chips, default layout, 1920x1080 at scale 1 and 2560x1440 at ovscale 1.333): with a DEFENSE row up
+  the overlay drops COUNTER and THREATS while the dashboard shows all of them; with no DEFENSE row
+  COUNTER shows. A heavy burst, AD or AP comp raises the DEFENSE row, so the comps this row wants can
+  be the ones that hide it. With `w-call` moved out of the BUILD column (x 1000) every section shows
+  (1920x1080 with and without a DEFENSE row, 2560x1440 with one only). SO, before the game, the
+  operator drags Coach Call sideways off the BUILD column (or drags BUILD to another column).
+  PREDICATE CHANGE: grader RENDER_MATCH with no COUNTER row on the overlay is a FAIL only when the
+  THREATS strip IS on screen in `w-build` (THREATS always goes first, so room is not the reason). With
+  neither on screen it is NO EVIDENCE: make the room and read again; still missing then = FAIL. The
+  same holds for `antiheal_dedup`: a vanished ANTIHEAL chip counts only while THREATS or another
+  COUNTER chip is on screen. ARAM was not measured.
 - **G4-17** (was the 2026-07-16 Slice B addendum) DS Slice B on-hit AP scorer OVERLAY RENDER eyeball -
   confirm the new `ds.onhit` build order (Nashor's Tooth present) actually renders on the in-game
   overlay build panel in a real **Gwen / Kayle / Kog'Maw** game. Backend + `/api/build-plan` already
@@ -6179,7 +6730,9 @@ checkout. The three glance rows an ordinary Arena game reaches:
   or byte growth alone is NOT evidence. PROBE (main checkout root, after the anvil):
   `python -c "import json;rs=[json.loads(l) for l in open('data/anvil_shadow.jsonl',encoding='utf-8')];r=rs[-1];print(len(rs),r['ts'],r['champion'],r['round'],r['offered'],r['native'].get('take'))"`
   If it fails again, the (b) cadence-miss is the candidate: note how long the anvil stayed on screen.
-- **G5-09 Draw Your Sword.** PRECHECK (compute half, not the tick):
+- **G5-09 Draw Your Sword.** BLOCKED ON WIRING since 2026-12-19 (s144 cycle 308): do not spend an Arena
+  game on it; the `item_build` PREDICATE below is WITHDRAWN (it reads PASS without the augment). See
+  the row's BLOCKED ON WIRING block. PRECHECK (compute half, not the tick):
   `python -c "import json;d=json.load(open('data/arena_coaching_data.json',encoding='utf-8'));print(d['game_id'],d['game_time_s'],d['champion'],d['augments_picked'],d['augments_source'],d['item_build'])"`
   where `augments_picked` must contain `DrawYourSword` (api names, written by `_handle_augment_select`
   `coaches/arena_coach.py:968` or `_reconcile_augment_hud` `:1015-1062`; the all-or-nothing return is
@@ -6189,8 +6742,9 @@ checkout. The three glance rows an ordinary Arena game reaches:
   frame whose `ts` is checked against `game_time_s`) lists items and none is Runaan's Hurricane; an
   empty or unrendered panel is NO RESULT, not a pass; if `augments_picked` lacks `DrawYourSword` while
   the HUD shows it, record the HUD-reconcile miss instead (the row's stated likelier cause).
-- **G5-03 boots mirror.** Pixel-only: needs a boot anvil to roll (none in 8 rounds 2026-07-04). The
-  G5-01 probe above prints `offered`, which names a boot anvil if one rolls; then capture the frame.
+- **G5-03 boots mirror.** Pixel-only, any Arena game, NO boot anvil needed (corrected 2026-12-19, s144
+  cycle 307): read the Ultimate Build row of the Active Match BUILD pane. Snippet and predicate are in
+  the row's SURFACE AND PREDICATE block below.
 Not readied this cycle: G5-05 / G5-06 / G5-08 (each needs a DS flag or a replay design first).
 (Cycle 6, 2026-10-25: G5-06 and G5-08 are now readied in their own rows below - G5-06 has a CHECK and
 a precondition, G5-08 a one-glance tooltip CHECK plus a "Not actually live-gated" CANDIDATE. G5-05 is
@@ -6316,6 +6870,38 @@ waits on the RM-875 wiring.)
   (`offered`), `coaches/arena_coach.py:908`. Cites that MOVED: the `main.js` item CDN retries are
   now `:2854-2856` and `:3716-3718` (were `:2868-2870` / `:3730-3732`); the `active_match.js` item
   retry is now `:3537-3544` (was `:3501-3508`). The live predicate above is unchanged.
+  **SURFACE AND PREDICATE CORRECTED (lane 9 PREP s144 cycle 307, 2026-12-19, source read at
+  `90f0c2c47`; S144-G-224; no game up; NOT a tick, nothing struck). This block REPLACES the cycle-97
+  predicate, which could not PASS.** (1) WRONG PANEL: "the rendered Arena build panel" of the three
+  blocks above is `#item-build` (`web/js/panels/item_build.js`). It sits in the top-level
+  `.coaching-grid` that `web/css/panels/header.css` hides in all 12 `VIEW_IDS` and `web/css/overlay.css`
+  hides in the overlay (same finding as G2-36, S144-G-222). The Arena coach's `item_build` names are
+  drawn only there. (2) RIGHT PANEL: the BUILD pane of Active Match (`#am-build-body`,
+  `_renderAmBuildBody`), which is also the overlay's `w-build` widget. Its Meta Build and Ultimate
+  Build rows come from `POST /api/build-order`; in Arena `core/build_order.py` `_select_boots` maps the
+  planned boot to its 22-prefixed id (`_BOOTS_ARENA_MIRROR`), and the row draws that id's icon.
+  (3) NO ANVIL NEEDED: the boot is planned, not offered. Ultimate Build is planned from an empty
+  inventory, so it holds one boot all game, except for Yuumi and Cassiopeia (`_BOOTSLESS_CHAMPS`).
+  (4) A BOUGHT BOOT IS NOT THE TEST: once any boot is owned, Meta Build plans no boot, and a bought boot
+  the planner did not choose shows in neither row. The old rule graded that FAIL; it would be a false
+  FAIL. (5) MEASURED headless, recorded Arena row plus the real planner with a stub item ranking, on the
+  dashboard at 1920x920 and the overlay at 1920x1080: no boot owned = `223006` in Meta and in Ultimate;
+  `223008` owned = no boot in Meta, `223006` still in Ultimate, `223008` in neither; `223006` owned = none
+  in Meta, `223006` marked owned in Ultimate. `#item-build` had no box in any of the six runs. The
+  Daemon Slayer row (`/api/ds-preview`) was not measured.
+  CHECK (Arena game, Active Match or the overlay open, console of the page the operator looks at):
+  `[...document.querySelectorAll('#am-build-body .bm-ult img')].filter(i => /\/item\/22(3005|3006|3008|3009|3020|3047|3111|3158)\.png/.test(i.src)).map(i => [i.src.match(/(\d+)\.png/)[1], i.alt, i.getClientRects().length > 0, i.complete && i.naturalWidth > 0])`
+  PREDICATE (stated before any game): PASS iff it returns one entry, its id is the 22-prefixed boot, its
+  name is that boot's name and both flags are `true`, and the operator sees that icon in the Ultimate
+  Build row. FAIL if the row has items but the list is empty (a missing boot, a bare 3xxx id, or the
+  lettered fallback tile) or a flag is `false`. NO RESULT if the row has no items (engine down, no
+  champion yet) or the champion is Yuumi or Cassiopeia. Record the returned list, the champion,
+  `game_time_s` and the time. CONTROL: with the `223006` icon blocked, the same snippet returned `[]`
+  and the row showed a "BG" tile. The harness serves stand-in icons, so the real picture stays the live
+  half. (6) AN EARLIER PASS EXISTS: `docs/history_notes.md` (2026-07-08 drain) says "D3 PASS (Arena boots
+  223008 DDragon icon)" and the row was never updated. It does not close this row: it gives no surface,
+  time or game clock, and `223008` (Gluttonous Greaves) is not a boot the planner can pick. A human may
+  still rule that it does.
 - **G5-04** (was D9) R74/DSV8 `assume_physical_burst` (Goredrinker 226630 Thirsting Slash, 175% base
   AD physical AoE active) - **PREMISE REWRITTEN 2026-07-18: the blocker is NOT "no prismatic rolled",
   it is WIRING.** SETTLED HEADLESS: the engine math is exact and leak-free. The measured burst delta
@@ -6964,6 +7550,42 @@ waits on the RM-875 wiring.)
   `Coach._reconcile_augment_hud`, stubbed resolver, `b64599235` 2026-05-04, before this row; the
   method's docstring and the test module's both argue for the guard). What no test covers is the real map plus a vision OCR string, so
   the live glance stays the only check. Predicates unchanged; nothing ticked; no count moved.
+  **BLOCKED ON WIRING (lane 9 PREP s144 cycle 308, 2026-12-19, source read at `c95f9086e`, ENGINE
+  1.293.0, patch 16.24.1; S144-G-226; no game up; NOT a tick, nothing struck). The gate works, but no
+  build row the operator can see is told about augments. This block REPLACES the LIVE RESIDUAL above
+  and the drain card's predicate.** (1) THE PAGE SENDS NO AUGMENTS: the three rows of the Active Match
+  BUILD pane (also the overlay's `w-build`) come from `POST /api/ds-preview` (Daemon Slayer) and
+  `POST /api/build-order` (Meta Build, Ultimate Build). Neither request carries augments, and
+  `dashboard/routes_state.py` never reads the field, so a page-side change alone would not help.
+  (2) THE AUGMENT-AWARE LIST IS OUTRANKED: only the Arena coach passes augments to the engine. Its
+  answer, `daemon_slayer_picks`, is the Daemon Slayer row's fallback (`_renderAmBuildBody`, `picks =
+  livePicks` when non-empty), so it shows only until the first non-empty preview answer. The other
+  panel that draws it, `#item-build`, is hidden (G2-36, S144-G-222). (3) `item_build` IS NOT A TEST:
+  `recompute_arena_build` takes no augments, and with nothing owned and no opponents its list names
+  Runaan's for 1 of 173 champions (Yunara). "Lists items and none is Runaan's" therefore reads PASS
+  with no augment taken. (4) MEASURED headless: real engine on a private port, both route handlers,
+  ten ranged champions, nothing owned, with and without `augments: ["DrawYourSword"]` in the request.
+  Every row was identical both ways and no engine call carried augments. 223085 was in at least one
+  row for eight of them (Vayne, Ashe and Ezreal in all three; Caitlyn, Jinx, Jhin and Twitch in Meta
+  and Ultimate; Samira in Ultimate) and stayed there; Aphelios and KogMaw never had it. The coach
+  dispatch did drop it: Vayne and Ashe had it in their top five without the augment and lost it with
+  it. In a browser, dashboard and overlay, with stub answers: the preview row drew 223085 while the
+  coach's list had dropped it; the coach's list was drawn only when the preview answered 503.
+  SO: Runaan's staying on screen after the augment is this gap, not proof of a bad augment read.
+  WIRING NEEDED (S144-G-226): both routes forward augments to the engine, the page sends the coach's
+  `augments_picked`, and the page's refetch keys include it, so a pick refreshes the rows.
+  CHECK once wired (console of the page the operator looks at): run it before the pick and again
+  after `augments_picked` gains `DrawYourSword` and the rows have refetched:
+  `[...document.querySelectorAll('#am-build-body .bm-row')].filter(r => r.querySelector('img')).map(r => [r.getAttribute('aria-label'), r.querySelectorAll('img').length, [...r.querySelectorAll('img')].filter(i => /\/item\/(22)?3085\.png/.test(i.src)).map(i => i.getClientRects().length > 0)])`
+  It returns, per row, the label, the icon count and one visible-flag per Runaan's icon (223085 or
+  3085). PREDICATE (stated before any game): judge only rows that listed an unowned Runaan's, flag
+  `true`, BEFORE the pick. PASS iff every such row still has icons after it, its Runaan's list is
+  empty, and the operator sees it gone. FAIL if one still lists it. NO RESULT if no row listed it
+  before, if Runaan's or another item was bought in between, if the level changed, or if
+  `augments_picked` never gained `DrawYourSword` (record that as the HUD-reconcile miss). Record both
+  returned lists, champion, level, owned items, `augments_picked`, round and time. SUBSTITUTION: the
+  coach's `daemon_slayer_picks` and the calibration log's `ds_picks` show only that the engine dropped
+  it, never that a row on screen did. Nothing ticked; no count moved.
 - **G5-10** `[HOLD 2026-06-20]` (was D8) Arena S2 augment level-up + crafting - trigger on the 26.09
   PBE (separate PBE install). ADR-010. NOT part of the current Arena sitting.
   **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 146, S144-G-134, source read at `998ae3e1f`, DS patch
@@ -7559,6 +8181,19 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `max-width: 1280px` block `:579`; `web/css/panels/map_state.css:294` `#stats-view`;
   `core/match_metrics.py:363` `_PAYLOAD_METRIC_MAP`. Zero quoted `xp_to_next` in any tracked non-test
   `.py`, so S144-G-162 (the two "at level" rows) still stands.
+  **THE GLANCE CANNOT BE TAKEN (lane 9 PREP s144 cycle 306, 2026-12-19, source read at `6d36153f3`;
+  S144-G-223; no game up; NOT a tick).** Point (5) SURFACE above is wrong: the `st-*` rows do not show
+  on the companion at any width. `#stats-view` sits in the same `.coaching-grid` as G2-36's chooser,
+  which `web/css/panels/header.css` hides in all 12 `VIEW_IDS` (Active Match since `3aba502a4`,
+  2026-05-10). MEASURED headless, `sr` / `aram` / `arena` / `brawl` fixtures at 1920 and 1280 px wide:
+  all 90 rows are in the DOM, 2 or 3 carry text, and none has a layout box in any view or in the
+  overlay. CONTROL: at 1920 px lifting the grid rule alone shows the rows that carry text; at 1280 px
+  `.panel-adaptation`'s own `max-width: 1280px` hide must be lifted too. So drain card step (3) always reads
+  "nothing visible", which is not a verdict on any producer, and "only the glance closes a mode" means
+  no mode can close today. WHAT A GAME STILL GIVES: steps (1) and (2)'s SENT half
+  (`gated_g704_st_census.py --live`); record it as SENT, never as SURFACES LIVE. UNBLOCKS WHEN the rows
+  are moved to a view that shows them, or a human re-scopes the row to the SENT census (RM-2189 owns
+  the panel audit). The wrong "at level" render (S144-G-162) is equally off screen.
 - **G7-05** (was G5) RC2 P5.1/P5.2 CV laning: accrue `cv_override` rows in
   `data/hz_choice_shadow.jsonl` -> re-run hz_shadow_report WITH the CV layer -> set
   `RC_LANING_CV_SERVED=1` at >=70% agreement (tighten the ~8s stale-chip cache sig in the same flip
@@ -8940,6 +9575,15 @@ Ids `LX-nn` map to the RM rows in `BACKLOG.md` "External-lift intake".
   overwrites each before the 1 s poll) leaves no trace in any source above. Never record a
   value read from the probing shell's own environment: that is a fact about the probe, not
   about RC.
+  RE-CHECK (s144 gated c303, 2026-12-19 at idle, read-only, source read at `755f9a3211`; NOT a tick).
+  The "no agent runs now" and "behaviour-preserving" readings above have aged. The launcher is
+  `running` / `owned` / `dev` and its `lcu_agent` entry is `running`, `started` 2026-12-19T16:46:08Z
+  (status file only; do the pid tie at the drain). Two later commits DO change behaviour, and that
+  agent started after both: `3f74d832c6` (`lcu/snapshot_shape.py`: only a positive 64-bit integer is a
+  game id) and `ace9d413e6` (`lcu/draft_log.py`: ids must be whole numbers, text fields are ASCII words
+  of at most 32 characters else '', and a session with more than 128 actions or groups stores nothing).
+  By reading, a well-formed SR draft is stored as before, so no predicate changes. `draft_log` is still
+  absent from the live DB, so the first drain's `tape_baseline.table_present=false` clause still holds.
   PROBE (from the main checkout; queue a ranked or normal DRAFT game, SR):
   (a) BEFORE entering the queue, start the tape:
   `mkdir -p ops/runtime/lx01; python tools/gated_lx01_draft_check.py tape --out
