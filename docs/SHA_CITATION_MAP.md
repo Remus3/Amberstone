@@ -373,3 +373,68 @@ Tokens absent from the commit-map are NOT listed: many are not commit ids at all
 | `ff4d59d1` | `b47d80e5` | LH |
 
 Legend: L = docs/LEDGER.md, H = docs/history_notes.md, R = docs/ROADMAP_HISTORY.md, O = docs/ORCHESTRATION_FINDINGS_ARCHIVE.md, C = docs/claude-md-history.md, Q = docs/qa/PGR_QA_2026-07-04.md.
+
+## S202 partial squash (2026-12-20): 234 local commits -> `3f492fbe60`
+
+Not an RM-501 repair: these commits were never published. The operator ruled in
+chat on 2026-12-20 that they land as the one commit `3f492fbe60`
+(`docs/rulings/2026-12-20-held-push-partial-squash.md`). Every citation of a
+commit in the first table means `3f492fbe60` on the remote. Its message lists all
+234 by hash and subject, so `git log --grep=<hash>` finds it in any clone.
+The original commit resolves only in RC's own clone, through the local ref
+`refs/backup/s202/main-presquash` (never pushed, never deleted). The citing
+documents are not edited.
+
+| cited commit | subject |
+|---|---|
+| `1daffafa44` | fix(runtime-paths): the state-root resolver ignores an environment value that names no folder - RC_STATE_ROOT  |
+| `8dbc2d6341` | fix(dashboard-origin): the resolver never raises, and an override no request could use is ignored - core/dashb |
+| `445335f9f3` | fix(release-qa): the REL-8 gate's exit code says what happened, and no check passes on a budget it never read  |
+| `1ef8845db4` | fix(rc-gep-forward): send and replay never reject or hang, only a header-safe token is used, junk options and  |
+| `a375082337` | merge(s201): land lane true-audit - remaining 166 commits up to a757999bac as one tree |
+| `b34085b2f6` | fix(tools): S144-Q-530 - the pre-commit gate refuses a commit when git itself fails |
+| `f0ff8829a1` | fix(tools): S144-Q-531 - the inbox responder's public check ignores a same-named tag |
+| `305f5db952` | fix(tft): S144-R-96 - an XP read that lost its slash splits on the set's own table |
+| `42e30efc06` | fix(s144): the loop controller refuses an unusable config by name and reads a BOM one (S144-P-1275) |
+| `596f9e1faa` | fix(s144): the loop controller refuses an explicit --config path it cannot read (S144-P-1276) |
+| `997dd9c5be` | fix(s144): the loop controller reads a .JSON argv config in any case as the named config (S144-P-1277) |
+| `47c6214b30` | fix(s144): the inbox tick reads a BOM roster or agreement file, and a too-deep one reads as unreadable (S144-P |
+| `0123eb7af7` | fix(s144): the sibling-name sweep reads a BOM per-host config, and a too-deep one is a FAULT (exit 3) instead  |
+| `678d716a87` | fix(s144): the inbox responder runner reads a BOM agreement, roster or loop config, and a too-deep one reads a |
+| `288017402b` | fix(s144): the inbox responder runner's state readers treat a too-deep record as unreadable instead of raising |
+| `9a21b04f82` | fix(s144): the progress watcher names a too-deep record malformed instead of dying (S144-P-1294) |
+| `a54d215643` | fix(s144): the inbox tick skips a too-deep JSONL line or lock file instead of raising (S144-P-1295) |
+| `fd604b031e` | fix(s144): the rank baselines tool no longer replaces a file it cannot read (S144-P-1327) |
+| `e07d1f68d9` | fix(s144): the rewind catch-up no longer replaces a state file it cannot read (S144-P-1332) |
+| `6645af8631` | fix(s144): the death-pattern analyzer and the rubric route survive any catch-up state file (S144-P-1333) |
+| `382922130a` | test(s144): two very slow test files share their work, with the same cases and answers (S144-P-1345, S144-P-13 |
+| `db724b826e` | test(s144): six slow stop-claim gate test files share one walk per question (S144-P-1347) |
+| `bf26715d96` | test(s144): four more slow stop-claim gate test files share one walk per question (S144-P-1347) |
+| `69fb310203` | test(s144): six more slow stop-claim gate test files share one walk per question (S144-P-1347) |
+| `42912dc3f7` | test(s144): five more slow stop-claim gate test files share one walk per question (S144-P-1347) |
+| `fa6a8e6318` | test(s144): the last four slow stop-claim gate test files share one walk per question (S144-P-1347) |
+| `25e97a9a0d` | fix(s144): a damaged replay index is rebuilt from the archive folder (S144-P-1358) |
+| `cac29f2bb2` | fix(s144): the census picker also names a census that counts over the whole tree (S144-P-1360) |
+| `33d4b544da` | fix(s144): a damaged data file no longer fails the champ-select routes (S144-P-1362) |
+| `834b72b085` | fix(s144): a --log-file run starts on its own line after a half-written one (S144-P-1378 part) |
+| `8cf4d6b609` | fix(s201): the cross-lane census and ratchet reds of the seven-lane landing |
+| `0b0d6de999` | fix(escape-layers): the will-change set follows the suite's Chromium 160 |
+| `d307a272e3` | fix(s201): the cross-lane failures of the seven-lane landing suite |
+| `cc0de205a3` | fix(s201): the last three reds of the landing suite and the fixture pragmas |
+| `f3f33072c8` | chore(s201): landing repair record - lanes ds and true-audit fully on main, orphaned SMB half-edit restored |
+| `3e962ad871` | docs: s201 /done - hand-off (SESSION 202), LEDGER 2146, WAKEUP; push held |
+
+The session 202 commits replayed on top, old to new:
+
+| old | new |
+|---|---|
+| `a22b0bd72b` | `019e5b989e` |
+| `19b901bdcc` | `1fca396f52` |
+| `b1543dc95d` | `3817dff75e` |
+| `44f6a9a0c3` | `c48be4b5c7` |
+| `524f15707f` | `42eaec50f6` |
+| `002fba76b0` | `b3517ca929` |
+| `f335204150` | `79ef80c3f0` |
+| `781ed280ef` | `4adcb026bd` |
+| `07940bcfa7` | `ea322d288f` |
+| `64e836e16a` | `b82204c2a4` |
