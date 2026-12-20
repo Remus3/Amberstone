@@ -237,6 +237,11 @@ _ROWS = {
         "a bounded one-run roster walk, not a service loop: the while sits in a try/finally that settles "
         "the worker so the next POST starts a new one",
     ),
+    ("ops/launcher/service_host.py", "_drain"): (
+        "stream-end",
+        "reads one child's stderr pipe until it ends, not a service loop: a read that raises is that stream's "
+        "end, caught outside the while, and the next spawn gets its own thread",
+    ),
     ("tft/rounds/store.py", "_writer_main"): (
         "total-apply",
         "_apply catches Exception per op (its COMMIT / ROLLBACK paths catch sqlite3.Error only, a stated "
@@ -312,10 +317,21 @@ def _check_total_apply() -> None:
     )
 
 
+def _check_stream_end() -> None:
+    tries = [n for n in _own_nodes(_func("ops/launcher/service_host.py", "_drain")) if isinstance(n, ast.Try)]
+    assert any(
+        any(isinstance(w, ast.While) for w in ast.walk(t))
+        and {n.id for h in t.handlers if h.type is not None for n in ast.walk(h.type) if isinstance(n, ast.Name)}
+        >= {"OSError", "ValueError"}
+        for t in tries
+    ), "_drain's while must sit in a try that catches OSError and ValueError (a broken or closed pipe)"
+
+
 _ROW_CHECKS = {
     "total-body": _check_total_body,
     "total-tick": _check_total_tick,
     "finally-settles": _check_finally_settles,
+    "stream-end": _check_stream_end,
     "total-apply": _check_total_apply,
 }
 

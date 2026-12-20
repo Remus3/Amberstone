@@ -24,10 +24,13 @@ Process hygiene
   name (PACKAGING_PLAN S7).
 - The host writes nothing to its own stdout / stderr while running (the shell
   may hold those pipes unread); it logs to ops/runtime/logs/service_host.log.
-  Service stdout / stderr go to DEVNULL: each service keeps its own rotating
-  log (tools/lcu_agent.py:87, tools/hotkey_listener.py:123,
+  Service stdout goes to DEVNULL: each service keeps its own rotating log
+  (tools/lcu_agent.py:87, tools/hotkey_listener.py:123,
   tools/liveclient_relay.py:56, ops/rc_supervisor.py:713), and a duplicate
-  stream here would grow without bound.
+  stream here would grow without bound. Service stderr is drained into memory
+  and only its last STDERR_TAIL_BYTES are kept (_StderrTail); the tail is
+  logged when a service dies, because one that dies at import never opened
+  its own log (s202).
 
 Profiles (services.json `profiles`, chosen by --profile): `packaged` = a
 default install; `dev` = the operator's linked checkout, plus the Phase 3
@@ -140,7 +143,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
+from typing import IO, Any, Callable, Deque, Dict, List, NamedTuple, Optional, Tuple
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parent.parent
@@ -174,6 +177,10 @@ HEALTH_HEALTHY_S = 10.0
 ATTACH_REPROBE_S = 5.0
 STOP_POLL_S = 0.1
 LOG_MAX_BYTES = 1 << 20
+STDERR_TAIL_BYTES = 4096
+# A grandchild can hold the pipe open after the service died: the reap waits
+# this long for the end of the stream, then logs what it has.
+STDERR_JOIN_S = 0.5
 
 # Inside the shell reader's NAME_RE (rc-shell/src/service_status.js), so no
 # service the host reports is dropped by the shell.
@@ -1317,6 +1324,36 @@ def _clean_error(text: Optional[str]) -> Optional[str]:
     return flat[:MAX_ERROR_CHARS]
 
 
+# Drains one child's stderr on a daemon thread, keeping the last
+# STDERR_TAIL_BYTES: a chatty child never blocks and the host never grows.
+class _StderrTail:
+    def __init__(self, stream: IO[bytes]) -> None:
+        self._stream = stream
+        self._buf = b""
+        self._cut = False
+        self._thread = threading.Thread(
+            target=self._drain, name="service-host-stderr", daemon=True)
+        self._thread.start()
+
+    def _drain(self) -> None:
+        try:
+            with self._stream as stream:
+                while chunk := stream.read1(STDERR_TAIL_BYTES):
+                    data = self._buf + chunk
+                    self._cut = self._cut or len(data) > STDERR_TAIL_BYTES
+                    self._buf = data[-STDERR_TAIL_BYTES:]
+        except (OSError, ValueError):
+            pass
+
+    def text(self) -> str:
+        """Return the tail as one line (" | " between lines), "" when empty."""
+        self._thread.join(STDERR_JOIN_S)
+        lines = self._buf.decode("utf-8", errors="replace").splitlines()
+        if self._cut and len(lines) > 1:
+            del lines[0]   # cut mid-line: a half secret would dodge redaction
+        return " | ".join(line.rstrip() for line in lines if line.strip())
+
+
 @dataclass
 class _Runtime:
     spec: ServiceSpec
@@ -1338,6 +1375,7 @@ class _Runtime:
     restart_deadline: Optional[float] = None
     restart_request: Optional[Path] = None
     restart_records: List[Dict[str, Any]] = field(default_factory=list)
+    stderr: _StderrTail | None = None
 
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -1587,11 +1625,13 @@ class ServiceHost:
             proc = self._popen(
                 rt.argv or [], cwd=str(self.root), env=self._env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=flags)
+                stderr=subprocess.PIPE, creationflags=flags)
         except (OSError, ValueError) as exc:
             self._log(f"{rt.spec.name}: spawn failed: {exc}")
             self._on_exit(rt, now, f"spawn failed: {exc}", clean=False, runtime=0.0)
             return
+        stream = getattr(proc, "stderr", None)
+        rt.stderr = None if stream is None else _StderrTail(stream)
         in_job = False
         if job is not None:
             try:
@@ -1638,6 +1678,9 @@ class ServiceHost:
         if rt.restart_pending:
             self._respawn_requested(rt, now)
             return
+        tail = rt.stderr.text() if code != 0 and rt.stderr is not None else ""
+        if tail:
+            self._log(f"{rt.spec.name}: stderr tail: {tail}")
         self._on_exit(rt, now, f"exit code {code}", clean=(code == 0), runtime=runtime)
 
     # ---- PKG-6b command channel

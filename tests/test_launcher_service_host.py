@@ -444,7 +444,7 @@ def test_a6_every_spawn_and_respawn_is_windowless(tmp_path):
         assert kw["creationflags"] & sh.CREATE_NO_WINDOW == sh.CREATE_NO_WINDOW
         assert kw["stdin"] is subprocess.DEVNULL
         assert kw["stdout"] is subprocess.DEVNULL
-        assert kw["stderr"] is subprocess.DEVNULL
+        assert kw["stderr"] is subprocess.PIPE   # drained by _StderrTail (s202)
         assert Path(kw["cwd"]) == root
         assert argv[0] == "PYEXE"
 
