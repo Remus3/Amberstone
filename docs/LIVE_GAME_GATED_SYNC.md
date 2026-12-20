@@ -4095,6 +4095,31 @@ survivability flips below cannot roll otherwise.
   `:1655`. Cite that MOVED: `_serve_web_asset` is now `dashboard/routes_static.py:74` (was `:68`).
   Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-14T00:34-06:00).
   The predicate and the SUBSTITUTION rule above are unchanged.
+  **RE-CHECK (lane 9 PREP s144 cycle 316, 2026-12-19, source read at `0945c4afb`; no game up; NOT a
+  tick).** The row can be graded, but two of its rules were out of date and one known defect can
+  fail it.
+  (a) A failed icon now shows `?`, not a blank cell (`4ff189393`, on local main): the `<img>` is
+  replaced by the text. This replaces the blank-cell part of (iii). PASS still needs one `<img>` per
+  cell with `naturalWidth > 0`. A `?` has two causes: the id is not in the index, or the icon file
+  did not load. Run the (iv) join to tell them apart.
+  (b) KNOWN DEFECT, can FAIL this row. `_csvComputeSig` leaves the bench out, and the page skips
+  drawing while that signature is unchanged. Measured headless on this tree with the ARAM mock: a
+  bench that shrank, emptied or changed order with both teams unchanged kept the old 10 cells. A
+  bench change that came with a teammate's new champion was drawn correctly. From the code, a swap
+  or a reroll changes both, so most changes should draw; a capture that has only the bench change
+  would not. That split has not been seen live. The fix is `4865ab155c` on `lane/uiux`, not on local
+  main at this read. Before grading, run `git merge-base --is-ancestor 4865ab155c main` (exit 0 =
+  landed; if it landed under another sha, look for `bench:` in `_csvComputeSig`).
+  (c) The page also runs behind the relay, so one mismatch just after a change is not a FAIL. Read
+  `GET :8889/latest-lcu` `data.champ_select.bench`, then the cells, then the relay again at least
+  5 s after the first read. Grade only if both relay reads hold the same bench, in the same order;
+  otherwise read again. This replaces the "within 2 s" rule. Do not reload the page first: a reload
+  draws the bench fresh and hides (b). If the cells still differ, the row is FAIL. Name (b) as the
+  cause only if the fix is not landed and a reload makes the cells match.
+  (d) Preconditions read 2026-12-19T18:10:26-06:00: the index is 16.24.1 in the main checkout and as
+  served by :8888, the mirror holds only 16.24.1, and 173 of 173 icons are present. The launcher and
+  its `lcu_agent` are `running`. Re-read both before the champ select.
+  (e) Headless tests and the mock do not close this row. It still needs a real ARAM champ select.
 - **G3-03** `[CS-SCENARIO - UNBLOCKED 2026-10-24 by RM-850; was BLOCKED ON WIRING the same day]` (was C2) Comp-verdict VARIANT
   branch still unobserved (SWAP + STAY validated at LGS2; never surfaced in-game 2026-07-04). Soundness
   discharged headless (OQ22). **WHY IT NEVER ROLLED (lane 9 PREP s133, source read at `373c693bb`,
