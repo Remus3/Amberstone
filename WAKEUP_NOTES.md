@@ -2,6 +2,15 @@
 
 ---
 
+# 2026-12-20 - session 202: held push landed as a partial squash, kit v39, watcher fix, TFT order filed (LEDGER 2147)
+
+- Landed 92305ea0b3..3e7b1cf732 (427 commits, partial squash 3f492fbe60; history in refs/backup/s202/*, never push). Kit v39 adopted (b3517ca929), watcher fix ea322d288f (frozen edit approved), SMB dead export removed, RM-2132 heap-walk fix. Tail suite 16618 passed exit 0 (837 s timing bound).
+- Operator order filed FIRST: RM-2237..RM-2245 (TFT in the dashboard app, faster TFT overlay refresh), supervisor follow-ups RM-2246..RM-2249, RM-2250 suite time.
+- What's next: read CI of 3e7b1cf732 (runs 50702599554 / 568 / 594 / 576), then build RM-2238 + RM-2244 offline.
+- Do NOT redo: the partial squash, the tail suite run, the kit v39 adoption. lane/queue and lane/repo are behind the squash: never plain-merge them.
+
+---
+
 # 2026-12-20 - session 201: seven lanes wound down and landed, landing repaired, push HELD (LEDGER 2146)
 
 - All 7 lanes stopped via stop files and are on main (ds tree-identical; true-audit squash a375082337); repairs 8cf4d6b609..cc0de205a3, record f3f33072c8. Two gated whole suites red (41, then 3; the 3 fixed, slice-verified); no third run, main is NOT whole-suite green.
@@ -17,11 +26,3 @@
 - Decisions: enforce_admins left as is; P10 stale; dependabot/pip/pip-50d578335c superseded and deleted from origin (local backup tag, never pushed); (j) dropped, no rubric text exists; S144_DS_STOP lifted under the grant.
 - What's next: read the s200 push CI (RM-2036 needs 3 all-green runs, docs-guards step under 32m); watch the ds lane's first cycles; operator asks STILL-GATED list in the hand-off.
 - Do NOT redo: the C14-C17 suite fix-forward, the Dependabot #40 / #34 handling, RM-2230's rule.
-
----
-
-# 2026-12-18 - session 199: s197 reds fixed forward, hosted-CI reds fixed, PR #40 re-applied (LEDGER 2143 / 2144)
-
-- Landed RM-2208..RM-2213, RM-2219, RM-2221, RM-2223, RM-2224; pyyaml 6.0.5 + pytest-xdist 3.9.0 (Dependabot #40 re-applied by operator commit); full suite now runs in 6 CI shards. s199's own /done never wrote the hand-off; this one did.
-- What's next: read the CI of this /done push (RM-2036 closes after 3 hosted full runs, every shard under 76 min); first RC launch; MF-5 read after 2026-12-19.
-- Do NOT redo: the CI read of 7b1a5af560 or the RM-2210..RM-2213 triage. Dev Playwright 1.59 vs CI 1.66 is RM-2225.
