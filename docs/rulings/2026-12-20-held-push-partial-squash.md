@@ -16,3 +16,19 @@ completed merge push commit all".
 - Lookup of the replaced commits: `docs/SHA_CITATION_MAP.md`, "S202 partial squash".
 - Reverses if: never for the landed range once it is pushed; the next case is a
   new question.
+
+## Departure: the landed tip passed in two parts, not one whole suite
+
+The push rule wants one whole suite on the exact sha. For tip `35c6e68936`
+the operator ordered otherwise, in chat: "continue from the safety guard
+point".
+
+- Run 3, whole suite, `-n 4`: started 15:39:48, stopped 16:48:52 at 96 percent
+  with 0 failures. It is VOID: the landing sampler's memory stop fired at
+  976 MB free on 2 reads (test tree 17.4 GB) and killed its own run.
+- Tail run, same flags at `-n 3`: the test files in run 3's `--dist loadfile`
+  queue from the 89 percent point on (2511 files, 16639 tests), so it repeats
+  the last 857 s of run 3 as a margin. Run 17:34:39 to 18:27:18, exit 0:
+  "16618 passed, 19 skipped, 2 xfailed, 95 warnings, 3138 subtests passed in
+  3140.84s"; junit 19777 cases, 0 failures, 0 errors.
+- The complete check is the hosted CI full run after the push.
