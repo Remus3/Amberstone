@@ -81,6 +81,8 @@ c1f17bae91c2ef4f574ec33f75b0710486a2e4c2ed173c3316bce413cca06733  web/js/lib/sta
 
 30bba0d0fe12a02d17dec9ae4aa69d0bb288ccb210b67bf34c2f2b4129911690  web/js/lib/summoner_spells.js
 
+07553bd5393815bbff9e19e16fa5845e60c7b9dd34b53b1034dc8c37f1632e4b  web/js/lib/tft_view_phase.js
+
 5eaa4ed6713f0e46a1daf5a11fdd4f0386649a66773a41a10850730656b21358  web/js/lib/theme.js
 
 e50c04ad4154c616252ec85e0eb8e8fb15d0f5f54cdaa56f89e2240c95cdbe94  web/js/lib/tooltip_wrap.js

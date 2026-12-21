@@ -105,6 +105,8 @@ import { applyOverlayPageOpacity } from './lib/overlay_settings.js';
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
 import { noteLiveFeed, liveFeedBlock, liveMatchPhase, holdTftRound } from './lib/live_directive_gate.js';
+// RM-2238: a TFT match the Riot Client launched has no League gameflow phase.
+import { newTftViewMemo, tftMatchUnnamed, tftViewLcu } from './lib/tft_view_phase.js';
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -1353,6 +1355,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const t = document.getElementById("view-trigger");
     if (t && t.getClientRects().length > 0) t.focus();
   }
+  const _tftViewMemo = newTftViewMemo();  // RM-2238
   // Resolve current view from hash -> manual -> auto, then apply.
   // Also handle the auto-promote banner when manual blocks an urgent
   // auto target.
@@ -1365,7 +1368,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       applyView("active-match");
       return;
     }
-    const lcu = latestLcu || (state.latest && state.latest.lcu) || {};
+    const lcu = tftViewLcu(_tftViewMemo,  // RM-2238
+      latestLcu || (state.latest && state.latest.lcu) || {}, state.latest);
     const auto = _viewAutoDerive(lcu, state.mode);
     const hashView = _viewFromHash();
     let manual = hashView || _VIEW.manual;
@@ -1937,7 +1941,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const lcNow = liveFeedBlock(state.latest);
       renderActiveMatch(p, {
         mode: state.mode,
-        lcuPhase: liveMatchPhase(state.latest),  // S144-U-1007: a blank phase mid-game is a blink
+        // RM-2238: an unnamed TFT match; S144-U-1007: a blank phase mid-game is a blink
+        lcuPhase: tftMatchUnnamed(_tftViewMemo, (state.latest.lcu || {}).phase, state.latest)
+          ? "InProgress" : liveMatchPhase(state.latest),
         // S144-U-899: the queue id names a folded game between games.
         queueId: lcuQueueId(state.latest && state.latest.lcu),
         // UX-2 (2026-05-20): thread the raw liveclient block so the
@@ -9320,6 +9326,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           // S134 T1: the B4 gate (lib/live_directive_gate.js) reads mode_key
           // off this cache; without it the liveclient arm never fired here.
           state.latest.mode_key = st.mode_key || null;
+          state.latest.tft_context = st.tft_context || null;  // RM-2238: the view router
           // RM-898: the B4 gate's no-feed arm reads lcu.phase off this
           // cache too. handleLcuEnvelope below caches it only AFTER onState,
           // so the first InProgress tick was gated on the PREVIOUS phase and
@@ -9393,6 +9400,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           // 2026-05-25 item 201 fix: see HTTP-fallback site above.
           state.latest.liveclient = st.liveclient || null;
           state.latest.mode_key = st.mode_key || null;  // S134 T1: B4 gate
+          state.latest.tft_context = st.tft_context || null;  // RM-2238: the view router
           if (st.lcu) state.latest.lcu = st.lcu;  // RM-898: see HTTP-fallback site
           // Item-378 tail: see HTTP-fallback site above.
           state.latest.coach = st.coach || null;
@@ -9459,6 +9467,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       try {
         const st = await _fetchStatePoll();
         if (st) {
+          // RM-2238: the router (next line) reads these two together. With the last
+          // match row's live block still cached, the match's end resolved to an
+          // unpinned review and the next poll went Home. TFT rows only: the other
+          // modes keep their stamp order below.
+          state.latest.tft_context = st.tft_context || null;
+          if (st.tft_context && st.tft_context.active) state.latest.liveclient = st.liveclient || null;
           if (st && st.lcu) handleLcuEnvelope(st.lcu);
           // 2026-05-25 item 201 fix: stamp siblings here too so the
           // independent LCU poller path also keeps state.latest fresh.

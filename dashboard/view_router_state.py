@@ -50,6 +50,10 @@ malformed ticks it raised or derived a different view than the runtime.
 ``_is_one_of`` and ``_js_falsy`` below carry the JS semantics; parity is now
 EXECUTED, not asserted - ``tests/test_view_router_js_parity.py`` runs the
 real main.js functions under node over an exhaustive per-tick grid.
+
+RM-2238: ``tft_view_phase`` mirrors ``web/js/lib/tft_view_phase.js``, which
+corrects the phase this machine is GIVEN during a TFT match the League client
+does not name. The transition table itself is unchanged.
 """
 from __future__ import annotations
 
@@ -277,6 +281,56 @@ def is_postgame_pgr_edge(
     """
     return (prior_game_started == "in-progress"
             and _is_one_of(phase, _POSTGAME_PHASES))
+
+
+# Mirror of TFT_POST_SETTLE_MS in web/js/lib/tft_view_phase.js.
+TFT_POST_SETTLE_MS = 15000
+
+
+@dataclass
+class TftViewMemo:
+    """What the page remembers of the TFT match it is showing."""
+
+    match: bool = False
+    post_at_ms: float | None = None
+
+
+def tft_view_phase(
+    memo: TftViewMemo,
+    phase: object,
+    tft_context: object,
+    *,
+    live: bool,
+    now_ms: float,
+) -> object:
+    """Mirror of ``tftViewLcu`` (RM-2238): the phase to hand ``derive_view``.
+
+    Only an idle phase (falsy or ``"None"``) is ever corrected: to
+    ``InProgress`` while the served ``tft_context`` says a TFT match runs, and
+    to ``EndOfGame`` on the one call that ends a match this page saw. Mutates
+    ``memo``, as the JS does.
+    """
+    ctx = tft_context if isinstance(tft_context, dict) else {}
+    ctx_phase = ctx.get("phase")
+    if not (_js_falsy(phase) or phase == "None"):
+        memo.match = ctx_phase == "match"
+        memo.post_at_ms = None
+        return phase
+    if ctx_phase == "match" and (memo.match or live):
+        memo.match = True
+        memo.post_at_ms = None
+        return "InProgress"
+    if ctx_phase != "post" or not memo.match:
+        memo.post_at_ms = None
+        return phase
+    if ctx.get("source") == "last_match":
+        if memo.post_at_ms is None:
+            memo.post_at_ms = now_ms
+        if now_ms - memo.post_at_ms < TFT_POST_SETTLE_MS:
+            return phase
+    memo.match = False
+    memo.post_at_ms = None
+    return "EndOfGame"
 
 
 def is_urgent(target_view: str) -> bool:
