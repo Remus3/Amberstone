@@ -337,15 +337,13 @@ def tft_view_phase(
     mode: object,
     now_ms: float,
 ) -> object:
-    """Mirror of ``tftViewLcu`` (RM-2238): the phase to hand ``derive_view``.
-
-    Only a row whose page mode is ``tft`` (or ``client``, for the end of a match
-    the page saw) is ever corrected: to ``InProgress`` while the served
-    ``tft_context`` says a TFT match runs, and to ``EndOfGame`` on the one call
-    that ends a match that was played. When ``memo.aborted`` is set the caller
-    drops its in-game sticky. ``latest`` carries ``tft_context`` and
-    ``liveclient`` of one state row. Mutates ``memo``, as the JS does.
-    """
+    """Mirror of ``tftViewLcu`` (RM-2238): the phase to hand ``derive_view``."""
+    # Only a row whose page mode is "tft" (or "client", for the end of a match
+    # the page saw) is ever corrected: to "InProgress" while the served
+    # tft_context says a TFT match runs, and to "EndOfGame" on the one call that
+    # ends a match that was played. When memo.aborted is set the caller drops
+    # its in-game sticky. `latest` carries tft_context and liveclient of one
+    # state row. Mutates memo, as the JS does.
     memo.aborted = False
     if not _is_one_of(mode, ("tft", "client")):
         memo.forget()
