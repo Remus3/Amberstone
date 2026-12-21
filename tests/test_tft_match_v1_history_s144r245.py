@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from core import live_game_gate, riot_api
+from core import live_game_gate, riot_api, riot_api_cache
 from tests.test_tft_set_names_s144r244 import _standalone
 from tft import setdata_infer
 from tft import tft_match_v1_history as mh
@@ -194,6 +194,63 @@ def test_another_failure_is_an_error_not_an_ok(box):
     assert mh.last_status(box.root) == "error"
 
 
+@pytest.mark.parametrize("code", [401, 403])
+def test_the_status_file_separates_what_the_real_client_saw(box, monkeypatch, tmp_path, code):
+    # The real client over a private cache: only the wire and the key are fakes.
+    cache = riot_api_cache.RiotApiCache(tmp_path / "riot.db")
+    key, calls, answers = ["one"], [], {"account": 200, "match": code}
+
+    def get(url, _key, **_k):
+        step = "account" if "/account/" in url else "match"
+        calls.append(step)
+        # The newest game is the one Riot serves in the "some_ok" case.
+        body = {"puuid": ME} if step == "account" else _match(GID + 1)
+        served = 200 if url.endswith(str(GID + 1)) else answers[step]
+        return riot_api._HttpResp(served, json.dumps(body).encode(), {})
+
+    def seen():
+        del calls[:]
+        out = box(riot_api)
+        return out.get("account_lookup"), out.get("match_lookup"), mh.last_refusal(box.root), calls[:]
+    monkeypatch.setattr(riot_api, "get_cache", lambda: cache)
+    monkeypatch.setattr(riot_api, "_get_tft_api_key", lambda: key[0])
+    monkeypatch.setattr(riot_api, "_http_get", get)
+    assert seen() == ("ok", "refused", "no_tft_access", ["account", "match"])
+    # The same key again: its account id is stored, so nothing vouches for the key now.
+    again = seen()
+    assert again[:3] == ("from_cache", "refused", "unclear") and "account" not in again[3]
+    # A new key is asked about everything afresh.
+    key[0] = "two"
+    assert seen() == ("ok", "refused", "no_tft_access", ["account", "match"])
+    # One game served, the next refused: the key does have TFT access.
+    key[0], rec = "three", {**_standalone(), "game_id": GID + 1}
+    assert tp.persist(rec, store_dir=box.store)
+    assert seen() == ("ok", "some_ok", "unclear", ["account", "match", "match"])
+    key[0], answers["account"] = "four", code
+    assert seen() == ("refused", None, "account", ["account"])
+
+
+@pytest.mark.parametrize("status", ["ok", None])
+def test_a_match_served_now_does_not_stand_in_for_the_account_lookup(box, status):
+    # The account id came from the cache, one game was served, the next refused.
+    rec = {**_standalone(), "game_id": GID + 1}
+    assert tp.persist(rec, store_dir=box.store)
+    riot = _Riot()
+    served = iter([status, "forbidden"])
+
+    def match(_id, **_k):
+        got = next(served)
+        for scope in riot.scopes:
+            if got:
+                scope.outcomes.append(got)
+            if got == "forbidden":
+                scope.refused_by = "tft_match_v1_detail"
+    riot.get_tft_match = match
+    riot.get_account_by_riot_id = lambda *_a, **_k: {"puuid": ME}
+    out = box(riot)
+    assert out["account_lookup"] == "from_cache" and mh.last_refusal(box.root) == "unclear"
+
+
 def test_a_game_riot_does_not_have_is_not_a_failure(box):
     assert box(_Riot(fail_at="match", outcome="not_found"))["status"] == "ok"
 
@@ -203,20 +260,23 @@ def test_the_last_status_is_kept_for_the_review(box):
     box(_Riot(fail_at="match"))
     box(_Riot())
     assert mh.last_status(box.root) == "ok"
-    assert mh.last_refused_endpoint(box.root) == ""
+    assert mh.last_refusal(box.root) == "unclear"
     mh.status_path(box.root).write_text("[1", encoding="utf-8")
-    assert mh.last_status(box.root) == "" and mh.last_refused_endpoint(box.root) == ""
+    assert mh.last_status(box.root) == "" and mh.last_refusal(box.root) == "unclear"
 
 
-@pytest.mark.parametrize(("fail_at", "endpoint", "account"), [
-    ("account", "account_v1", "refused"), ("match", "tft_match_v1_detail", "ok")])
-def test_the_status_file_names_the_refused_lookup_and_nobody(box, fail_at, endpoint, account):
+@pytest.mark.parametrize(("fail_at", "endpoint", "lookups", "refusal"), [
+    ("account", "account_v1", {"account_lookup": "refused"}, "account"),
+    ("match", "tft_match_v1_detail", {"account_lookup": "ok", "match_lookup": "refused"},
+     "no_tft_access")])
+def test_the_status_file_names_the_refused_lookup_and_nobody(
+        box, fail_at, endpoint, lookups, refusal):
     out = box(_Riot(fail_at=fail_at))
     kept = json.loads(mh.status_path(box.root).read_text(encoding="ascii"))
     assert kept.pop("at_unix") > 0
     assert kept == out == {"status": "refused", "refused_endpoint": endpoint,
-                           "account_lookup": account, "wanted": out["wanted"], "stored": 0}
-    assert mh.last_refused_endpoint(box.root) == endpoint
+                           **lookups, "wanted": out["wanted"], "stored": 0}
+    assert mh.last_refusal(box.root) == refusal
     text = mh.status_path(box.root).read_text(encoding="ascii")
     assert ME not in text and str(GID) not in text and "RGAPI" not in text
 

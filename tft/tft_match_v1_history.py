@@ -53,10 +53,17 @@ def last_status(root: str | Path | None = None) -> str:
     return status if isinstance(status, str) and status in STATUSES else ""
 
 
-def last_refused_endpoint(root: str | Path | None = None) -> str:
-    """Return the endpoint Riot refused the key on in the last run, "" when none."""
-    at = _last_run(root).get("refused_endpoint")
-    return at if isinstance(at, str) else ""
+def last_refusal(root: str | Path | None = None) -> str:
+    """Return what the last run's refusal proves: "account", "no_tft_access" or "unclear"."""
+    # A 403 alone does not say why (core/riot_api.py), so a key is only called
+    # short of TFT access when the same run saw it work on the account lookup.
+    # An id from the cache, or a file without these words, proves nothing.
+    run = _last_run(root)
+    at = run.get("refused_endpoint")
+    if at == "account_v1":
+        return "account"
+    vouched = run.get("account_lookup") == "ok" and run.get("match_lookup") == "refused"
+    return "no_tft_access" if at == "tft_match_v1_detail" and vouched else "unclear"
 
 
 def games_to_fill(store_dir: Path) -> list[int]:
@@ -108,9 +115,10 @@ def _rate(root: Path, game_id: int, store_dir: Path) -> None:
 
 
 def _fill_all(games: list[int], seen: riot_api.OutcomeScope, riot: ModuleType,
-              identity: ModuleType, store: Callable[[dict], None]) -> str:
-    # Ask for each game in turn; return the run's status. A refused key refuses
-    # every later call too, so the first refusal ends the run.
+              identity: ModuleType, store: Callable[[dict], None]) -> tuple[str, dict]:
+    # Ask for each game in turn; return the run's status and its lookups. A refused key refuses
+    # every later call too, so the first refusal ends the run. The lookups
+    # say what each kind of lookup answered, for the status file of a refused run.
     platform = str(identity.platform()).upper()
     region = setdata_infer.regional_route(platform)
     accounts = [(n, t) for n, t in identity.accounts()]
@@ -118,20 +126,24 @@ def _fill_all(games: list[int], seen: riot_api.OutcomeScope, riot: ModuleType,
     for name, tag in accounts:
         account = riot.get_account_by_riot_id(name, tag, region=region)
         if seen.refused:
-            return "refused"
+            return "refused", {"account_lookup": "refused"}
         if isinstance(account, dict) and isinstance(account.get("puuid"), str):
             puuids.add(account["puuid"])
     if not puuids:
-        return seen.status("no_account")
+        return seen.status("no_account"), {}
+    # Read before any game is asked for: a game's "ok" says nothing about this.
+    asked = len(seen.outcomes)
+    lookups = {"account_lookup": "ok" if "ok" in seen.outcomes else "from_cache"}
     riot_ids = {(n.casefold(), t.casefold()) for n, t in accounts}
     for game_id in games:
         match = riot.get_tft_match(f"{platform}_{game_id}", region=region)
         if seen.refused:
+            lookups["match_lookup"] = "some_ok" if "ok" in seen.outcomes[asked:] else "refused"
             break
         record = _record_of(match, game_id, puuids, riot_ids)
         if record is not None:
             store(record)
-    return seen.status("ok")
+    return seen.status("ok"), lookups
 
 
 def fill(*, root: str | Path | None = None, riot: ModuleType | None = None,
@@ -156,23 +168,20 @@ def fill(*, root: str | Path | None = None, riot: ModuleType | None = None,
             out["stored"] += 1
             rate(base, record["game_id"], store_dir)
 
+    lookups: dict = {}
     with riot.tft_key_scope() as has_key, riot.track_outcomes() as seen:
         if not has_key:
             out["status"] = "no_key"
         elif not identity.is_configured():
             out["status"] = "no_identity"
         else:
-            out["status"] = _fill_all(games, seen, riot, identity, store)
+            out["status"], lookups = _fill_all(games, seen, riot, identity, store)
     path = status_path(base)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Which lookup was refused decides the fix, so it is kept: "account_v1" puts
-    # the whole key in doubt, and "tft_match_v1_detail" after an account lookup
-    # Riot answered just now ("ok") says the key only lacks TFT access. Fixed
-    # words, no key text, no player and no game id.
+    # Which lookup was refused, and what the others answered, decide the fix
+    # (last_refusal). Fixed words, no key text, no player and no game id.
     if seen.refused_by:
-        out["refused_endpoint"] = seen.refused_by
-        out["account_lookup"] = ("refused" if seen.refused_by == "account_v1"
-                                 else "ok" if "ok" in seen.outcomes else "from_cache")
+        out.update(lookups, refused_endpoint=seen.refused_by)
     kept = json.dumps({**out, "at_unix": int(time.time())})
     polled_json.atomic_write_bytes(path, kept.encode("ascii"))
     return out

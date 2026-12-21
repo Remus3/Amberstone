@@ -774,12 +774,18 @@ def _tft_unit_summary(u: dict) -> dict:
             "cost": u.get("cost")}
 
 
-_TFT_REFUSED_NOTE = (
-    "Some values are missing: Riot refused RC's API key for TFT games. To fill them"
-    " in, add TFT access to that key.")
-_TFT_REFUSED_ACCOUNT_NOTE = (
-    "Some values are missing: Riot refused RC's TFT API key when RC looked up your"
-    " account. To fill them in, check that the key is still valid.")
+# By tft_match_v1_history.last_refusal: each says only what the last run showed.
+_TFT_REFUSED_NOTES = {
+    "no_tft_access": (
+        "Some values are missing: RC's API key works, but Riot refused it for TFT"
+        " games. To fill them in, add TFT access to that key."),
+    "account": (
+        "Some values are missing: Riot refused RC's TFT API key when RC looked up your"
+        " account. To fill them in, check that the key is still valid."),
+    "unclear": (
+        "Some values are missing: Riot refused the key. Check that it is still valid"
+        " and that it has TFT access."),
+}
 _TFT_MISSING_NOTE = (
     "Level, gold left and last round are missing: the record this game's client"
     " wrote does not hold them.")
@@ -791,8 +797,7 @@ def _tft_missing_note(local: dict) -> str:
         return ""
     if tft_match_v1_history.last_status(_APP_DIR) != "refused":
         return _TFT_MISSING_NOTE
-    at = tft_match_v1_history.last_refused_endpoint(_APP_DIR)
-    return _TFT_REFUSED_ACCOUNT_NOTE if at == "account_v1" else _TFT_REFUSED_NOTE
+    return _TFT_REFUSED_NOTES[tft_match_v1_history.last_refusal(_APP_DIR)]
 
 
 def _tft_traits(rec: dict, local: dict) -> tuple[list, bool]:

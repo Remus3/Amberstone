@@ -59,8 +59,11 @@ def test_a_game_with_every_value_has_no_note(app):
     assert got["traits_note"] == ""
 
 
+_UNCLEAR = "Riot refused the key. Check that it is still valid and that it has TFT access."
+
+
 @pytest.mark.parametrize(("status", "words"), [
-    ("refused", "Riot refused RC's API key"), ("ok", "does not hold them"), (None, "does not hold")])
+    ("refused", "Riot refused the key"), ("ok", "does not hold them"), (None, "does not hold")])
 def test_a_missing_value_names_its_reason(app, status, words):
     if status:
         _status(app, status)
@@ -68,15 +71,21 @@ def test_a_missing_value_names_its_reason(app, status, words):
     assert (got["level"], got["last_round"]) == (None, None)
     assert words in got["missing_note"]
     if status == "refused":
-        assert "add TFT access to that key" in got["missing_note"]
+        assert _UNCLEAR in got["missing_note"]
 
 
-@pytest.mark.parametrize(("endpoint", "words"), [
-    ("account_v1", "check that the key is still valid"),
-    ("tft_match_v1_detail", "add TFT access to that key"), (7, "add TFT access to that key")])
-def test_the_refused_lookup_decides_what_to_do(app, endpoint, words):
-    _status(app, "refused", refused_endpoint=endpoint)
-    assert words in _match(tp.merge(_standalone(), None))["missing_note"]
+@pytest.mark.parametrize(("endpoint", "account", "match", "words"), [
+    ("account_v1", "refused", None, "check that the key is still valid"),
+    ("tft_match_v1_detail", "ok", "refused", "add TFT access to that key"),
+    ("tft_match_v1_detail", "from_cache", "refused", _UNCLEAR),
+    ("tft_match_v1_detail", "ok", "some_ok", _UNCLEAR),
+    ("tft_match_v1_detail", "ok", None, _UNCLEAR),
+    ("tft_match_v1_detail", None, None, _UNCLEAR), (7, ["ok"], {}, _UNCLEAR)])
+def test_the_note_claims_only_what_the_last_run_showed(app, endpoint, account, match, words):
+    more = {"refused_endpoint": endpoint, "account_lookup": account, "match_lookup": match}
+    _status(app, "refused", **{k: v for k, v in more.items() if v is not None})
+    note = _match(tp.merge(_standalone(), None))["missing_note"]
+    assert words in note and ("add TFT access" in note) is ("add TFT access" in words)
 
 
 def test_a_full_set_file_counts_without_a_note(app):
