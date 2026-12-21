@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from core.jsonl_append import append_lines
+from core.polled_json import atomic_write_bytes
 from core.runtime_paths import state_path
 from tft.hud.publish import HUD, HUD_STALE_S
 
@@ -135,9 +136,7 @@ def _journal(envelope: dict) -> None:
         if size + len(line) > JOURNAL_MAX_BYTES:
             # Down to half, so a full log is not rewritten on every event.
             tail = path.read_bytes()[-(JOURNAL_MAX_BYTES // 2):]
-            tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(tail[tail.find(b"\n") + 1:])
-            tmp.replace(path)
+            atomic_write_bytes(path, tail[tail.find(b"\n") + 1:])
         append_lines(path, line)
 
 
