@@ -53,6 +53,16 @@ anthropic
 portalocker
 websockets
 
+# Test-only tool the selection EXECUTES. MEASURED 2026-12-20, docs-guards run
+# 50703759830 (3 failed): tests/test_pins_for_tree_totals_s144p1360.py and
+# tests/test_pins_for_folder_listings_s144p1382.py run `python -m ruff` through
+# tools/census_pins_for.py. Unversioned here, like requirements-ci.in; the .txt
+# must pin the version requirements-ci.txt pins
+# (tests/test_ci_docs_guard_coverage.py fails on a difference). A regeneration
+# keeps the pin already in the .txt; to move it, regenerate both .txt files with
+# `--upgrade-package ruff==<version>`.
+ruff
+
 # Pinned in requirements.in, NOT installed here (machine-read lines; the reason
 # is required). Move a name up into the list above, and drop its line here,
 # when a selected module is measured executing it.

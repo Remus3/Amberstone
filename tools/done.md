@@ -88,7 +88,7 @@ The user wants to end the session cleanly so the next one starts with a fresh co
 > **CI `check`-job steps the gated suite never runs (RM-790; session 126: `c6bbd1577` went red at the DS index step after a green local Tier-2 run, fixed forward in `376443c8a`).** A green TIER TABLE run is not all of CI. Before the push, run the steps the change touches:
 > - **DS data change** (anything under `data/daemon_slayer/`, or `tools/ds_feed_index.py`): `python tools/ds_feed_index.py --write`, commit `data/daemon_slayer/ds_feed_index.json` with the data, then `python tools/ds_feed_index.py --check` (exit 0 = in sync, 1 = drift).
 > - **Build-order tables** (`data/daemon_slayer/build_orders/`): the "shipped build-order tables" step's test files with `RC_REQUIRE_BUILD_ORDER_TABLES=1`, which turns a skip into a failure.
-> - **Fleet kit or `ruff.toml`**: `RC_REQUIRE_RUFF=1 python -m pytest tests/test_fleet_kit_v38.py -k ruff -q` (docs-guards has no ruff and skips it).
+> - **Fleet kit or `ruff.toml`**: `RC_REQUIRE_RUFF=1 python -m pytest tests/test_fleet_kit_v38.py -k ruff -q` (without ruff it skips, and docs-guards runs only on a docs push).
 > - **Hooks** (`.githooks/`, `scripts/install_hooks.py`): the "git hook gate" step's test files with `RC_REQUIRE_HOOK_GATE=1`.
 > - **Trees outside the dual suite:** `tools/tests` and `oss/win32_atomic_io/tests`, each in its own process, when their code or anything they import changes (the DS extractors included).
 > - **Whole tree:** `ruff check .`, the py_compile sweep, and the hashed-install check against `requirements.in` after a dependency change.

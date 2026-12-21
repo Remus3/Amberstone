@@ -564,3 +564,26 @@ def test_docs_guards_install_set_classifies_every_runtime_package():
         "waiting for its module. Classify it in the .in, then regenerate the "
         "hashed .txt with the command in its header:\n  " + "\n  ".join(gaps)
     )
+
+
+# --------------------------------------------------------------------------- #
+# 6. the docs-guards job runs the ruff the ci jobs run
+# --------------------------------------------------------------------------- #
+# MEASURED 2026-12-20, docs-guards run 50703759830: 3 failed, "No module named
+# ruff". The census-picker tests (tests/test_pins_for_tree_totals_s144p1360.py,
+# tests/test_pins_for_folder_listings_s144p1382.py) run `python -m ruff` through
+# tools/census_pins_for.py and walk the tracked tree, so the selector picks them.
+# ruff is not in requirements.in, so section 5 cannot see it.
+def _ruff_pins(path: Path) -> list:
+    return [m.group(2) for m in map(_PIN_LINE.match, path.read_text(encoding="utf-8").splitlines())
+            if m and _norm_dist(m.group(1)) == "ruff"]
+
+
+def test_docs_guards_installs_the_ruff_the_ci_jobs_install():
+    ci = _ruff_pins(_CI_DIR / "requirements-ci.txt")
+    assert len(ci) == 1, f"requirements-ci.txt must pin ruff once, found {ci}"
+    assert _ruff_pins(_DOCS_GUARDS_TXT) == ci, (
+        "requirements-docs-guards.txt must pin the same ruff as requirements-ci.txt: "
+        "selected guards execute it (docs-guards 50703759830), and two ruffs read the "
+        "same tree differently"
+    )

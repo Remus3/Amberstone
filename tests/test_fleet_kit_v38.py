@@ -238,7 +238,7 @@ _NO_CONFIG = "--isolated"
 
 
 def _need_ruff():
-    """Skip where ruff is absent (the docs-guards job), so an unread kit never passes.
+    """Skip where ruff is absent, so an unread kit never passes.
 
     The ci `check` job sets RC_REQUIRE_RUFF=1 on its own step, which turns the skip into
     a failure there.
