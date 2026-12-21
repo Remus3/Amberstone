@@ -99,7 +99,7 @@ def test_a_get_inside_the_cache_ttl_carries_a_new_read(hud, clock):
     token = hud.open_session()
     assert "tft_hud" not in _get_state(), "nothing read yet"
     hud.publish(token, "ocr", {"stage": "3-2", "level": 6, "gold": 41},
-                captured_at=clock.time() - 0.7, conf={"gold": 0.96789})
+                hud_mod.ReadInfo(clock.time() - 0.7, conf={"gold": 0.96789}))
     state = _get_state()
     assert _values(state) == {"stage": "3-2", "level": 6, "gold": 41}
     assert state["coach"] == TFT_STATE["coach"], "the coach copy is left as served"
@@ -153,17 +153,50 @@ def test_a_value_no_game_can_show_is_not_served(hud, field, value):
     assert hud.block() is None
 
 
+@pytest.mark.usefixtures("cached_state")
+def test_an_old_value_is_held_through_a_carousel_and_then_dropped(hud, clock, monkeypatch):
+    """A carousel hides gold and level: 40 s at most on the s136 recordings."""
+    monkeypatch.setattr(rs, "_STATE_CADENCE_S", 1e9)
+    token = hud.open_session()
+    hud.publish(token, "ocr", {"gold": 41})
+    clock.mono += 40.0
+    hud.publish(token, "ocr", {"stage": "3-4"})
+    row = _get_state()["tft_hud"]["fields"]["gold"]
+    assert (row["value"], row["stale"]) == (41, True), "held, and never served as current"
+    clock.mono += hud_mod.HUD_HOLD_S - 40.0 + 0.1
+    fields = _get_state()["tft_hud"]["fields"]
+    assert (fields["gold"]["value"], fields["gold"]["stale"]) == (None, True)
+    assert fields["stage"]["value"] == "3-4"
+    hud.publish(token, "ocr", {"gold": 52})
+    row = hud.block()["fields"]["gold"]
+    assert (row["value"], row["stale"]) == (52, False)
+
+
+def test_nothing_from_the_last_game_shows_in_the_next(hud, clock):
+    first = hud.open_session()
+    hud.publish(first, "ocr", {"gold": 50, "level": 9})
+    clock.mono += 20.0
+    hud.close_session(first)
+    second = hud.open_session()
+    assert hud.block() is None, "a held value goes with its game"
+    late = clock.time() - 8.0
+    assert hud.publish_event({"gold": 50}, captured_at=late) is False
+    assert hud.publish(second, "ocr", {"gold": 50}, hud_mod.ReadInfo(late)) is False, "a frame the relay kept"
+    assert hud.block() is None
+    assert hud.publish(second, "ocr", {"gold": 0}) is True
+
+
 def test_junk_stamps_and_sources_are_refused(hud, clock):
     token = hud.open_session()
     for src, stamp in (("ocr", float("nan")), ("ocr", clock.time() + 60), ("coach", clock.time())):
-        assert hud.publish(token, src, {"gold": 4}, captured_at=stamp) is False
+        assert hud.publish(token, src, {"gold": 4}, hud_mod.ReadInfo(stamp)) is False
     assert hud.block() is None
 
 
 def test_an_older_read_never_replaces_a_newer_one(hud, clock):
     token = hud.open_session()
     hud.publish(token, "ocr", {"gold": 50})
-    assert hud.publish(token, "ocr", {"gold": 10}, captured_at=clock.time() - 3) is False
+    assert hud.publish(token, "ocr", {"gold": 10}, hud_mod.ReadInfo(clock.time() - 3)) is False
     assert hud.block()["fields"]["gold"]["value"] == 50
 
 
@@ -212,7 +245,8 @@ def _reader(monkeypatch, hud, clock, data, **attrs) -> tsr.TftStateReader:
 
 @pytest.mark.usefixtures("cached_state")
 def test_one_screen_read_shows_with_no_worker_tick_and_no_coach_write(hud, clock, monkeypatch):
-    rdr = _reader(monkeypatch, hud, clock, {"stage_round": "3-2", "level": 6, "gold": 41, "hp": 77})
+    rdr = _reader(monkeypatch, hud, clock, {"stage_round": "3-2", "level": 6, "gold": 41, "hp": 77},
+                  _poll_clock=(3, 900.0))
     clock.mono = rs._STATE_CACHE_TS  # still inside the cache TTL after the loop's sleep
     state = _get_state()
     assert _values(state) == {"stage": "3-2", "level": 6, "gold": 41}, "the top row's HP is not the player's"
@@ -224,11 +258,23 @@ def test_one_screen_read_shows_with_no_worker_tick_and_no_coach_write(hud, clock
 
 
 def test_a_stage_the_poll_would_reject_is_not_published(hud, clock, monkeypatch):
-    for poll, stage in (((3, 900.0), "6-2"), ((4, 900.0), "2-1")):
+    for poll, stage in (((3, 900.0), "6-2"), ((4, 900.0), "2-1"), (None, "4-2")):
         rdr = _reader(monkeypatch, hud, clock, {"stage_round": stage, "gold": 41},
                       _poll_clock=poll, _confirmed_stage=4, _confirmed_round=2)
         assert set(hud.block()["fields"]) == {"gold"}, stage
         rdr.shutdown()
+
+
+def test_a_stage_read_before_the_first_poll_waits_for_the_clock(hud, clock, monkeypatch):
+    """With no clock yet nothing can tell a misread; the next read is 2 s away."""
+    rdr = _reader(monkeypatch, hud, clock, {"stage_round": "7-1", "gold": 0})
+    assert set(hud.block()["fields"]) == {"gold"}
+    rdr._parse({"gameData": {"gameTime": 40.0}}, gd={"gameTime": 40.0})
+    rdr._publish_ocr({"stage_round": "7-1"})
+    assert "stage" not in hud.block()["fields"], "gated by the clock the poll just set"
+    rdr._publish_ocr({"stage_round": "1-2"})
+    assert hud.block()["fields"]["stage"]["value"] == "1-2"
+    rdr.shutdown()
 
 
 def test_a_frame_the_relay_kept_serving_ages_from_its_capture(hud, clock, monkeypatch):

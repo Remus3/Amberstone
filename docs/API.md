@@ -151,8 +151,9 @@ path. It is joined to the cached payload at serve time, and a new read is pushed
   was read off its source (for the screen, when the frame was grabbed).
 - `src`: `gep` (Overwolf event feed), `ocr` (local screen read), `eog` (the client's
   per-round file, own HP only, written about once a round).
-- `stale: true` = nothing has confirmed the value for `stale_after_s`. A client must
-  not show it as current, and must not show the older `coach` copy in its place.
+- `stale: true` = nothing has confirmed the value for `stale_after_s`. A client may
+  show it only marked as old. After 45 s (`HUD_HOLD_S`, one carousel) `value` is
+  `null`: show no number, and never the older `coach` copy in its place.
 
 ---
 

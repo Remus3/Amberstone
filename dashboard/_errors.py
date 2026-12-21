@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+from http.server import BaseHTTPRequestHandler
 
 from core.log_scrub import scrub_log
 
@@ -50,6 +51,11 @@ GENERIC_ERROR = "internal error - see logs"
 # the scrub's own expansion is bounded too because it runs on the capped
 # text. ``log_traceback=True`` still renders the whole traceback (opt-in).
 _CAUSE_LOG_CAP = 500
+
+
+def send_json_bytes(h: BaseHTTPRequestHandler, code: int, body: bytes) -> None:
+    """Send a JSON reply through the handler's one framing and header path."""
+    h._send(code, body, "application/json")
 
 
 def _cause_text(exc) -> str:
@@ -149,7 +155,7 @@ def send_error(h, exc: Exception, status: int = 500, *,
                 scrub_log(_cause_text(exc)),
                 exc_info=(exc if log_traceback is True
                           and isinstance(exc, BaseException) else None))
-    h._send(code, _envelope(fields, msg), "application/json")
+    send_json_bytes(h, code, _envelope(fields, msg))
 
 
 # RM-838: the fixed line a :8888 proxy sends in place of an upstream's non-2xx
@@ -222,5 +228,4 @@ def forward_upstream_error(h, status: int, body: bytes, where: str, *,
     line = lines.get(code) if isinstance(lines, dict) else None
     if not (isinstance(line, str) and line):
         line = _UPSTREAM_ERROR_LINES.get(code) or UPSTREAM_ERROR
-    h._send(code, json.dumps({"error": line}).encode("utf-8"),
-            "application/json")
+    send_json_bytes(h, code, json.dumps({"error": line}).encode("utf-8"))

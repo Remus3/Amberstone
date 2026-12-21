@@ -6,14 +6,19 @@ forwarded was answered 404 and piled up in its spool.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
+import threading
 import time
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from dashboard import _dispatch, routes_tft_gep
+from dashboard._handler import Handler
+from tests._timing_budget import fleet_test_guard
 from tft.hud import publish as hud_mod
 from tft.sources import gep
 
@@ -169,6 +174,9 @@ def test_an_unwritable_log_asks_for_the_event_again_without_the_raw_error(hud, m
 @pytest.mark.parametrize(("name", "value", "field", "shown"), [
     ("me.gold", "52", "gold", 52),
     ("me.gold", 0, "gold", 0),
+    ("me.gold", 50.0, "gold", 50),
+    ("me.gold", "50.0", "gold", 50),
+    ("me.xp", {"level": 8.0}, "level", 8),
     ("me.level", "7", "level", 7),
     ("me.xp", '{"level":8,"current_xp":2,"xp_max":48}', "level", 8),
     ("me.xp", {"level": "8"}, "level", 8),
@@ -184,7 +192,9 @@ def test_an_event_shows_at_once(hud, name, value, field, shown):
 
 
 @pytest.mark.parametrize(("name", "value"), [
-    ("me.gold", "lots"), ("me.gold", None), ("me.xp", "7"), ("me.xp", "{" * 3),
+    ("me.gold", "lots"), ("me.gold", None), ("me.gold", 50.5), ("me.gold", "50.5"), ("me.gold", "NaN"),
+    ("me.gold", float("nan")), ("me.gold", float("inf")), ("me.gold", 1000.0), ("me.gold", -1.0), ("me.gold", True),
+    ("me.xp", "7"), ("me.xp", "{" * 3),
     ("match_info.round_type", {"stage": "9-9"}), ("board.board_pieces", {"cell_1": {"level": 2}}),
 ])
 def test_a_value_that_is_not_one_is_logged_and_not_shown(journal, hud, name, value):
@@ -201,3 +211,34 @@ def test_a_replayed_or_undated_event_is_logged_and_not_shown(journal, hud, ts):
     assert _post(_info("me.gold", 5, ts=ts)).code == 202
     assert len(_lines(journal)) == 1
     assert hud.block() is None
+
+
+# -- through the real server ---------------------------------------------------
+
+
+@pytest.mark.parametrize(("headers", "code", "kept"), [
+    ({}, 202, 1),
+    ({"Origin": "https://attacker.example"}, 403, 0),
+    ({"Referer": "https://attacker.example/page"}, 403, 0),
+    ({"Host": "attacker.example"}, 421, 0),
+    ({"Host": "attacker.example", "Origin": "http://attacker.example"}, 421, 0),
+])
+def test_the_shared_post_guard_covers_the_route(journal, hud, headers, code, kept):
+    """A web page in the player's browser must not reach the route."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=fleet_test_guard.budget(10.0))
+    try:
+        conn.request("POST", PATH, json.dumps(_info("me.gold", 7)), {"Content-Type": "application/json", **headers})
+        reply = conn.getresponse()
+        reply.read()
+    finally:
+        conn.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(fleet_test_guard.budget(10.0))
+    assert reply.status == code
+    assert len(_lines(journal)) == kept
+    assert (hud.block() is not None) is bool(kept)

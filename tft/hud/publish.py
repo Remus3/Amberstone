@@ -1,36 +1,36 @@
 # arch: in-memory TFT HUD scalars (stage / level / gold / own HP) served as /api/state tft_hud | section=tft | frozen=no
-"""In-memory TFT HUD scalars for ``/api/state`` ``tft_hud`` (TFT-HUD-01, RM-2244).
-
-Stage, level and gold used to reach ``/api/state`` only through the coach file,
-which is written after a paid model answer: a median 5.9 s and at worst 45 s
-after the screen reader had them. The readers now publish here as soon as they
-have a value, and ``dashboard/routes_state.py`` puts the block on the payload
-after its cached build. Nothing on this path calls a model or touches a file.
-
-A SESSION is one game: ``TftStateReader`` opens it, its ``shutdown`` closes it.
-A publish needs the token of the open session, so a read that returns late from
-a finished game's thread is dropped, and with no session there is no block.
-
-FRESHNESS. Every value keeps when it was read off its source (``captured_at``,
-wall clock, for display) and an age kept on the monotonic clock. Past
-``HUD_STALE_S`` it is served with ``stale`` true, never as current, and it stays
-in the block: a reader must be able to tell "read earlier, not now" from "never
-read". A dead reader thread therefore goes stale by itself.
-
-SOURCES, best first: ``gep`` (the Overwolf event feed, which sends a value only
-when it changes), ``ocr`` (the local screen reader), ``eog`` (the client's
-per-round file, own HP only). An event value outranks the screen while it is
-younger than ``HUD_STALE_S``; after that a fresh screen read wins; with no
-screen read the event value holds while the feed is alive (``FEED_ALIVE_S``).
-
-Stdlib only.
-"""
+"""In-memory TFT HUD scalars for ``/api/state`` ``tft_hud`` (TFT-HUD-01, RM-2244)."""
+# Stage, level and gold used to reach ``/api/state`` only through the coach file,
+# which is written after a paid model answer: a median 5.9 s and at worst 45 s
+# after the screen reader had them. The readers now publish here as soon as they
+# have a value, and ``dashboard/routes_state.py`` puts the block on the payload
+# after its cached build. Nothing on this path calls a model or touches a file.
+#
+# A SESSION is one game: ``TftStateReader`` opens it, its ``shutdown`` closes it.
+# A publish needs the token of the open session, so a read that returns late from
+# a finished game's thread is dropped, and with no session there is no block.
+#
+# FRESHNESS. Every value keeps when it was read off its source (``captured_at``,
+# wall clock, for display) and an age kept on the monotonic clock. Past
+# ``HUD_STALE_S`` it is served with ``stale`` true, never as current; past
+# ``HUD_HOLD_S`` its value is served as None. The field stays in the block: a client
+# must be able to tell "read earlier, not now" from "never read". A dead reader
+# thread therefore goes stale by itself.
+#
+# SOURCES, best first: ``gep`` (the Overwolf event feed, which sends a value only
+# when it changes), ``ocr`` (the local screen reader), ``eog`` (the client's
+# per-round file, own HP only). An event value outranks the screen while it is
+# younger than ``HUD_STALE_S``; after that a fresh screen read wins; with no
+# screen read the event value holds while the feed is alive (``FEED_ALIVE_S``).
+#
+# Stdlib only.
 from __future__ import annotations
 
 import math
 import re
 import threading
 import time
+from collections import namedtuple
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
@@ -40,12 +40,17 @@ from typing import Any, NamedTuple
 #: 4.3 s from read to read, so this is three missed reads.
 HUD_STALE_S = 15.0
 
+#: A stale value is still served, marked, up to this age: long enough to carry gold
+#: and level through a carousel (40 s at most on the same recordings).
+HUD_HOLD_S = 45.0
+
 #: The event feed counts as alive this long after its last event. A round is
 #: shorter, and each one pays gold.
 FEED_ALIVE_S = 60.0
 
-#: A capture stamp further in the future than this is junk, not clock jitter.
-_FUTURE_SKEW_S = 5.0
+#: Clock jitter allowed on a capture stamp. Further in the future is junk; further
+#: before the game opened is the last game's (a kept frame, a late event).
+_SKEW_S = 5.0
 
 _SOURCES = ("gep", "ocr", "eog")
 _STAGE_RE = re.compile(r"1-[1-4]|[2-7]-[1-7]")  # stage 1 has 4 rounds, a later one 7
@@ -72,6 +77,15 @@ class _Reading(NamedTuple):  # one value as one source last gave it
     game_s: float | None
 
 
+#: What a reader knows about one read. captured_at: the epoch the values were
+#: read off their source, now when None. holds_now: the source still says so at
+#: this moment (the per-round file: old capture, current content), so the value
+#: is fresh from now, not from captured_at. conf: 0-1 per field. game_s: the
+#: game clock of the read.
+ReadInfo = namedtuple("ReadInfo", "captured_at holds_now conf game_s", defaults=(None, False, None, None))
+_READ_NOW = ReadInfo()
+
+
 class HudPublisher:
     """The one HUD block, shared by the reader threads and the HTTP threads."""
 
@@ -83,6 +97,7 @@ class HudPublisher:
         self._readings: dict[tuple[str, str], _Reading] = {}
         self._feed_seen: float | None = None
         self._session = 0  # the open session's token, 0 = no game
+        self._opened = 0.0  # monotonic: when it opened
         self._last_token = 0
         self._generation = 0
 
@@ -95,6 +110,7 @@ class HudPublisher:
         with self._changed:
             self._last_token += 1
             self._session = self._last_token
+            self._opened = self._clock()
             self._readings.clear()
             self._feed_seen = None
             self._bump()
@@ -109,23 +125,17 @@ class HudPublisher:
                 self._feed_seen = None
                 self._bump()
 
-    def publish(self, token: int | None, src: str, values: Mapping[str, object], *,
-                captured_at: float | None = None, holds_now: bool = False,
-                conf: Mapping[str, float] | None = None,
-                game_s: float | None = None) -> bool:
+    def publish(self, token: int | None, src: str, values: Mapping[str, object],
+                info: ReadInfo = _READ_NOW) -> bool:
         """Take one read; return True when at least one value was kept."""
-        # captured_at: the epoch the values were read off their source, now when
-        # not given. holds_now: the source still says so at this moment (the
-        # per-round file: old capture, current content), so the value is fresh
-        # from now, not from captured_at.
         now, wall = self._clock(), self._wall()
-        stamp = wall if captured_at is None else captured_at
-        if src not in _SOURCES or not math.isfinite(stamp) or stamp > wall + _FUTURE_SKEW_S:
+        stamp = wall if info.captured_at is None else info.captured_at
+        if src not in _SOURCES or not math.isfinite(stamp) or stamp > wall + _SKEW_S:
             return False
-        seen = now if holds_now else now - max(0.0, wall - stamp)
+        seen = now if info.holds_now else now - max(0.0, wall - stamp)
         kept = False
         with self._changed:
-            if not token or token != self._session:
+            if not token or token != self._session or seen < self._opened - _SKEW_S:
                 return False
             if src == "gep":
                 self._feed_seen = max(seen, self._feed_seen if self._feed_seen is not None else seen)
@@ -135,7 +145,7 @@ class HudPublisher:
                 if value is None or (old is not None and seen < old.seen):
                     continue
                 self._readings[field, src] = _Reading(
-                    value, src, seen, stamp, (conf or {}).get(field), game_s)
+                    value, src, seen, stamp, (info.conf or {}).get(field), info.game_s)
                 kept = True
             if kept:
                 self._bump()
@@ -143,7 +153,7 @@ class HudPublisher:
 
     def publish_event(self, values: Mapping[str, object], *, captured_at: float) -> bool:
         """Take one event-feed update for whichever game is open."""
-        return self.publish(self._session, "gep", values, captured_at=captured_at)
+        return self.publish(self._session, "gep", values, ReadInfo(captured_at))
 
     def _pick(self, field: str, now: float) -> tuple[_Reading, bool] | None:
         """Return the reading to serve for ``field`` and whether it is fresh."""
@@ -166,7 +176,8 @@ class HudPublisher:
             return None
         fields = {}
         for name, (reading, fresh) in picks.items():
-            row = {"value": reading.value, "src": reading.src,
+            held = fresh or now - reading.seen <= HUD_HOLD_S
+            row = {"value": reading.value if held else None, "src": reading.src,
                    "captured_at": round(reading.captured_at, 3), "stale": not fresh}
             if reading.conf is not None:
                 row["conf"] = round(reading.conf, 3)

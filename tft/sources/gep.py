@@ -1,21 +1,19 @@
 # arch: Overwolf GEP companion events - allowlist, tft_hud values, capped journal | section=tft | frozen=no
-"""The TFT events the rc-gep companion forwards (S144-R-121, ADR-020).
-
-rc-gep scrubs every event (``rc-gep/src/scrub.js``) and posts it to
-``/api/tft/gep``. This module is RC's side of that: it applies the same rules
-again, because the port is open to any local process, then does two things with
-what is left.
-
-- ``receive`` puts stage, level, gold and own HP on ``/api/state`` ``tft_hud``
-  (``tft/hud/publish.py``), ahead of the screen reads.
-- It appends the event to a size-capped log, ``data/tft/gep_events.jsonl``
-  under the state root.
-
-What is kept: an info update whose ``<feature>.<key>`` is in ``INFO_KEYS`` (the
-companion's ``INFO_MAP``, pinned by ``tests/test_routes_tft_gep.py``), and of a
-game event its name only, since nothing reads more. So no opponent roster and no
-augment passes, and secret-named fields are redacted at any depth.
-"""
+"""The TFT events the rc-gep companion forwards (S144-R-121, ADR-020)."""
+# rc-gep scrubs every event (``rc-gep/src/scrub.js``) and posts it to
+# ``/api/tft/gep``. This module is RC's side of that: it applies the same rules
+# again, because the port is open to any local process, then does two things with
+# what is left.
+#
+# - ``receive`` puts stage, level, gold and own HP on ``/api/state`` ``tft_hud``
+#   (``tft/hud/publish.py``), ahead of the screen reads.
+# - It appends the event to a size-capped log, ``data/tft/gep_events.jsonl``
+#   under the state root.
+#
+# What is kept: an info update whose ``<feature>.<key>`` is in ``INFO_KEYS`` (the
+# companion's ``INFO_MAP``, pinned by ``tests/test_routes_tft_gep.py``), and of a
+# game event its name only, since nothing reads more. So no opponent roster and no
+# augment passes, and secret-named fields are redacted at any depth.
 from __future__ import annotations
 
 import json
@@ -100,13 +98,13 @@ def clean_envelope(body: dict) -> dict | None:
 
 
 def _decoded(value: object) -> object:
-    """Return a GEP value as data: it comes as JSON text or already decoded."""
+    """Return a GEP value as data: JSON text or already decoded, 50.0 as 50."""
     if isinstance(value, str):
         try:
-            return json.loads(value)
+            value = json.loads(value)
         except (ValueError, RecursionError):
             return value.strip()
-    return value
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 def hud_values(envelope: dict) -> dict[str, object]:

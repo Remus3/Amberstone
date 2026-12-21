@@ -15,7 +15,7 @@ import time
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from core.game_host import GAME_HOST
-from tft.hud.publish import HUD
+from tft.hud.publish import HUD, ReadInfo
 
 if TYPE_CHECKING:
     from core.game_snapshot import TftSnapshot
@@ -297,13 +297,14 @@ class TftStateReader:
         # scoreboard row only (TFT-HUD-05).
         values = {k: data[k] for k in ("level", "gold") if k in data}
         label = _stage_label(data.get("stage_round"))
-        if label and self._ocr_stage_reject(*label, *getattr(self, "_poll_clock", (None, None))) is None:
+        clock = getattr(self, "_poll_clock", None)  # None before the first poll: no gate, no stage
+        if label and clock and self._ocr_stage_reject(*label, *clock) is None:
             values["stage"] = data["stage_round"]
         conf = dict(getattr(self._ocr, "conf", None) or {})
         if "stage_round" in conf:
             conf["stage"] = conf["stage_round"]
         HUD.publish(getattr(self, "_hud_token", None), "ocr", values,
-                    captured_at=getattr(self._ocr, "captured_at", None), conf=conf)
+                    ReadInfo(getattr(self._ocr, "captured_at", None), conf=conf))
 
     def _publish_round_file(self, raw: dict) -> None:
         """Put the local HP of the per-round file on /api/state."""
@@ -314,17 +315,12 @@ class TftStateReader:
         if (st.get("eog") and isinstance(local, dict) and isinstance(age, (int, float))
                 and age <= _MISSED_GAP_S):
             HUD.publish(getattr(self, "_hud_token", None), "eog", {"hp": local.get("health")},
-                        captured_at=time.time() - age, holds_now=True,
-                        game_s=st.get("as_of_game_s"))
+                        ReadInfo(time.time() - age, holds_now=True, game_s=st.get("as_of_game_s")))
 
-    def _ocr_stage_reject(self, stage: int, rnd: int, clock_stage: "int | None",
-                          gt: "float | None") -> "str | None":
+    def _ocr_stage_reject(self, stage: int, rnd: int, clock_stage: int, gt: float) -> "str | None":
         """Return why a screen-read stage cannot be this game's, else None."""
         # More than 2 stages off the round clock, or more than one stage back
-        # from the last confirmed one. clock_stage / gt are None before the
-        # first poll, when there is nothing to check against.
-        if clock_stage is None or gt is None:
-            return None
+        # from the last confirmed one.
         prev = getattr(self, "_confirmed_stage", 1) * 10 + getattr(self, "_confirmed_round", 1)
         going_backward = stage * 10 + rnd < prev - 10 and gt > 60
         if going_backward:

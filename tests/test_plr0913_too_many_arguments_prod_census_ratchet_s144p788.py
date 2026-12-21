@@ -241,7 +241,6 @@ _CENSUS = {
     'tft/cv/ocr_fields.py': 3,
     'tft/engine/compbook.py': 1,
     'tft/engine/recommend.py': 2,
-    'tft/hud/publish.py': 1,
     'tft/rounds/accuracy.py': 1,
     'tft/rounds/store.py': 9,
     'tft/setdata_cache.py': 1,
@@ -332,7 +331,7 @@ _CENSUS = {
 # keyword-only argument (6 -> 7), on purpose.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    6: 150, 7: 95, 8: 43, 9: 33, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 1, 16: 2, 17: 4, 18: 7, 19: 2, 20: 3,
+    6: 150, 7: 94, 8: 43, 9: 33, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 1, 16: 2, 17: 4, 18: 7, 19: 2, 20: 3,
     21: 3, 22: 1, 23: 2, 24: 1, 27: 2, 29: 2, 30: 1, 31: 1, 33: 1, 34: 1, 36: 1, 40: 1, 47: 2, 48: 1, 52: 2, 57: 2,
     64: 1,
 }
@@ -416,9 +415,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 429
-    assert len(_CENSUS) == 261
-    assert sum(_SIZES.values()) == 429
+    assert sum(_CENSUS.values()) == 428
+    assert len(_CENSUS) == 260
+    assert sum(_SIZES.values()) == 428
 
 
 def test_every_finding_is_a_wide_def_and_shape_split_holds():
@@ -443,12 +442,12 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
         defaults["has_default" if has_default else "no_default"] += 1
         keyword_only["has_kwonly" if func.args.kwonlyargs else "no_kwonly"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 374, "method": 55}
+    assert kinds == {"function": 374, "method": 54}
     assert dict(sizes) == _SIZES
     # s185 C49: _make_ctx / _ctx_kw gained a defaulted state_root (no_default 91 -> 89).
-    assert defaults == {"no_default": 89, "has_default": 340}
-    assert keyword_only == {"no_kwonly": 200, "has_kwonly": 229}
-    assert len(positions) == 429
+    assert defaults == {"no_default": 89, "has_default": 339}
+    assert keyword_only == {"no_kwonly": 200, "has_kwonly": 228}
+    assert len(positions) == 428
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

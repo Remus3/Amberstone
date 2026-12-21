@@ -1,8 +1,8 @@
 // web/js/lib/overlay_tft_hud.test.mjs
 //
 // RM-2244: the overlay's STAGE / LEVEL / GOLD cells read /api/state tft_hud
-// (tft/hud/publish.py) before the coach file's copy, and never paint a value
-// the server marked stale. Run with `node --test`. ASCII only.
+// (tft/hud/publish.py) before the coach file's copy, and mark a value the
+// server calls stale. Run with `node --test`. ASCII only.
 
 import test from "node:test";
 import assert from "node:assert";
@@ -30,10 +30,22 @@ test("a fresh HUD read wins over the older coach copy", () => {
   assert.equal(tftOverlayModel(state({ level: field(6) })).board.count, "1/6");
 });
 
-test("a stale HUD read paints '-', not itself and not the coach copy", () => {
-  const c = cells(state({ stage: field("3-2", true), level: field(6, true), gold: field(40, true) }));
+const marks = (st) => tftOverlayModel(st).vitals.filter((v) => v.stale).map((v) => v.key);
+
+test("an old HUD read is held and marked, and the older coach copy never replaces it", () => {
+  const st = state({ stage: field("3-2", true), level: field(6, true), gold: field(40, true) });
+  const c = cells(st);
+  assert.deepEqual([c.stage, c.level, c.gold], ["3-2", "6", "40"]);
+  assert.deepEqual(marks(st), ["stage", "level", "gold"]);
+  assert.equal(tftOverlayModel(st).board.count, "1", "the board head has no mark, so it takes no old level");
+  assert.deepEqual(marks(state({ stage: field("3-2"), gold: field(40, true) })), ["gold"]);
+});
+
+test("past the hold the server sends null: '-', unmarked, and not the coach copy", () => {
+  const st = state({ stage: field(null, true), level: field(null, true), gold: field(null, true) });
+  const c = cells(st);
   assert.deepEqual([c.stage, c.level, c.gold], ["-", "-", "-"]);
-  assert.equal(tftOverlayModel(state({ level: field(6, true) })).board.count, "1");
+  assert.deepEqual(marks(st), []);
 });
 
 test("a scalar the HUD never read keeps the coach copy, each on its own", () => {
@@ -48,7 +60,7 @@ test("a scalar the HUD never read keeps the coach copy, each on its own", () => 
 test("a malformed HUD value is never painted, and a missing stale flag is not fresh", () => {
   const c = cells(state({ stage: field("9-9"), level: field("6"), gold: field(-1) }));
   assert.deepEqual([c.stage, c.level, c.gold], ["-", "-", "-"]);
-  assert.equal(cells(state({ gold: { value: 40 } })).gold, "-");
+  assert.deepEqual(marks(state({ gold: { value: 40 } })), ["gold"]);
 });
 
 test("HP, placement and alive stay on the round file", () => {

@@ -302,14 +302,14 @@ function _lobby(lc, c) {
 }
 
 // RM-2244: one scalar of /api/state tft_hud (tft/hud/publish.py), the readers'
-// own values, served without waiting for the coach file. undefined when the
-// block has never held it (the coach copy is then all there is), null when the
-// last read is too old to be current: the older coach copy of the same read
-// must not stand in for it, so the cell paints "-".
-function _hudValue(s, key) {
+// own values, served without waiting for the coach file. null when the block has
+// never held it: the coach copy is then all there is. Otherwise the last read,
+// and `stale` when it is no longer current: a carousel hides gold and level for
+// up to 40 s, so the cell keeps the number and says STALE. The server drops an
+// older value to null, and the still older coach copy never stands in for it.
+function _hudField(s, key) {
   const f = _obj(_obj(_obj(s.tft_hud).fields)[key]);
-  if (!("value" in f)) return undefined;
-  return f.stale === false ? f.value : null;
+  return "value" in f ? { value: f.value, stale: f.stale !== false } : null;
 }
 
 export function isTftState(st) {
@@ -322,7 +322,7 @@ export function isTftState(st) {
  *
  * @param {object} st - /api/state (mode_key, liveclient, coach, tft_hud).
  * @returns {{active:boolean, source:string, time:string, asOf:string,
- *   vitals:{key:string,label:string,text:string,major:boolean,band:string}[],
+ *   vitals:{key:string,label:string,text:string,major:boolean,band:string,stale:boolean}[],
  *   board:{count:string, head:string, words:string,
  *     units:{name:string,star:number}[], overflow:number, overflowWords:string},
  *   lobby:null|{text:string,alive:boolean,band:string,label:string}[],
@@ -347,11 +347,11 @@ export function tftOverlayModel(st) {
   const out = paired !== undefined && paired.hp <= 0;
   const hp = out ? null : firstIn([lc.hp, c.hp, c.health], 1, 100);
   const alive = firstIn([lc.players_alive, c.players_alive], 1, 8);
-  const hud = { stage: _hudValue(s, "stage"), level: _hudValue(s, "level"), gold: _hudValue(s, "gold") };
-  const stage = hud.stage !== undefined ? stageOf({ stage_round: hud.stage })
+  const hud = { stage: _hudField(s, "stage"), level: _hudField(s, "level"), gold: _hudField(s, "gold") };
+  const stage = hud.stage ? stageOf({ stage_round: hud.stage.value })
     : stageOf({ stage_round: lc.stage_round }) || stageOf(c);
-  const level = firstIn(hud.level !== undefined ? [hud.level] : [c.level, lc.level], 1, 10);
-  const gold = firstIn(hud.gold !== undefined ? [hud.gold] : [c.gold, lc.gold], 0, 999);
+  const level = firstIn(hud.level ? [hud.level.value] : [c.level, lc.level], 1, 10);
+  const gold = firstIn(hud.gold ? [hud.gold.value] : [c.gold, lc.gold], 0, 999);
 
   let time = typeof lc.game_time === "string" && CLOCK_RE.test(lc.game_time) ? lc.game_time : null;
   if (time === null) time = fmtClock(lc.game_time_s) || fmtClock(c.game_time_s);
@@ -374,7 +374,9 @@ export function tftOverlayModel(st) {
     { key: "stage", label: "STAGE", text: d(stage), major: false, band: "" },
     { key: "level", label: "LEVEL", text: d(level), major: false, band: "" },
     { key: "gold", label: "GOLD", text: d(gold), major: false, band: "" },
-  ];
+  ].map((v) => ({ ...v, stale: v.text !== DASH && Boolean(hud[v.key] && hud[v.key].stale) }));
+  // The board head has no STALE mark, so it takes a current level only.
+  const cap = hud.level && hud.level.stale ? null : level;
 
   // Board. The per-round file can be a start-of-game placeholder (hp / standing
   // -1, players 0, board 0 - QA N10); with no valid standing AND no units the
@@ -388,9 +390,9 @@ export function tftOverlayModel(st) {
   let words = BOARD_UNKNOWN_WORDS;
   if (known) {
     const n = all.length || (size !== null ? size : 0);
-    count = level !== null ? `${n}/${level}` : String(n);
-    const noun = Math.max(n, level !== null ? level : n) === 1 ? "unit" : "units";
-    words = level !== null ? `${n} of ${level} ${noun}` : `${n} ${noun}`;
+    count = cap !== null ? `${n}/${cap}` : String(n);
+    const noun = Math.max(n, cap !== null ? cap : n) === 1 ? "unit" : "units";
+    words = cap !== null ? `${n} of ${cap} ${noun}` : `${n} ${noun}`;
   }
   let units = all.slice(0, BOARD_SLOTS);
   let overflow = 0;
@@ -489,6 +491,17 @@ export const TFT_OVERLAY_CSS = [
   // opacity 0.85); 0.55 reads 6.06:1 live, 4.63:1 idle, over any game pixel.
   'body[data-shell="overlay"] .ovt-panel .ovt-cell.is-empty .ovt-val {',
   "  color: rgba(var(--ovx-text), 0.55);",
+  "}",
+  // RM-2244: a value that is no longer current takes the dim tier and the word
+  // STALE, in the type and gold of the overlay's own stale tag (overlay.css 6b).
+  // On the value's line at line-height 1, so no box moves; read aloud with it.
+  'body[data-shell="overlay"] .ovt-panel .ovt-cell.is-stale .ovt-val {',
+  "  color: rgba(var(--ovx-text), 0.55);",
+  "}",
+  'body[data-shell="overlay"] .ovt-panel .ovt-cell.is-stale .ovt-val::after {',
+  '  content: " stale"; font-size: var(--fs-ov-head); font-weight: 700;',
+  "  line-height: 1; letter-spacing: 0.08em; text-transform: uppercase;",
+  "  color: rgba(var(--ovx-gold), 0.90);",
   "}",
   'body[data-shell="overlay"] .ovt-panel .ovt-cell[data-band="low"] .ovt-val {',
   "  color: rgb(var(--ovx-warn));",
@@ -752,6 +765,7 @@ function _renderHud(el, m) {
     const words = cell.querySelector(":scope > .ovt-sr");
     if (words && words.hidden === empty) words.hidden = !empty;
     _toggleClass(cell, "is-empty", empty);
+    _toggleClass(cell, "is-stale", v.stale);
     _setData(cell, "band", v.band);
   }
   el.setAttribute("aria-label", "TFT vitals");
