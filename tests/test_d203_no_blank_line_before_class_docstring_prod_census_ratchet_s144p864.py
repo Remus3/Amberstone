@@ -280,7 +280,7 @@ _CENSUS = {
     'dashboard/routes_tft.py': 1,
     'dashboard/routes_vision_calibrator.py': 1,
     'dashboard/server.py': 5,
-    'dashboard/view_router_state.py': 1,
+    'dashboard/view_router_state.py': 2,  # RM-2238: +1, class TftViewMemo
     'docs/_overlap/tally_overlap.py': 1,
     'docs/_rsc_score/calibrate.py': 1,
     'docs/_rsc_score/calibrate_rep.py': 1,
@@ -450,7 +450,7 @@ _CENSUS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 655
+_TOTAL = 656
 _FILES = 383
 _TOP_DIRS = {
     'agents': 157,
@@ -458,7 +458,7 @@ _TOP_DIRS = {
     'coach_integration': 3,
     'coaches': 7,
     'core': 163,
-    'dashboard': 34,
+    'dashboard': 35,
     'docs': 3,
     'game_reader': 4,
     'lcu': 5,
@@ -472,7 +472,7 @@ _TOP_DIRS = {
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 655, "multi_line": 364, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 238,
+    "class_docstring": 656, "multi_line": 364, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 239,
     "nested": 2,
 }
 

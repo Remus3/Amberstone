@@ -21,8 +21,8 @@ test_tft_view_follows_the_match_rm2238.py. Synthetic values only (RM-906).
 
 from __future__ import annotations
 
+import hashlib
 import json
-import random
 import re
 import shutil
 import subprocess
@@ -214,16 +214,17 @@ def test_a_match_the_page_never_saw_changes_nothing_after_it(table):
 @pytest.mark.parametrize("mode", ["sr", "aram", "arena", "brawl", "client", "game", None])
 def test_no_run_of_ticks_in_another_mode_ever_differs(tmp_path, mode):
     """2000 ticks of any phase against any stale tft_context, picks included."""
-    rng = random.Random(f"rm2238-{mode}")
-    rows = [
-        {
-            "now": n * 2000, "mode": mode, "ctx": rng.choice(_CONTEXTS),
-            "lc": rng.choice([{}, _ANY_LC, _ROUND_LC]),
-            "lcu": rng.choice([{}, {"phase": rng.choice(PHASES)}]),
-            "pick": rng.choice([None] * 9 + ["home", "history", "last-match"]),
-        }
-        for n in range(2000)
-    ]
+    rows = []
+    for n in range(2000):
+        # Each tick is picked by a digest: the same run every time, and no fixed
+        # step from one tick to the next, because the order of the ticks matters.
+        ctx, lc, named, phase, pick = hashlib.sha256(f"rm2238-{mode}-{n}".encode()).digest()[:5]
+        rows.append({
+            "now": n * 2000, "mode": mode, "ctx": _CONTEXTS[ctx % len(_CONTEXTS)],
+            "lc": [{}, _ANY_LC, _ROUND_LC][lc % 3],
+            "lcu": {"phase": PHASES[phase % len(PHASES)]} if named % 2 else {},
+            "pick": ([None] * 9 + ["home", "history", "last-match"])[pick % 12],
+        })
     body = _pages() + r"""
 const before = pageOld(), after = pageNew();
 process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map((r) => {
