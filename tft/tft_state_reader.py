@@ -15,6 +15,7 @@ import time
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from core.game_host import GAME_HOST
+from tft.hud.publish import HUD
 
 if TYPE_CHECKING:
     from core.game_snapshot import TftSnapshot
@@ -252,6 +253,7 @@ class TftStateReader:
         self._ocr_lock = threading.Lock()
         self._ocr_thread = None
         self._ocr_running = False
+        self._hud_token = HUD.open_session()  # before the thread that publishes
         try:
             from tft.tft_ocr_reader import TftOcrReader
             self._ocr = TftOcrReader()
@@ -274,6 +276,7 @@ class TftStateReader:
                 if data:
                     with self._ocr_lock:
                         self._ocr_cache.update(data)
+                    self._publish_ocr(data)
             except Exception as e:  # noqa: BLE001
                 logger.debug("OCR loop error: %s", e)
             time.sleep(2.0)
@@ -285,6 +288,49 @@ class TftStateReader:
 
     def shutdown(self) -> None:
         self._ocr_running = False
+        HUD.close_session(getattr(self, "_hud_token", None))
+
+    def _publish_ocr(self, data: dict) -> None:
+        """Put one screen read on /api/state from the OCR thread (TFT-HUD-01)."""
+        # Not through the 1.5 s worker poll or the coach file. The stage passes
+        # the same gate the poll applies. hp is left out: its box covers the top
+        # scoreboard row only (TFT-HUD-05).
+        values = {k: data[k] for k in ("level", "gold") if k in data}
+        label = _stage_label(data.get("stage_round"))
+        if label and self._ocr_stage_reject(*label, *getattr(self, "_poll_clock", (None, None))) is None:
+            values["stage"] = data["stage_round"]
+        conf = dict(getattr(self._ocr, "conf", None) or {})
+        if "stage_round" in conf:
+            conf["stage"] = conf["stage_round"]
+        HUD.publish(getattr(self, "_hud_token", None), "ocr", values,
+                    captured_at=getattr(self._ocr, "captured_at", None), conf=conf)
+
+    def _publish_round_file(self, raw: dict) -> None:
+        """Put the local HP of the per-round file on /api/state."""
+        # The file is rewritten about once a round; past _MISSED_GAP_S writes
+        # were missed and its HP is no longer the current one.
+        st = _standalone_state(raw) or {}
+        local, age = st.get("local"), st.get("eog_age_s")
+        if (st.get("eog") and isinstance(local, dict) and isinstance(age, (int, float))
+                and age <= _MISSED_GAP_S):
+            HUD.publish(getattr(self, "_hud_token", None), "eog", {"hp": local.get("health")},
+                        captured_at=time.time() - age, holds_now=True,
+                        game_s=st.get("as_of_game_s"))
+
+    def _ocr_stage_reject(self, stage: int, rnd: int, clock_stage: "int | None",
+                          gt: "float | None") -> "str | None":
+        """Return why a screen-read stage cannot be this game's, else None."""
+        # More than 2 stages off the round clock, or more than one stage back
+        # from the last confirmed one. clock_stage / gt are None before the
+        # first poll, when there is nothing to check against.
+        if clock_stage is None or gt is None:
+            return None
+        prev = getattr(self, "_confirmed_stage", 1) * 10 + getattr(self, "_confirmed_round", 1)
+        going_backward = stage * 10 + rnd < prev - 10 and gt > 60
+        if going_backward:
+            return "backward"
+        delta = abs(stage - clock_stage)
+        return None if gt < 30 or delta <= 2 else f"delta={delta}>2"
 
     # ------------------------------------------------------------------
     # arch: phase 1 step 3 - snapshot factory helper (only path that may produce TftSnapshot)
@@ -325,6 +371,7 @@ class TftStateReader:
             from tft import tft_set
             tft_set.note_live_set_from_game_data(gd)
         except Exception: pass  # noqa: BLE001
+        self._publish_round_file(raw)
         return self._parse(raw,gd=gd)
     @staticmethod
     def detect_variant(gd: dict) -> str:
@@ -397,6 +444,7 @@ class TftStateReader:
             stage, rnd = clock.round_at(gt, tbl, skip)
         _log_round_calibration(gt, stage, rnd)
         est_stage = stage
+        self._poll_clock = (est_stage, gt)  # what _publish_ocr gates a stage on
         me={};others=[]
         for p in (all_p if isinstance(all_p,list) else []):
             if not isinstance(p,dict): continue
@@ -416,36 +464,22 @@ class TftStateReader:
         variant=TftStateReader.detect_variant(gd or {})
         # -- OCR override: cross-validated against time-table ----------------
         ocr = self._ocr_data()
-        if ocr.get("stage_round"):
-            try:
-                sp = ocr["stage_round"].split("-")
-                os, ornd = int(sp[0]), int(sp[1])
-                # Sanity bounds, not a set schedule: stage 1-7, round <= 4 in stage 1, <= 7 after
-                max_rnd = 4 if os == 1 else 7
-                if 1 <= os <= 7 and 1 <= ornd <= max_rnd:
-                    # Cross-validate: OCR stage must be within 2 of the
-                    # round clock's estimate (observed start, else table)
-                    tbl_stage = est_stage
-                    stage_delta = abs(os - tbl_stage)
-                    # Forward-only: OCR must not go backward more than 1 stage
-                    ocr_idx  = os * 10 + ornd
-                    prev_idx = self._confirmed_stage * 10 + self._confirmed_round
-                    going_backward = (ocr_idx < prev_idx - 10) and gt > 60
-                    if (gt < 30 or stage_delta <= 2) and not going_backward:
-                        # Accept OCR reading
-                        stage, rnd, sr = os, ornd, ocr["stage_round"]
-                        # Update confirmed tracker
-                        if ocr_idx >= prev_idx:
-                            self._confirmed_stage = os
-                            self._confirmed_round = ornd
-                        logger.debug("OCR round=%s (table=%s delta=%d)", sr,
-                                     f"{tbl_stage}-*", stage_delta)
-                    else:
-                        reason = "backward" if going_backward else f"delta={stage_delta}>2"
-                        logger.debug("OCR round=%s rejected: %s (confirmed=%d-%d)",
-                                     ocr["stage_round"], reason,
-                                     self._confirmed_stage, self._confirmed_round)
-            except Exception: pass  # noqa: BLE001
+        label = _stage_label(ocr.get("stage_round"))
+        if label:
+            os, ornd = label
+            reason = self._ocr_stage_reject(os, ornd, est_stage, gt)
+            if reason is None:
+                # Accept OCR reading
+                stage, rnd, sr = os, ornd, ocr["stage_round"]
+                # Update confirmed tracker
+                if (os, ornd) >= (self._confirmed_stage, self._confirmed_round):
+                    self._confirmed_stage = os
+                    self._confirmed_round = ornd
+                logger.debug("OCR round=%s (table=%s-*)", sr, est_stage)
+            else:
+                logger.debug("OCR round=%s rejected: %s (confirmed=%d-%d)",
+                             ocr["stage_round"], reason,
+                             self._confirmed_stage, self._confirmed_round)
         if ocr.get("level") and 1 <= ocr["level"] <= 10:
             lv = ocr["level"]
             level_known = True
@@ -507,6 +541,17 @@ class TftStateReader:
             out.update(streak=streak.run, streak_known=True,
                        kills=streak.won, deaths=streak.lost)
         return out
+
+
+def _stage_label(label: object) -> "tuple[int, int] | None":
+    """Return (stage, round) of a read "3-2", or None when it is not one."""
+    try:
+        stage, rnd = (int(part) for part in label.split("-")[:2])
+    except (AttributeError, TypeError, ValueError):
+        return None
+    # Sanity bounds, not a set schedule: stage 1-7, round <= 4 in stage 1, <= 7 after
+    ok = 1 <= stage <= 7 and 1 <= rnd <= (4 if stage == 1 else 7)
+    return (stage, rnd) if ok else None
 
 
 # -- standalone Unreal TFT client (S134 P0) -------------------------------------

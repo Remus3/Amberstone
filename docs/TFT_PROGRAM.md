@@ -812,7 +812,9 @@ gitignored `hud_labels_s136_t16.csv`.
 - The deterministic OCR is already accurate where it looks: 96-100% exact.
 - `/api/state` is wrong 16-60% of the time because of the path the values take to get
   there (10.3), not because of the OCR.
-- `coach.health` carries stale values: 55 and 6 were shown while the player had 92.
+- `coach.health` was wrong in two ways. Run A: 55 and 6 beside 92 were vision reads
+  that the coach preferred over the reader (fixed by s136 T9). Run B, after that fix:
+  it is only the last coach write's value, for example 96 beside 87.
 
 **Other measurements.**
 - **LLM calls per match.** Haiku coach: 131 / 133 calls, median response 3.4 / 3.9 s.
@@ -826,14 +828,16 @@ gitignored `hud_labels_s136_t16.csv`.
 
 ### 10.3 Where the lag comes from
 
-The chain from a HUD change to `/api/state` today:
+The chain from a HUD change to `/api/state`, as measured before TFT-HUD-01. Stage, level
+and gold now leave it after step 2: the OCR thread publishes to `tft/hud/publish.py`, and
+`/api/state` carries them as `tft_hud`. Steps 3 to 5 still hold for the `coach` copy.
 
 1. **Grab on demand.** A frame is grabbed only when the cached one is older than 1.0 s
    (`vision_server/_frame.py` `_SELF_GRAB_STALE_S`, read in `get_latest_frame`). It is then
    downscaled to 1280 wide (`_SELF_GRAB_MAX_WIDTH`), JPEG-encoded at quality 85
    (`_SELF_GRAB_JPEG_QUALITY`), sent as base64 over `:8889`, and decoded.
 2. **OCR thread.** The thread sleeps 2.0 s between reads (`TftStateReader._ocr_loop`,
-   `tft/tft_state_reader.py:279`).
+   `tft/tft_state_reader.py:282`).
    Each Tesseract call costs about 137 ms.
 3. **Worker poll.** `core/tft_worker.py:44` polls every 1.5 s.
 4. **The bottleneck.** The HUD scalars reach `/api/state` ONLY through the coach file
@@ -1060,7 +1064,7 @@ synthetic glyphs and synthetic event scripts.
 | Id | One-line acceptance | Files | Gate | Deps |
 |---|---|---|---|---|
 | TFT-HUD-00 | Replay harness prints per-field accuracy / coverage / lag and reproduces 10.2's OCR numbers within 1 point on both s136 runs; s136 labels imported as scrubbed TFT-06-schema fixtures (numbers and frame file names only); a native ROI corpus recorder (foreground-gated, no console window); skips cleanly without frames | `tools/tft_hud_replay.py`, `tools/tft_hud_capture.py`, `core/game_window.py` (read only: the recorder writes the client rect and `plan_crop` mode beside each ROI), `tests/test_tft_hud_replay.py`, `tests/fixtures/tft_cv/labels_20261025-153652.json`, `tests/fixtures/tft_cv/labels_20261025-162857.json` | OFFLINE (recorder: LIVE) | none |
-| TFT-HUD-01 | HUD scalars leave the coach file: an in-memory `tft_hud` block (value, conf, src, capture ts) attached to `/api/state` AFTER the cached build and pushed on change over the state stream. A failing test first proves the 55-vs-92 stale `health` case, then `coach.health` equals the fresher HP; replaying the s136 OCR log gives OCR to `/api/state.tft_hud` p95 <= 250 ms (fake clock); no LLM call on the path (guard) | `tft/hud/__init__.py`, `tft/hud/publish.py`, `core/tft_worker.py`, `dashboard/routes_state.py`, `dashboard/_state_builder.py`, `tests/test_tft_hud_publish.py` | OFFLINE | none |
+| TFT-HUD-01 | HUD scalars leave the coach file: an in-memory `tft_hud` block (value, conf, src, capture ts) attached to `/api/state` AFTER the cached build and pushed on change over the state stream. For the run B shape `tft_hud.hp` is the round file's value (src `eog`, with its game clock) while `coach.health` stays as served. The publish call sits in the OCR thread, not the worker poll; the block is joined to the cached bytes at serve time, and the stream wakes on a publish instead of its fixed tick. Replaying the s136 OCR log gives OCR to `/api/state.tft_hud` p95 <= 250 ms (fake clock); no LLM call on the path (guard) | `tft/hud/__init__.py`, `tft/hud/publish.py`, `tft/tft_state_reader.py`, `tft/tft_ocr_reader.py`, `modes/shared_vision.py`, `dashboard/routes_state.py`, `web/js/lib/overlay_tft.js`, `tests/test_tft_hud_publish.py` | OFFLINE | none |
 | TFT-HUD-02 | ROI capture + 8 Hz change-detect loop at native resolution, in-process, foreground and lock gated; LIVE: all-ROI grab p95 <= 25 ms, loop CPU <= 5% of one core (median), 0 grabs while TFT is not foreground; if the budget fails it drops to 4 Hz and records why | `tft/hud/capture.py`, `tft/hud/loop.py`, `core/game_window.py` (the client-rect locator, 10.5 Capture), `tests/test_tft_hud_capture.py` | OFFLINE build, LIVE timing | HUD-01 |
 | TFT-HUD-03 | Calibration tool builds the glyph classes `0-9 - / %` (at least 5 exemplars each) from the labelled frames into gitignored `data/tft/templates/<profile>/` with a sha256 index; held-out half >= 99.5% exact; guard: nothing under `data/tft/` is in the git index | `tools/tft_hud_calibrate.py`, `tft/hud/templates.py`, `tests/test_tft_hud_templates.py` | OFFLINE | HUD-00 |
 | TFT-HUD-04 | Template digit reader: gold, level, XP, stage (incl. stage 1), streak count, timer, odds each >= 99.5% exact on the 199 s136 frames + the 47 TFT-06 frames where visible; 0 values on hidden panels; <= 2 ms per field; no Tesseract call for these fields | `tft/hud/digits.py`, `config/tft_regions/2560x1440.json`, `tests/test_tft_hud_digits.py` | OFFLINE | HUD-03 |

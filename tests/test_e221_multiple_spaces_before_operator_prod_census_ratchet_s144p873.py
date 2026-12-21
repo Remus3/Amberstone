@@ -124,7 +124,6 @@ _CENSUS = {
     "scripts/rewind_scraper.py": 25,
     "scripts/team_planner_sync.py": 2,
     "tft/tft_coach_engine.py": 39,
-    "tft/tft_state_reader.py": 1,
     "tft/tft_vision_reader.py": 1,
     "tools/bootstrap_env_check.py": 6,
     "tools/champion_loadout_align.py": 5,
@@ -155,7 +154,7 @@ _FROZEN_ROWS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_OPERATORS = {"=": 1246, "+=": 10, "*": 2, "/": 3}
+_OPERATORS = {"=": 1245, "+=": 10, "*": 2, "/": 3}
 _OPERATOR_AFTER = re.compile(r"[^\sA-Za-z0-9_(\[{\"']+")
 
 
@@ -225,9 +224,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1261
-    assert len(_CENSUS) == 82
-    assert sum(_OPERATORS.values()) == 1261
+    assert sum(_CENSUS.values()) == 1260
+    assert len(_CENSUS) == 81
+    assert sum(_OPERATORS.values()) == 1260
     assert max(_CENSUS.values()) == _CENSUS["core/game_snapshot.py"] == 179
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 10

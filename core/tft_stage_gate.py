@@ -4,7 +4,7 @@ gate for TFT stage reads.
 A TFT stage read ("3-2") reaches the live analysis from OCR or from the
 reader's time table (tft/tft_state_reader.py `_parse`). OCR misreads a digit
 now and then, and the reader's own guard lets a read go up to one stage
-BACKWARD (`going_backward` in tft/tft_state_reader.py `_parse`). Downstream that one
+BACKWARD (`going_backward` in tft/tft_state_reader.py `_ocr_stage_reject`). Downstream that one
 bad read used to cost real work: tft/tft_live_analysis.py `notify_round`
 treated any stage > 2 -> stage <= 2 read as a NEW GAME (augments cleared,
 placement dropped), reset the round timer (one extra planning vision scan,
@@ -124,7 +124,7 @@ from typing import Mapping, NamedTuple, Optional, Tuple
 
 # -- round structure ---------------------------------------------------------
 # The reader's OCR sanity bounds (the "Sanity bounds" check in
-# tft/tft_state_reader.py `_parse`): stage 1-7,
+# tft/tft_state_reader.py `_stage_label`): stage 1-7,
 # round <= 4 in stage 1 and <= 7 after. A superset of every set's schedule,
 # not a schedule: a stage may end before its cap.
 STAGE_MIN = 1

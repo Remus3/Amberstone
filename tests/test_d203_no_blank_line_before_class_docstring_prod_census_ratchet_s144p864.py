@@ -348,6 +348,7 @@ _CENSUS = {
     'tft/cv/ocr_fields.py': 2,
     'tft/cv/profile.py': 1,
     'tft/engine/comps.py': 1,
+    'tft/hud/publish.py': 1,
     'tft/rounds/store.py': 5,
     'tft/setdata_infer.py': 1,
     'tft/sources/eog_file.py': 2,
@@ -450,8 +451,8 @@ _CENSUS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 656
-_FILES = 383
+_TOTAL = 657
+_FILES = 384
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -467,12 +468,12 @@ _TOP_DIRS = {
     'modes': 1,
     'ops': 56,
     'scripts': 13,
-    'tft': 25,
+    'tft': 26,
     'tools': 152,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 656, "multi_line": 364, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 239,
+    "class_docstring": 657, "multi_line": 364, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 239,
     "nested": 2,
 }
 

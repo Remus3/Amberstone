@@ -143,7 +143,7 @@ _CENSUS = {
     "scripts/data_pipeline.py": 5,
     "tft/tft_coach_engine.py": 2,
     "tft/tft_live_analysis.py": 5,
-    "tft/tft_state_reader.py": 2,
+    "tft/tft_state_reader.py": 1,
     "tools/caveman_default.py": 1,
     "tools/daemon_slayer_extract.py": 2,
     "tools/ds_matchdb_mcp_server.py": 2,
@@ -225,7 +225,7 @@ def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # S144-T-2625 (cycle 642): coaches/experimental_builder.py now logs its spend-gate catch (-1).
     # S144-Q-483: the two precompute resolve_patch catches are narrowed (-2 sites, -2 files).
-    assert sum(_CENSUS.values()) == 238  # s201 landing merge: re-measured on the merged tree of the seven s144 lanes; was 242;  S144-R-99: -1 tft/tft_coach_engine.py
+    assert sum(_CENSUS.values()) == 237  # s201 landing merge: re-measured on the merged tree of the seven s144 lanes; was 242;  S144-R-99: -1 tft/tft_coach_engine.py
     assert len(_CENSUS) == 115
 
 
@@ -240,7 +240,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 238
+    assert checked == 237
 
 
 def test_probe_is_live():

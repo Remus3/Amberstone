@@ -1,0 +1,194 @@
+# arch: in-memory TFT HUD scalars (stage / level / gold / own HP) served as /api/state tft_hud | section=tft | frozen=no
+"""In-memory TFT HUD scalars for ``/api/state`` ``tft_hud`` (TFT-HUD-01, RM-2244).
+
+Stage, level and gold used to reach ``/api/state`` only through the coach file,
+which is written after a paid model answer: a median 5.9 s and at worst 45 s
+after the screen reader had them. The readers now publish here as soon as they
+have a value, and ``dashboard/routes_state.py`` puts the block on the payload
+after its cached build. Nothing on this path calls a model or touches a file.
+
+A SESSION is one game: ``TftStateReader`` opens it, its ``shutdown`` closes it.
+A publish needs the token of the open session, so a read that returns late from
+a finished game's thread is dropped, and with no session there is no block.
+
+FRESHNESS. Every value keeps when it was read off its source (``captured_at``,
+wall clock, for display) and an age kept on the monotonic clock. Past
+``HUD_STALE_S`` it is served with ``stale`` true, never as current, and it stays
+in the block: a reader must be able to tell "read earlier, not now" from "never
+read". A dead reader thread therefore goes stale by itself.
+
+SOURCES, best first: ``gep`` (the Overwolf event feed, which sends a value only
+when it changes), ``ocr`` (the local screen reader), ``eog`` (the client's
+per-round file, own HP only). An event value outranks the screen while it is
+younger than ``HUD_STALE_S``; after that a fresh screen read wins; with no
+screen read the event value holds while the feed is alive (``FEED_ALIVE_S``).
+
+Stdlib only.
+"""
+from __future__ import annotations
+
+import math
+import re
+import threading
+import time
+from collections.abc import Callable, Mapping
+from typing import Any, NamedTuple
+
+#: Older than this and a value is served as stale. The s136 recordings read the
+#: stage at least every 13 s; gold and level are off the screen for 35-40 s at
+#: each carousel and otherwise read at least every 16 s. 2026-12-13 measured
+#: 4.3 s from read to read, so this is three missed reads.
+HUD_STALE_S = 15.0
+
+#: The event feed counts as alive this long after its last event. A round is
+#: shorter, and each one pays gold.
+FEED_ALIVE_S = 60.0
+
+#: A capture stamp further in the future than this is junk, not clock jitter.
+_FUTURE_SKEW_S = 5.0
+
+_SOURCES = ("gep", "ocr", "eog")
+_STAGE_RE = re.compile(r"1-[1-4]|[2-7]-[1-7]")  # stage 1 has 4 rounds, a later one 7
+_RANGES = {"level": (1, 10), "gold": (0, 999), "hp": (0, 100)}
+FIELDS = ("stage", *_RANGES)
+
+
+def clean_value(field: str, value: object) -> str | int | None:
+    """Return ``value`` when it is one ``field`` can hold in a game, else None."""
+    if field == "stage":
+        return value if isinstance(value, str) and _STAGE_RE.fullmatch(value) else None
+    if field not in _RANGES or isinstance(value, bool) or not isinstance(value, int):
+        return None
+    low, high = _RANGES[field]
+    return value if low <= value <= high else None
+
+
+class _Reading(NamedTuple):  # one value as one source last gave it
+    value: str | int
+    src: str
+    seen: float  # monotonic: when the value was last known to hold
+    captured_at: float  # epoch: when it was read off its source
+    conf: float | None
+    game_s: float | None
+
+
+class HudPublisher:
+    """The one HUD block, shared by the reader threads and the HTTP threads."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], float] = time.time) -> None:
+        """``clock`` ages the values; ``wall`` is the epoch the stamps use."""
+        self._clock, self._wall = clock, wall
+        self._changed = threading.Condition()
+        self._readings: dict[tuple[str, str], _Reading] = {}
+        self._feed_seen: float | None = None
+        self._session = 0  # the open session's token, 0 = no game
+        self._last_token = 0
+        self._generation = 0
+
+    def _bump(self) -> None:
+        self._generation += 1
+        self._changed.notify_all()
+
+    def open_session(self) -> int:
+        """Start a game with nothing known; return the token its readers use."""
+        with self._changed:
+            self._last_token += 1
+            self._session = self._last_token
+            self._readings.clear()
+            self._feed_seen = None
+            self._bump()
+            return self._session
+
+    def close_session(self, token: int | None) -> None:
+        """End the game ``token`` opened; a no-op once another one is open."""
+        with self._changed:
+            if token and token == self._session:
+                self._session = 0
+                self._readings.clear()
+                self._feed_seen = None
+                self._bump()
+
+    def publish(self, token: int | None, src: str, values: Mapping[str, object], *,
+                captured_at: float | None = None, holds_now: bool = False,
+                conf: Mapping[str, float] | None = None,
+                game_s: float | None = None) -> bool:
+        """Take one read; return True when at least one value was kept."""
+        # captured_at: the epoch the values were read off their source, now when
+        # not given. holds_now: the source still says so at this moment (the
+        # per-round file: old capture, current content), so the value is fresh
+        # from now, not from captured_at.
+        now, wall = self._clock(), self._wall()
+        stamp = wall if captured_at is None else captured_at
+        if src not in _SOURCES or not math.isfinite(stamp) or stamp > wall + _FUTURE_SKEW_S:
+            return False
+        seen = now if holds_now else now - max(0.0, wall - stamp)
+        kept = False
+        with self._changed:
+            if not token or token != self._session:
+                return False
+            if src == "gep":
+                self._feed_seen = max(seen, self._feed_seen if self._feed_seen is not None else seen)
+            for field, raw in values.items():
+                value = clean_value(field, raw)
+                old = self._readings.get((field, src))
+                if value is None or (old is not None and seen < old.seen):
+                    continue
+                self._readings[field, src] = _Reading(
+                    value, src, seen, stamp, (conf or {}).get(field), game_s)
+                kept = True
+            if kept:
+                self._bump()
+        return kept
+
+    def publish_event(self, values: Mapping[str, object], *, captured_at: float) -> bool:
+        """Take one event-feed update for whichever game is open."""
+        return self.publish(self._session, "gep", values, captured_at=captured_at)
+
+    def _pick(self, field: str, now: float) -> tuple[_Reading, bool] | None:
+        """Return the reading to serve for ``field`` and whether it is fresh."""
+        have = [r for src in _SOURCES if (r := self._readings.get((field, src)))]
+        for reading in have:
+            if now - reading.seen <= HUD_STALE_S:
+                return reading, True
+        for reading in have:
+            if (reading.src == "gep" and self._feed_seen is not None
+                    and now - self._feed_seen <= FEED_ALIVE_S):
+                return reading, True
+        return (max(have, key=lambda r: r.seen), False) if have else None
+
+    def block(self) -> dict[str, Any] | None:
+        """Return the ``tft_hud`` block, or None with no game or nothing read."""
+        now = self._clock()
+        with self._changed:
+            picks = {f: p for f in FIELDS if (p := self._pick(f, now))}
+        if not picks:
+            return None
+        fields = {}
+        for name, (reading, fresh) in picks.items():
+            row = {"value": reading.value, "src": reading.src,
+                   "captured_at": round(reading.captured_at, 3), "stale": not fresh}
+            if reading.conf is not None:
+                row["conf"] = round(reading.conf, 3)
+            if reading.game_s is not None:
+                row["game_s"] = reading.game_s
+            fields[name] = row
+        return {"fresh": any(not row["stale"] for row in fields.values()),
+                "captured_at": max(row["captured_at"] for row in fields.values()),
+                "stale_after_s": HUD_STALE_S, "fields": fields}
+
+    def generation(self) -> int:
+        """Return a number that moves on every change."""
+        with self._changed:
+            return self._generation
+
+    def wait(self, generation: int, timeout: float) -> int:
+        """Wait up to ``timeout`` s for a change after ``generation``; return the current one."""
+        # A counter, not an event: every subscriber sees each change, whoever wakes first.
+        with self._changed:
+            self._changed.wait_for(lambda: self._generation != generation, timeout)
+            return self._generation
+
+
+#: The process-wide publisher: the readers and the dashboard share one process.
+HUD = HudPublisher()

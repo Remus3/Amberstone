@@ -456,7 +456,7 @@ _CENSUS = {
     'tft/tft_prompt.py': 5,
     'tft/tft_scouting.py': 6,
     'tft/tft_standalone.py': 7,
-    'tft/tft_state_reader.py': 12,
+    'tft/tft_state_reader.py': 11,
     'tft/tft_vision_reader.py': 4,
     'tools/aram_item_interaction_precompute.py': 3,
     'tools/aram_raw_replay.py': 2,
@@ -671,7 +671,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1831,
+    "BLE001": 1830,
     "D401": 1,
     "E402": 430,  # s201: tools/gated_lx02_payload_check.py bootstrap import
     "E501": 1,
@@ -777,9 +777,9 @@ def test_census_totals():
     # S144-R-92: -1 tft/tft_vision_reader.py (BLE001, the removed relay try).
     # S144-R-239: +2 tools/build_rank_baselines.py (E402, the two patch helpers after its sys.path insert).
     # S144-P-1264: -1 ops/loop/loop_controller.py (meter's per-file handler is a typed OSError, no BLE001 noqa).
-    assert sum(_CENSUS.values()) == 2396  # s201 landing merge (+1 gated_lx02 E402 import): re-measured on the merged tree of the seven s144 lanes; was s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2395  # s201 landing merge (+1 gated_lx02 E402 import): re-measured on the merged tree of the seven s144 lanes; was s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 605
-    assert sum(_CODES.values()) == 2396 + _TWO_CODE_DIRECTIVES  # s201: +1 gated_lx02 E402
+    assert sum(_CODES.values()) == 2395 + _TWO_CODE_DIRECTIVES  # s201: +1 gated_lx02 E402
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

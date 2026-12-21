@@ -17,7 +17,8 @@
 // is the only interactive part, so the body stays click-through):
 //   w-tft-hud    vitals: HP / PLACE / ALIVE, then STAGE / LEVEL / GOLD, with
 //                the game clock and the feed kind in the head row. Stage, level
-//                and gold are null until the TFT vision OCR lands; every cell
+//                and gold come from the state's tft_hud block (RM-2244), else
+//                the coach copy, and are null until the screen is read; every cell
 //                renders "-" in a fixed grid, so data arriving changes text,
 //                never geometry (feedback_no_reflow_on_data_absence).
 //   w-tft-board  the local board: up to 12 fixed unit slots (name + star pips).
@@ -300,6 +301,17 @@ function _lobby(lc, c) {
   }));
 }
 
+// RM-2244: one scalar of /api/state tft_hud (tft/hud/publish.py), the readers'
+// own values, served without waiting for the coach file. undefined when the
+// block has never held it (the coach copy is then all there is), null when the
+// last read is too old to be current: the older coach copy of the same read
+// must not stand in for it, so the cell paints "-".
+function _hudValue(s, key) {
+  const f = _obj(_obj(_obj(s.tft_hud).fields)[key]);
+  if (!("value" in f)) return undefined;
+  return f.stale === false ? f.value : null;
+}
+
 export function isTftState(st) {
   return String(_obj(st).mode_key || "").trim().toLowerCase() === "tft";
 }
@@ -308,7 +320,7 @@ export function isTftState(st) {
  * Pure view model for the TFT overlay panels from a full /api/state payload.
  * Every display string is final ("-" when unknown) so the renderer only copies.
  *
- * @param {object} st - /api/state (mode_key, liveclient, coach).
+ * @param {object} st - /api/state (mode_key, liveclient, coach, tft_hud).
  * @returns {{active:boolean, source:string, time:string, asOf:string,
  *   vitals:{key:string,label:string,text:string,major:boolean,band:string}[],
  *   board:{count:string, head:string, words:string,
@@ -335,9 +347,11 @@ export function tftOverlayModel(st) {
   const out = paired !== undefined && paired.hp <= 0;
   const hp = out ? null : firstIn([lc.hp, c.hp, c.health], 1, 100);
   const alive = firstIn([lc.players_alive, c.players_alive], 1, 8);
-  const stage = stageOf({ stage_round: lc.stage_round }) || stageOf(c);
-  const level = firstIn([c.level, lc.level], 1, 10);
-  const gold = firstIn([c.gold, lc.gold], 0, 999);
+  const hud = { stage: _hudValue(s, "stage"), level: _hudValue(s, "level"), gold: _hudValue(s, "gold") };
+  const stage = hud.stage !== undefined ? stageOf({ stage_round: hud.stage })
+    : stageOf({ stage_round: lc.stage_round }) || stageOf(c);
+  const level = firstIn(hud.level !== undefined ? [hud.level] : [c.level, lc.level], 1, 10);
+  const gold = firstIn(hud.gold !== undefined ? [hud.gold] : [c.gold, lc.gold], 0, 999);
 
   let time = typeof lc.game_time === "string" && CLOCK_RE.test(lc.game_time) ? lc.game_time : null;
   if (time === null) time = fmtClock(lc.game_time_s) || fmtClock(c.game_time_s);

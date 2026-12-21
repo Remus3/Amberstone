@@ -81,7 +81,7 @@ _E701 = {
     "scripts/team_planner_sync.py": 2,
     "tft/tft_coach_engine.py": 8,
     "tft/tft_live_analysis.py": 33,
-    "tft/tft_state_reader.py": 24,
+    "tft/tft_state_reader.py": 23,
     "tools/lcu_agent.py": 10,
     "tools/match_monitor.py": 1,
     "tools/run_phase2_perf.py": 2,
@@ -112,7 +112,7 @@ _E702 = {
 # S144-P-1390: four one-line if / else pairs left scripts/data_pipeline.py (14 -> 6).
 _E701_OWNERS = {
     ("If", "body"): 212,
-    ("ExceptHandler", "body"): 73,
+    ("ExceptHandler", "body"): 72,
     ("Try", "body"): 51,
     ("If", "orelse"): 15,
     ("With", "body"): 1,
@@ -212,9 +212,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert (sum(_E701.values()), len(_E701)) == (352, 35)
+    assert (sum(_E701.values()), len(_E701)) == (351, 35)
     assert (sum(_E702.values()), len(_E702)) == (211, 18)
-    assert sum(_E701_OWNERS.values()) == 352
+    assert sum(_E701_OWNERS.values()) == 351
     assert len({*_E701, *_E702}) == 42
     assert len(_E701.keys() & _E702.keys()) == 11
 
@@ -232,7 +232,7 @@ def test_every_e701_site_is_a_colon_before_a_block():
         owners = _owners_after_colon(tree, row, col)
         assert len(owners) == 1, f"{rel}:{row}:{col} opens {len(owners)} blocks on its line: {owners}"
         split[owners[0]] += 1
-    assert sum(split.values()) == 352
+    assert sum(split.values()) == 351
     assert split == _E701_OWNERS
 
 

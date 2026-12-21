@@ -12,7 +12,7 @@ Ground truth = `dashboard/_dispatch.py` + each `dashboard/routes_*.py` module's
 
 | Path | Description | Schema |
 |---|---|---|
-| `/api/state` | Current coach payload + health + LCU snapshot (500 ms poll target); `tft_context` see "TFT view endpoints" | `StateResponse` |
+| `/api/state` | Current coach payload + health + LCU snapshot (500 ms poll target); `tft_context` and `tft_hud` see "TFT view endpoints" | `StateResponse` |
 | `/api/state-stream` | SSE stream of `/api/state` on change (heartbeat every 15 s); at most 8 open streams (more get 503 `too_many_subscribers`), each closed after 600 s; a client that stops reading is dropped once one write stalls 60 s | `StateResponse` events |
 | `/api/events` | RM-604: discrete live events (death/respawn/level_up/item_completed/objective_taken) as SSE with monotonic `id:`; resume via `?since=<id>` (wins) or `Last-Event-ID`; bounded 1024 ring, `gap` {from,to} when fallen off; `hello` {head} for a fresh client (late joiners read `/api/state`); `: hb` every 15 s idle. A present `?since=` that is not 1-20 ASCII digits is 400 `bad_since` (a bad `Last-Event-ID` reads as fresh). Non-SSE Accept returns JSON `{head, events, gap, state}`, `head` = the last id it returned | see `dashboard/routes_events.py` |
 | `/api/health` | RC process health (`ops/runtime/health.json` + `rc_version`) | `HealthResponse` |
@@ -135,6 +135,24 @@ server-side TFT context authority: `{"active": bool, "phase": "lobby" | "match" 
 "standalone" | "last_match" | null}`. Lobby comes from the LCU queue through
 `core/queue_modes.py` (1090, 1100, 1130, 1160, 1220, 1230, 6110); `post` holds for
 30 min after a TFT match while the client is post-game or idle.
+
+`/api/state` also carries `tft_hud` (`tft/hud/publish.py`), the stage, level, gold
+and own HP as their readers last had them: no coach file and no model call on the
+path. It is joined to the cached payload at serve time, and a new read is pushed on
+`/api/state-stream` at once.
+
+- The key is ABSENT outside a TFT game (any other `mode_key`, or no game open) and
+  before the first read.
+- Shape: `{"fresh": bool, "captured_at": float, "stale_after_s": 15.0, "fields": {...}}`.
+  `fresh` = at least one field is not stale; `captured_at` = the newest field's.
+- `fields` holds `stage` (`"3-2"`), `level`, `gold`, `hp`, each only once read:
+  `{"value", "src", "captured_at", "stale"}`, plus `conf` (0-1, `ocr` only) and
+  `game_s` (game clock of the read, `eog` only). `captured_at` is the epoch the value
+  was read off its source (for the screen, when the frame was grabbed).
+- `src`: `gep` (Overwolf event feed), `ocr` (local screen read), `eog` (the client's
+  per-round file, own HP only, written about once a round).
+- `stale: true` = nothing has confirmed the value for `stale_after_s`. A client must
+  not show it as current, and must not show the older `coach` copy in its place.
 
 ---
 

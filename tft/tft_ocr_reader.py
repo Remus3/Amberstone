@@ -40,6 +40,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from modes import shared_vision
+
 logger = logging.getLogger("rc.tft.ocr")
 
 
@@ -183,6 +185,18 @@ def _capture_full_frame():
         return None
     _FRAME_STREAK.ok()
     return frame
+
+
+def _capture_stamped_frame() -> tuple:
+    """Return (frame, epoch capture time), or (None, None) with no frame."""
+    # The relay can serve one frame for up to 90 s while the game is not in
+    # front, so the time of the read is not the time of the frame; it stands in
+    # only when the relay gave no stamp.
+    asked = time.time()
+    frame = _capture_full_frame()
+    if frame is None:
+        return None, None
+    return frame, shared_vision.last_frame_ts() or asked
 
 
 def _scaled_bbox(bbox, size) -> Optional[tuple]:
@@ -339,6 +353,9 @@ class TftOcrReader:
         self._last_read = None  # time.monotonic() of the last read, None before one
         self._read_streak = _Streak()
         self._cache: dict = {}
+        # epoch capture time of the frame behind the last read, None before one
+        self.captured_at = None
+        self.conf: dict = {}  # confidence per field of the last read
         self._region_overrides: dict = {}  # legacy save_debug_crops calibration
         self._engine = engine
         self._profile = profile
@@ -427,6 +444,7 @@ class TftOcrReader:
             fv = fr.fields.get(src)
             if fv is not None and fv.present:
                 result[dst] = fv.value
+                self.conf[dst] = fv.conf
         return result
 
     def read(self, force: bool = False) -> dict:
@@ -446,8 +464,9 @@ class TftOcrReader:
             return dict(self._cache)
 
         result = {}
+        self.conf = {}
         # One relay frame per tick; every field crops from it.
-        full_img = _capture_full_frame()
+        full_img, self.captured_at = _capture_stamped_frame()
         if full_img is None:
             logger.debug("OCR read: no relay frame available")
             self._cache = {}

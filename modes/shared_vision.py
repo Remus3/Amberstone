@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -57,6 +58,14 @@ _FRAME_UNKNOWN_AGE_S = 86400.0  # reported age for an untrustworthy timestamp
 _FRAME_FAIL_WARN_STREAK = 3
 _fail_streak = 0
 
+# The capture stamp of the frame each thread last fetched (last_frame_ts).
+_fetched = threading.local()
+
+
+def last_frame_ts() -> float:
+    """Return the epoch capture time of this thread's last frame, 0.0 for no frame."""
+    return getattr(_fetched, "ts", 0.0)
+
 
 def _capture_screen() -> Optional[str]:
     """Fetch the latest screenshot from the local vision-server cache.
@@ -67,6 +76,7 @@ def _capture_screen() -> Optional[str]:
     pulls the latest from `/latest-frame`.
     """
     global _fail_streak
+    _fetched.ts = 0.0
     try:
         import json as _j
         import urllib.request
@@ -107,6 +117,7 @@ def _capture_screen() -> Optional[str]:
         if age > _FRAME_MAX_AGE_S:
             logger.warning("latest-frame stale: age=%.1fs (relay stalled?)", age)
         _fail_streak = 0
+        _fetched.ts = time.time() - age
         return b64
     except Exception as exc:  # noqa: BLE001
         _fail_streak += 1

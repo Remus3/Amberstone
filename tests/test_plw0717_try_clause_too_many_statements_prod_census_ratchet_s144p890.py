@@ -331,7 +331,7 @@ _CENSUS = {
     'tft/tft_ocr_reader.py': 2,
     'tft/tft_scouting.py': 1,
     'tft/tft_standalone.py': 2,
-    'tft/tft_state_reader.py': 4,
+    'tft/tft_state_reader.py': 3,
     'tft/tft_vision_reader.py': 1,
     'tools/backfill_match_ingest_misattribution.py': 1,
     'tools/backup_irreplaceable.py': 1,
@@ -476,7 +476,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 665
+    assert sum(_CENSUS.values()) == 664
     assert len(_CENSUS) == 328
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
@@ -557,7 +557,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 665
+    assert len(seen) == 664
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

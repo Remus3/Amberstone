@@ -7,6 +7,7 @@ Each route receives the BaseHTTPRequestHandler (`h`) as its sole
 argument and uses `h._send(code, body, ctype)` to write the response.
 Module-level GET_ROUTES is consumed by `dashboard._dispatch`.
 """
+import functools
 import hashlib
 import json
 from dashboard._errors import GENERIC_ERROR, send_error
@@ -17,6 +18,7 @@ import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler
 
 from dashboard._context import APP_DIR, read_json, read_json_checked
 from dashboard._dispatch import equals, prefix
@@ -31,6 +33,7 @@ from dashboard._writers import (
     force_vision_scan,
     set_pregame,
 )
+from tft.hud.publish import HUD
 
 # Cost sweep 2026-08-02 (S6): /api/health/all calls _agent6_audit_outcomes_ex once
 # per request and the scan below read + json.loads EVERY line of a file measured
@@ -320,6 +323,28 @@ def _state_payload_cached() -> bytes:
         return payload
 
 
+@functools.lru_cache(maxsize=1)  # parsed once per build, not per subscriber
+def _payload_is_tft(payload: bytes) -> bool:
+    """Return whether a serialized /api/state is a TFT one."""
+    doc = json.loads(payload)
+    return isinstance(doc, dict) and doc.get("mode_key") == "tft"
+
+
+def _with_tft_hud(payload: bytes) -> bytes:
+    """Return the payload with the live ``tft_hud`` block on it (TFT-HUD-01)."""
+    # Joined to the cached bytes at serve time, so a screen read shows at once
+    # instead of after the next build. Outside a TFT game, or with nothing read,
+    # the payload is returned unchanged.
+    try:
+        block = HUD.block()
+        if block is None or not _payload_is_tft(payload):
+            return payload
+        return payload[:-1] + b', "tft_hud": ' + json.dumps(block).encode("utf-8") + b"}"
+    except (TypeError, ValueError) as exc:  # the block never costs the payload
+        log.warning("tft_hud: %s", exc)
+        return payload
+
+
 # --- capability-gap shadow telemetry (L4 Phase-D consumer, item 632) ---------
 # Default-OFF (RC flip discipline): when RC_CAPGAP_SHADOW is truthy, the live
 # /api/state path computes core.ds_capability_gap.build_capability_gap from the
@@ -405,7 +430,7 @@ def _capgap_shadow_log():
 
 def _serve_state(h) -> None:
     try:
-        code, body = 200, _state_payload_cached()
+        code, body = 200, _with_tft_hud(_state_payload_cached())
     except Exception as exc:  # noqa: BLE001
         log.warning("api/state: %s", exc)
         code, body = 500, b'{"error":"state_build_failed"}'
@@ -473,6 +498,39 @@ def _claim_sse_slot() -> bool:
         return True
 
 
+def _write_state_frame(h: BaseHTTPRequestHandler, payload: bytes) -> bool:
+    """Write one SSE state frame; return False when the client is gone."""
+    try:
+        h.wfile.write(b"data: " + payload + b"\n\n")
+        h.wfile.flush()
+    except OSError:
+        return False
+    return True
+
+
+def _stream_tick(h: BaseHTTPRequestHandler, base: bytes, hud_seen: int,
+                 last_hash: "bytes | None", last_emit: float) -> "tuple[bytes, float] | None":
+    """Stream one built state for one tick; return the new (hash, emit time)."""
+    # None: the client is gone. TFT-HUD-01: a HUD read inside the tick goes out
+    # on the state in hand, without waiting for the tick or for a rebuild.
+    tick_end = time.monotonic() + _SSE_TICK_S
+    while True:
+        payload = _with_tft_hud(base)
+        ph = hashlib.md5(payload, usedforsecurity=False).digest()
+        now = time.monotonic()
+        if ph != last_hash or (now - last_emit) >= _SSE_HEARTBEAT_S:
+            if not _write_state_frame(h, payload):
+                return None
+            last_hash, last_emit = ph, now
+        if payload is base:  # no HUD block: nothing to wake for
+            time.sleep(_SSE_TICK_S)
+            return last_hash, last_emit
+        left = tick_end - time.monotonic()
+        if left <= 0:
+            return last_hash, last_emit
+        hud_seen = HUD.wait(hud_seen, left)
+
+
 def _serve_state_stream(h) -> None:
     r"""Long-lived SSE response. Streams /api/state payloads as `data: ...\n\n`
     events whenever the JSON hash changes, plus a periodic heartbeat so a
@@ -520,8 +578,9 @@ def _serve_state_stream(h) -> None:
             # Cycle-8 audit (slice B): go through the shared _STATE_CADENCE_S TTL
             # payload cache so N subscribers + the HTTP poller dedupe to
             # one build_state() per second instead of N+1.
+            hud_seen = HUD.generation()  # before the block is read: no change is missed
             try:
-                payload = _state_payload_cached()
+                base = _state_payload_cached()
             except Exception as exc:  # noqa: BLE001
                 log.warning("state-stream build: %s", exc)
                 # RM-245(a): this used to send `data: {}`, which the client
@@ -539,18 +598,10 @@ def _serve_state_stream(h) -> None:
                     return
                 time.sleep(_SSE_TICK_S)
                 continue
-            ph = hashlib.md5(payload, usedforsecurity=False).digest()
-            now = time.monotonic()
-            if ph != last_hash or (now - last_emit) >= _SSE_HEARTBEAT_S:
-                line = b"data: " + payload + b"\n\n"
-                try:
-                    h.wfile.write(line)
-                    h.wfile.flush()
-                except (OSError, ConnectionError):
-                    return  # client disconnected
-                last_hash = ph
-                last_emit = now
-            time.sleep(_SSE_TICK_S)
+            sent = _stream_tick(h, base, hud_seen, last_hash, last_emit)
+            if sent is None:
+                return  # client disconnected
+            last_hash, last_emit = sent
     finally:
         _restore_timeout(armed)
         with _sse_count_lock:
