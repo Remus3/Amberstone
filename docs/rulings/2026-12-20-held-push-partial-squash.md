@@ -28,7 +28,10 @@ point".
   976 MB free on 2 reads (test tree 17.4 GB) and killed its own run.
 - Tail run, same flags at `-n 3`: the test files in run 3's `--dist loadfile`
   queue from the 89 percent point on (2511 files, 16639 tests), so it repeats
-  the last 857 s of run 3 as a margin. Run 17:34:39 to 18:27:18, exit 0:
+  at least the last 837 s of run 3 as a margin (first run sample 15:40:08 to
+  the stop at 16:48:52). That no earlier file was unfinished at the stop rests
+  on a timing bound, no single file running 800 s or more, not on a record;
+  the hosted CI full run checks it. Run 17:34:39 to 18:27:18, exit 0:
   "16618 passed, 19 skipped, 2 xfailed, 95 warnings, 3138 subtests passed in
   3140.84s"; junit 19777 cases, 0 failures, 0 errors.
 - The complete check is the hosted CI full run after the push.
