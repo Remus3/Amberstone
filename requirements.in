@@ -25,7 +25,7 @@ certifi==2026.11.20
 json5==0.15.0
 opencv-python==5.1.0.95
 Pillow==13.0.0
-portalocker==4.4.2
+portalocker==4.5.0
 psutil==7.2.2
 pydantic==2.14.4
 websockets==17.4
