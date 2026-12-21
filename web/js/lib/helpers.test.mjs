@@ -297,6 +297,11 @@ function _closeParen(text, open) {
   return text.length;
 }
 
+// The next `.name(` of a call chain, past whitespace and whole `//` comments. A
+// comment runs to its newline, so there is one way to consume it, and a call
+// that is commented out is not part of the chain.
+const _CHAIN_CALL_RE = /^(?:\s|\/\/[^\n]*\n)*\.\s*(\w+)\s*\(/;
+
 // 1-based lines of each `fetch(...)` statement with no `.then(` in its chain.
 function _bareFetchLines(text) {
   const out = [];
@@ -304,7 +309,7 @@ function _bareFetchLines(text) {
     const open = m.index + m[0].length - 1;
     let end = _closeParen(text, open);
     let taken = false;
-    for (let c; (c = /^(?:\s|\/\/.*)*\.\s*(\w+)\s*\(/.exec(text.slice(end)));) {
+    for (let c; (c = _CHAIN_CALL_RE.exec(text.slice(end)));) {
       taken = taken || c[1] === "then";
       end = _closeParen(text, end + c[0].length - 1);
     }
@@ -390,6 +395,26 @@ test("a fetch statement whose reply nobody takes is an unread body (RM-2178)", (
   assert.deepStrictEqual(lines("const r = await fetch(u);"), []);
   assert.deepStrictEqual(lines("return fetch(u);"), []);
   assert.deepStrictEqual(lines("// fetch(u) is polled"), []);
+});
+
+test("the call-chain scan skips whole comments, in bounded time", () => {
+  // A commented-out reader takes nothing; a real one after comments does.
+  assert.deepStrictEqual(_bareFetchLines("fetch(u)\n  // .then(g)\n  ;"), [1]);
+  assert.deepStrictEqual(_bareFetchLines("fetch(u) // a // b\n\n  // c\n  .then(g);"), []);
+  // Compare growth, not seconds, so box load does not decide the verdict.
+  const time = (n) => {
+    const s = "//".repeat(n);
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      _CHAIN_CALL_RE.exec(s);
+      best = Math.min(best, performance.now() - t0);
+    }
+    return best;
+  };
+  const small = time(10);
+  const big = time(20);
+  assert.ok(big < small * 20 + 50, `growth small=${small}ms big=${big}ms`);
 });
 
 test("the sweep reports each unread shape by line and passes the released twins (RM-2178)", () => {

@@ -519,10 +519,39 @@ test("REL-4 main.js wiring: prompt controller, gate on every poll, install-on-qu
 
 const BUILDER_YML_SRC = fs.readFileSync(path.join(__dirname, "..", "electron-builder.yml"), "utf8");
 
+// One space then the rest of the line: a single way to consume any indented
+// line (the old `[ ]+.*` let the spaces split between the two pieces, which
+// backtracks exponentially over a run of whitespace-only lines).
+const PUBLISH_BLOCK_RE = /^publish:\n((?:[ ].*\n|\n)+?)(?=^\S)/m;
+
 function publishBlock(src) {
-  const m = /^publish:\n((?:[ ]+.*\n|\n)+?)(?=^\S)/m.exec(src + "\nEND\n");
+  const m = PUBLISH_BLOCK_RE.exec(src + "\nEND\n");
   return m ? m[1] : "";
 }
+
+test("publishBlock: same accept and reject set, bounded time on hostile input", () => {
+  assert.strictEqual(publishBlock("publish:\n  a: 1\n\n  b: 2\nnext: 3\n"), "  a: 1\n\n  b: 2\n");
+  assert.strictEqual(publishBlock("publish:\n  a: 1\n"), "  a: 1\n\n");
+  assert.strictEqual(publishBlock("publish:\nnext: 3\n"), "");
+  assert.strictEqual(publishBlock("other:\n  a: 1\n"), "");
+  assert.strictEqual(publishBlock("  publish:\n  a: 1\n"), "");
+  // Time the bare regex (no END sentinel, so it must fail) on whitespace-only
+  // lines. Compare growth, not seconds: 10 more lines is ~1000x on the old
+  // pattern and ~1x on this one, whatever the box load.
+  const time = (n) => {
+    const s = "publish:\n" + "  \n".repeat(n) + "  x";
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      PUBLISH_BLOCK_RE.exec(s);
+      best = Math.min(best, performance.now() - t0);
+    }
+    return best;
+  };
+  const small = time(14);
+  const big = time(24);
+  assert.ok(big < small * 20 + 50, `hostile growth small=${small}ms big=${big}ms`);
+});
 
 test("feedChannel: stable reads latest.yml, beta reads beta.yml, junk is stable", () => {
   for (const [ch, feed] of Object.entries(CHANNEL_TABLE.feed)) {
