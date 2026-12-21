@@ -440,6 +440,11 @@ def _norm(col, v):
     return "" if v is None else v
 
 
+def same_cells(row: sqlite3.Row, plan_row: dict, keys: tuple[str, ...]) -> bool:
+    """Return True when a stored row already holds the planned values of `keys`."""
+    return all(_norm(k, plan_row.get(k)) == _norm(k, row[k]) for k in keys)
+
+
 def _row_matches(db_row, plan_row: dict) -> bool:
     keys = db_row.keys()
     for k, v in plan_row.items():
@@ -597,6 +602,9 @@ def _heatmap_under(root: Path):
         atomic_write_json(root / "data" / "placement_heatmap.json", heat)
         return heat.get("games_counted", 0)
     return _update
+
+
+heatmap_under = _heatmap_under  # public name for rerate_tft_names.py
 
 
 def read_back(root: Path, qa: list[dict]) -> dict:

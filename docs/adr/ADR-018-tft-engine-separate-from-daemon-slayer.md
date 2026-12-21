@@ -93,3 +93,15 @@ session 182) changes three facts that Update recorded:
   render the payload's `engine` field.
 
 `tests/test_adr017_adr018_claims_s144p980.py` pins each of these against the tree.
+
+## Update 2026-12-20 (RM-2240 post-match pairs)
+
+The Decision and both Updates above are unchanged and left as written. One fact of the 2026-12-06 Update changes:
+
+- **One more web file reads an engine route, after the game only.** The TFT review card's `web/js/panels/tft_postmatch.js`
+  (TFT-11, `docs/TFT_PROGRAM.md` section 4.4) fetches `GET /api/tft/engine/pairs` and no other engine route. The route
+  serves no pairs while a game is live (`suppressed: "live_game"`, RM-892), so no in-game surface gains a reader, and a
+  web reader of `recommend`, `milestones` or `planner` is still refused. The two Comp Book cards still read only their
+  own two routes.
+
+`tests/test_adr017_adr018_claims_s144p980.py` pins this against the tree.

@@ -668,13 +668,19 @@ def _write_json(path: Path, doc: object) -> None:
     polled_json.atomic_write_bytes(path, (text + "\n").encode("ascii"))
 
 
+def regional_route(platform: object) -> str:
+    """Return the Riot regional cluster that serves a platform ("NA1" -> "americas")."""
+    return _REGIONAL.get(_str(platform).upper(), "americas")
+
+
 def pull(*, root: str | Path | None = None, riot: Any = None, identity: Any = None,
          count: int = PULL_COUNT) -> dict:
     """Store the operator's recent TFT-Match-V1 matches (reduced) under data/tft/match_v1/.
 
     Runs only with a TFT-entitled key (API-Key-Riot-TFT.txt, read by
     core/riot_api.py; never logged here). Returns counts only:
-    {"status": "ok" | "no_key" | "no_identity" | "no_account", "fetched", "stored"}.
+    {"status", "fetched", "stored"}, status "ok", "no_key", "no_identity",
+    "no_account", "refused" (Riot refused the key) or "error" (another failed call).
     """
     # One dynamic-load call site for both lazy deps (dynamic_load census: one call
     # per listed site); each module is imported only when the caller passes none.
@@ -683,12 +689,12 @@ def pull(*, root: str | Path | None = None, riot: Any = None, identity: Any = No
         for mod, name in ((riot, "core.riot_api"), (identity, "core.operator_identity"))
     )
     out = {"status": "ok", "fetched": 0, "stored": 0}
-    with riot.tft_key_scope() as has_key:
+    with riot.tft_key_scope() as has_key, riot.track_outcomes() as seen:
         if not has_key:
             return dict(out, status="no_key")
         if not identity.is_configured():
             return dict(out, status="no_identity")
-        regional = _REGIONAL.get(_str(identity.platform()).upper(), "americas")
+        regional = regional_route(identity.platform())
         store = match_v1_dir(root)
         accounts = 0
         for name, tag in identity.accounts():
@@ -708,8 +714,7 @@ def pull(*, root: str | Path | None = None, riot: Any = None, identity: Any = No
                 if reduced is not None:
                     _write_json(path, reduced)
                     out["stored"] += 1
-        if not accounts:
-            out["status"] = "no_account"
+        out["status"] = seen.status("ok" if accounts else "no_account")
     return out
 
 

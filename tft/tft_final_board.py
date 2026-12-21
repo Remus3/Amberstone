@@ -42,7 +42,11 @@ from __future__ import annotations
 import logging
 import math
 import time
+from pathlib import Path
 from typing import Optional
+
+from tft.tft_placement import display_from_id
+from tft.tft_set import cdragon_path, load_json_file
 
 _log = logging.getLogger("rc.tft.final_board")
 
@@ -181,6 +185,90 @@ def unit_traits(set_number, root=None) -> dict:
             if isinstance(k, str) and isinstance(v, list)}
 
 
+def unit_traits_by_api(set_number: int | None, root: object = None) -> dict[str, list[str]]:
+    """Return {champion api id: [trait names]} from the set's own extract."""
+    # S144-R-79: two units can share one display name (Set 19 has two Akalis),
+    # so only the id says which traits a board unit has.
+    return {u["apiName"]: [t for t in _list(u.get("traits")) if isinstance(t, str)]
+            for u in _list(_cdragon(set_number, root).get("units"))
+            if isinstance(u, dict) and isinstance(u.get("apiName"), str) and u["apiName"]}
+
+
+# -- the set's own names -----------------------------------------------------------
+
+# {path of a set extract: ((size, mtime_ns), {client id: display name})}.
+_NAMES_CACHE: dict[str, tuple[tuple[int, int], dict[str, str]]] = {}
+_NAMED_LISTS = ("units", "traits", "items", "augments")
+
+
+def _names_by_id(set_number: int | None, root: object = None) -> dict[str, str]:
+    # Read once per written file: the match list names every stored game.
+    if set_number is None:
+        return {}
+    path = Path(cdragon_path(set_number, root=root))
+    try:
+        stat = path.stat()
+    except OSError:
+        return {}
+    stamp = (stat.st_size, stat.st_mtime_ns)
+    held = _NAMES_CACHE.get(str(path))
+    if held is not None and held[0] == stamp:
+        return held[1]
+    doc = load_json_file(path)
+    names = {row["apiName"]: row["name"].strip()
+             for key in _NAMED_LISTS for row in _list(doc.get(key))
+             if isinstance(row, dict) and isinstance(row.get("apiName"), str)
+             and isinstance(row.get("name"), str) and row["name"].strip()}
+    _NAMES_CACHE[str(path)] = (stamp, names)
+    return names
+
+
+def _renamed(row: object, id_key: str, names: dict[str, str]) -> object:
+    # The row, or a copy under the set's name when the spelling rule named it.
+    if not isinstance(row, dict):
+        return row
+    cid = row.get(id_key)
+    real = names.get(cid) if isinstance(cid, str) else None
+    if real is None or real == row.get("name") or row.get("name") != display_from_id(cid):
+        return row
+    return {**row, "name": real}
+
+
+def _named_unit(unit: object, names: dict[str, str]) -> object:
+    unit = _renamed(unit, "character_id", names)
+    if not isinstance(unit, dict):
+        return unit
+    lists = {key: [_renamed(r, id_key, names) for r in unit[key]]
+             for key, id_key in (("items", "name_id"), ("traits", "id"))
+             if isinstance(unit.get(key), list)}
+    return {**unit, **lists}
+
+
+def _named_player(player: object, names: dict[str, str]) -> object:
+    if not isinstance(player, dict):
+        return player
+    out = dict(player)
+    if isinstance(out.get("board"), list):
+        out["board"] = [_named_unit(u, names) for u in out["board"]]
+    if isinstance(out.get("traits"), list):
+        out["traits"] = [_renamed(t, "id", names) for t in out["traits"]]
+    return out
+
+
+def with_set_names(record: object, root: object = None) -> object:
+    """Return a merged record whose guessed names are the set's own names."""
+    # S144-R-244: match history and the standalone client's file carry ids only,
+    # so tft_placement names their rows with display_from_id ("Kaisa",
+    # "Component"). Only a name that rule gave is replaced, never one the client
+    # sent. The record passed in is not changed.
+    if not isinstance(record, dict) or not isinstance(record.get("players"), list):
+        return record
+    names = _names_by_id(set_number_of(record), root)
+    if not names:
+        return record
+    return {**record, "players": [_named_player(p, names) for p in record["players"]]}
+
+
 def set_trait_names(set_number: int | None, root: object = None) -> frozenset[str]:
     """Return the trait names of the set's own extract, empty when not ingested."""
     return frozenset(t["name"] for t in _list(_cdragon(set_number, root).get("traits"))
@@ -234,20 +322,29 @@ def _emblem_only_names(board: list[dict], names: frozenset[str]) -> set[str]:
 
 def trait_counts_from_board(board, traits_by_unit: dict,
                             emblems: dict[str, str] | None = None,
-                            names: frozenset[str] = frozenset()) -> list[dict]:
+                            names: frozenset[str] = frozenset(),
+                            traits_by_api: dict[str, list[str]] | None = None) -> list[dict]:
     """Unique-unit trait counts of a board whose units carry no traits (the
     per-round file, the gameclient block), from the set's unit -> traits
     table plus the emblems held: by item id (`emblems`, emblem_traits), else
     by a "<Trait> Emblem" name that is in `names` (set_trait_names). With no
-    `names` - a set that is not ingested - any such name counts."""
+    `names` - a set that is not ingested - any such name counts. A unit is
+    looked up and told apart by its client id when `traits_by_api`
+    (unit_traits_by_api) is given and it has one, by its name otherwise."""
     counts: dict = {}
     seen = set()
     for u in _list(board):
         name = _unit_name(u)
-        if not name or name in seen:
+        if not name:
             continue
-        seen.add(name)
-        held = {t for t in _list(traits_by_unit.get(name)) if isinstance(t, str)}
+        api = u.get("character_id")
+        by_id = bool(traits_by_api) and isinstance(api, str) and bool(api)
+        who = api if by_id else name
+        if who in seen:
+            continue
+        seen.add(who)
+        table = traits_by_api if by_id else traits_by_unit
+        held = {t for t in _list(table.get(who)) if isinstance(t, str)}
         granted = {_emblem_trait(i, emblems or {}, names)
                    for i in _list(u.get("items"))}
         held |= granted - {None}
@@ -334,6 +431,26 @@ def _unit_label(u: dict) -> str:
     return f"{u.get('name')} {star}-star" if star else str(u.get("name"))
 
 
+def _board_counts(board: list, set_n: int | None, root: object) -> list[dict]:
+    return trait_counts_from_board(board, unit_traits(set_n, root),
+                                   emblem_traits(set_n, root), set_trait_names(set_n, root),
+                                   unit_traits_by_api(set_n, root))
+
+
+def traits_on_board(rec: object, root: object = None) -> list[dict]:
+    """Return the local player's traits counted from the final board, active first."""
+    # RM-2240: the standalone client's file carries no traits. Empty when the
+    # game's set is not ingested, so nothing is counted from emblems alone.
+    set_n = set_number_of(rec, root)
+    if not unit_traits_by_api(set_n, root):
+        return []
+    board = [u for u in _list((local_player(rec) or {}).get("board")) if _unit_name(u)]
+    classified = classify_traits(_board_counts(board, set_n, root),
+                                 trait_breakpoints(set_n, root))
+    active = ordered_active(classified)
+    return active + [t for t in classified if not t["active"]]
+
+
 def final_from_record(rec, *, root=None, source: str = SOURCE_STORE) -> Optional[dict]:
     """The rating inputs of a merged tft_placement record (tft_placement.load /
     merge), or None when it names no local placement."""
@@ -342,6 +459,7 @@ def final_from_record(rec, *, root=None, source: str = SOURCE_STORE) -> Optional
     placement = _int(rec.get("local_placement"))
     if placement is None or not 1 <= placement <= 8:
         return None
+    rec = with_set_names(rec, root)
     me = local_player(rec) or {}
     # One malformed entry (a non-string name, a non-list items field) is
     # dropped or emptied, never a TypeError that loses the whole record.
@@ -359,8 +477,7 @@ def final_from_record(rec, *, root=None, source: str = SOURCE_STORE) -> Optional
     traits = [t for t in _list(me.get("traits")) if _unit_name(t) not in no_trait
               or t.get("id") or t.get("tier") is not None]
     if not traits and board:
-        traits = trait_counts_from_board(board, unit_traits(set_n, root),
-                                         emblem_traits(set_n, root), names)
+        traits = _board_counts(board, set_n, root)
     classified = classify_traits(traits, trait_breakpoints(set_n, root))
     active = ordered_active(classified)
     last_round = _int(me.get("last_round"))

@@ -49,6 +49,9 @@ _WEB_ENGINE_READERS = frozenset({
     "web/js/lib/overlay_tft_comps.js", "web/js/lib/overlay_tft_comps.test.mjs",
     "web/js/panels/tft_comps.js", "web/js/panels/tft_comps.test.mjs",
 })
+# ADR-018 Update 2026-12-20 (RM-2240): the post-match card reads the pairs route, which is withheld during a game.
+_WEB_PAIRS_READER = "web/js/panels/tft_postmatch.js"
+_WEB_PAIRS_ROUTES = frozenset({"/api/tft/engine/pairs"})
 _ENGINE_ROUTE_RE = re.compile(r"/?api/tft/engine[A-Za-z0-9_/-]*")
 
 # hook -> the checkout scripts it addresses through "$ROOT/...", read from the hook bodies.
@@ -198,14 +201,16 @@ def test_only_the_comp_book_cards_read_an_engine_route_and_only_the_compbook_rou
     refs = _web_engine_route_refs()
     # Anchor: the two cards exist and do read the book (an empty map would otherwise pass).
     assert {"web/js/lib/overlay_tft_comps.js", "web/js/panels/tft_comps.js"} <= set(refs), refs
+    assert refs.pop(_WEB_PAIRS_READER) == _WEB_PAIRS_ROUTES
     assert set(refs) <= _WEB_ENGINE_READERS, f"unexpected web reader of an engine route: {sorted(set(refs) - _WEB_ENGINE_READERS)}"
     for rel, routes in refs.items():
         assert routes <= _WEB_ENGINE_ROUTES, f"{rel} names a refused engine route: {sorted(routes - _WEB_ENGINE_ROUTES)}"
     routes = _read("dashboard/routes_tft.py")
-    for route in sorted(_WEB_ENGINE_ROUTES):
+    for route in sorted(_WEB_ENGINE_ROUTES | _WEB_PAIRS_ROUTES):
         assert f'equals("{route}")' in routes, route
     upd = _update_2026_12_06(_read(_ADR18))
     assert "only these two" in upd and "`solver.py`" in upd and "`compbook.py`" in upd
+    assert "Update 2026-12-20 (RM-2240 post-match pairs)" in upd and _WEB_PAIRS_READER in upd
 
 
 def test_no_web_code_file_spells_the_engine_name():

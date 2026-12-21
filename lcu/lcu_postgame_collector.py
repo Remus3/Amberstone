@@ -881,6 +881,7 @@ class PostgameCollector:
     # TFT match-history backfill: games per read, retry cadence while an
     # EOG-captured game still lacks its history record, and how long to try.
     _TFT_HISTORY_COUNT    = 5
+    _TFT_HISTORY_MAX = 20   # the most games one read asks for
     _TFT_HISTORY_RETRY_S  = 60.0
     _TFT_HISTORY_WINDOW_S = 900.0
 
@@ -1256,8 +1257,10 @@ class PostgameCollector:
         puuid = summoner.get("puuid") if isinstance(summoner, dict) else None
         if not isinstance(puuid, str) or not puuid.strip():
             return None
-        doc = self._lcu_get(_tft_placement.history_path(
-            puuid, count or self._TFT_HISTORY_COUNT))
+        # S144-R-89: every game awaited, not only the newest few.
+        count = count or min(self._TFT_HISTORY_MAX,
+                             max(self._TFT_HISTORY_COUNT, len(st["awaiting"])))
+        doc = self._lcu_get(_tft_placement.history_path(puuid, count))
         if not isinstance(doc, dict):
             return None
         raw_by_id = {}
@@ -1304,12 +1307,12 @@ class PostgameCollector:
             # S144-Q-260: the Riot Client launches TFT as its own product, so
             # a match can run with the League client closed. The per-round
             # record needs no LCU when TFT.log carries the player id; history
-            # waits for the League client (the window armed here, or the
-            # one-per-process backfill). An unreadable phase while League
+            # waits for the League client. An unreadable phase while League
             # runs (credentials held) is a failed read: the LCU EOG path
             # owns that game, so nothing runs.
             if self._league_client_closed():
                 self._capture_tft_per_round()
+                self._hold_tft_windows()
             return
         st = self._tft_state()
         if phase in _POSTGAME_PHASES:
@@ -1352,6 +1355,13 @@ class PostgameCollector:
             st["history_next_at"] = now + self._TFT_HISTORY_RETRY_S
             if self._tft_history_backfill() is not None:
                 st["backfilled"] = True
+
+    def _hold_tft_windows(self) -> None:
+        # S144-R-89: no window runs down while League is closed, so every game
+        # captured meanwhile is still awaited when it opens.
+        awaiting = self._tft_state()["awaiting"]
+        earliest = time.time() + self._TFT_HISTORY_WINDOW_S
+        awaiting.update({gid: max(until, earliest) for gid, until in awaiting.items()})
 
     def _league_client_closed(self) -> bool:
         """S144-Q-260: True when RC's LCU client holds no credentials - the

@@ -229,8 +229,11 @@ def _finish(b: _Build) -> dict:
     unit_traits: dict = {}
     for u in units:
         unit_costs.setdefault(u["name"], u["cost"])
-        merged = unit_traits.setdefault(u["name"], [])
-        merged.extend(t for t in u["traits"] if t not in merged)
+        # S144-R-79: a name two units share (Set 19 Akali) keeps only the traits
+        # both have, so a reader with a name alone never credits one of them
+        # with the other's trait.
+        shared = unit_traits.get(u["name"], u["traits"])
+        unit_traits[u["name"]] = [t for t in dict.fromkeys(shared) if t in u["traits"]]
     version = b.version if isinstance(b.version, str) and b.version else None
     fetched = b.fetched if isinstance(b.fetched, str) and b.fetched else _today()
     return {

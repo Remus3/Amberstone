@@ -27,6 +27,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from core import riot_api
 from tests._timing_budget import fleet_test_guard
 from tft import setdata_infer
 
@@ -175,6 +176,8 @@ def test_a_non_finite_match_does_not_abort_the_pull(tmp_path):
         @contextmanager
         def tft_key_scope(self):
             yield True
+
+        track_outcomes = staticmethod(riot_api.track_outcomes)
 
         def get_account_by_riot_id(self, name, tag, region=None):
             return {"puuid": "P"}

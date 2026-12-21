@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pytest
 
+from core import riot_api
 from tft import setdata_cache, setdata_infer, tft_set
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -344,6 +345,8 @@ class _FakeRiot:
     @contextlib.contextmanager
     def tft_key_scope(self):
         yield self.key
+
+    track_outcomes = staticmethod(riot_api.track_outcomes)
 
     def get_account_by_riot_id(self, name, tag, region="americas"):
         self.calls.append(("account", region))

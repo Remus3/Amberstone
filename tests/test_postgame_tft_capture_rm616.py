@@ -35,6 +35,7 @@ ASCII-only authored content (CLAUDE.md hard rule).
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import re
 from pathlib import Path
@@ -1074,3 +1075,96 @@ def test_league_closed_record_merges_history_once_the_league_client_is_back(pgc,
     c._idle_tick()
     assert tp.load(GID)["sources"] == ["eog", "history"]
     assert c._tft_state()["awaiting"] == {}
+
+
+# -- S144-R-89: a backlog stored while the League client was closed --------------------
+
+def _backlog(pgc, riot_client_tft, monkeypatch, games):
+    """`games` standalone games captured 2400 s apart with League closed.
+    Returns (collector, clock, their ids oldest first, open_league)."""
+    clock = _Clock()
+    monkeypatch.setattr(pgc, "time", clock)
+    c = _closed_league_collector(pgc)
+    ids = [GID + i for i in range(games)]
+    for i, gid in enumerate(ids):
+        clock.now += 2400 if i else 0
+        riot_client_tft.client["game_id"] = str(gid)
+        riot_client_tft.write(_per_round_doc(gid))
+        c._idle_tick()
+        assert tp.has_record(gid, tp.SOURCE_EOG), gid
+
+    def newest_first(path):
+        asked = int(path.rsplit("count=", 1)[1])
+        out = []
+        for gid in reversed(ids[-asked:]):
+            game = json.loads(json.dumps(HIST_DOC["games"][0]))
+            game["json"]["game_id"] = gid
+            out.append(game)
+        return {"games": out}
+
+    def open_league(after_s):
+        for _ in range(int(after_s // 600)):    # the tick goes on while League is closed
+            clock.now += 600
+            c._idle_tick()
+        c._lcu = _LcuCreds(port=50000, auth="cmlvdDp4")
+        routes = _riot_client_routes()
+        real = c._lcu_get
+
+        def get(path):
+            if path.startswith(_history_route()):
+                real.calls.append(path)
+                return newest_first(path)
+            real.routes = routes
+            return real(path)
+        get.calls = real.calls
+        c._lcu_get = get
+        for _ in range(3):
+            c._idle_tick()
+            clock.now += 61
+    return c, clock, ids, open_league
+
+
+def _history_counts(c):
+    return [int(p.rsplit("count=", 1)[1]) for p in c._lcu_get.calls
+            if p.startswith(_history_route())]
+
+
+@pytest.mark.parametrize("read_before", [False, True], ids=["first_read", "read_before"])
+def test_a_backlog_from_a_closed_league_all_gets_history(pgc, riot_client_tft, monkeypatch, read_before):
+    c, _clock, ids, open_league = _backlog(pgc, riot_client_tft, monkeypatch, 8)
+    c._tft_state()["backfilled"] = read_before
+    open_league(3600)
+    assert [g for g in ids if not tp.has_record(g, tp.SOURCE_HISTORY)] == []
+    assert _history_counts(c) == [8]
+    assert c._tft_state()["awaiting"] == {}
+
+
+def test_one_game_merges_when_league_opens_an_hour_later(pgc, riot_client_tft, monkeypatch):
+    c, _clock, ids, open_league = _backlog(pgc, riot_client_tft, monkeypatch, 1)
+    c._tft_state()["backfilled"] = True
+    open_league(3600)
+    assert tp.load(ids[0])["sources"] == ["eog", "history"]
+
+
+def test_the_history_read_stops_at_the_routes_ceiling(pgc, riot_client_tft, monkeypatch):
+    c, clock, _ids, open_league = _backlog(pgc, riot_client_tft, monkeypatch, 1)
+    for extra in range(24):
+        c._tft_state()["awaiting"][GID + 100 + extra] = clock.now + 900
+    open_league(0)
+    assert _history_counts(c)[0] == 20
+
+
+def test_a_recovered_game_is_rated_with_its_level_and_stage(pgc, riot_client_tft, monkeypatch, tmp_path):
+    import sqlite3
+    monkeypatch.setattr(pgc, "_RATING_ROOT", tmp_path)
+    (tmp_path / "data").mkdir(exist_ok=True)
+
+    def stored():
+        with contextlib.closing(sqlite3.connect(tmp_path / "data" / "match_history.db")) as con:
+            return con.execute("SELECT tft_level, tft_stage FROM matches WHERE mode='TFT'").fetchall()
+    c, _clock, _ids, open_league = _backlog(pgc, riot_client_tft, monkeypatch, 1)
+    assert stored() == [(0, 0)]
+    open_league(3600)
+    level, stage = stored()[0]
+    assert level > 0 and stage > 0
+    assert len(stored()) == 1

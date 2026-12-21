@@ -82,7 +82,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from dashboard._matchers import equals
 from dashboard.builders_last_match import tft_review
-from tft import compbook_files
+from tft import compbook_files, tft_final_board
 from tft.rounds.store import StoreReadError
 
 log = logging.getLogger("rc.web_dashboard")
@@ -327,7 +327,7 @@ def _rm616_load(game_id) -> Optional[dict]:
     if not gid or gid <= 0:
         return None
     try:
-        rec = _rm616().load(gid)
+        rec = tft_final_board.with_set_names(_rm616().load(gid))
     except Exception as exc:  # noqa: BLE001
         log.warning("api/tft: post-game record unreadable: %s", exc)
         return None
@@ -659,7 +659,7 @@ def build_match(ident: str, *, raw: bool = False, fixture: Optional[str] = None)
     return 200, {"ok": True, "found": True, "id": summary["id"], "source": "store",
                  "store": status, "match": summary,
                  "rounds_db": (doc if raw else _strip(doc)) if doc is not None else None,
-                 "postgame": rec, "review": tft_review(rec),
+                 "postgame": rec, "review": (tft_review(rec) or None) if rec else None,
                  "engine": engine_match_digest(summary)}
 
 

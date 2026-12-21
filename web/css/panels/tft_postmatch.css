@@ -1,0 +1,106 @@
+/* TFT-11 (RM-2240): the round-by-round blocks of the TFT review card, drawn by
+ * web/js/panels/tft_postmatch.js under the blocks of last_match.css. */
+.tftpm {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+.tftpm-rounds,
+.tftpm-gold,
+.tftpm-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tftpm-key {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.tftpm-rounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: var(--space-1);
+}
+.tftpm-round {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--fs-xs);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--border);
+  border-radius: var(--panel-radius-sm);
+}
+.tftpm-round[data-won="1"] { border-left-color: var(--good); }
+.tftpm-round[data-won="0"] { border-left-color: var(--bad); }
+.tftpm-round-label,
+.tftpm-round-hp { color: var(--text-dim); }
+.tftpm-round-label { font-size: var(--fs-xs); }
+.tftpm-round-verdict { font-weight: 600; color: var(--text); }
+/* One series, one colour; a long game scrolls inside its own block. */
+.tftpm-gold {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+}
+.tftpm-gold-col {
+  flex: 1 0 28px;
+  max-width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tftpm-gold-plot {
+  align-self: stretch;
+  height: 120px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.tftpm-gold-bar {
+  flex: 0 0 calc(var(--h, 0%) * 0.8); /* the rest is the number's line */
+  width: 70%;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+.tftpm-gold-n,
+.tftpm-gold-level {
+  font-size: var(--fs-xs);
+  color: var(--text);
+}
+.tftpm-gold-level { font-weight: 600; min-height: 1.4em; }
+.tftpm-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tftpm-line {
+  font-size: var(--fs-xs);
+  color: var(--text);
+}
+.tftpm-line[data-thin="1"] { color: var(--text-faint); }
+.tftpm-more summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.tftpm-export {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius-sm);
+  cursor: pointer;
+}
+.tftpm-export:hover { border-color: var(--accent); }
+.tftpm-export:disabled { color: var(--text-faint); cursor: default; }

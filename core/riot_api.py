@@ -35,6 +35,8 @@ Importers (every production module that imports core.riot_api):
     rewind database)
   - tft/tft_scouting.py  (TFT opponent digest, captured once per game; its
     own docstring states its ADR-006 envelope)
+  - tft/tft_match_v1_history.py  (post-game command: completes stored TFT games
+    that have no match-history record)
   - core/riot_retry.py  (throttle-aware retry for the offline tools, RM-484)
   - the offline pullers under tools/ and scripts/ (rank and cohort
     baselines, timeline ingest, replay roster, rofl archive, ladder scout,
@@ -546,12 +548,24 @@ class OutcomeScope:
     stale outcome from an earlier call, and a mocked helper that never reaches
     `_call_ex` simply records nothing. Cache hits record nothing either - they
     are not a statement about the wire.
+
+    `refused` (S144-R-245) is True once Riot refused the key on any call in the
+    scope: a 401, a 403, or a 403 still remembered as a negative. `outcomes`
+    cannot say it, because a 401 reads "error" there.
     """
 
-    __slots__ = ("outcomes",)
+    __slots__ = ("outcomes", "refused")
 
     def __init__(self) -> None:
         self.outcomes: list[str] = []
+        self.refused = False
+
+    def status(self, otherwise: str) -> str:
+        """Return "refused" or "error" when a call in the scope failed, else `otherwise`."""
+        # "Riot has no such record" (404) is an answer, not a failure.
+        if self.refused:
+            return "refused"
+        return "error" if set(self.outcomes) - {"ok", "not_found"} else otherwise
 
     @property
     def last(self) -> Optional[str]:
@@ -592,6 +606,16 @@ def _record_outcome(outcome: str) -> None:
     if stack:
         for scope in stack:
             scope.outcomes.append(outcome)
+
+
+def _note_refused() -> None:
+    for scope in getattr(_OUTCOME_TLS, "stack", None) or []:
+        scope.refused = True
+
+
+def _active_key_file() -> Path:
+    """Return the file the key now in use came from (see `tft_key_scope`)."""
+    return _TFT_API_KEY_FILE if getattr(_KEY_OVERRIDE_TLS, "key", None) else _API_KEY_FILE
 
 
 # -- shared call wrapper -------------------------------------------------
@@ -687,17 +711,19 @@ def _call_ex_inner(
         log.warning(
             "riot_api: %s returned 403 - either an unserved route/mode or a "
             "revoked key. Check %s if this is unexpected.",
-            endpoint_label, _API_KEY_FILE,
+            endpoint_label, _active_key_file(),
         )
         _bump_metric(endpoint_label, "error")
+        _note_refused()
         return None, "forbidden"
     if resp.status == 401:
         log.warning(
             "riot_api: %s returned 401 - key may be invalid or revoked. "
             "Check %s and re-issue if needed.",
-            endpoint_label, _API_KEY_FILE,
+            endpoint_label, _active_key_file(),
         )
         _bump_metric(endpoint_label, "error")
+        _note_refused()
         return None, "error"
     log.warning("riot_api: %s returned %d", endpoint_label, resp.status)
     _bump_metric(endpoint_label, "error")
@@ -816,7 +842,10 @@ def _negative_key(cache_key: str) -> str:
 def _negative_cached(cache_key: str) -> bool:
     """True when a live negative entry shadows `cache_key`."""
     row = get_cache().get_ttl(_negative_key(cache_key))
-    return isinstance(row, dict) and row.get(_NEGATIVE_MARKER) is True
+    negative = isinstance(row, dict) and row.get(_NEGATIVE_MARKER) is True
+    if negative and row.get("outcome") == "forbidden":
+        _note_refused()
+    return negative
 
 
 def _note_negative(cache_key: str, outcome: str) -> None:

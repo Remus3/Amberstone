@@ -58,7 +58,7 @@ export function paintTftReview(host, data) {
   const review = _isObj(data.review) ? data.review : {
     placement: data.match.placement, set_number: data.match.set_id,
   };
-  return renderTftReviewCard(host, review);
+  return renderTftReviewCard(host, review, data);
 }
 
 function _open(id) {
@@ -210,7 +210,7 @@ export function refreshTftHistory() {
     if (shown === _listShown) return;
     _listShown = shown;
     if (count) {
-      count.textContent = rows.length >= _LIST_LIMIT ? `newest ${rows.length} games`
+      count.textContent = rows.length >= _LIST_LIMIT ? `newest ${rows.length}`
         : `${rows.length} ${rows.length === 1 ? "game" : "games"}`;
     }
     if (!rows.length) {

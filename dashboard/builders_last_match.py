@@ -30,6 +30,7 @@ from core.carry_share import dmg_share_pct, gold_share_pct
 # the one mode_key_from_queue_id applies; reused so the rotating-queue check
 # reads an id exactly as the family lookup did.
 from core.queue_modes import mode_key_from_queue_id, queue_id_of as _queue_id_of
+from tft import tft_final_board, tft_match_v1_history
 
 # match_history.db mode strings -> the Match-V5 game_mode keys the carry
 # benchmark corpus (rewind_history.db) groups on. Used only when the row
@@ -761,7 +762,7 @@ def _latest_tft_record() -> dict | None:
     broken store must never cost the Post Game Review its LoL path."""
     try:
         from tft import tft_placement
-        return tft_placement.latest()
+        return tft_final_board.with_set_names(tft_placement.latest())
     except Exception as exc:  # noqa: BLE001
         _log.warning("_build_last_match: TFT store unreadable: %s", exc)
         return None
@@ -770,6 +771,29 @@ def _latest_tft_record() -> dict | None:
 def _tft_unit_summary(u: dict) -> dict:
     return {"name": u.get("name") or "", "star": u.get("star"),
             "cost": u.get("cost")}
+
+
+_TFT_REFUSED_NOTE = (
+    "Some values are missing: Riot refused RC's API key for TFT games. To fill them"
+    " in, add TFT access to that key.")
+_TFT_MISSING_NOTE = (
+    "Level, gold left and last round are missing: the record this game's client"
+    " wrote does not hold them.")
+
+
+def _tft_missing_note(local: dict) -> str:
+    """Return why level, gold left and last round are not all known, "" when they are."""
+    if all(local.get(key) is not None for key in ("level", "gold_left", "last_round")):
+        return ""
+    refused = tft_match_v1_history.last_status(_APP_DIR) == "refused"
+    return _TFT_REFUSED_NOTE if refused else _TFT_MISSING_NOTE
+
+
+def _tft_traits(rec: dict, local: dict) -> tuple[list, bool]:
+    """Return (traits, counted): the recorded ones, else those of the final board."""
+    if local.get("traits"):
+        return local["traits"], False
+    return tft_final_board.traits_on_board(rec), True
 
 
 def _build_tft_last_match(rec: dict) -> dict:
@@ -781,6 +805,7 @@ def _build_tft_last_match(rec: dict) -> dict:
     empty list - the panel says "not recorded", never "none taken"."""
     players = rec.get("players") or []
     local = next((p for p in players if p.get("is_local")), None) or {}
+    traits, counted = _tft_traits(rec, local)
     match = {
         "mode":              "TFT",
         "id":                None,
@@ -799,7 +824,9 @@ def _build_tft_last_match(rec: dict) -> dict:
         "gold_left":         local.get("gold_left"),
         "last_round":        local.get("last_round"),
         "board":             local.get("board") or [],
-        "traits":            local.get("traits") or [],
+        "missing_note":      _tft_missing_note(local),
+        "traits":            traits,
+        "traits_from_board": counted and bool(traits),
         "augments":          local.get("augments") or [],
         "augments_recorded": bool(rec.get("augments_recorded")),
         "hp_curve":          [],
@@ -814,14 +841,14 @@ def _build_tft_last_match(rec: dict) -> dict:
             "quick_review": {"right": [], "wrong_team": [], "my_chronic": []}}
 
 
-def tft_review(rec: dict | None) -> dict | None:
-    """Return the review card's match payload of any stored TFT game, else None."""
+def tft_review(rec: dict) -> dict:
+    """Return the review card's match payload of a stored TFT game, {} when unreadable."""
     # RM-2239: a record that cannot be read into a review costs only the review.
     try:
-        return _build_tft_last_match(rec)["match"] if rec else None
+        return _build_tft_last_match(rec)["match"]
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         _log.warning("review of a post-game TFT record failed: %s", exc)
-        return None
+        return {}
 
 
 # S144-U-898: each blob field is read on its own. A blob that is empty,

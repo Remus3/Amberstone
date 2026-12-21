@@ -1,7 +1,9 @@
 /* s219: Last Match panel.
  *
- * Renders the post-game review for the most-recent non-TFT match
- * captured in data/match_history.db. Wired into main.js via
+ * Renders the post-game review for the most recent match: a League match
+ * captured in data/match_history.db, or, when a TFT game ended later, that
+ * game (kind "tft", #lm-tft; its round-by-round half is tft_postmatch.js).
+ * Wired into main.js via
  * applyView("last-match") -> wireLastMatchOnce() + fetchAndRenderLastMatch().
  *
  * Data shape from /api/last-match (see dashboard/builders._build_last_match):
@@ -56,6 +58,7 @@ import { renderPgrLoadout, waitPgrLoadout } from './pgr_loadout.js';
 // payload already fetched by _setHeroRoleGrade - no new fetch.
 import { renderPlayerSnapshot } from './player_snapshot.js';
 import { releaseBody } from '../lib/helpers.js';
+import { mountTftPostmatch } from './tft_postmatch.js';
 // S144-U-825: the benchmark cohort in words on the Gold% / KP% / Damage tooltips.
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 // S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
@@ -2310,6 +2313,9 @@ function _renderTftLastMatch(data) {
       </div>`).join("");
   // S144-U-452: the board is read one row at a time; a row that is not a
   // unit is skipped, never the end of the whole review.
+  // RM-2240: why level, gold left and last round read "-", when they do.
+  const missing = _tftText(m.missing_note);
+  const missingHtml = missing ? `<p class="lm-tft-note" data-note="missing">${_escHtml(missing)}</p>` : "";
   const board = (Array.isArray(m.board) ? m.board : []).filter(_tftIsRow);
   const boardHtml = board.length ? board.map((u) => {
     const items = (Array.isArray(u.items) ? u.items : []).filter(_tftIsRow)
@@ -2327,6 +2333,7 @@ function _renderTftLastMatch(data) {
   // whole review.
   const traits = (Array.isArray(m.traits) ? m.traits : []).filter(_tftIsRow);
   const tiersKnown = traits.some((t) => t.active === true || t.active === false);
+  const counted = m.traits_from_board === true && traits.length > 0;
   const traitsHtml = traits.length ? traits.map((t) => {
     const act = t.active === true ? "1" : (t.active === false ? "0" : "");
     const n = _tftWholeOrNull(t.units, _TFT_TRAIT_UNITS);
@@ -2360,6 +2367,7 @@ function _renderTftLastMatch(data) {
       <span class="lm-tft-sub">${_escHtml(["TFT", setTxt].filter(Boolean).join(" - "))}</span>
     </div>
     <dl class="lm-tft-facts" aria-label="Match facts">${factsHtml}</dl>
+    ${missingHtml}
     <section class="lm-tft-section">
       <h3 id="lm-tft-h-board">Final board</h3>
       <ul class="lm-tft-board" aria-labelledby="lm-tft-h-board">${boardHtml}</ul>
@@ -2374,7 +2382,7 @@ function _renderTftLastMatch(data) {
     </section>
     <section class="lm-tft-section">
       <h3>HP curve</h3>
-      <p class="lm-tft-note">Not recorded yet - per-round history is not captured.</p>
+      <p class="lm-tft-note" data-note="hp">Not recorded yet - per-round history is not captured.</p>
     </section>
     <section class="lm-tft-section">
       <h3 id="lm-tft-h-lobby">Lobby</h3>
@@ -2406,7 +2414,10 @@ function _renderTftLastMatch(data) {
     li.setAttribute("aria-label", label);
     li.title = label;
   });
+  const traitsHead = host.querySelector("#lm-tft-h-traits");
+  if (traitsHead && counted) traitsHead.textContent = "Traits (counted from the final board)";
   if (data.mount) _ownTftIds(host);
+  mountTftPostmatch(host, m, data.detail);
   return metaTxt;
 }
 
@@ -2421,10 +2432,11 @@ function _ownTftIds(host) {
 }
 
 /** RM-2239: the TFT review card of any stored game, painted into `host` (an
- * element with an id). `match` = the `review` of GET /api/tft/match/<id>.
+ * element with an id). `match` = the `review` of GET /api/tft/match/<id>,
+ * `detail` = that whole reply, for the round-by-round blocks.
  * Returns the words for that view's meta line. */
-export function renderTftReviewCard(host, match) {
-  return _renderTftLastMatch({ match, mount: host });
+export function renderTftReviewCard(host, match, detail) {
+  return _renderTftLastMatch({ match, mount: host, detail });
 }
 
 function _setEmptyState(errMsg) {
