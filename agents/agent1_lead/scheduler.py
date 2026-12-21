@@ -1171,12 +1171,10 @@ class Scheduler:
             return self.complete(task_id, result=result)
 
     def record_running(self, op: str, owner_agent: str) -> QueueTask:
-        """Log work that starts now, outside the dispatch loop, as in_progress.
-
-        The Phase 3 watcher (``ops/rc_supervisor.py``) reads the queue file to
-        learn whether this process is busy. The caller ends the task with
-        ``complete()`` or ``fail()``.
-        """
+        """Log work that starts now, outside the dispatch loop, as in_progress."""
+        # The Phase 3 watcher (ops/rc_supervisor.py) reads the queue file to
+        # learn whether this process is busy. The caller ends the task with
+        # complete() or fail().
         with self._lock:
             now = _iso_now()
             task = QueueTask(

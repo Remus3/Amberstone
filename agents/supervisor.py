@@ -67,8 +67,7 @@ import subprocess
 import threading
 import time
 import traceback
-from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.log_scrub import install_handler_redaction as _install_handler_redaction
 from core.log_scrub import scrub_log as _scrub_log_text
@@ -139,6 +138,9 @@ from agents._supervisor_ephemeral import (
 )
 from agents._supervisor_http import _QuietHandler, _WebServer, start_web_server
 from agents._supervisor_http import TASK_FAILED_ERROR
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Generator
 
 __all__ = [
     "AGENT_CHARTERS",
@@ -923,10 +925,10 @@ class Supervisor:
             self._auto_analyze_scheduled_at = None
             log.info("auto-analyze cancelled: %s", reason)
 
-    def _record_analyze_start(self) -> str | None:
-        """Give the analyzer run a queue row and return its id, or None."""
-        # The Phase 3 watcher reads the queue file before a stale-code kill,
-        # and the run is not a dispatched task. It goes ahead without a row.
+    # The analyzer run is not a dispatched task, so it gets its own queue row:
+    # the Phase 3 watcher reads the queue file before a stale-code kill. A
+    # queue that refuses the write costs the row, not the run.
+    def _open_analyzer_row(self) -> str | None:
         scheduler = getattr(self, "_scheduler", None)
         if scheduler is None:
             return None
@@ -936,14 +938,47 @@ class Supervisor:
             log.warning("auto-analyze has no queue row: %s", type(e).__name__)
             return None
 
-    def _record_analyze_end(self, row: str, *, failed: bool) -> None:
-        if failed:
+    def _close_analyzer_row(
+        self, row: str | None, outcome: str, step: asyncio.Future | None = None,
+    ) -> None:
+        if step is not None and (step.cancelled() or step.exception() is not None):
+            outcome = "failed"
+        if row is None:
+            return
+        if outcome == "failed":
             self._mark_task_failed(row)
             return
         try:
-            self._scheduler.complete(row)
+            self._scheduler.complete(row, result={"outcome": outcome})
         except OSError as e:
             log.warning("auto-analyze queue row not closed: %s", type(e).__name__)
+
+    @contextlib.contextmanager
+    def _analyzer_row(self) -> Generator[Callable[..., Awaitable[dict]], None, None]:
+        # Keeps the row open for one run and yields the runner for its steps.
+        row = self._open_analyzer_row()
+        step: asyncio.Future | None = None
+        outcome = "failed"
+
+        async def in_thread(fn: Callable[..., dict], *args: object) -> dict:
+            nonlocal step
+            step = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+            return await asyncio.shield(step)
+
+        try:
+            yield in_thread
+            outcome = "completed"
+        except asyncio.CancelledError:
+            outcome = "cancelled"
+            raise
+        finally:
+            if outcome == "cancelled" and step is not None:
+                # A cancel ends the wait but not the thread. The row stays
+                # open until the thread ends and closes by how it ended.
+                step.add_done_callback(
+                    lambda ended: self._close_analyzer_row(row, outcome, ended))
+            else:
+                self._close_analyzer_row(row, outcome)
 
     async def _auto_analyze_after_idle(self) -> None:
         """Sleep IDLE_ANALYZE_SEC, then reconcile wins and re-run the analyzers.
@@ -958,110 +993,19 @@ class Supervisor:
         Gets cancelled on a new game start. Any exception is logged -
         analyzer failures never crash the supervisor loop.
         """
-        row: str | None = None
-        failed = False
-        step: asyncio.Future | None = None
-
-        async def in_thread(fn: Callable[..., dict], *args: object) -> dict:
-            # A cancel ends this wait but not the thread, so the step is kept:
-            # the queue row stays open until the step has ended.
-            nonlocal step
-            step = asyncio.ensure_future(asyncio.to_thread(fn, *args))
-            return await asyncio.shield(step)
-
         try:
             await asyncio.sleep(IDLE_ANALYZE_SEC)
-            from agents.agent2_backend.win_reconcile import reconcile_all
-            from agents.agent4_coach_mentor import analyze_all
-
             log.info("auto-analyze starting (post-game idle)")
             self._auto_analyze_scheduled_at = None
             self._auto_analyze_running_since = time.monotonic()
-            row = self._record_analyze_start()
 
-            # Step 1: reconcile win signals. Fast - runs SQL only.
-            reconcile_result = await in_thread(reconcile_all)
-            total_patched = sum(
-                r.get("patched", 0) for r in reconcile_result.values()
-                if isinstance(r, dict)
-            )
-            if total_patched:
-                log.info("win reconciler patched %d live row(s)", total_patched)
-
-            # Step 2: analyzer reads the now-reconciled data.
-            result = await in_thread(analyze_all)
-            total_champs = sum(r.get("champion_buckets", 0) for r in result.values() if isinstance(r, dict))
-            total_items = sum(r.get("top_items_total", 0) for r in result.values() if isinstance(r, dict))
-
-            # Step 3: cold-streak detector - autonomously files advisory
-            # tasks for champions whose last-10 KDA has tanked. Runs
-            # off-thread since it touches SQLite + the cooldown file.
-            advisories: dict = {"filed": [], "skipped_cooldown": [], "below_threshold": 0}
-            if self._scheduler is not None:
-                try:
-                    from agents.agent4_coach_mentor.cold_streak_detector import detect_and_file
-                    advisories = await in_thread(detect_and_file, self._scheduler)
-                    if advisories.get("filed"):
-                        log.info(
-                            "cold-streak detector filed %d advisory task(s)",
-                            len(advisories["filed"]),
-                        )
-                except Exception as e:  # noqa: BLE001
-                    log.exception("cold-streak detector failed: %s", e)
-
-            # Step 4: general digest-driven insight detector - catches
-            # worst-hour slumps, weak weekdays, bad duration tiers.
-            # Skips cold_streak type (already handled above).
-            insight_summary: dict = {"filed": [], "skipped_cooldown": []}
-            if self._scheduler is not None:
-                try:
-                    from agents.agent4_coach_mentor.insight_detector import (
-                        detect_insights_and_file,
-                    )
-                    insight_summary = await in_thread(
-                        detect_insights_and_file, self._scheduler,
-                    )
-                    if insight_summary.get("filed"):
-                        log.info(
-                            "insight detector filed %d coaching advisory task(s)",
-                            len(insight_summary["filed"]),
-                        )
-                except Exception as e:  # noqa: BLE001
-                    log.exception("insight detector failed: %s", e)
-
-            # Step 5: auto-dismiss stale advisories - keeps the queue
-            # fresh so the user only sees actionable recent signals.
-            sweeper_summary: dict = {"dismissed": [], "inspected": 0}
-            if self._scheduler is not None:
-                try:
-                    from agents.agent4_coach_mentor.advisory_sweeper import sweep_stale
-                    sweeper_summary = await in_thread(
-                        sweep_stale, self._scheduler,
-                    )
-                    if sweeper_summary.get("dismissed"):
-                        log.info(
-                            "advisory sweeper dismissed %d stale task(s)",
-                            len(sweeper_summary["dismissed"]),
-                        )
-                except Exception as e:  # noqa: BLE001
-                    log.exception("advisory sweeper failed: %s", e)
-
-            self._auto_analyze_last_summary = {
-                "champion_buckets": total_champs,
-                "top_items_total": total_items,
-                "modes": list(result.keys()),
-                "win_patched": total_patched,
-                "advisories_filed": len(advisories.get("filed", [])),
-                "insight_advisories_filed": len(insight_summary.get("filed", [])),
-                "stale_advisories_dismissed": len(sweeper_summary.get("dismissed", [])),
-            }
-            log.info("auto-analyze done: %d champion buckets updated", total_champs)
+            with self._analyzer_row() as in_thread:
+                self._auto_analyze_last_summary = await self._run_analyzer(in_thread)
         except asyncio.CancelledError:
             log.debug("auto-analyze cancelled during idle wait")
             self._auto_analyze_scheduled_at = None
             raise
         except Exception as e:  # noqa: BLE001
-            failed = True
             # RM-838: /api/env serves this summary (through the :8888 proxy)
             # as auto_analyze.last_summary, so it carries a fixed line. The
             # cause and its traceback are logged once, scrubbed here (the
@@ -1073,12 +1017,97 @@ class Supervisor:
         finally:
             self._auto_analyze_running_since = None
             self._auto_analyze_last_done_at = time.monotonic()
-            if row is not None:
-                if step is None or step.done():
-                    self._record_analyze_end(row, failed=failed)
-                else:
-                    step.add_done_callback(
-                        lambda _step: self._record_analyze_end(row, failed=False))
+
+    @staticmethod
+    async def _reconcile_wins(in_thread: Callable[..., Awaitable[dict]]) -> int:
+        """Fill in missing wins and return how many rows changed. Runs SQL only."""
+        from agents.agent2_backend.win_reconcile import reconcile_all
+
+        reconcile_result = await in_thread(reconcile_all)
+        total_patched = sum(
+            r.get("patched", 0) for r in reconcile_result.values()
+            if isinstance(r, dict)
+        )
+        if total_patched:
+            log.info("win reconciler patched %d live row(s)", total_patched)
+        return total_patched
+
+    async def _run_analyzer(self, in_thread: Callable[..., Awaitable[dict]]) -> dict[str, Any]:
+        """Run the analyzer steps in order and return the run's summary."""
+        from agents.agent4_coach_mentor import analyze_all
+
+        # Step 1: reconcile win signals.
+        total_patched = await self._reconcile_wins(in_thread)
+
+        # Step 2: analyzer reads the now-reconciled data.
+        result = await in_thread(analyze_all)
+        total_champs = sum(r.get("champion_buckets", 0) for r in result.values() if isinstance(r, dict))
+        total_items = sum(r.get("top_items_total", 0) for r in result.values() if isinstance(r, dict))
+
+        # Step 3: cold-streak detector - autonomously files advisory
+        # tasks for champions whose last-10 KDA has tanked. Runs
+        # off-thread since it touches SQLite + the cooldown file.
+        advisories: dict = {"filed": [], "skipped_cooldown": [], "below_threshold": 0}
+        if self._scheduler is not None:
+            try:
+                from agents.agent4_coach_mentor.cold_streak_detector import detect_and_file
+                advisories = await in_thread(detect_and_file, self._scheduler)
+                if advisories.get("filed"):
+                    log.info(
+                        "cold-streak detector filed %d advisory task(s)",
+                        len(advisories["filed"]),
+                    )
+            except Exception as e:  # noqa: BLE001
+                log.exception("cold-streak detector failed: %s", e)
+
+        # Step 4: general digest-driven insight detector - catches
+        # worst-hour slumps, weak weekdays, bad duration tiers.
+        # Skips cold_streak type (already handled above).
+        insight_summary: dict = {"filed": [], "skipped_cooldown": []}
+        if self._scheduler is not None:
+            try:
+                from agents.agent4_coach_mentor.insight_detector import (
+                    detect_insights_and_file,
+                )
+                insight_summary = await in_thread(
+                    detect_insights_and_file, self._scheduler,
+                )
+                if insight_summary.get("filed"):
+                    log.info(
+                        "insight detector filed %d coaching advisory task(s)",
+                        len(insight_summary["filed"]),
+                    )
+            except Exception as e:  # noqa: BLE001
+                log.exception("insight detector failed: %s", e)
+
+        # Step 5: auto-dismiss stale advisories - keeps the queue
+        # fresh so the user only sees actionable recent signals.
+        sweeper_summary: dict = {"dismissed": [], "inspected": 0}
+        if self._scheduler is not None:
+            try:
+                from agents.agent4_coach_mentor.advisory_sweeper import sweep_stale
+                sweeper_summary = await in_thread(
+                    sweep_stale, self._scheduler,
+                )
+                if sweeper_summary.get("dismissed"):
+                    log.info(
+                        "advisory sweeper dismissed %d stale task(s)",
+                        len(sweeper_summary["dismissed"]),
+                    )
+            except Exception as e:  # noqa: BLE001
+                log.exception("advisory sweeper failed: %s", e)
+
+        summary = {
+            "champion_buckets": total_champs,
+            "top_items_total": total_items,
+            "modes": list(result.keys()),
+            "win_patched": total_patched,
+            "advisories_filed": len(advisories.get("filed", [])),
+            "insight_advisories_filed": len(insight_summary.get("filed", [])),
+            "stale_advisories_dismissed": len(sweeper_summary.get("dismissed", [])),
+        }
+        log.info("auto-analyze done: %d champion buckets updated", total_champs)
+        return summary
 
     def auto_analyze_stats(self) -> dict:
         """Snapshot for /api/env - captures pending / running / last-run

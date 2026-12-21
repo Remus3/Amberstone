@@ -18,8 +18,6 @@ from unittest.mock import MagicMock
 import pytest
 
 import agents.supervisor as sup_mod
-from agents import _supervisor_common as common
-from agents import _supervisor_ephemeral as ephemeral
 from agents._supervisor_http import TASK_FAILED_ERROR, _QuietHandler
 from agents.agent1_lead.scheduler import Scheduler, TaskStatus
 from ops import rc_supervisor as watcher_mod
@@ -57,51 +55,51 @@ def _watcher_sees(sched: Scheduler) -> str | None:
 # ------------------------------------------------------------ (a) the reconciler
 
 
-def _reconcile(sched: Scheduler) -> list[str]:
-    return sched.reconcile_stale_in_progress(
-        stale_seconds=common._RECONCILE_STALE_S, stale_after=ephemeral.reconcile_after_s)
-
-
-def test_a_task_inside_its_own_time_limit_is_not_closed(sched):
-    task = _running(sched, age_s=3500, spawn_timeout_sec=3600)
-    assert _reconcile(sched) == []
-    assert _watcher_sees(sched) == task.id
-
-
-def test_a_task_past_its_own_time_limit_is_closed(sched):
-    age = 3600 + ephemeral.RECONCILE_MARGIN_S
-    task = _running(sched, age_s=age, spawn_timeout_sec=3600)
-    assert _reconcile(sched) == [task.id]
-    assert _watcher_sees(sched) is None
-
-
-@pytest.mark.parametrize("payload", [
-    {}, {"spawn_timeout_sec": 60}, {"spawn_timeout_sec": "junk"}, {"spawn_timeout_sec": 0.5},
-    {"spawn_timeout_sec": ephemeral.MAX_SPAWN_TIMEOUT_SEC + 1},
-])
-def test_the_usual_age_still_closes_every_other_task(sched, payload):
-    task = _running(sched, age_s=common._RECONCILE_STALE_S, **payload)
-    assert _reconcile(sched) == [task.id]
-
-
-def test_the_periodic_loop_uses_the_task_time_limit(sched, monkeypatch):
-    long_task = _running(sched, spawn_timeout_sec=3600)
-    lost = _running(sched)
-    for task in (long_task, lost):
-        _backdate(task, 3500)
-    monkeypatch.setattr(sup_mod, "_RECONCILE_INTERVAL_S", 0.0)
+def _reconcile(sched: Scheduler, monkeypatch) -> list[str]:
+    """Run one pass of the supervisor's own loop and return the ids it closed."""
+    before = {t.id for t in sched.list_by_status(TaskStatus.IN_PROGRESS)}
     sup = sup_mod.Supervisor()
     sup._scheduler = sched
     gated = sched.reconcile_stale_gated
 
-    def one_pass(**kw):
+    def last_step(**kw):
         sup._stop.set()
         return gated(**kw)
 
-    monkeypatch.setattr(sched, "reconcile_stale_gated", one_pass)
+    monkeypatch.setattr(sup_mod, "_RECONCILE_INTERVAL_S", 0.0)
+    monkeypatch.setattr(sched, "reconcile_stale_gated", last_step)
     run_coro(sup._task_queue_reconciler_loop())
-    assert lost.status == TaskStatus.FAILED
-    assert long_task.status == TaskStatus.IN_PROGRESS
+    return sorted(before - {t.id for t in sched.list_by_status(TaskStatus.IN_PROGRESS)})
+
+
+@pytest.mark.parametrize(("limit_s", "age_s"), [
+    (1700, 1800), (1800, 2000), (2400, 2500), (3600, 3500), ("3600", 3800),
+])
+def test_a_task_inside_its_own_time_limit_is_not_closed(sched, monkeypatch, limit_s, age_s):
+    task = _running(sched, age_s=age_s, spawn_timeout_sec=limit_s)
+    assert _reconcile(sched, monkeypatch) == []
+    assert _watcher_sees(sched) == task.id
+
+
+# These hold without the fix too: a longer limit for one task must not leave
+# a lost task open.
+@pytest.mark.parametrize(("payload", "age_s"), [
+    ({"spawn_timeout_sec": 3600}, 3900), ({}, 1800), ({"spawn_timeout_sec": 60}, 1800),
+    ({"spawn_timeout_sec": "junk"}, 1800), ({"spawn_timeout_sec": 0.5}, 1800),
+    ({"spawn_timeout_sec": 3601}, 1800),
+])
+def test_a_lost_task_is_still_closed(sched, monkeypatch, payload, age_s):
+    task = _running(sched, age_s=age_s, **payload)
+    assert _reconcile(sched, monkeypatch) == [task.id]
+    assert _watcher_sees(sched) is None
+
+
+def test_one_pass_judges_each_task_by_its_own_limit(sched, monkeypatch):
+    long_task = _running(sched, spawn_timeout_sec=3600)
+    lost = _running(sched)
+    for task in (long_task, lost):
+        _backdate(task, 3500)
+    assert _reconcile(sched, monkeypatch) == [lost.id]
 
 
 # ------------------------------------------------------------ (b) dismiss
@@ -214,17 +212,33 @@ def test_a_failed_analyzer_run_closes_its_row_with_the_fixed_line(analyzer):
 
 
 @pytest.mark.timeout(20)
-def test_a_cancelled_run_keeps_its_row_until_the_step_thread_ends(analyzer):
+@pytest.mark.parametrize(("error", "status", "result"), [
+    (None, "completed", {"outcome": "cancelled"}),
+    (OSError("private detail"), "failed", None),
+])
+def test_a_cancelled_run_is_closed_by_how_its_step_thread_ends(
+        analyzer, monkeypatch, error, status, result):
     entered, release = threading.Event(), threading.Event()
 
     def step():
         entered.set()
         release.wait(10)
+        if error is not None:
+            raise error
         return {}
 
     analyzer.steps["reconcile"] = step
 
     async def drive():
+        closed = asyncio.Event()
+        append = analyzer.sched._append_log
+
+        def append_and_tell(event, task, extra=None):
+            append(event, task, extra)
+            if event != "dispatched":
+                closed.set()
+
+        monkeypatch.setattr(analyzer.sched, "_append_log", append_and_tell)
         run = asyncio.ensure_future(analyzer.sup._auto_analyze_after_idle())
         try:
             assert await asyncio.to_thread(entered.wait, 10)
@@ -234,11 +248,12 @@ def test_a_cancelled_run_keeps_its_row_until_the_step_thread_ends(analyzer):
             assert _watcher_sees(analyzer.sched) is not None
         finally:
             release.set()
-        while _watcher_sees(analyzer.sched) is not None:
-            await asyncio.sleep(0.01)
+        await asyncio.wait_for(closed.wait(), 10)
 
     run_coro(drive())
-    assert _rows(analyzer.sched)[-1]["status"] == "completed"
+    last = _rows(analyzer.sched)[-1]
+    assert (last["status"], last["result"]) == (status, result)
+    assert last["last_error"] == (TASK_FAILED_ERROR if error else None)
 
 
 def test_a_run_cancelled_while_waiting_for_idle_has_no_row(analyzer, monkeypatch):

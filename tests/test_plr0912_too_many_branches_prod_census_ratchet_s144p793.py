@@ -96,7 +96,7 @@ _CENSUS = {
     'agents/daemon_slayer/recharge_ledger.py': 1,
     'agents/daemon_slayer/self_shred.py': 2,
     'agents/daemon_slayer/spike_markers.py': 1,
-    'agents/supervisor.py': 2,
+    'agents/supervisor.py': 1,
     'app/_game_lifecycle.py': 5,
     'coach_integration/_coach.py': 3,
     'coach_integration/_sr_prompt.py': 1,
@@ -371,10 +371,10 @@ _CENSUS = {
 # S144-P-1390: scripts/data_pipeline.py cmd_runes (15) and cmd_icons (13) left the census.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 16 -> 18 (a held kill is reported, not run).
-# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle 13 -> 16 (the run keeps a queue row);
+# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle left the list (13), under the limit (its steps moved out);
 #   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 20 -> 19 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    13: 76, 14: 57, 15: 47, 16: 43, 17: 36, 18: 17, 19: 24, 20: 16, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
+    13: 76, 14: 57, 15: 47, 16: 42, 17: 36, 18: 17, 19: 24, 20: 16, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
     4, 28: 6, 29: 2, 30: 4, 31: 3, 32: 2, 34: 2, 36: 2, 37: 3, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 49: 2, 50: 1,
     51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
@@ -479,9 +479,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 418
+    assert sum(_CENSUS.values()) == 417
     assert len(_CENSUS) == 285
-    assert sum(_SIZES.values()) == 418
+    assert sum(_SIZES.values()) == 417
 
 
 def test_every_finding_is_a_branchy_def_and_shape_split_holds():
@@ -505,9 +505,9 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 363, "method": 53, "async method": 2}
+    assert kinds == {"function": 363, "method": 53, "async method": 1}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 418
+    assert len(positions) == 417
     assert mains == 50
     assert sum(1 for n in sizes.elements() if n < 15) == 133
     assert sum(1 for n in sizes.elements() if n >= 50) == 6

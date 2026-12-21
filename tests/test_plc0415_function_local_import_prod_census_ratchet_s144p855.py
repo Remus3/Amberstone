@@ -431,7 +431,7 @@ _TOP_DIRS = {
 # s144 S144-Q-544: under_if 202 -> 205 (three coaches import the stamp writer once the write landed).
 _SPLITS = {
     "import": 245, "from": 1017, "relative": 60, "in_function": 1262, "method": 288, "nested": 5,
-    "async": 15, "under_try": 621, "under_if": 197, "multiline": 40,
+    "async": 15, "under_try": 619, "under_if": 197, "multiline": 40,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

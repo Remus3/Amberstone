@@ -118,7 +118,7 @@ _CENSUS = {
     "agents/daemon_slayer/self_shred.py": 2,
     "agents/daemon_slayer/server.py": 1,
     "agents/daemon_slayer/spike_markers.py": 1,
-    "agents/supervisor.py": 3,
+    "agents/supervisor.py": 2,
     "app/_game_lifecycle.py": 5,
     "coach_integration/_coach.py": 3,
     "coach_integration/_sr_prompt.py": 2,
@@ -529,10 +529,10 @@ _CENSUS = {
 # S144-P-1390: scripts/data_pipeline.py cmd_runes left the census at 13 (one loop for tree and rune icons).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 16 -> 18 (a held kill is reported, not run).
-# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle 13 -> 16 (the run keeps a queue row);
+# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle left the list (13), under the limit (its steps moved out);
 #   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 21 -> 20 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    11: 143, 12: 105, 13: 92, 14: 64, 15: 52, 16: 41, 17: 49, 18: 22, 19: 18, 20: 23, 21: 15, 22: 14, 23: 13, 24:
+    11: 143, 12: 105, 13: 92, 14: 64, 15: 52, 16: 40, 17: 49, 18: 22, 19: 18, 20: 23, 21: 15, 22: 14, 23: 13, 24:
     12, 25: 10, 26: 9, 27: 2, 28: 6, 29: 5, 30: 1, 31: 2, 32: 3, 33: 2, 35: 2, 36: 3, 37: 2, 38: 2, 39: 2, 40: 3,
     41: 1, 42: 1, 48: 1, 50: 1, 51: 1, 64: 1, 78: 1, 98: 1, 152: 1,
 }
@@ -635,9 +635,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 726
+    assert sum(_CENSUS.values()) == 725
     assert len(_CENSUS) == 433
-    assert sum(_SIZES.values()) == 726
+    assert sum(_SIZES.values()) == 725
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -659,7 +659,7 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 626, "method": 94, "async method": 4, "async function": 2}
+    assert kinds == {"function": 626, "method": 94, "async method": 3, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152

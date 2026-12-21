@@ -100,7 +100,6 @@ _CENSUS = {
     'agents/daemon_slayer/threatrange.py': 1,
     'agents/daemon_slayer/waveclear.py': 1,
     'agents/daemon_slayer/zonecontrol.py': 1,
-    'agents/supervisor.py': 1,
     'app/_game_lifecycle.py': 3,
     'coach_integration/_coach.py': 3,
     'coach_integration/_sr_prompt.py': 1,
@@ -297,11 +296,11 @@ _CENSUS = {
 # tools/ main() lost two statements each (ladder_role_scout, timeline_ingest, build_rank_baselines).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 54 -> 61 (a held kill is reported, not run).
-# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle 56 -> 69 (the run keeps a queue row);
+# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle left the list (56), under the limit (its steps moved out);
 #   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 82 -> 80 (the time limit moved to _spawn_timeout).
 _SIZES = {
     51: 15, 52: 8, 53: 16, 54: 10, 55: 9, 56: 8, 57: 9, 58: 12, 59: 8, 60: 6, 61: 5, 62: 7, 63: 10, 64: 10, 65: 5,
-    66: 5, 67: 3, 68: 6, 69: 5, 70: 5, 71: 4, 72: 1, 73: 8, 74: 1, 75: 1, 76: 2, 77: 2, 78: 2, 79: 2, 80: 3, 81: 3,
+    66: 5, 67: 3, 68: 6, 69: 4, 70: 5, 71: 4, 72: 1, 73: 8, 74: 1, 75: 1, 76: 2, 77: 2, 78: 2, 79: 2, 80: 3, 81: 3,
     82: 2, 83: 3, 85: 1, 87: 5, 89: 3, 92: 2, 93: 3, 94: 1, 95: 2, 96: 1, 97: 4, 98: 2, 99: 3, 100: 2, 102: 2, 103: 2,
     107: 3, 110: 2, 111: 1, 116: 2, 120: 1, 123: 1, 126: 1, 127: 1, 129: 2, 131: 2, 133: 2, 135: 3, 139: 1, 155: 1,
     162: 1, 170: 1, 180: 1, 182: 1, 189: 1, 193: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1,
@@ -384,9 +383,9 @@ def test_census_totals():
     # s144 S144-Q-542: CoachIntegration._write_fields 64 -> 65 (a lost write drops the signature); on purpose.
     # s144 S144-Q-473: +1 tools/stop_claim_gate.py `_has_bypass_walk` (56),
     # and `_placed_reading` 108 -> 120 (the group reading); on purpose.
-    assert sum(_CENSUS.values()) == 271
-    assert len(_CENSUS) == 210
-    assert sum(_SIZES.values()) == 271
+    assert sum(_CENSUS.values()) == 270
+    assert len(_CENSUS) == 209
+    assert sum(_SIZES.values()) == 270
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -411,9 +410,9 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 235, "method": 34, "async method": 2}
+    assert kinds == {"function": 235, "method": 34, "async method": 1}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 271
+    assert len(positions) == 270
     assert mains == 45
     assert sum(1 for n in sizes.elements() if n < 60) == 95
     assert sum(1 for n in sizes.elements() if n >= 200) == 13

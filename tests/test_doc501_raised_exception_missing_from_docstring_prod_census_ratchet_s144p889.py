@@ -70,7 +70,7 @@ _RAISES_SECTION = re.compile(r"^\s*Raises\s*:|^\s*Raises\s*\n\s*-{3,}", re.MULTI
 _CENSUS = {
     'agents/_minimap_bbox.py': 4,
     'agents/_supervisor_common.py': 1,
-    'agents/_supervisor_ephemeral.py': 6,
+    'agents/_supervisor_ephemeral.py': 5,
     'agents/_supervisor_http.py': 3,
     'agents/agent2_backend/backfill_kda.py': 1,
     'agents/agent2_backend/db_migrate_kda.py': 2,
@@ -376,7 +376,7 @@ _CENSUS = {
 # s185 C49: +2 in tools/build_portable.py. s144 lane/repo: +1 each in _read_prior_report
 # (S144-P-1349) and _parse_json (S144-P-1350); both docstrings name the raise in prose.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_DIRECT_RAISES = 710   # s185 C49: +2 in tools/build_portable.py
+_DIRECT_RAISES = 709   # RM-2249: 710 -> 709; s185 C49: +2 in tools/build_portable.py
 _BARE_RERAISES = 42
 _DISTINCT_FUNCTIONS = 690
 _ASYNC_FUNCTIONS = 4
@@ -457,9 +457,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 752
+    assert sum(_CENSUS.values()) == 751
     assert len(_CENSUS) == 300
-    assert _DIRECT_RAISES + _BARE_RERAISES == 752
+    assert _DIRECT_RAISES + _BARE_RERAISES == 751
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 44

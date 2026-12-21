@@ -271,7 +271,7 @@ def _positive_number(payload: dict, key: str, default: float, cap: float) -> flo
 
 
 def _spawn_timeout(payload: dict) -> int:
-    """Return the task's spawn time limit in whole seconds."""
+    # The task's spawn time limit in whole seconds.
     timeout = int(_positive_number(payload, "spawn_timeout_sec",
                                    DEFAULT_SPAWN_TIMEOUT_SEC, MAX_SPAWN_TIMEOUT_SEC))
     if timeout < 1:
