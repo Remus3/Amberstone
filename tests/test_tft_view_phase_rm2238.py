@@ -6,11 +6,11 @@ corrects the phase handed to the view router from the served ``tft_context``; th
 router (web/js/main.js ``_viewAutoDerive``, Settled) is unchanged.
 
 Everything here runs the REAL JS under node: the helper module and the router
-functions sliced out of main.js.
+functions sliced out of main.js, stubs around them.
 
-  1. NO-CHANGE TABLE - every phase, mode, sticky, flag and tft_context: the view,
-     the sticky and the review edge with the correction equal those without it,
-     except for an idle phase during, or at the end of, a TFT match.
+  1. NO-CHANGE TABLE - every phase, mode, sticky, flag and tft_context, stale ones
+     included, against the router as it was BEFORE the fix (tests/fixtures/
+     view_router_before_rm2238.js, cut out of git): only a TFT match may differ.
   2. MIRROR - dashboard/view_router_state.py tft_view_phase gives the same
      answer as the JS on every one of those cases.
   3. SEQUENCES - whole matches through ``_viewResolveAndApply``.
@@ -22,15 +22,18 @@ test_tft_view_follows_the_match_rm2238.py. Synthetic values only (RM-906).
 from __future__ import annotations
 
 import json
+import random
 import re
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from dashboard.view_router_state import (
     TFT_POST_SETTLE_MS,
+    TFT_REAL_MATCH_MS,
     TftViewMemo,
     derive_view,
     is_postgame_pgr_edge,
@@ -46,6 +49,7 @@ from tests.test_view_router_js_parity import (
 )
 
 LIB_JS = MAIN_JS.parent / "lib" / "tft_view_phase.js"
+OLD_JS = Path(__file__).parent / "fixtures" / "view_router_before_rm2238.js"
 _NODE = shutil.which("node")
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -55,6 +59,11 @@ _STORE_POST = dict(_POST, source="last_match")
 _LOBBY = {"active": True, "phase": "lobby", "queue_id": 1100, "source": "lcu_queue"}
 _INACTIVE = {"active": False, "phase": None, "queue_id": None, "source": None}
 _CONTEXTS = [None, _INACTIVE, _LOBBY, _MATCH, _POST, _STORE_POST, [], "match"]
+_ANY_LC = {"game_mode": "X"}
+# A round file of this match has been read: tft/tft_standalone.py _summary_from_raw.
+_ROUND_LC = {"game_mode": "TFT", "source": "tft_standalone", "as_of": {"game_s": 61}}
+# What the page remembers: nothing, a match just begun, a match that was played.
+_MEMOS = [{}, {"match": True, "sinceMs": 500}, {"match": True, "real": True, "sinceMs": 500}]
 
 
 def _run_node(tmp_path: Path, body: str, payload: object) -> object:
@@ -75,138 +84,205 @@ def _run_node(tmp_path: Path, body: str, payload: object) -> object:
     return json.loads(done.stdout)
 
 
+# One page: the stubs _viewResolveAndApply reads, around one version of the code.
+_PAGE = r"""
+function page%NAME%() {
+  const VIEW_LABELS = {};
+  const location = { hash: "" };
+  const document = { body: { dataset: {} } };
+  const state = { latest: {}, mode: "client" };
+  const _VIEW = { gameStarted: null, current: "home", manual: null, bannerDismissed: null };
+  let _am = true, _reviews = 0;
+  function activeMatchEnabled() { return _am; }
+  function _viewSaveManual(id) { _VIEW.manual = id; if (id === "last-match") _reviews += 1; }
+  function _viewFromHash() { return null; }
+  function fetchAndRenderLastMatch() {}
+  function setTimeout() {}
+  function applyView(id) { _VIEW.current = id; }
+  function _viewBannerShow() {}
+  function _viewBannerHide() {}
+  const _tftViewMemo = newTftViewMemo();
+%CODE%
+  return {
+    set(v) {
+      if ("prior" in v) { _VIEW.gameStarted = v.prior; _VIEW.manual = null; _reviews = 0; }
+      if ("am" in v) _am = v.am;
+      if ("pick" in v) _VIEW.manual = v.pick;
+      if ("memo" in v) Object.assign(_tftViewMemo, newTftViewMemo(), v.memo);
+    },
+    tick(r) {
+      Date.now = () => r.now;
+      state.mode = r.mode;
+      state.latest = { liveclient: r.lc, tft_context: r.ctx, lcu: r.lcu };
+      _viewResolveAndApply(r.lcu);
+      return [_VIEW.current, _VIEW.gameStarted, _reviews, _VIEW.manual];
+    },
+    memo: () => ["match", "real", "sinceMs", "postAtMs", "aborted"].map((k) => _tftViewMemo[k]),
+  };
+}
+"""
+
+
+def _pages() -> str:
+    """Return pageOld (the frozen pre-fix router) and pageNew (main.js today)."""
+    src = MAIN_JS.read_text(encoding="utf-8")
+    now = _js_functions() + "\n" + _slice(
+        src, "function _viewResolveAndApply(latestLcu) {", "\n  // -- WHAT WENT view")
+    old = OLD_JS.read_text(encoding="utf-8")
+    return "".join(_PAGE.replace("%NAME%", name).replace("%CODE%", code)
+                   for name, code in (("Old", old), ("New", now)))
+
+
 # ------------------------------------------------- 1 + 2: table and mirror
 
 _TABLE = r"""
-const state = { latest: {} };
-const _VIEW = { gameStarted: null };
-let _am = true, _saved = 0;
-function activeMatchEnabled() { return _am; }
-function _viewSaveManual() { _saved += 1; }
-function fetchAndRenderLastMatch() {}
-function setTimeout() {}
-%ROUTER%
-function derive(lcu, c) {
-  _VIEW.gameStarted = c[2]; _am = c[3]; _saved = 0;
-  return [_viewAutoDerive(lcu, c[1]), _VIEW.gameStarted, _saved];
-}
 const inp = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const before = pageOld(), after = pageNew();
 process.stdout.write(JSON.stringify(inp.map((c) => {
-  state.latest = { liveclient: c[4] ? { game_mode: "X" } : {}, tft_context: c[5] };
-  const memo = { match: c[6], postAtMs: null };
-  const lcu = { phase: c[0] };
-  const read = tftViewLcu(memo, lcu, state.latest, 1000);
-  return [derive(lcu, c), derive(read, c), read.phase, memo.match, memo.postAtMs, lcu.phase === c[0]];
+  const [phase, mode, prior, am, live, ctx, memo] = c;
+  const row = () => ({ now: 1000, mode, ctx, lc: live ? { game_mode: "X" } : {}, lcu: { phase } });
+  before.set({ prior, am });
+  after.set({ prior, am, memo });
+  const mine = row();
+  return [before.tick(row()), after.tick(mine), after.memo(), mine.lcu.phase === phase];
 })));
 """
 
 
 def _cases() -> list[list]:
     return [
-        [phase, mode, prior, am, live, ctx, seen]
+        [phase, mode, prior, am, live, ctx, memo]
         for phase in PHASES
         for mode in MODES
         for prior in PRIORS
         for am in (True, False)
         for live in (True, False)
         for ctx in _CONTEXTS
-        for seen in (True, False)
+        for memo in _MEMOS
     ]
+
+
+@pytest.fixture(scope="module")
+def table(tmp_path_factory):
+    cases = _cases()
+    rows = _run_node(tmp_path_factory.mktemp("table"), _pages() + _TABLE, cases)
+    assert len(rows) == len(cases)
+    return list(zip(cases, rows, strict=True))
 
 
 def _idle(phase: object) -> bool:
     return phase is None or phase is False or phase in ("", "None") or (phase == 0 and phase is not True)
 
 
-def _is_tft_correction(case: list) -> bool:
-    phase, _mode, _prior, _am, live, ctx, seen = case
-    if not _idle(phase) or not isinstance(ctx, dict):
+def _is_tft_case(case: list) -> bool:
+    """Return True for the only rows the fix may route in a new way."""
+    phase, mode, _prior, _am, live, ctx, memo = case
+    if not isinstance(ctx, dict):
         return False
-    return (ctx["phase"] == "match" and (live or seen)) or (ctx is _POST and seen)
+    if ctx["phase"] == "match" and mode == "tft":
+        return (_idle(phase) and (live or bool(memo))) or (phase == "Reconnect" and live)
+    # The end of a match this page saw. For an idle phase the server serves "post"
+    # with mode_key "client" only (dashboard/routes_tft.py tft_context), and the
+    # page's own mode may still read "tft" until its next health envelope.
+    return ctx is _POST and mode in ("tft", "client") and _idle(phase) and bool(memo)
 
 
-def test_only_an_unnamed_tft_match_routes_differently(tmp_path):
-    cases = _cases()
-    rows = _run_node(tmp_path, _TABLE.replace("%ROUTER%", _js_functions()), cases)
-    assert len(rows) == len(cases)
-    changed_outside = []
-    changed_inside = 0
-    for case, (before, after, phase, _seen, _at, untouched) in zip(cases, rows, strict=True):
+def test_only_a_tft_match_routes_differently_from_the_router_before_the_fix(table):
+    changed: Counter = Counter()
+    outside: Counter = Counter()
+    sample = []
+    for case, (before, after, _memo, untouched) in table:
         assert untouched, "the served lcu block is never mutated"
-        if _is_tft_correction(case):
-            changed_inside += before != after
-        elif before != after or phase != case[0]:
-            changed_outside.append((case, before, after))
-    assert not changed_outside, (len(changed_outside), changed_outside[:8])
-    assert changed_inside > 0, "the table never reached the case the fix is for"
+        if before == after:
+            continue
+        changed[str(case[1])] += 1
+        if not _is_tft_case(case):
+            outside[str(case[1])] += 1
+            sample.append((case, before, after))
+    assert not outside, (dict(outside), sample[:3])
+    assert set(changed) == {"tft", "client"}, changed
+    client = [c[5]["phase"] for c, (before, after, *_x) in table if c[1] == "client" and before != after]
+    assert set(client) == {"post"}
 
 
-def test_the_python_mirror_gives_the_same_answers(tmp_path):
-    cases = _cases()
-    rows = _run_node(tmp_path, _TABLE.replace("%ROUTER%", _js_functions()), cases)
+def test_a_match_the_page_never_saw_changes_nothing_after_it(table):
+    late = [(before, after) for case, (before, after, *_x) in table if case[5] is _POST and not case[6]]
+    assert late
+    assert all(before == after for before, after in late)
+
+
+@pytest.mark.parametrize("mode", ["sr", "aram", "arena", "brawl", "client", "game", None])
+def test_no_run_of_ticks_in_another_mode_ever_differs(tmp_path, mode):
+    """2000 ticks of any phase against any stale tft_context, picks included."""
+    rng = random.Random(f"rm2238-{mode}")
+    rows = [
+        {
+            "now": n * 2000, "mode": mode, "ctx": rng.choice(_CONTEXTS),
+            "lc": rng.choice([{}, _ANY_LC, _ROUND_LC]),
+            "lcu": rng.choice([{}, {"phase": rng.choice(PHASES)}]),
+            "pick": rng.choice([None] * 9 + ["home", "history", "last-match"]),
+        }
+        for n in range(2000)
+    ]
+    body = _pages() + r"""
+const before = pageOld(), after = pageNew();
+process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map((r) => {
+  if (r.pick) { before.set({ pick: r.pick }); after.set({ pick: r.pick }); }
+  return [before.tick(r), after.tick(r)];
+})));
+"""
+    out = _run_node(tmp_path, body, rows)
+    assert [n for n, (a, b) in enumerate(out) if a != b][:5] == []
+    assert len({row[0][0] for row in out}) > 3, "the run visits several views"
+
+
+def test_the_python_mirror_gives_the_same_answers(table):
     misses = []
-    for case, (_before, after, phase, seen, at, _u) in zip(cases, rows, strict=True):
-        raw, mode, prior, am, live, ctx, was_seen = case
-        memo = TftViewMemo(match=was_seen)
-        got_phase = tft_view_phase(memo, raw, ctx, live=live, now_ms=1000)
-        r = derive_view(got_phase, mode, prior, active_match_enabled=am, live=live)
-        got = [[r.view, r.game_started, int(is_postgame_pgr_edge(got_phase, prior))],
-               got_phase, memo.match, memo.post_at_ms]
-        if got != [after, phase, seen, at]:
-            misses.append((case, "py", got, "js", [after, phase, seen, at]))
-    assert not misses, (len(misses), misses[:8])
+    for case, (_before, after, memo_js, _u) in table:
+        phase, mode, prior, am, live, ctx, seen = case
+        memo = TftViewMemo(match=bool(seen), real=bool(seen.get("real")), since_ms=seen.get("sinceMs"))
+        latest = {"liveclient": _ANY_LC if live else {}, "tft_context": ctx}
+        read = tft_view_phase(memo, phase, latest, mode, 1000)
+        held = None if memo.aborted else prior
+        r = derive_view(read, mode, held, active_match_enabled=am, live=live)
+        edge = int(is_postgame_pgr_edge(read, held))
+        got = [r.game_started, edge, [memo.match, memo.real, memo.since_ms, memo.post_at_ms, memo.aborted]]
+        # On the edge tick the page shows the review it just pinned, not r.view.
+        if got != [after[1], after[2], memo_js] or (not edge and r.view != after[0]):
+            misses.append((case, "py", got, r.view, "js", after, memo_js))
+    assert not misses, (len(misses), misses[:4])
 
 
-def test_the_settle_time_is_one_number():
+def test_the_two_times_are_one_number_each():
     src = LIB_JS.read_text(encoding="utf-8")
     assert f"export const TFT_POST_SETTLE_MS = {TFT_POST_SETTLE_MS};" in src
+    assert f"export const TFT_REAL_MATCH_MS = {TFT_REAL_MATCH_MS};" in src
 
 
 # ------------------------------------------------- 3: whole matches
 
 _SEQUENCE = r"""
-const VIEW_LABELS = {};
-const location = { hash: "" };
-const document = { body: { dataset: {} } };
-const state = { latest: {}, mode: "client" };
-const _VIEW = { gameStarted: null, current: "home", manual: null, bannerDismissed: null };
-const views = [];
-let reviews = 0, now = 0;
-Date.now = () => now;
-function activeMatchEnabled() { return true; }
-function _viewSaveManual(id) { _VIEW.manual = id; if (id === "last-match") reviews += 1; }
-function _viewFromHash() { return null; }
-function fetchAndRenderLastMatch() {}
-function setTimeout() {}
-function applyView(id) { _VIEW.current = id; }
-function _viewBannerShow() {}
-function _viewBannerHide() {}
-const _tftViewMemo = newTftViewMemo();
-%ROUTER%
-%RESOLVE%
+const p = pageNew(), views = [];
+let last = [null, null, 0], now = 0;
 for (const r of JSON.parse(require("fs").readFileSync(0, "utf8"))) {
-  if (r.pick) { _VIEW.manual = r.pick; continue; }
+  if (r.pick) { p.set({ pick: r.pick }); continue; }
   now += r.dt;
-  state.mode = r.mode;
-  state.latest = { liveclient: r.live ? { game_mode: "X" } : {}, tft_context: r.ctx, lcu: r.lcu };
-  _viewResolveAndApply(r.lcu);
-  views.push(_VIEW.current);
+  last = p.tick({ ...r, now });
+  views.push(last[0]);
 }
-process.stdout.write(JSON.stringify([views, reviews]));
+process.stdout.write(JSON.stringify([views, last[2]]));
 """
 
 
 def _play(tmp_path: Path, rows: list[dict]) -> tuple[list[str], int]:
-    resolve = _slice(MAIN_JS.read_text(encoding="utf-8"),
-                     "function _viewResolveAndApply(latestLcu) {", "\n  // -- WHAT WENT view")
-    body = _SEQUENCE.replace("%ROUTER%", _js_functions()).replace("%RESOLVE%", resolve)
-    views, reviews = _run_node(tmp_path, body, rows)
+    views, reviews = _run_node(tmp_path, _pages() + _SEQUENCE, rows)
     return views, reviews
 
 
-def _row(phase, ctx, *, mode="tft", live=True, dt=2000) -> dict:
+def _row(phase, ctx, *, mode="tft", live=True, rounds=True, dt=2000) -> dict:
     lcu = {} if phase is None else {"phase": phase}
-    return {"lcu": lcu, "ctx": ctx, "mode": mode, "live": live, "dt": dt}
+    lc = (_ROUND_LC if rounds else _ANY_LC) if live else {}
+    return {"lcu": lcu, "ctx": ctx, "mode": mode, "lc": lc, "dt": dt}
 
 
 def _after(phase, ctx=None, **kw) -> dict:
@@ -295,6 +371,39 @@ def test_a_league_game_after_a_tft_one_is_never_ended_by_the_tft_context(tmp_pat
     assert views == ["active-match", "last-match", "champ-select", "active-match",
                      "active-match", "active-match", "active-match", "last-match"]
     assert reviews == 2, "one per match"
+
+
+@_IDLE_PHASES
+def test_an_aborted_start_does_not_reopen_the_previous_review(tmp_path, phase):
+    # Recorded 2026-12-13: a match read as running at 22:21:29 with no game id and
+    # no round file, over at 22:21:51, and the real one began at 22:22:18.
+    rows = [_row(phase, _MATCH), _after(phase)]
+    rows += [_row(phase, _MATCH, rounds=False)] * 11 + [_after(phase)] * 2
+    rows += [_row(phase, _MATCH, rounds=False), _row(phase, _MATCH), _after(phase)]
+    views, reviews = _play(tmp_path, rows)
+    assert views == (["active-match", "last-match"] + ["active-match"] * 11 + ["home"] * 2
+                     + ["active-match"] * 2 + ["last-match"])
+    assert reviews == 2, "one per match that was played"
+
+
+def test_a_long_match_whose_round_file_was_never_read_still_opens_the_review(tmp_path):
+    ticks = TFT_REAL_MATCH_MS // 2000 + 1
+    views, reviews = _play(tmp_path, [_row("None", _MATCH, rounds=False)] * ticks + [_after("None")])
+    assert views[-1] == "last-match"
+    assert reviews == 1
+
+
+@pytest.mark.parametrize("prior", [[], [_row("InProgress", _MATCH)]], ids=["page-opened", "mid-match"])
+def test_a_tft_reconnect_is_still_the_match(tmp_path, prior):
+    rows = [*prior, _row("Reconnect", _MATCH), _row("InProgress", _MATCH), _after("EndOfGame")]
+    views, reviews = _play(tmp_path, rows)
+    assert views == ["active-match"] * (len(prior) + 2) + ["last-match"]
+    assert reviews == 1
+
+
+def test_a_reconnect_prompt_with_no_tft_client_is_not_the_match(tmp_path):
+    views, _reviews = _play(tmp_path, [_row("Reconnect", _MATCH, live=False)])
+    assert views == ["home"]
 
 
 # ------------------------------------------------- wiring

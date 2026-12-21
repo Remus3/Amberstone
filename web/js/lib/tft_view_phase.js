@@ -7,9 +7,12 @@
 // Settled and stays as it is: this corrects the phase it is given, from the
 // server's tft_context (dashboard/routes_tft.py tft_context, the one authority).
 //
-// Only an IDLE phase is ever corrected (blank or "None"). A phase the League
-// client does name is passed through, so every other mode, and TFT started from
-// the League client, routes exactly as before.
+// Only the page's TFT rows are ever corrected. tft_context can be a tick older than
+// the rest of the page, so the page's own mode decides: "tft" for a running match,
+// and "client" too for its end, because for an idle phase the server serves "post"
+// with mode_key "client" only. There an IDLE phase (blank or "None") is corrected,
+// and "Reconnect", which is still the match while the TFT client is up. Every other
+// phase the League client names is passed through.
 //
 // MIRROR: dashboard/view_router_state.py tft_view_phase, compared case by case in
 // tests/test_tft_view_phase_rm2238.py. Change both.
@@ -19,9 +22,19 @@
 // client's log again. Such a post must last this long before it ends the match.
 export const TFT_POST_SETTLE_MS = 15000;
 
-/** A fresh memo: has this page seen the match, and since when is it "over". */
+// A start can be aborted: on 2026-12-13 a match read as running for 22 s with no
+// round file, then the real one began. A match counts as played, so its end opens
+// the review, once its round file has been read (liveclient.as_of), or after this
+// long for one whose file is never read.
+export const TFT_REAL_MATCH_MS = 120000;
+
+/**
+ * What the page remembers: match = it saw one running, real = that one was played,
+ * sinceMs / postAtMs = when it began and first read as over, aborted = the last
+ * tftViewLcu call ended a match that was never played.
+ */
 export function newTftViewMemo() {
-  return { match: false, postAtMs: null };
+  return { match: false, real: false, sinceMs: null, postAtMs: null, aborted: false };
 }
 
 const _obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
@@ -32,43 +45,67 @@ function _live(latest) {
   return !!lc && Object.keys(lc).length > 0;
 }
 
+function _seen(memo, latest, nowMs) {
+  if (!memo.match || memo.sinceMs === null) memo.sinceMs = nowMs;
+  memo.match = true;
+  memo.postAtMs = null;
+  const lc = _obj(latest && latest.liveclient);
+  if (_obj(lc && lc.as_of) || nowMs - memo.sinceMs >= TFT_REAL_MATCH_MS) memo.real = true;
+}
+
+function _forget(memo) {
+  memo.match = false;
+  memo.real = false;
+  memo.sinceMs = null;
+  memo.postAtMs = null;
+}
+
 /**
  * Is a TFT match running that the League client does not name? A stale TFT flag
  * with no live block is not one (item 281) unless this page already saw the match.
  *
- * @param {{match: boolean}} memo - read only here.
+ * @param {object} memo - newTftViewMemo; read only here.
  * @param {*} phase - lcu.phase as served.
  * @param {object|null} latest - tft_context + liveclient of the same state row.
+ * @param {*} mode - the page's mode (state.mode).
  * @returns {boolean}
  */
-export function tftMatchUnnamed(memo, phase, latest) {
+export function tftMatchUnnamed(memo, phase, latest, mode) {
   const ctx = _obj(latest && latest.tft_context);
-  return _idle(phase) && !!ctx && ctx.phase === "match" && (memo.match || _live(latest));
+  if (mode !== "tft" || !ctx || ctx.phase !== "match") return false;
+  if (phase === "Reconnect") return _live(latest);
+  return _idle(phase) && (memo.match || _live(latest));
 }
 
 /**
  * The lcu block the view router reads. "InProgress" while an unnamed TFT match
- * runs, then "EndOfGame" on the one call that ends a match this page saw; the lcu
- * as given in every other case.
+ * runs, then "EndOfGame" on the one call that ends a match that was played; the
+ * lcu as given in every other case. After a call that sets memo.aborted the caller
+ * drops its own in-game sticky: the match is over and there is nothing to review.
  *
- * @param {{match: boolean, postAtMs: number|null}} memo - kept by the caller.
+ * @param {object} memo - newTftViewMemo, kept by the caller.
  * @param {object} lcu - the served lcu block; never mutated.
  * @param {object|null} latest - as tftMatchUnnamed.
+ * @param {*} mode - as tftMatchUnnamed.
  * @param {number} [nowMs] - the clock, for tests.
  * @returns {object}
  */
-export function tftViewLcu(memo, lcu, latest, nowMs = Date.now()) {
-  const phase = lcu && lcu.phase;
-  const ctx = _obj(latest && latest.tft_context) || {};
-  if (!_idle(phase)) {
-    memo.match = ctx.phase === "match";
-    memo.postAtMs = null;
+export function tftViewLcu(memo, lcu, latest, mode, nowMs = Date.now()) {
+  memo.aborted = false;
+  if (mode !== "tft" && mode !== "client") {
+    _forget(memo);
     return lcu;
   }
-  if (tftMatchUnnamed(memo, phase, latest)) {
-    memo.match = true;
-    memo.postAtMs = null;
+  const phase = lcu && lcu.phase;
+  const ctx = _obj(latest && latest.tft_context) || {};
+  if (tftMatchUnnamed(memo, phase, latest, mode)) {
+    _seen(memo, latest, nowMs);
     return { ...lcu, phase: "InProgress" };
+  }
+  if (!_idle(phase)) {
+    if (mode === "tft" && ctx.phase === "match") _seen(memo, latest, nowMs);
+    else _forget(memo);
+    return lcu;
   }
   if (ctx.phase !== "post" || !memo.match) {
     memo.postAtMs = null;
@@ -78,7 +115,8 @@ export function tftViewLcu(memo, lcu, latest, nowMs = Date.now()) {
     if (memo.postAtMs === null) memo.postAtMs = nowMs;
     if (nowMs - memo.postAtMs < TFT_POST_SETTLE_MS) return lcu;
   }
-  memo.match = false;
-  memo.postAtMs = null;
-  return { ...lcu, phase: "EndOfGame" };
+  const played = memo.real;
+  _forget(memo);
+  memo.aborted = !played;
+  return played ? { ...lcu, phase: "EndOfGame" } : lcu;
 }

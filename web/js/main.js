@@ -1369,7 +1369,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     const lcu = tftViewLcu(_tftViewMemo,  // RM-2238
-      latestLcu || (state.latest && state.latest.lcu) || {}, state.latest);
+      latestLcu || (state.latest && state.latest.lcu) || {}, state.latest, state.mode);
+    if (_tftViewMemo.aborted) _VIEW.gameStarted = null;  // a TFT start that came to nothing
     const auto = _viewAutoDerive(lcu, state.mode);
     const hashView = _viewFromHash();
     let manual = hashView || _VIEW.manual;
@@ -1942,7 +1943,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       renderActiveMatch(p, {
         mode: state.mode,
         // RM-2238: an unnamed TFT match; S144-U-1007: a blank phase mid-game is a blink
-        lcuPhase: tftMatchUnnamed(_tftViewMemo, (state.latest.lcu || {}).phase, state.latest)
+        lcuPhase: tftMatchUnnamed(_tftViewMemo, (state.latest.lcu || {}).phase, state.latest, state.mode)
           ? "InProgress" : liveMatchPhase(state.latest),
         // S144-U-899: the queue id names a folded game between games.
         queueId: lcuQueueId(state.latest && state.latest.lcu),

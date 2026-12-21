@@ -482,7 +482,8 @@ tft_context = {
 The Riot Client starts TFT itself, so the League phase reads `None` or nothing for the
 whole match. `web/js/lib/tft_view_phase.js` (RM-2238) corrects that idle phase from
 `tft_context` before the unchanged router reads it: `match` as `InProgress`, the end of a
-match the page saw as `EndOfGame`. A phase the League client does name is never changed.
+played match as `EndOfGame`. It acts only on a page in TFT mode (and `client` for the end),
+and of the phases the League client does name it changes only `Reconnect`.
 
 The JS side reads `state.tft_context` only (no second queue table in JS). Panes mount
 their own root inside the existing view container, so `web/index.html` is not edited.

@@ -283,8 +283,9 @@ def is_postgame_pgr_edge(
             and _is_one_of(phase, _POSTGAME_PHASES))
 
 
-# Mirror of TFT_POST_SETTLE_MS in web/js/lib/tft_view_phase.js.
+# Mirrors of the same two names in web/js/lib/tft_view_phase.js.
 TFT_POST_SETTLE_MS = 15000
+TFT_REAL_MATCH_MS = 120000
 
 
 @dataclass
@@ -292,45 +293,85 @@ class TftViewMemo:
     """What the page remembers of the TFT match it is showing."""
 
     match: bool = False
+    real: bool = False
+    since_ms: float | None = None
     post_at_ms: float | None = None
+    aborted: bool = False
+
+    def seen(self, latest: dict, now_ms: float) -> None:
+        """Note one tick of a running match; ``real`` once it was played."""
+        lc = latest.get("liveclient")
+        round_seen = isinstance(lc, dict) and isinstance(lc.get("as_of"), dict)
+        if not self.match or self.since_ms is None:
+            self.since_ms = now_ms
+        self.match = True
+        self.post_at_ms = None
+        if round_seen or now_ms - self.since_ms >= TFT_REAL_MATCH_MS:
+            self.real = True
+
+    def forget(self) -> None:
+        """Drop the match: it is over, or another game is on."""
+        self.match = self.real = False
+        self.since_ms = self.post_at_ms = None
+
+
+def _tft_context_phase(latest: dict) -> object:
+    ctx = latest.get("tft_context")
+    return ctx.get("phase") if isinstance(ctx, dict) else None
+
+
+def tft_match_unnamed(memo: TftViewMemo, phase: object, latest: dict, mode: object) -> bool:
+    """Mirror of ``tftMatchUnnamed``: a TFT match runs and the phase hides it."""
+    if mode != "tft" or _tft_context_phase(latest) != "match":
+        return False
+    live = bool(latest.get("liveclient"))
+    if phase == "Reconnect":
+        return live
+    return (_js_falsy(phase) or phase == "None") and (memo.match or live)
 
 
 def tft_view_phase(
     memo: TftViewMemo,
     phase: object,
-    tft_context: object,
-    *,
-    live: bool,
+    latest: dict,
+    mode: object,
     now_ms: float,
 ) -> object:
     """Mirror of ``tftViewLcu`` (RM-2238): the phase to hand ``derive_view``.
 
-    Only an idle phase (falsy or ``"None"``) is ever corrected: to
-    ``InProgress`` while the served ``tft_context`` says a TFT match runs, and
-    to ``EndOfGame`` on the one call that ends a match this page saw. Mutates
-    ``memo``, as the JS does.
+    Only a row whose page mode is ``tft`` (or ``client``, for the end of a match
+    the page saw) is ever corrected: to ``InProgress`` while the served
+    ``tft_context`` says a TFT match runs, and to ``EndOfGame`` on the one call
+    that ends a match that was played. When ``memo.aborted`` is set the caller
+    drops its in-game sticky. ``latest`` carries ``tft_context`` and
+    ``liveclient`` of one state row. Mutates ``memo``, as the JS does.
     """
-    ctx = tft_context if isinstance(tft_context, dict) else {}
-    ctx_phase = ctx.get("phase")
-    if not (_js_falsy(phase) or phase == "None"):
-        memo.match = ctx_phase == "match"
-        memo.post_at_ms = None
+    memo.aborted = False
+    if not _is_one_of(mode, ("tft", "client")):
+        memo.forget()
         return phase
-    if ctx_phase == "match" and (memo.match or live):
-        memo.match = True
-        memo.post_at_ms = None
+    ctx_phase = _tft_context_phase(latest)
+    if tft_match_unnamed(memo, phase, latest, mode):
+        memo.seen(latest, now_ms)
         return "InProgress"
+    if not (_js_falsy(phase) or phase == "None"):
+        if mode == "tft" and ctx_phase == "match":
+            memo.seen(latest, now_ms)
+        else:
+            memo.forget()
+        return phase
     if ctx_phase != "post" or not memo.match:
         memo.post_at_ms = None
         return phase
-    if ctx.get("source") == "last_match":
+    if latest["tft_context"].get("source") == "last_match":
         if memo.post_at_ms is None:
             memo.post_at_ms = now_ms
         if now_ms - memo.post_at_ms < TFT_POST_SETTLE_MS:
             return phase
-    memo.match = False
-    memo.post_at_ms = None
-    return "EndOfGame"
+    played = memo.real
+    memo.forget()
+    memo.aborted = not played
+    return "EndOfGame" if played else phase
 
 
 def is_urgent(target_view: str) -> bool:
