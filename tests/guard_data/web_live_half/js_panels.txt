@@ -53,11 +53,11 @@ a1c966c86e29c3c8e6002294c96dc6e267339a9eea2f4d3ef0af5f3f2d2725ee  web/js/panels/
 
 077531694eddb48fd895fa912d416a7a8b16b6ee03d4ccb77f9d4363595f265e  web/js/panels/duration_winrate.js
 
-be91e803366291fdc52ac8eb6a6acc25ff4abd0320bb9a2c5e53b3d5e115d194  web/js/panels/historical_pgr.js
+5f2c2faa5e5cc717e9bc7c70255be93b1ce6e122d2094661854735fb063ee39c  web/js/panels/historical_pgr.js
 
 6467e2723896943d467f900bc7d92737b5183cc4860b6d500436b537dfa783f3  web/js/panels/item_build.js
 
-934e490f42d460c4b55b25ce07170f1ac254eece3bfa51d11a12116128fa9465  web/js/panels/last_match.js
+15425204241fea14c970d5b884fdda43b648399a54661ee91e5c7b2a1a6e7965  web/js/panels/last_match.js
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
@@ -130,6 +130,8 @@ c0e354f54b666dabe1eb448883b6724c27c852b44138d73863546d8d67bd29ec  web/js/panels/
 0539166379903194e30951462cb37ee88f6f1331bae860b4e2da7f405a84eb93  web/js/panels/team_context.js
 
 33b61b710b340b93d1acec79622a11fb2d957dd887483b2c595633e0b449136d  web/js/panels/tft_comps.js
+
+9d11d40f6ee871b7d8f9f95114febbc5a38f68075e10432e8b41cc7b922b405e  web/js/panels/tft_history.js
 
 aa752e3b79ba23b57aa5eda31082e141fa6f7bced192db7ac5e53a9d508f967f  web/js/panels/threat_donut.js
 

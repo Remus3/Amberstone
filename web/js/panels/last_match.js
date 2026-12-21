@@ -2277,14 +2277,20 @@ function _stampAgo(ts, firstYear) {
 // Payload: /api/last-match kind "tft" (dashboard/builders_last_match.py
 // _build_tft_last_match). Augments and the HP curve are not recorded by the
 // client (measured s134), so they say so instead of rendering empty.
+// RM-2239: data.mount, when given, is another view's element for the same card
+// (renderTftReviewCard below); the live review's own nodes are then untouched.
+// Returns the meta line's words.
 function _renderTftLastMatch(data) {
-  _showTftMount(true);
   const m = data.match || {};
-  const meta = document.getElementById("lm-meta");
   const ago = _tftAgo(m.timestamp);
-  if (meta) meta.textContent = ago ? `TFT - ${ago}` : "TFT";
-  const host = document.getElementById("lm-tft");
-  if (!host) return;
+  const metaTxt = ago ? `TFT - ${ago}` : "TFT";
+  if (!data.mount) {
+    _showTftMount(true);
+    const meta = document.getElementById("lm-meta");
+    if (meta) meta.textContent = metaTxt;
+  }
+  const host = data.mount || document.getElementById("lm-tft");
+  if (!host) return metaTxt;
   const { text: placeTxt, top } = _tftPlacementView(m.placement, m.lobby_size);
   const setTxt = _tftSetLabel(m);
   const facts = [
@@ -2400,6 +2406,25 @@ function _renderTftLastMatch(data) {
     li.setAttribute("aria-label", label);
     li.title = label;
   });
+  if (data.mount) _ownTftIds(host);
+  return metaTxt;
+}
+
+// Both cards can be in the document at once, so a mounted copy's heads and the
+// lists they name carry its own ids.
+function _ownTftIds(host) {
+  const own = (id) => id.replace(/^lm-tft-h-/, `${host.id}-h-`);
+  host.querySelectorAll('[id^="lm-tft-h-"]').forEach((el) => { el.id = own(el.id); });
+  host.querySelectorAll('[aria-labelledby^="lm-tft-h-"]').forEach((el) => {
+    el.setAttribute("aria-labelledby", own(el.getAttribute("aria-labelledby")));
+  });
+}
+
+/** RM-2239: the TFT review card of any stored game, painted into `host` (an
+ * element with an id). `match` = the `review` of GET /api/tft/match/<id>.
+ * Returns the words for that view's meta line. */
+export function renderTftReviewCard(host, match) {
+  return _renderTftLastMatch({ match, mount: host });
 }
 
 function _setEmptyState(errMsg) {

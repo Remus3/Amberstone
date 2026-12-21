@@ -1,0 +1,1109 @@
+{
+ "mock": true,
+ "note": "GET /api/tft/matches response mock (RM-2239). Rooted in the operator's own stored games: placements, sets, queues, end times and final boards are recorded values; every game id is synthetic (RM-906) and there is no player identity. Read by web/js/panels/tft_history.js under ?ui_mock=1.",
+ "ok": true,
+ "store": "absent",
+ "postgame_store": "ok",
+ "count": 18,
+ "matches": [
+  {
+   "id": "1000000118",
+   "match_id": null,
+   "game_id": 1000000118,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 6,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1797224038,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Evelynn",
+     "star": 3,
+     "cost": 3
+    },
+    {
+     "name": "Lillia",
+     "star": 3,
+     "cost": 1
+    },
+    {
+     "name": "Ahri",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Kaisa",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Neeko",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Akali KDA",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000117",
+   "match_id": null,
+   "game_id": 1000000117,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 1,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1797221837,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Kaisa",
+     "star": 3,
+     "cost": 3
+    },
+    {
+     "name": "Seraphine",
+     "star": 3,
+     "cost": 2
+    },
+    {
+     "name": "Neeko",
+     "star": 3,
+     "cost": 1
+    },
+    {
+     "name": "Lillia",
+     "star": 3,
+     "cost": 1
+    },
+    {
+     "name": "Leona",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Ahri",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Akali KDA",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000116",
+   "match_id": null,
+   "game_id": 1000000116,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 2,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1796530788,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Dr Mundo",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Nidalee",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Ahri",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Leona",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Evelynn",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Kaisa",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Lillia",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Neeko",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Akali KDA",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000115",
+   "match_id": null,
+   "game_id": 1000000115,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 6,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1796528608,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Leona",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Evelynn",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Kaisa",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Lillia",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Dr Mundo",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Ahri",
+     "star": 1,
+     "cost": 4
+    },
+    {
+     "name": "Neeko",
+     "star": 1,
+     "cost": 1
+    }
+   ]
+  },
+  {
+   "id": "1000000114",
+   "match_id": null,
+   "game_id": 1000000114,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 3,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1796526912,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Rell",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Leona",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Ahri",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Kaisa",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Evelynn",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Lillia",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Akali KDA",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Neeko",
+     "star": 1,
+     "cost": 1
+    }
+   ]
+  },
+  {
+   "id": "1000000113",
+   "match_id": null,
+   "game_id": 1000000113,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 2,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1796524749,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Miss Fortune",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Akali KDA",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Dr Mundo",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Ahri",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Evelynn",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Kaisa",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Neeko",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Lillia",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Leona",
+     "star": 1,
+     "cost": 4
+    }
+   ]
+  },
+  {
+   "id": "1000000112",
+   "match_id": null,
+   "game_id": 1000000112,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 3,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1796520268,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Ahri",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Evelynn",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Kaisa",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Lillia",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Neeko",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Akali KDA",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Leona",
+     "star": 1,
+     "cost": 4
+    }
+   ]
+  },
+  {
+   "id": "1000000111",
+   "match_id": null,
+   "game_id": 1000000111,
+   "set_id": 19,
+   "queue_id": 1100,
+   "queue_kind": "ranked",
+   "placement": 3,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1796518340,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog"
+   ],
+   "board": [
+    {
+     "name": "Lillia",
+     "star": 3,
+     "cost": 1
+    },
+    {
+     "name": "Annie",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Gragas",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Neeko",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Ahri",
+     "star": 1,
+     "cost": 4
+    },
+    {
+     "name": "Briar",
+     "star": 1,
+     "cost": 3
+    },
+    {
+     "name": "Kaisa",
+     "star": 1,
+     "cost": 3
+    },
+    {
+     "name": "Evelynn",
+     "star": 1,
+     "cost": 3
+    }
+   ]
+  },
+  {
+   "id": "1000000110",
+   "match_id": null,
+   "game_id": 1000000110,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 6,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1794172290,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Karma",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Alune",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Maokai",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Sett",
+     "star": 1,
+     "cost": 4
+    },
+    {
+     "name": "Soraka",
+     "star": 1,
+     "cost": 4
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 1,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 1,
+     "cost": 2
+    }
+   ]
+  },
+  {
+   "id": "1000000109",
+   "match_id": null,
+   "game_id": 1000000109,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 3,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1793561666,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Ashe",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Ashe",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Alune",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000108",
+   "match_id": null,
+   "game_id": 1000000108,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 2,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1793559310,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Ashe",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Ashe",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000107",
+   "match_id": null,
+   "game_id": 1000000107,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 3,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792965978,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Ashe",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Sett",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Soraka",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Alune",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000106",
+   "match_id": null,
+   "game_id": 1000000106,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 3,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792962724,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Alune",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Yorick",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Soraka",
+     "star": 1,
+     "cost": 4
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 1,
+     "cost": 3
+    },
+    {
+     "name": "Karma",
+     "star": 1,
+     "cost": 1
+    }
+   ]
+  },
+  {
+   "id": "1000000105",
+   "match_id": null,
+   "game_id": 1000000105,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 1,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792954820,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Lux",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Sett",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Soraka",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Alune",
+     "star": 1,
+     "cost": 5
+    }
+   ]
+  },
+  {
+   "id": "1000000104",
+   "match_id": null,
+   "game_id": 1000000104,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 1,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792945134,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Alune",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Maokai",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Soraka",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Karma",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Yorick",
+     "star": 2,
+     "cost": 1
+    }
+   ]
+  },
+  {
+   "id": "1000000103",
+   "match_id": null,
+   "game_id": 1000000103,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 1,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792938509,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Alune",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Ashe",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Draven",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Sett",
+     "star": 1,
+     "cost": 4
+    },
+    {
+     "name": "Soraka",
+     "star": 1,
+     "cost": 4
+    }
+   ]
+  },
+  {
+   "id": "1000000102",
+   "match_id": null,
+   "game_id": 1000000102,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 1,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792935847,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Draven",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Soraka",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Yorick",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Taric",
+     "star": 1,
+     "cost": 5
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 1,
+     "cost": 3
+    },
+    {
+     "name": "Mama Beak",
+     "star": 1,
+     "cost": 3
+    },
+    {
+     "name": "Karma",
+     "star": 1,
+     "cost": 1
+    }
+   ]
+  },
+  {
+   "id": "1000000101",
+   "match_id": null,
+   "game_id": 1000000101,
+   "set_id": 18,
+   "queue_id": 1090,
+   "queue_kind": "normal",
+   "placement": 1,
+   "placement_src": "lcu",
+   "started_at": null,
+   "ended_at": 1792931876,
+   "open": false,
+   "gt_status": null,
+   "sources": [
+    "eog",
+    "history"
+   ],
+   "board": [
+    {
+     "name": "Draven",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Taric",
+     "star": 2,
+     "cost": 5
+    },
+    {
+     "name": "Aphelios",
+     "star": 2,
+     "cost": 4
+    },
+    {
+     "name": "Diana",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Fiddlesticks",
+     "star": 2,
+     "cost": 3
+    },
+    {
+     "name": "Sejuani",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Yunara",
+     "star": 2,
+     "cost": 2
+    },
+    {
+     "name": "Karma",
+     "star": 2,
+     "cost": 1
+    },
+    {
+     "name": "Yorick",
+     "star": 2,
+     "cost": 1
+    }
+   ]
+  }
+ ]
+}

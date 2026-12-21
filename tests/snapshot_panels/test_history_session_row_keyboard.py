@@ -135,7 +135,7 @@ def test_session_rows_are_named_keyboard_buttons(mock_server, pw_browser):
 def test_tab_reaches_the_session_rows_after_the_scope_tabs(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     try:
-        page.focus("#history-scope-tabs .view-tab[data-scope='all']")
+        page.focus("#history-scope-tabs .view-tab[data-scope='tft']")
         page.keyboard.press("Tab")
         rows = page.evaluate(_ROWS_JS, ROWS)
         page.keyboard.press("Tab")

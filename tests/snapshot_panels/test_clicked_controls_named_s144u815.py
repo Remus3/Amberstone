@@ -165,6 +165,9 @@ def test_every_clicked_state_names_its_controls_and_their_state(
         while len(clicked) < _MAX_CLICKS:
             todo = [(k, i) for k, i in page.evaluate(_TRIGGERS_JS, _TRIGGER_SEL)
                     if k not in seen]
+            # RM-2239: the TFT tab puts its own list in place of the League
+            # cards, so their triggers are clicked before it.
+            todo.sort(key=lambda t: t[0] == "button:TFT")
             if not todo:
                 break
             key, idx = todo[0]
@@ -217,7 +220,7 @@ def test_history_scope_aria_pressed_moves_with_the_scope(mock_server,
     try:
         rows = page.evaluate(_PRESSED_JS)
         assert [r[0] for r in rows] == ["14d", "season", "prior_season",
-                                        "all"], rows
+                                        "all", "tft"], rows
         assert rows == [[sc, sc == "14d", "true" if sc == "14d" else "false"]
                         for sc, _a, _p in rows], rows
         for scope in ("season", "all", "14d"):

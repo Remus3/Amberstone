@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 TILES = ".home-actions .home-action-tile"
 TABS = "#view-history .view-section-tabs .view-tab"
 N_TILES = 6
-N_TABS = 4
+N_TABS = 5
 
 _RING_JS = r"""
 (sel) => {
@@ -213,7 +213,7 @@ def test_history_scope_tabs_paint_the_accent_ring(mock_server, pw_browser):
         rows = page.evaluate(_RING_JS, TABS)
         _assert_rings(rows, N_TABS, "History scope tab")
         assert {r["key"] for r in rows} == {
-            "14d", "season", "prior_season", "all",
+            "14d", "season", "prior_season", "all", "tft",
         }, rows
         # The arcane theme's selected-scope underline is an inset
         # box-shadow; a focused active tab must keep it beside the ring.

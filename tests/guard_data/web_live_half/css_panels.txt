@@ -125,5 +125,7 @@ bc1af3dba2070731780a4a440d01d3f81509ddf64e509a02800b08c4bb65a06f  web/css/panels
 
 7dfdac0889e5ee6e2fe57a9aeac92b55f84741dada426803c81dc76133b83b6f  web/css/panels/tft_comps.css
 
+69c7b60d0f90e6d25ec68bf6d7bb16ee845b9c74b61ce1749accf35367c1393a  web/css/panels/tft_history.css
+
 24fac064e6358868dafd4bfec177800be22ce230466922665122fc884882aec2  web/css/panels/ward_heat.css
 

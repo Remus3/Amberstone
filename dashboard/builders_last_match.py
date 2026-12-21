@@ -814,6 +814,16 @@ def _build_tft_last_match(rec: dict) -> dict:
             "quick_review": {"right": [], "wrong_team": [], "my_chronic": []}}
 
 
+def tft_review(rec: dict | None) -> dict | None:
+    """Return the review card's match payload of any stored TFT game, else None."""
+    # RM-2239: a record that cannot be read into a review costs only the review.
+    try:
+        return _build_tft_last_match(rec)["match"] if rec else None
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        _log.warning("review of a post-game TFT record failed: %s", exc)
+        return None
+
+
 # S144-U-898: each blob field is read on its own. A blob that is empty,
 # not JSON or not an object reads as all-empty; a field of the wrong type
 # reads as its empty value ([] / "" / {}) and never drops the others (a

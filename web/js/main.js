@@ -71,6 +71,8 @@ import { refreshBranchReview } from './panels/branch_review.js';
 // Session match row). Separate DOM + state from last_match.js - never
 // clobbers the live PGR.
 import { wireHistoricalPgrOnce, renderHistoricalPgr } from './panels/historical_pgr.js';
+// RM-2239: History's TFT tab and Home's strip of the last TFT placements.
+import { showTftHistory, tftHistoryOpen, refreshTftHistory, refreshTftStrip } from './panels/tft_history.js';
 import { createLobbyDuoSynergy, lobbyDuoSynergyHtml } from './panels/lobby_duo_synergy.js';
 // S144-U-268: loaded for its module-scope /api/decisions poll; main.js calls
 // none of its exports (guard: tests/test_web_js_unused_named_imports_s144u268.py).
@@ -2702,6 +2704,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       x.classList.toggle("active", on);
       x.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    showTftHistory(false);
   }
   // One scope's reply, or null when it did not load.
   function _historyFetchScope(scope) {
@@ -2746,6 +2749,9 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // newer scope's sessions under the newer scope's tab.
     const seq = (_HISTORY.fetchSeq = (_HISTORY.fetchSeq || 0) + 1);
     const link = _historyPendingLink();
+    // RM-2239: a link names a League match, so it leaves the TFT tab.
+    if (link && tftHistoryOpen()) _historySetScope(_HISTORY.scope);
+    if (tftHistoryOpen()) refreshTftHistory();
     _historyMarkWaiting();
     // A scope that did not load reads as null here, so only a FETCH failure
     // paints the did-not-load line; a throw while painting is swallowed below,
@@ -3168,7 +3174,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     document.querySelectorAll("#history-scope-tabs .view-tab").forEach((b) => {
       b.addEventListener("click", () => {
         _historyDropLink();
-        _historySetScope(b.dataset.scope);
+        if (b.dataset.scope === "tft") showTftHistory(true);
+        else _historySetScope(b.dataset.scope);
         _historyFetchAndRender();
       });
     });
@@ -5005,6 +5012,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   function _homeFetchAndRender() {
     if (_HOME.fetching) return;
     _HOME.fetching = true;
+    refreshTftStrip();
     const tab = _HOME.modeTab;
     // RM-508: request generation. applyView("home") / a mode-tab switch clear
     // the in-flight guard and refetch, so two requests can be outstanding; an

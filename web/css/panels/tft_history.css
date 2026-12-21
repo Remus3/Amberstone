@@ -1,0 +1,99 @@
+/* RM-2239: the stored TFT games (web/js/panels/tft_history.js).
+ *
+ * History's TFT tab lists them in one card in place of the three League cards;
+ * the row box itself is .history-match-row (header.css). Home shows the last
+ * placements in a strip beside the mode tabs, so it takes no extra height
+ * where the row fits, and it is always there (loading, none, failed, games),
+ * so nothing beside it moves when the answer lands.
+ *
+ * A top-four finish is drawn by the rail / border colour on top of the
+ * placement itself, which is always text. Tokens only. */
+
+/* The archive review shows the League body or the TFT card (last_match.css
+ * makes the same choice explicit for the live one). */
+#view-historical-pgr .lm-body[hidden],
+#view-historical-pgr .lm-tft[hidden],
+#history-body > .history-grid[hidden],
+#history-body > .history-card[hidden] {
+  display: none;
+}
+
+.tft-match-row { justify-content: flex-start; }
+.tft-match-row[data-top="1"] { border-left-color: var(--good); }
+.tft-match-row[data-top="0"] { border-left-color: var(--bad); }
+.tft-match-place {
+  flex: 0 0 auto;
+  min-width: 2.5rem;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.tft-match-what {
+  flex: 0 0 auto;
+  min-width: 9rem;
+  color: var(--text);
+}
+.tft-match-board {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.tft-match-row > .hmr-time { white-space: nowrap; }
+
+.home-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.home-mode-row > .home-mode-tabs { flex: 1 1 20rem; }
+.home-tft-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: min(20rem, 100%);
+  max-width: 100%;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-soft);
+}
+.home-tft-label {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--label);
+}
+.home-tft-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-tft-note {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.home-tft-chip {
+  min-width: max(var(--hit-min), 44px);
+  min-height: max(var(--hit-min), 44px);
+  padding: 0 var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-bottom: 3px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.home-tft-chip[data-top="1"] { border-bottom-color: var(--good); }
+.home-tft-chip[data-top="0"] { border-bottom-color: var(--bad); }
+.home-tft-chip:hover { border-color: var(--accent); }
+.home-tft-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

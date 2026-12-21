@@ -42,7 +42,7 @@ _THEMES = ["hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane"]
 # selector of the bar's tabs, expected tab count).
 _BARS = [
     ("home-mode", "home", None, "#home-mode-tabs .home-mode-tab", 4),
-    ("history-scope", "history", None, "#history-scope-tabs .view-tab", 4),
+    ("history-scope", "history", None, "#history-scope-tabs .view-tab", 5),
     ("bi-tabs", "build-insights", None, "#bi-tabs .bi-tab", 9),
     ("dw-mode", "build-insights", "duration", "#bi-duration-mount .dw-mode-btn", 3),
     ("cb-mode", "build-insights", "bench", "#bi-bench-mount .cb-mode-btn", 3),

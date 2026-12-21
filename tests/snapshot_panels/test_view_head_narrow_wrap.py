@@ -170,7 +170,7 @@ def test_history_scope_tabs_keep_one_line_labels_at_the_hit_floor(
     narrow, size
 ):
     tabs = narrow[size]["history"]["tabs"]
-    assert len(tabs) == 4, tabs
+    assert len(tabs) == 5, tabs
     for t in tabs:
         assert t["lines"] == 1, (size, t)
         assert t["sw"] <= t["cw"] + 1, (size, t)

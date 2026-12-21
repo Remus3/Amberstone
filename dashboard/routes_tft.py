@@ -81,6 +81,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from dashboard._matchers import equals
+from dashboard.builders_last_match import tft_review
 from tft import compbook_files
 from tft.rounds.store import StoreReadError
 
@@ -366,6 +367,14 @@ def _local_player(rec: Optional[dict]) -> dict:
 # ------------------------------------------------------------ match rows
 
 
+def _board_rows(rec: dict) -> list:
+    """Return the local player's final board as list rows, strongest unit first."""
+    units = [u for u in _local_player(rec).get("board") or [] if isinstance(u, dict)]
+    rows = [{"name": u.get("name") or "", "star": _int(u.get("star")), "cost": _int(u.get("cost"))}
+            for u in units]
+    return sorted(rows, key=lambda u: (-(u["star"] or 0), -(u["cost"] or 0)))
+
+
 def _summary_from_store(m: dict) -> dict:
     placement = _int(_envelope(m, "placement"))
     return {
@@ -376,7 +385,7 @@ def _summary_from_store(m: dict) -> dict:
         "placement_src": m.get("placement_src") if placement is not None else None,
         "started_at": _num(m.get("started_at")), "ended_at": _num(m.get("ended_at")),
         "open": m.get("ended_at") is None, "gt_status": m.get("gt_status"),
-        "sources": ["rounds_db"],
+        "sources": ["rounds_db"], "board": [],
     }
 
 
@@ -390,7 +399,7 @@ def _summary_from_rm616(rec: dict) -> dict:
         "placement_src": "lcu" if _int(rec.get("local_placement")) is not None else None,
         "started_at": None, "ended_at": _num(rec.get("ended_at_effective_unix")),
         "open": False, "gt_status": None,
-        "sources": list(rec.get("sources") or []),
+        "sources": list(rec.get("sources") or []), "board": _board_rows(rec),
     }
 
 
@@ -407,6 +416,7 @@ def _merge_summary(row: dict, rec: Optional[dict]) -> dict:
     for k in ("set_id", "queue_id", "queue_kind"):
         if out[k] is None:
             out[k] = side[k]
+    out["board"] = side["board"]
     out["sources"] = out["sources"] + [s for s in side["sources"] if s not in out["sources"]]
     return out
 
@@ -629,7 +639,7 @@ def build_match(ident: str, *, raw: bool = False, fixture: Optional[str] = None)
         return 200, {"ok": True, "found": True, "id": fixture, "source": "fixture",
                      "match": _summary_from_store(doc.get("match") or {}),
                      "rounds_db": doc if raw else _strip(doc), "postgame": None,
-                     "engine": {"status": "fixture"}}
+                     "review": None, "engine": {"status": "fixture"}}
     if not _ID_RE.fullmatch(ident or ""):
         return 404, {"ok": False, "found": False, "id": None, "error": "bad_id"}
     store, status = _open_store()
@@ -649,7 +659,8 @@ def build_match(ident: str, *, raw: bool = False, fixture: Optional[str] = None)
     return 200, {"ok": True, "found": True, "id": summary["id"], "source": "store",
                  "store": status, "match": summary,
                  "rounds_db": (doc if raw else _strip(doc)) if doc is not None else None,
-                 "postgame": rec, "engine": engine_match_digest(summary)}
+                 "postgame": rec, "review": tft_review(rec),
+                 "engine": engine_match_digest(summary)}
 
 
 def export_match(ident: str, body: Any) -> tuple[int, dict]:

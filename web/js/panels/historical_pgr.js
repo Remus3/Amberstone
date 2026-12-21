@@ -31,6 +31,8 @@ import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 import { foldedModeWord } from '../lib/mode_words.js';
 import { rosterScoreTip } from '../lib/roster_score_tip.js';
 import { matchFamily } from '../lib/match_family.js';
+// RM-2239: a stored TFT game opens here too, in the live review's TFT card.
+import { fetchTftMatch, paintTftReview, showTftHistory, tftIdFromKey } from './tft_history.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
 // the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
@@ -120,6 +122,8 @@ export function wireHistoricalPgrOnce() {
       // Return to History. We do NOT touch the live PGR state here - it
       // was never mutated, so the operator's most-recent game is intact.
       // S144-U-622: a manual pick, so the next launch opens History.
+      // RM-2239: a TFT review goes back to the TFT tab it is listed on.
+      if (tftIdFromKey(_currentTs)) showTftHistory(true);
       requestView("history");
     });
   }
@@ -160,9 +164,11 @@ export function renderHistoricalPgr(matchTs) {
   // In mock mode the harness intercepts /api/last-match* and returns the
   // fixture; the match_ts param rides along so the same plumbing is
   // exercised. No separate mock-url branch needed - page.route handles it.
-  fetch(`/api/last-match${qs}`, {
+  // RM-2239: a "tft:<id>" key names a stored TFT game instead of a timestamp.
+  const tftId = tftIdFromKey(ts);
+  (tftId ? fetchTftMatch(tftId, ask.ctl.signal) : fetch(`/api/last-match${qs}`, {
     headers: { "Accept": "application/json" }, signal: ask.ctl.signal,
-  })
+  }))
     .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
     .then(({ ok, data }) => {
       if (_ask !== ask) return;
@@ -210,7 +216,8 @@ function _take(ok, data) {
       _lastData = null;
       _askFailed(_UNREAD, err);
     }
-  } else if (ok && _isObj(data) && data.found === false && !data.error) {
+  } else if (_isObj(data) && data.found === false
+             && (ok ? !data.error : data.error === "not_found" && data.store !== "error")) {
     _lastData = null;
     _setEmptyState("");
   } else {
@@ -218,7 +225,33 @@ function _take(ok, data) {
   }
 }
 
+// RM-2239: the view shows one of two bodies, the League review or the TFT card.
+function _showTft(line) {
+  const on = !!tftIdFromKey(_currentTs);
+  const body = document.getElementById("hpgr-body");
+  const tft = document.getElementById("hpgr-tft");
+  if (body) body.hidden = on;
+  if (!tft) return null;
+  tft.hidden = !on;
+  tft.textContent = "";
+  if (on && line) {
+    const p = document.createElement("p");
+    p.className = "lm-tft-note";
+    p.textContent = line;
+    tft.appendChild(p);
+  }
+  return on ? tft : null;
+}
+
+function _renderTft(host, data) {
+  const words = paintTftReview(host, data);
+  const meta = document.getElementById("hpgr-meta");
+  if (meta) meta.textContent = `${words} - archived match`;
+}
+
 function _render(data) {
+  const tft = _showTft("");
+  if (tft) { _renderTft(tft, data); return; }
   const m = data.match;
   const enriched = _isObj(m.enriched) ? m.enriched : null;
   _setHero(m, enriched);
@@ -700,6 +733,7 @@ function _setLoading() {
   _setEmptyState("");
   const meta = document.getElementById("hpgr-meta");
   if (meta) meta.textContent = "loading...";
+  _showTft("loading...");
   _setPending(document.getElementById("hpgr-tc-pending"), "Loading the team roster...");
 }
 
@@ -712,6 +746,7 @@ function _setEmptyState(errMsg) {
       ? `match unavailable - ${errMsg}`
       : "match not found in history";
   }
+  _showTft(errMsg ? "This game's review did not load." : "No review is stored for this game.");
   const champEl = document.getElementById("hpgr-champion-name");
   if (champEl) champEl.textContent = "-";
   ["hpgr-mode-tag", "hpgr-kda-text", "hpgr-kda-ratio", "hpgr-grade-badge",

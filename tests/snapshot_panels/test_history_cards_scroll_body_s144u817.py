@@ -52,7 +52,7 @@ _VIEWPORTS = (
 
 _MEASURE = """async () => {
   await document.fonts.ready;
-  return [...document.querySelectorAll('#view-history .history-card')].map((c) => {
+  return [...document.querySelectorAll('#view-history .history-grid .history-card')].map((c) => {
     const cs = getComputedStyle(c);
     const bodies = [...c.children].filter((k) => k.classList.contains('history-card-body'));
     const b = bodies[0] || null;
