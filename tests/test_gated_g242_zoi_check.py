@@ -492,3 +492,14 @@ def test_files_are_ascii_lf(rel):
     data = (ROOT / rel).read_bytes()
     assert b"\r" not in data
     data.decode("ascii")
+
+
+def test_line_re_accepts_exactly_printable_ascii_minus_hash_and_angles():
+    refused = set("#<>")
+    for cp in range(0x300):
+        ch = chr(cp)
+        want = 0x20 <= cp <= 0x7E and ch not in refused
+        assert bool(g242._LINE_RE.fullmatch(ch)) is want, hex(cp)
+        assert g242._line(ch) == (ch if want else "<str>"), hex(cp)
+    assert g242._line("a" * 121) == "a" * 120
+    assert g242._line("a#b") == "<str>"
