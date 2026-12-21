@@ -23,6 +23,9 @@ ME = "puuid-under-the-tft-key"
 OTHER = "puuid-of-somebody-else"
 
 
+_LABEL = {"account": "account_v1", "match": "tft_match_v1_detail", "ids": "tft_match_v1_ids"}
+
+
 class _Riot:
     """Stands in for core.riot_api: one account, one match, no wire."""
 
@@ -46,7 +49,8 @@ class _Riot:
         failed = self.fail_at == step
         for scope in self.scopes:
             scope.outcomes.append(self.outcome if failed else "ok")
-            scope.refused = scope.refused or (failed and self.outcome == "forbidden")
+            if failed and self.outcome == "forbidden":
+                scope.refused_by = scope.refused_by or _LABEL[step]
         return None if failed else body
 
     def get_account_by_riot_id(self, name, tag, region="americas"):
@@ -179,7 +183,8 @@ def test_a_refused_key_says_so_and_stops(box, step):
         rec["game_id"] = extra
         assert tp.persist(rec, store_dir=box.store)
     riot = _Riot(fail_at=step)
-    assert box(riot) == {"status": "refused", "wanted": 3, "stored": 0}
+    got = box(riot)
+    assert (got["status"], got["wanted"], got["stored"]) == ("refused", 3, 0)
     assert sum(1 for c in riot.calls if c[0] == step) == 1
     assert mh.last_status(box.root) == "refused"
 
@@ -198,8 +203,22 @@ def test_the_last_status_is_kept_for_the_review(box):
     box(_Riot(fail_at="match"))
     box(_Riot())
     assert mh.last_status(box.root) == "ok"
+    assert mh.last_refused_endpoint(box.root) == ""
     mh.status_path(box.root).write_text("[1", encoding="utf-8")
-    assert mh.last_status(box.root) == ""
+    assert mh.last_status(box.root) == "" and mh.last_refused_endpoint(box.root) == ""
+
+
+@pytest.mark.parametrize(("fail_at", "endpoint", "account"), [
+    ("account", "account_v1", "refused"), ("match", "tft_match_v1_detail", "ok")])
+def test_the_status_file_names_the_refused_lookup_and_nobody(box, fail_at, endpoint, account):
+    out = box(_Riot(fail_at=fail_at))
+    kept = json.loads(mh.status_path(box.root).read_text(encoding="ascii"))
+    assert kept.pop("at_unix") > 0
+    assert kept == out == {"status": "refused", "refused_endpoint": endpoint,
+                           "account_lookup": account, "wanted": out["wanted"], "stored": 0}
+    assert mh.last_refused_endpoint(box.root) == endpoint
+    text = mh.status_path(box.root).read_text(encoding="ascii")
+    assert ME not in text and str(GID) not in text and "RGAPI" not in text
 
 
 @pytest.mark.parametrize(("fail_at", "outcome", "want"), [
@@ -224,6 +243,18 @@ def test_a_scope_knows_a_refused_key(monkeypatch, status, refused):
     with riot_api.track_outcomes() as outer, riot_api.track_outcomes() as scope:
         riot_api._call("tft_match_v1_ids", "https://example.invalid/x")
     assert scope.refused is refused and outer.refused is refused
+    assert scope.refused_by == outer.refused_by == ("tft_match_v1_ids" if refused else "")
+
+
+def test_the_first_refused_endpoint_is_the_one_named(monkeypatch):
+    monkeypatch.setattr(riot_api, "_get_api_key", lambda: "RGAPI-fake")
+    monkeypatch.setattr(riot_api._BUCKET, "acquire", lambda timeout_s=0: True)
+    monkeypatch.setattr(riot_api, "_http_get", lambda url, key: riot_api._HttpResp(
+        status=403 if "match" in url else 200, headers={}, body=b"{}"))
+    with riot_api.track_outcomes() as scope:
+        for label in ("account_v1", "tft_match_v1_detail", "tft_match_v1_ids"):
+            riot_api._call(label, f"https://example.invalid/{label}")
+    assert scope.refused_by == "tft_match_v1_detail"
 
 
 def test_a_remembered_refusal_is_still_a_refusal(monkeypatch):
@@ -240,6 +271,7 @@ def test_a_remembered_refusal_is_still_a_refusal(monkeypatch):
         with riot_api.track_outcomes() as scope:
             assert riot_api.get_tft_match("NA1_1") is None
         assert scope.refused is want and scope.outcomes == []
+        assert scope.refused_by == ("tft_match_v1_detail" if want else "")
 
 
 def test_a_refusal_names_the_key_file_in_use(monkeypatch, caplog):

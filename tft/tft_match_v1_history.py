@@ -39,14 +39,24 @@ def status_path(root: str | Path | None = None) -> Path:
     return Path(root if root is not None else ROOT).joinpath(*STATUS_FILE)
 
 
-def last_status(root: str | Path | None = None) -> str:
-    """Return the outcome of the last run, "" when there was none or it is unreadable."""
+def _last_run(root: str | Path | None) -> dict:
     try:
         doc = json.loads(status_path(root).read_text(encoding="ascii"))
     except (OSError, ValueError, RecursionError):
-        return ""
-    status = doc.get("status") if isinstance(doc, dict) else None
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def last_status(root: str | Path | None = None) -> str:
+    """Return the outcome of the last run, "" when there was none or it is unreadable."""
+    status = _last_run(root).get("status")
     return status if isinstance(status, str) and status in STATUSES else ""
+
+
+def last_refused_endpoint(root: str | Path | None = None) -> str:
+    """Return the endpoint Riot refused the key on in the last run, "" when none."""
+    at = _last_run(root).get("refused_endpoint")
+    return at if isinstance(at, str) else ""
 
 
 def games_to_fill(store_dir: Path) -> list[int]:
@@ -155,7 +165,15 @@ def fill(*, root: str | Path | None = None, riot: ModuleType | None = None,
             out["status"] = _fill_all(games, seen, riot, identity, store)
     path = status_path(base)
     path.parent.mkdir(parents=True, exist_ok=True)
-    kept = json.dumps({"status": out["status"], "at_unix": int(time.time())})
+    # Which lookup was refused decides the fix, so it is kept: "account_v1" puts
+    # the whole key in doubt, and "tft_match_v1_detail" after an account lookup
+    # Riot answered just now ("ok") says the key only lacks TFT access. Fixed
+    # words, no key text, no player and no game id.
+    if seen.refused_by:
+        out["refused_endpoint"] = seen.refused_by
+        out["account_lookup"] = ("refused" if seen.refused_by == "account_v1"
+                                 else "ok" if "ok" in seen.outcomes else "from_cache")
+    kept = json.dumps({**out, "at_unix": int(time.time())})
     polled_json.atomic_write_bytes(path, kept.encode("ascii"))
     return out
 

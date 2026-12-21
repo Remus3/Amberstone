@@ -451,6 +451,35 @@ def traits_on_board(rec: object, root: object = None) -> list[dict]:
     return active + [t for t in classified if not t["active"]]
 
 
+def traits_gap(rec: object, root: object = None) -> dict:
+    """Return why a count of the local player's board can miss traits, {} when it cannot."""
+    # {"no_data": True}: the game's set is not ingested, nothing was counted.
+    # {"unknown": [unit names], "partial": bool, "origins_only": bool} otherwise.
+    # The set file says it itself: `_complete` False, plus `traits_complete` on
+    # each unit row and `_trait_coverage` (tft/setdata_cache.py). A file without
+    # `_complete` is a full extract, and a unit it lists with no traits has none.
+    board = [u for u in _list((local_player(rec) or {}).get("board")) if _unit_name(u)]
+    if not board:
+        return {}
+    doc = _cdragon(set_number_of(rec, root), root)
+    rows = {u["apiName"]: u for u in _list(doc.get("units"))
+            if isinstance(u, dict) and isinstance(u.get("apiName"), str)}
+    if not rows:
+        return {"no_data": True}
+    unfinished = doc.get("_complete") is False
+    coverage = doc.get("_trait_coverage")
+    mine = [(u, rows.get(u.get("character_id")) if isinstance(u.get("character_id"), str)
+             else None) for u in board]
+    unknown = sorted({_unit_name(row) or _unit_name(u) for u, row in mine
+                      if row is None or (unfinished and not _list(row.get("traits")))})
+    partial = unfinished and (bool(coverage) or any(
+        row is not None and row.get("traits_complete") is not True for _, row in mine))
+    if not unknown and not partial:
+        return {}
+    return {"unknown": unknown, "partial": partial, "origins_only": partial
+            and isinstance(coverage, str) and coverage.startswith("origins")}
+
+
 def final_from_record(rec, *, root=None, source: str = SOURCE_STORE) -> Optional[dict]:
     """The rating inputs of a merged tft_placement record (tft_placement.load /
     merge), or None when it names no local placement."""

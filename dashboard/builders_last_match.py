@@ -776,6 +776,9 @@ def _tft_unit_summary(u: dict) -> dict:
 _TFT_REFUSED_NOTE = (
     "Some values are missing: Riot refused RC's API key for TFT games. To fill them"
     " in, add TFT access to that key.")
+_TFT_REFUSED_ACCOUNT_NOTE = (
+    "Some values are missing: Riot refused RC's TFT API key when RC looked up your"
+    " account. To fill them in, check that the key is still valid.")
 _TFT_MISSING_NOTE = (
     "Level, gold left and last round are missing: the record this game's client"
     " wrote does not hold them.")
@@ -785,8 +788,10 @@ def _tft_missing_note(local: dict) -> str:
     """Return why level, gold left and last round are not all known, "" when they are."""
     if all(local.get(key) is not None for key in ("level", "gold_left", "last_round")):
         return ""
-    refused = tft_match_v1_history.last_status(_APP_DIR) == "refused"
-    return _TFT_REFUSED_NOTE if refused else _TFT_MISSING_NOTE
+    if tft_match_v1_history.last_status(_APP_DIR) != "refused":
+        return _TFT_MISSING_NOTE
+    at = tft_match_v1_history.last_refused_endpoint(_APP_DIR)
+    return _TFT_REFUSED_ACCOUNT_NOTE if at == "account_v1" else _TFT_REFUSED_NOTE
 
 
 def _tft_traits(rec: dict, local: dict) -> tuple[list, bool]:
@@ -794,6 +799,23 @@ def _tft_traits(rec: dict, local: dict) -> tuple[list, bool]:
     if local.get("traits"):
         return local["traits"], False
     return tft_final_board.traits_on_board(rec), True
+
+
+def _tft_traits_note(rec: dict) -> str:
+    """Return why the traits counted from the final board can be too few, else ""."""
+    gap = tft_final_board.traits_gap(rec)
+    if not gap:
+        return ""
+    if gap.get("no_data"):
+        return "Traits cannot be counted: RC has no data for this game's set."
+    said = []
+    if gap["partial"]:
+        said.append("RC's data for this set lists each unit's origin but not its class yet."
+                    if gap["origins_only"]
+                    else "RC's data for this set does not list every unit's traits yet.")
+    if gap["unknown"]:
+        said.append(f"RC has no traits for {', '.join(gap['unknown'])}.")
+    return f"Partial count, so real numbers can be higher. {' '.join(said)}"
 
 
 def _build_tft_last_match(rec: dict) -> dict:
@@ -827,6 +849,7 @@ def _build_tft_last_match(rec: dict) -> dict:
         "missing_note":      _tft_missing_note(local),
         "traits":            traits,
         "traits_from_board": counted and bool(traits),
+        "traits_note":       _tft_traits_note(rec) if counted else "",
         "augments":          local.get("augments") or [],
         "augments_recorded": bool(rec.get("augments_recorded")),
         "hp_curve":          [],

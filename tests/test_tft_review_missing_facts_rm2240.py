@@ -6,6 +6,7 @@ file), and shows traits counted from the final board with the set's own names.
 """
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
@@ -23,15 +24,27 @@ def app(tmp_path, monkeypatch):
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(SET19), encoding="utf-8")
     monkeypatch.setattr(blm, "_APP_DIR", tmp_path)
-    real = fb.traits_on_board
+    real, gap = fb.traits_on_board, fb.traits_gap
     monkeypatch.setattr(fb, "traits_on_board", lambda rec: real(rec, tmp_path))
+    monkeypatch.setattr(fb, "traits_gap", lambda rec: gap(rec, tmp_path))
     return tmp_path
 
 
-def _status(app_dir, status):
+def _status(app_dir, status, **more):
     path = mh.status_path(app_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"status": status}), encoding="ascii")
+    path.write_text(json.dumps({"status": status, **more}), encoding="ascii")
+
+
+def _set19(app_dir, **change):
+    doc = {**copy.deepcopy(SET19), **change}
+    (app_dir / "data" / "meta" / "tft_set19_cdragon.json").write_text(
+        json.dumps(doc), encoding="utf-8")
+
+
+def _units(flag, champion="DA_Kaisa19"):
+    return [{**u, "apiName": champion if u["name"] == "Kai'Sa" else u["apiName"],
+             **({} if flag is None else {"traits_complete": flag})} for u in SET19["units"]]
 
 
 def _match(rec):
@@ -43,6 +56,7 @@ def test_a_game_with_every_value_has_no_note(app):
     got = _match(tp.merge(None, _history()))
     assert got["missing_note"] == "" and got["traits_from_board"] is False
     assert [t["units"] for t in got["traits"]] == [2, 1]
+    assert got["traits_note"] == ""
 
 
 @pytest.mark.parametrize(("status", "words"), [
@@ -57,6 +71,60 @@ def test_a_missing_value_names_its_reason(app, status, words):
         assert "add TFT access to that key" in got["missing_note"]
 
 
+@pytest.mark.parametrize(("endpoint", "words"), [
+    ("account_v1", "check that the key is still valid"),
+    ("tft_match_v1_detail", "add TFT access to that key"), (7, "add TFT access to that key")])
+def test_the_refused_lookup_decides_what_to_do(app, endpoint, words):
+    _status(app, "refused", refused_endpoint=endpoint)
+    assert words in _match(tp.merge(_standalone(), None))["missing_note"]
+
+
+def test_a_full_set_file_counts_without_a_note(app):
+    for complete in ({}, {"_complete": True}):
+        _set19(app, **complete)
+        got = _match(tp.merge(_standalone(), None))
+        assert got["traits_from_board"] is True and got["traits_note"] == ""
+
+
+@pytest.mark.parametrize(("change", "words"), [
+    ({"_complete": False, "_trait_coverage": "origins+revealed-uniques only; classes unrevealed",
+      "units": _units(False)}, "lists each unit's origin but not its class yet"),
+    ({"_complete": False, "units": _units(False)}, "does not list every unit's traits yet"),
+    ({"_complete": False, "units": _units(None)}, "does not list every unit's traits yet"),
+], ids=["origins", "unit_flag", "no_flag"])
+def test_partial_set_data_says_the_count_is_partial(app, change, words):
+    _set19(app, **change)
+    got = _match(tp.merge(_standalone(), None))
+    assert got["traits_from_board"] is True
+    assert got["traits_note"].startswith("Partial count, so real numbers can be higher.")
+    assert words in got["traits_note"] and "RC has no traits for" not in got["traits_note"]
+
+
+@pytest.mark.parametrize("change", [
+    {"_complete": False, "units": _units(True)},
+    {"_complete": True, "units": _units(False), "_trait_coverage": "origins only"},
+], ids=["every_unit_done", "file_done"])
+def test_the_note_goes_away_once_the_data_is_complete(app, change):
+    _set19(app, **change)
+    assert _match(tp.merge(_standalone(), None))["traits_note"] == ""
+
+
+def test_a_unit_the_set_file_lacks_is_named(app):
+    _set19(app, units=_units(None, champion="DA_Other19"))
+    got = _match(tp.merge(_standalone(), None))
+    assert got["traits"] == [] and got["traits_from_board"] is False
+    assert "RC has no traits for Kaisa." in got["traits_note"]
+    assert "yet" not in got["traits_note"]
+
+
+def test_a_unit_with_no_traits_is_unknown_only_in_unfinished_data(app):
+    bare = [{**u, "traits": []} for u in SET19["units"]]
+    _set19(app, units=bare)
+    assert _match(tp.merge(_standalone(), None))["traits_note"] == ""
+    _set19(app, units=bare, _complete=False)
+    assert "RC has no traits for Kai'Sa." in _match(tp.merge(_standalone(), None))["traits_note"]
+
+
 def test_traits_are_counted_from_the_board_when_none_are_recorded(app):
     got = _match(tp.merge(_standalone(), None))
     assert got["traits_from_board"] is True
@@ -67,8 +135,10 @@ def test_a_set_without_a_file_counts_nothing(app):
     (app / "data" / "meta" / "tft_set19_cdragon.json").unlink()
     got = _match(tp.merge(_standalone(), None))
     assert got["traits"] == [] and got["traits_from_board"] is False
+    assert got["traits_note"].startswith("Traits cannot be counted: RC has no data")
 
 
 @pytest.mark.parametrize("junk", [None, [], {}, {"players": 3}, {"players": [{"is_local": True}]}])
 def test_a_malformed_record_counts_nothing(junk):
     assert fb.traits_on_board(junk) == []
+    assert fb.traits_gap(junk) == {}

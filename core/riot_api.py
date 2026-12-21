@@ -549,16 +549,23 @@ class OutcomeScope:
     `_call_ex` simply records nothing. Cache hits record nothing either - they
     are not a statement about the wire.
 
-    `refused` (S144-R-245) is True once Riot refused the key on any call in the
-    scope: a 401, a 403, or a 403 still remembered as a negative. `outcomes`
-    cannot say it, because a 401 reads "error" there.
+    `refused_by` (S144-R-245) is the endpoint label of the first call in the
+    scope that Riot refused the key on: a 401, a 403, or a 403 still remembered
+    as a negative; "" when none was. `outcomes` cannot say it, because a 401
+    reads "error" there. The label is a fixed word ("account_v1",
+    "tft_match_v1_detail"), never a URL, an id or a key.
     """
 
-    __slots__ = ("outcomes", "refused")
+    __slots__ = ("outcomes", "refused_by")
 
     def __init__(self) -> None:
         self.outcomes: list[str] = []
-        self.refused = False
+        self.refused_by = ""
+
+    @property
+    def refused(self) -> bool:
+        """True once Riot refused the key on any call in the scope."""
+        return bool(self.refused_by)
 
     def status(self, otherwise: str) -> str:
         """Return "refused" or "error" when a call in the scope failed, else `otherwise`."""
@@ -608,9 +615,9 @@ def _record_outcome(outcome: str) -> None:
             scope.outcomes.append(outcome)
 
 
-def _note_refused() -> None:
+def _note_refused(endpoint_label: str) -> None:
     for scope in getattr(_OUTCOME_TLS, "stack", None) or []:
-        scope.refused = True
+        scope.refused_by = scope.refused_by or endpoint_label
 
 
 def _active_key_file() -> Path:
@@ -714,7 +721,7 @@ def _call_ex_inner(
             endpoint_label, _active_key_file(),
         )
         _bump_metric(endpoint_label, "error")
-        _note_refused()
+        _note_refused(endpoint_label)
         return None, "forbidden"
     if resp.status == 401:
         log.warning(
@@ -723,7 +730,7 @@ def _call_ex_inner(
             endpoint_label, _active_key_file(),
         )
         _bump_metric(endpoint_label, "error")
-        _note_refused()
+        _note_refused(endpoint_label)
         return None, "error"
     log.warning("riot_api: %s returned %d", endpoint_label, resp.status)
     _bump_metric(endpoint_label, "error")
@@ -839,12 +846,12 @@ def _negative_key(cache_key: str) -> str:
     return f"{_NEGATIVE_PREFIX}:{_key_fingerprint()}:{cache_key}"
 
 
-def _negative_cached(cache_key: str) -> bool:
+def _negative_cached(cache_key: str, endpoint_label: str = "unknown") -> bool:
     """True when a live negative entry shadows `cache_key`."""
     row = get_cache().get_ttl(_negative_key(cache_key))
     negative = isinstance(row, dict) and row.get(_NEGATIVE_MARKER) is True
     if negative and row.get("outcome") == "forbidden":
-        _note_refused()
+        _note_refused(endpoint_label)
     return negative
 
 
@@ -899,7 +906,7 @@ def _cached_or_fetch(
                                or _names_player(cached, want_puuid)):
         _bump_metric(endpoint_label, "cache")
         return cached
-    if _negative_cached(cache_key):
+    if _negative_cached(cache_key, endpoint_label):
         _bump_metric(endpoint_label, "cache_negative")
         return cached
     data, outcome = _call_ex(endpoint_label, url_fn())

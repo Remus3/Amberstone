@@ -2339,6 +2339,9 @@ function _renderTftLastMatch(data) {
     const n = _tftWholeOrNull(t.units, _TFT_TRAIT_UNITS);
     return `<li class="lm-tft-trait" data-active="${act}">${_escHtml(_tftTraitName(t))} ${_escHtml(n === null ? "-" : String(n))}</li>`;
   }).join("") : `<li class="lm-tft-note">no traits recorded</li>`;
+  // The count is only as full as the set's own data; the payload says when not.
+  const gap = _tftText(m.traits_note);
+  const gapHtml = gap ? `<p class="lm-tft-note" data-note="traits">${_escHtml(gap)}</p>` : "";
   const augs = (Array.isArray(m.augments) ? m.augments : []).map(_tftText).filter(Boolean);
   const augHtml = (m.augments_recorded && augs.length)
     ? `<ul class="lm-tft-traits" aria-labelledby="lm-tft-h-augments">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
@@ -2375,6 +2378,7 @@ function _renderTftLastMatch(data) {
     <section class="lm-tft-section">
       <h3 id="lm-tft-h-traits">${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
       <ul class="lm-tft-traits" data-list="traits" aria-labelledby="lm-tft-h-traits">${traitsHtml}</ul>
+      ${gapHtml}
     </section>
     <section class="lm-tft-section">
       <h3>Augments</h3>
@@ -2415,7 +2419,8 @@ function _renderTftLastMatch(data) {
     li.title = label;
   });
   const traitsHead = host.querySelector("#lm-tft-h-traits");
-  if (traitsHead && counted) traitsHead.textContent = "Traits (counted from the final board)";
+  if (traitsHead && counted) traitsHead.textContent = gap
+    ? "Traits (partial count from the final board)" : "Traits (counted from the final board)";
   if (data.mount) _ownTftIds(host);
   mountTftPostmatch(host, m, data.detail);
   return metaTxt;

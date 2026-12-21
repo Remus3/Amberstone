@@ -37,6 +37,7 @@ class _Page:
         server._store["data"] = {}
         self.matches = GAMES if matches is None else matches
         self.asked = []
+        self.review = {}   # what this test changes in every review it opens
         self.errors = []
         self.ctx = browser.new_context(viewport={"width": size[0], "height": size[1]})
         page = self.page = self.ctx.new_page()
@@ -63,7 +64,7 @@ class _Page:
         row = next(m for m in GAMES["matches"] if m["id"] == gid)
         route.fulfill(content_type="application/json", body=json.dumps(
             {"ok": True, "found": True, "id": gid, "source": "store", "store": "absent",
-             "match": row, "rounds_db": None, "postgame": {}, "review": _review(gid),
+             "match": row, "rounds_db": None, "postgame": {}, "review": {**_review(gid), **self.review},
              "engine": {"status": "no_set"}}))
 
     def text(self, selector):
@@ -152,6 +153,21 @@ def test_the_archive_card_has_its_own_ids(opened):
         " || {}).textContent)")
     assert named in (["Final board", "Traits (unit counts)", "Lobby"],
                      ["Final board", "Traits", "Lobby"])
+
+
+@pytest.mark.parametrize(("note", "head"), [
+    ("Partial count, so real numbers can be higher. <b>RC</b>",
+     "Traits (partial count from the final board)"),
+    ("", "Traits (counted from the final board)")])
+def test_a_partial_trait_count_says_so_under_the_traits(opened, note, head):
+    p = opened("history")
+    p.review = {"traits_from_board": True, "traits_note": note}
+    _tft_tab(p)
+    p.page.locator(ROW).first.click()
+    p.page.wait_for_selector("#hpgr-tft .lm-tft-place")
+    assert p.text("#hpgr-tft-h-traits") == head
+    shown = p.page.locator('#hpgr-tft [data-note="traits"]').all_text_contents()
+    assert shown == ([note] if note else [])
 
 
 def test_a_league_scope_brings_the_league_cards_back(opened):
