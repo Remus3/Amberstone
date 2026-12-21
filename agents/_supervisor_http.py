@@ -849,6 +849,8 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         """POST /api/task/<id>/dismiss - completes the task with a
         ``{dismissed_at, source: "user"}`` result marker. Useful for
         advisory tasks the user has read and wants out of the active list.
+        A running task is refused (409): dismissing it stops nothing, and the
+        Phase 3 watcher would take this process for idle.
         """
         # Path: /api/task/<id>/dismiss
         parts = self.path.split("?", 1)[0].split("/")
@@ -880,9 +882,12 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             "source": "user",
             "prior_status": existing.status,
         }
-        t = sched.complete(task_id, result=result)
+        t = sched.dismiss(task_id, result=result)
         if t is None:
-            self._send_json(500, {"error": "complete() returned None"})
+            self._send_json(409, {
+                "id": task_id, "status": "in_progress",
+                "error": "task is running and cannot be dismissed",
+            })
             return
         self._send_json(200, {
             "id": task_id,

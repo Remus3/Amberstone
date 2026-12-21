@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.log_scrub import scrub_controls
 from core.polled_json import atomic_write_text
@@ -35,6 +35,9 @@ from agents._supervisor_common import (
     append_agent_log,
     log,
 )
+
+if TYPE_CHECKING:
+    from agents.agent1_lead.scheduler import QueueTask
 
 
 class EphemeralStubNotWired(RuntimeError):
@@ -67,6 +70,9 @@ TASK_LOG_MAX_AGE_DAYS = 7
 # different limit.
 MAX_SPAWN_BUDGET_USD = 10.0
 MAX_SPAWN_TIMEOUT_SEC = 3600
+# Time a task may take around its spawn: the start, the kill after a timeout
+# and the log writes.
+RECONCILE_MARGIN_S = 300.0
 
 # The kit passes its prompt on argv; the real task prompt rides stdin, which
 # `claude -p "<this>"` reads as the context the instruction refers to.
@@ -264,6 +270,23 @@ def _positive_number(payload: dict, key: str, default: float, cap: float) -> flo
     return value
 
 
+def _spawn_timeout(payload: dict) -> int:
+    """Return the task's spawn time limit in whole seconds."""
+    timeout = int(_positive_number(payload, "spawn_timeout_sec",
+                                   DEFAULT_SPAWN_TIMEOUT_SEC, MAX_SPAWN_TIMEOUT_SEC))
+    if timeout < 1:
+        raise _OverrideRejectedError("spawn_timeout_sec", "must be at least 1 second")
+    return timeout
+
+
+def reconcile_after_s(task: QueueTask) -> float:
+    """Return the age at which a task that is still in_progress counts as lost."""
+    try:
+        return _spawn_timeout(task.payload) + RECONCILE_MARGIN_S
+    except _OverrideRejectedError:
+        return 0.0  # it is refused before any spawn, so it has no limit of its own
+
+
 def _additional_dirs(payload: dict) -> list[str]:
     """``payload["additional_dirs"]`` as the ``--add-dir`` values (S144-T-812).
 
@@ -444,10 +467,7 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
     try:
         budget = _positive_number(payload, "spawn_budget_usd",
                                   DEFAULT_SPAWN_BUDGET_USD, MAX_SPAWN_BUDGET_USD)
-        timeout = int(_positive_number(payload, "spawn_timeout_sec",
-                                       DEFAULT_SPAWN_TIMEOUT_SEC, MAX_SPAWN_TIMEOUT_SEC))
-        if timeout < 1:
-            raise _OverrideRejectedError("spawn_timeout_sec", "must be at least 1 second")
+        timeout = _spawn_timeout(payload)
         add_dirs = _additional_dirs(payload)
     except _OverrideRejectedError as e:
         append_agent_log(

@@ -1161,6 +1161,33 @@ class Scheduler:
             self._log_change("failed", t, status=TaskStatus.FAILED, last_error=error)
             return t
 
+    def dismiss(self, task_id: str, result: dict[str, Any]) -> QueueTask | None:
+        """Complete a task that is not running; None if it runs or is unknown."""
+        # One locked step, so the dispatcher cannot take the task in between.
+        with self._lock:
+            t = self._tasks.get(task_id)
+            if t is None or t.status == TaskStatus.IN_PROGRESS:
+                return None
+            return self.complete(task_id, result=result)
+
+    def record_running(self, op: str, owner_agent: str) -> QueueTask:
+        """Log work that starts now, outside the dispatch loop, as in_progress.
+
+        The Phase 3 watcher (``ops/rc_supervisor.py``) reads the queue file to
+        learn whether this process is busy. The caller ends the task with
+        ``complete()`` or ``fail()``.
+        """
+        with self._lock:
+            now = _iso_now()
+            task = QueueTask(
+                id=f"t-{uuid.uuid4().hex[:12]}", op=op, owner_agent=owner_agent,
+                priority=100, status=TaskStatus.IN_PROGRESS,
+                created_at=now, updated_at=now,
+            )
+            self._append_log("dispatched", task)
+            self._tasks[task.id] = task
+            return task
+
     # ----- inspection ---------------------------------------------
     def get(self, task_id: str) -> QueueTask | None:
         return self._tasks.get(task_id)
@@ -1240,6 +1267,7 @@ class Scheduler:
         self,
         stale_seconds: float = _RECONCILE_STALE_SEC,
         reason: str = _RECONCILE_TIMEOUT_REASON,
+        stale_after: Callable[[QueueTask], float] | None = None,
     ) -> list[str]:
         """Close out any IN_PROGRESS task whose ``updated_at`` is older
         than ``stale_seconds``. Emits a terminal ``failed`` event for
@@ -1251,6 +1279,8 @@ class Scheduler:
         envelopes never reached a terminal event. The 30-minute window
         matches the audit-8 proposal; bound generously to avoid racing
         long-running LLM tasks that legitimately stay in_progress.
+        ``stale_after`` gives the age for one task when its own time limit
+        is longer; it never shortens ``stale_seconds``.
 
         Returns the list of reconciled task IDs (empty when nothing
         was stale). Safe to call from any thread - takes the same RLock
@@ -1271,7 +1301,10 @@ class Scheduler:
                 if dt is None:
                     continue
                 age_s = (now - dt).total_seconds()
-                if age_s >= stale_seconds:
+                limit_s = stale_seconds
+                if stale_after is not None:
+                    limit_s = max(limit_s, stale_after(t))
+                if age_s >= limit_s:
                     stale_ids.append(tid)
             for tid in stale_ids:
                 t = self._tasks.get(tid)

@@ -18,7 +18,7 @@ counted, not rewritten.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
 
-Re-pinned at the s197 true-audit landing to the merged tree: 83 findings in 50 files (counts quoted above are
+Re-pinned at RM-2249: 82 findings in 49 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
 """
 from __future__ import annotations
@@ -46,7 +46,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_minimap_bbox.py": 1,
-    "agents/_supervisor_ephemeral.py": 1,
     "agents/daemon_slayer/fight_report.py": 1,
     "agents/supervisor.py": 2,
     "coaches/_arena_item_advisor.py": 1,
@@ -165,8 +164,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 83
-    assert len(_CENSUS) == 50
+    assert sum(_CENSUS.values()) == 82
+    assert len(_CENSUS) == 49
 
 
 def test_every_site_is_a_raise_in_a_handled_try_body():
@@ -183,8 +182,8 @@ def test_every_site_is_a_raise_in_a_handled_try_body():
         exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
         raised[ast.unparse(exc)] += 1
         checked += 1
-    assert checked == 83
-    assert dict(handlers) == {1: 68, 2: 8, 3: 7}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 82
+    assert dict(handlers) == {1: 67, 2: 8, 3: 7}, f"the handler-count split moved: {dict(handlers)}"
     named = {k: raised[k] for k in ("ValueError", "RuntimeError", "OSError", "TypeError")}
     assert named == {"ValueError": 33, "RuntimeError": 9, "OSError": 7, "TypeError": 7}, f"the raised-type split moved: {named}"
 

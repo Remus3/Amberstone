@@ -67,6 +67,7 @@ import subprocess
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from typing import Any
 
 from core.log_scrub import install_handler_redaction as _install_handler_redaction
@@ -133,6 +134,7 @@ from agents._supervisor_ephemeral import (
     EphemeralSpawnFailed,
     EphemeralStubNotWired,
     _format_task_prompt,
+    reconcile_after_s,
     spawn_ephemeral_llm,
 )
 from agents._supervisor_http import _QuietHandler, _WebServer, start_web_server
@@ -509,7 +511,8 @@ class Supervisor:
         permanent leak. Causes include supervisor crashes mid-dispatch,
         ephemeral LLM sessions aborted before write-back, and audit cron
         sessions exceeding budget. The reconciler converges the file by
-        emitting a ``failed`` event for any envelope older than 30 min.
+        emitting a ``failed`` event for any envelope older than 30 min, or
+        older than its own spawn time limit when that is longer.
 
         Cadence + threshold imported from `_supervisor_common`:
         ``_RECONCILE_INTERVAL_S`` (5 min) + ``_RECONCILE_STALE_S`` (30 min).
@@ -531,6 +534,7 @@ class Supervisor:
                 try:
                     reconciled = self._scheduler.reconcile_stale_in_progress(
                         stale_seconds=_RECONCILE_STALE_S,
+                        stale_after=reconcile_after_s,
                     )
                 except Exception as e:  # noqa: BLE001
                     log.warning(
@@ -919,6 +923,28 @@ class Supervisor:
             self._auto_analyze_scheduled_at = None
             log.info("auto-analyze cancelled: %s", reason)
 
+    def _record_analyze_start(self) -> str | None:
+        """Give the analyzer run a queue row and return its id, or None."""
+        # The Phase 3 watcher reads the queue file before a stale-code kill,
+        # and the run is not a dispatched task. It goes ahead without a row.
+        scheduler = getattr(self, "_scheduler", None)
+        if scheduler is None:
+            return None
+        try:
+            return scheduler.record_running("auto-analyze", "4").id
+        except OSError as e:
+            log.warning("auto-analyze has no queue row: %s", type(e).__name__)
+            return None
+
+    def _record_analyze_end(self, row: str, *, failed: bool) -> None:
+        if failed:
+            self._mark_task_failed(row)
+            return
+        try:
+            self._scheduler.complete(row)
+        except OSError as e:
+            log.warning("auto-analyze queue row not closed: %s", type(e).__name__)
+
     async def _auto_analyze_after_idle(self) -> None:
         """Sleep IDLE_ANALYZE_SEC, then reconcile wins and re-run the analyzers.
 
@@ -932,6 +958,17 @@ class Supervisor:
         Gets cancelled on a new game start. Any exception is logged -
         analyzer failures never crash the supervisor loop.
         """
+        row: str | None = None
+        failed = False
+        step: asyncio.Future | None = None
+
+        async def in_thread(fn: Callable[..., dict], *args: object) -> dict:
+            # A cancel ends this wait but not the thread, so the step is kept:
+            # the queue row stays open until the step has ended.
+            nonlocal step
+            step = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+            return await asyncio.shield(step)
+
         try:
             await asyncio.sleep(IDLE_ANALYZE_SEC)
             from agents.agent2_backend.win_reconcile import reconcile_all
@@ -940,9 +977,10 @@ class Supervisor:
             log.info("auto-analyze starting (post-game idle)")
             self._auto_analyze_scheduled_at = None
             self._auto_analyze_running_since = time.monotonic()
+            row = self._record_analyze_start()
 
             # Step 1: reconcile win signals. Fast - runs SQL only.
-            reconcile_result = await asyncio.to_thread(reconcile_all)
+            reconcile_result = await in_thread(reconcile_all)
             total_patched = sum(
                 r.get("patched", 0) for r in reconcile_result.values()
                 if isinstance(r, dict)
@@ -951,7 +989,7 @@ class Supervisor:
                 log.info("win reconciler patched %d live row(s)", total_patched)
 
             # Step 2: analyzer reads the now-reconciled data.
-            result = await asyncio.to_thread(analyze_all)
+            result = await in_thread(analyze_all)
             total_champs = sum(r.get("champion_buckets", 0) for r in result.values() if isinstance(r, dict))
             total_items = sum(r.get("top_items_total", 0) for r in result.values() if isinstance(r, dict))
 
@@ -962,7 +1000,7 @@ class Supervisor:
             if self._scheduler is not None:
                 try:
                     from agents.agent4_coach_mentor.cold_streak_detector import detect_and_file
-                    advisories = await asyncio.to_thread(detect_and_file, self._scheduler)
+                    advisories = await in_thread(detect_and_file, self._scheduler)
                     if advisories.get("filed"):
                         log.info(
                             "cold-streak detector filed %d advisory task(s)",
@@ -980,7 +1018,7 @@ class Supervisor:
                     from agents.agent4_coach_mentor.insight_detector import (
                         detect_insights_and_file,
                     )
-                    insight_summary = await asyncio.to_thread(
+                    insight_summary = await in_thread(
                         detect_insights_and_file, self._scheduler,
                     )
                     if insight_summary.get("filed"):
@@ -997,7 +1035,7 @@ class Supervisor:
             if self._scheduler is not None:
                 try:
                     from agents.agent4_coach_mentor.advisory_sweeper import sweep_stale
-                    sweeper_summary = await asyncio.to_thread(
+                    sweeper_summary = await in_thread(
                         sweep_stale, self._scheduler,
                     )
                     if sweeper_summary.get("dismissed"):
@@ -1023,6 +1061,7 @@ class Supervisor:
             self._auto_analyze_scheduled_at = None
             raise
         except Exception as e:  # noqa: BLE001
+            failed = True
             # RM-838: /api/env serves this summary (through the :8888 proxy)
             # as auto_analyze.last_summary, so it carries a fixed line. The
             # cause and its traceback are logged once, scrubbed here (the
@@ -1034,6 +1073,12 @@ class Supervisor:
         finally:
             self._auto_analyze_running_since = None
             self._auto_analyze_last_done_at = time.monotonic()
+            if row is not None:
+                if step is None or step.done():
+                    self._record_analyze_end(row, failed=failed)
+                else:
+                    step.add_done_callback(
+                        lambda _step: self._record_analyze_end(row, failed=False))
 
     def auto_analyze_stats(self) -> dict:
         """Snapshot for /api/env - captures pending / running / last-run

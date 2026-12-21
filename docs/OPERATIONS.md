@@ -281,7 +281,8 @@ The frozen supervisor's Phase 3 watcher (`ops/rc_supervisor.py` `_Phase3Watcher`
 when `agents/**/*.py` (outside `daemon_slayer`) is newer than the process. Since s202 C9:
 - While `agents/state/task_queue.jsonl` shows a task this process is running, the kill waits until the task
   ends, at most 1800 s in all. `ops/runtime/logs/supervisor.log` says `kill deferred` once. A manual
-  `taskkill` does not wait, so read `curl http://127.0.0.1:8890/api/queue` first.
+  `taskkill` does not wait, so read `curl http://127.0.0.1:8890/api/queue` first. The post-game analyzer
+  has a row too (`auto-analyze`), and a running task cannot be dismissed (409) (RM-2249).
 - A hung process (heartbeat older than 30 s) is killed at once, task or not.
 - With no process left to kill the watcher only reports: `awaiting_launcher` (WARN), or `launcher_gave_up`
   (ERROR) once the host reads `failed` (more than 5 exits in 300 s). Each is one incident per state change,

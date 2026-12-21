@@ -371,8 +371,10 @@ _CENSUS = {
 # S144-P-1390: scripts/data_pipeline.py cmd_runes (15) and cmd_icons (13) left the census.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 16 -> 18 (a held kill is reported, not run).
+# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle 13 -> 16 (the run keeps a queue row);
+#   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 20 -> 19 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    13: 77, 14: 57, 15: 47, 16: 42, 17: 36, 18: 17, 19: 23, 20: 17, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
+    13: 76, 14: 57, 15: 47, 16: 43, 17: 36, 18: 17, 19: 24, 20: 16, 21: 12, 22: 13, 23: 9, 24: 13, 25: 5, 26: 7, 27:
     4, 28: 6, 29: 2, 30: 4, 31: 3, 32: 2, 34: 2, 36: 2, 37: 3, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 49: 2, 50: 1,
     51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
@@ -507,7 +509,7 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
     assert dict(sizes) == _SIZES
     assert len(positions) == 418
     assert mains == 50
-    assert sum(1 for n in sizes.elements() if n < 15) == 134
+    assert sum(1 for n in sizes.elements() if n < 15) == 133
     assert sum(1 for n in sizes.elements() if n >= 50) == 6
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 18
 

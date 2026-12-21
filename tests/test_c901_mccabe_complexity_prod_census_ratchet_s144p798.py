@@ -529,8 +529,10 @@ _CENSUS = {
 # S144-P-1390: scripts/data_pipeline.py cmd_runes left the census at 13 (one loop for tree and rune icons).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # s202 C9: ops/rc_supervisor.py _Phase3Watcher.check 16 -> 18 (a held kill is reported, not run).
+# RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle 13 -> 16 (the run keeps a queue row);
+#   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 21 -> 20 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    11: 143, 12: 105, 13: 93, 14: 64, 15: 52, 16: 40, 17: 49, 18: 22, 19: 18, 20: 22, 21: 16, 22: 14, 23: 13, 24:
+    11: 143, 12: 105, 13: 92, 14: 64, 15: 52, 16: 41, 17: 49, 18: 22, 19: 18, 20: 23, 21: 15, 22: 14, 23: 13, 24:
     12, 25: 10, 26: 9, 27: 2, 28: 6, 29: 5, 30: 1, 31: 2, 32: 3, 33: 2, 35: 2, 36: 3, 37: 2, 38: 2, 39: 2, 40: 3,
     41: 1, 42: 1, 48: 1, 50: 1, 51: 1, 64: 1, 78: 1, 98: 1, 152: 1,
 }
