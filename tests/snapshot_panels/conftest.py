@@ -560,6 +560,11 @@ _WS_STUB = """
 // body[data-mode] and flaky is_visible() failures.
 // Stub fires onclose immediately so the reconnect loop backs off without
 // ever sending a message.
+//
+// The browser logs only the first 250 resources of a page, and the dashboard
+// now loads about that many, so a later fetch was missing from the log a test
+// counts fetches in (getEntriesByType('resource')). Room for all of them.
+performance.setResourceTimingBufferSize(2000);
 (function () {
     const _Orig = window.WebSocket;
     window.WebSocket = function FakeWS(url) {

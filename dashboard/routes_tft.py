@@ -102,6 +102,7 @@ LIVE_MIN_INTERVAL_S = 1.0    # /api/tft/live rebuilds at most this often
 MATCHES_DEFAULT_LIMIT = 50
 MATCHES_MAX_LIMIT = 200
 ENGINE_RECHECK_S = 30.0      # engine model re-check cadence (background)
+GAME_MAX_S = 5400.0          # an open store row older than this is not being played
 POST_WINDOW_S = 1800.0       # how long after a TFT match ends "post" can hold
 POST_STORE_CHECK_S = 5.0     # RM-616 store-dir stat throttle on /api/state
 ICON_MAX_BYTES = 4 * 1024 * 1024
@@ -375,6 +376,13 @@ def _board_rows(rec: dict) -> list:
     return sorted(rows, key=lambda u: (-(u["star"] or 0), -(u["cost"] or 0)))
 
 
+def _in_progress(m: dict) -> bool:
+    # A row left open by a stopped RC never closes, so its age says it is over.
+    started = _num(m.get("started_at"))
+    return (m.get("ended_at") is None and started is not None
+            and time.time() - started < GAME_MAX_S)
+
+
 def _summary_from_store(m: dict) -> dict:
     placement = _int(_envelope(m, "placement"))
     return {
@@ -384,7 +392,8 @@ def _summary_from_store(m: dict) -> dict:
         "placement": placement,
         "placement_src": m.get("placement_src") if placement is not None else None,
         "started_at": _num(m.get("started_at")), "ended_at": _num(m.get("ended_at")),
-        "open": m.get("ended_at") is None, "gt_status": m.get("gt_status"),
+        "open": m.get("ended_at") is None, "in_progress": _in_progress(m),
+        "gt_status": m.get("gt_status"),
         "sources": ["rounds_db"], "board": [],
     }
 
@@ -398,7 +407,7 @@ def _summary_from_rm616(rec: dict) -> dict:
         "placement": _int(rec.get("local_placement")),
         "placement_src": "lcu" if _int(rec.get("local_placement")) is not None else None,
         "started_at": None, "ended_at": _num(rec.get("ended_at_effective_unix")),
-        "open": False, "gt_status": None,
+        "open": False, "in_progress": False, "gt_status": None,
         "sources": list(rec.get("sources") or []), "board": _board_rows(rec),
     }
 
@@ -417,6 +426,7 @@ def _merge_summary(row: dict, rec: Optional[dict]) -> dict:
         if out[k] is None:
             out[k] = side[k]
     out["board"] = side["board"]
+    out["in_progress"] = False   # its post-game record exists
     out["sources"] = out["sources"] + [s for s in side["sources"] if s not in out["sources"]]
     return out
 

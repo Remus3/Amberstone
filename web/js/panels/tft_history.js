@@ -15,7 +15,7 @@ import { renderTftReviewCard } from './last_match.js';
 const _REVIEW_KEY = "rc-hpgr-match-ts";
 const _PREFIX = "tft:";
 const _LIST_LIMIT = 200;   // the route's own ceiling
-const _STRIP_ASK = 8;      // a little over what shows, for a game still being played
+const _STRIP_ASK = 8;      // a little over what shows, for a game in progress
 const _STRIP_SHOWS = 5;
 
 const _QUEUE_WORDS = {
@@ -66,12 +66,12 @@ function _open(id) {
   requestView("historical-pgr");
 }
 
-// The finished games of a reply, or null when it is not a list. A game the
-// per-round store still holds open, with no final board, is not over yet.
+// The finished games of a reply, or null when it is not a list. Only a game
+// still being played is left out; one stored without a board says so.
 function _finished(d) {
   if (!_isObj(d) || !Array.isArray(d.matches)) return null;
   return d.matches.filter((m) => _isObj(m) && typeof m.id === "string" && m.id
-    && !(m.open === true && !(Array.isArray(m.board) && m.board.length)));
+    && m.in_progress !== true);
 }
 
 function _fetchGames(limit) {

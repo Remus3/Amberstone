@@ -40,6 +40,8 @@ from pathlib import Path, PurePath
 from typing import Any
 from urllib.parse import quote
 
+from core.match_db import league_rows_sql
+
 logger = logging.getLogger("agent5.champion_fallback")
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -288,7 +290,7 @@ def _try_match_db_last() -> str | None:
         rows = conn.execute(
             "SELECT champion FROM matches "
             "WHERE typeof(champion) = 'text' AND trim(champion) != '' "
-            "AND upper(coalesce(mode, '')) NOT LIKE 'TFT%' "
+            f"AND {league_rows_sql(conn)} "
             "ORDER BY timestamp DESC, id DESC LIMIT 20"
         ).fetchall()
     except sqlite3.Error as e:

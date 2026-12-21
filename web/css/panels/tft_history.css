@@ -18,7 +18,14 @@
   display: none;
 }
 
-.tft-match-row { justify-content: flex-start; }
+/* A name with nowhere to break wraps inside its box instead of running out of
+ * it (unit, item, trait, lobby and pair names, and the notes that quote one). */
+.lm-tft { overflow-wrap: anywhere; }
+
+.tft-match-row {
+  justify-content: flex-start;
+  min-height: max(var(--hit-min), 44px);
+}
 .tft-match-row[data-top="1"] { border-left-color: var(--good); }
 .tft-match-row[data-top="0"] { border-left-color: var(--bad); }
 .tft-match-place {

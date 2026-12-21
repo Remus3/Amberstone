@@ -49,6 +49,8 @@ _DYNAMIC_SITES = {
     # S144-T-1127: the three analyses share one SELECT whose column list is the module constant _COLUMNS.
     "coaches/adaptation_hint_temporal.py": 1,
     "coaches/champ_pool_recommender.py": 1,
+    # RM-2239: this one and three in dashboard/ interpolate core/match_db.py league_rows_sql: fixed words only.
+    "core/champion_fallback.py": 1,
     "core/ds_calibration_agreement.py": 1,
     "core/live_item_tape_store.py": 6,
     "core/match_db.py": 1,
@@ -59,8 +61,9 @@ _DYNAMIC_SITES = {
     "core/skill_wpa.py": 1,
     "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 3,
-    "dashboard/builders_last_match.py": 2,
+    "dashboard/builders_last_match.py": 3,
     "dashboard/routes_adaptive_summoners.py": 1,
+    "dashboard/routes_last_match.py": 2,
     "dashboard/routes_pickban.py": 6,
     "dashboard/routes_replay_events.py": 2,
     "lcu/draft_log.py": 2,

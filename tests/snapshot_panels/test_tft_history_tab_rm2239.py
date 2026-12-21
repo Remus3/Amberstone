@@ -217,6 +217,20 @@ def test_one_game_reads_singular(opened):
     assert p.text("#history-tft-count") == "1 game"
 
 
+def test_a_game_without_a_board_is_listed_and_a_running_one_is_not(opened):
+    base = {**GAMES["matches"][0], "board": [], "placement": None, "ended_at": None,
+            "started_at": 1_790_000_000, "open": True}
+    rows = [{**base, "id": "now", "in_progress": True}, {**base, "id": "left", "in_progress": False},
+            {**GAMES["matches"][1], "board": [], "open": False, "in_progress": False}]
+    p = opened("history", matches={**GAMES, "count": 3, "matches": rows})
+    _tft_tab(p)
+    p.page.wait_for_selector(ROW)
+    ids = p.page.eval_on_selector_all(ROW, "els => els.map(e => e.dataset.tftId)")
+    assert ids == ["left", rows[2]["id"]]
+    assert p.text("#history-tft-count") == "2 games"
+    assert p.page.locator(".tft-match-board").all_inner_texts() == ["no board recorded"] * 2
+
+
 def test_an_unknown_game_says_there_is_no_review(opened):
     gone = {**GAMES["matches"][0], "id": "999"}
     p = opened("history", matches={**GAMES, "count": 1, "matches": [gone]})

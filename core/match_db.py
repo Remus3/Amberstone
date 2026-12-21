@@ -130,6 +130,23 @@ def _json_cell(value) -> str:
     catch."""
     return json.dumps(value, default=str)
 
+
+def league_rows_sql(conn: sqlite3.Connection) -> str:
+    """Return the WHERE terms that keep League games and drop every TFT game."""
+    # RM-2239: the one rule every League reader of `matches` uses. A TFT row
+    # holds a comp where a League row holds a champion, and 0/0/0 for a KDA, so
+    # one that gets through skews both. The mode says TFT in any spelling; under
+    # a blank or unknown mode the row's own placement or comp says it. A row
+    # with no mode at all is not counted as League.
+    have = {row[1] for row in conn.execute("PRAGMA table_info(matches)")}
+    terms = ["mode IS NOT NULL", "instr(upper(mode), 'TFT') = 0"]
+    if "tft_placement" in have:
+        terms.append("coalesce(CAST(tft_placement AS INTEGER), 0) <= 0")
+    if "tft_comp" in have:
+        terms.append("trim(coalesce(tft_comp, '')) = ''")
+    return " AND ".join(terms)
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS matches (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

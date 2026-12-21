@@ -105,3 +105,20 @@ def test_a_match_with_no_postgame_record_has_no_review(env):
 def test_an_empty_store_lists_nothing(env):
     got = _matches()
     assert got["ok"] is True and got["count"] == 0 and got["matches"] == []
+
+
+def test_only_a_game_being_played_now_reads_in_progress(monkeypatch):
+    monkeypatch.setattr(rt.time, "time", lambda: T0)
+    row = {"match_id": "m1", "game_id": 7, "started_at": T0 - 600, "ended_at": None}
+    assert rt._summary_from_store(row)["in_progress"] is True
+    for over in ({"started_at": T0 - 86400}, {"started_at": None}, {"ended_at": T0 - 1}):
+        assert rt._summary_from_store({**row, **over})["in_progress"] is False
+
+
+def test_a_post_game_record_means_the_game_is_over(env):
+    _put(2_000_000_009, T0, placement=4)
+    rec = tp.load(2_000_000_009)
+    open_row = {"id": "m9", "ended_at": None, "open": True, "in_progress": True, "placement": None,
+                "set_id": None, "queue_id": None, "queue_kind": None, "sources": []}
+    assert rt._merge_summary(open_row, rec)["in_progress"] is False
+    assert _matches()["matches"][0]["in_progress"] is False

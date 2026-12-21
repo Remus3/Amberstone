@@ -26,6 +26,7 @@ from dashboard.builders_lcu_enrich import (
 )
 from core import carry_benchmarks as _carry_benchmarks
 from core.carry_share import dmg_share_pct, gold_share_pct
+from core.match_db import league_rows_sql
 # queue_id_of is the module's own documented id parser (its input contract),
 # the one mode_key_from_queue_id applies; reused so the rotating-queue check
 # reads an id exactly as the family lookup did.
@@ -973,18 +974,19 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
         _cols = ("id, timestamp, mode, champion, grade, kda_str, "
                  "game_time_s, kills, deaths, assists, cs, cs_per_min, "
                  "gold, gold_per_min, kp_pct, label, raw_data")
+        league = league_rows_sql(conn)
         if match_ts:
             # HIST2: pin a specific historical row by exact timestamp.
-            # mode != 'TFT' is kept so a TFT row never leaks into the PGR.
+            # League rows only, so a TFT row never leaks into the PGR.
             cur = conn.execute(
                 f"SELECT {_cols} FROM matches "
-                "WHERE mode != 'TFT' AND timestamp = ? "
+                f"WHERE {league} AND timestamp = ? "
                 "ORDER BY id DESC LIMIT 1",
                 (match_ts,),
             )
         else:
             cur = conn.execute(
-                f"SELECT {_cols} FROM matches WHERE mode != 'TFT' "
+                f"SELECT {_cols} FROM matches WHERE {league} "
                 "ORDER BY timestamp DESC LIMIT 1"
             )
         latest = cur.fetchone()
@@ -1057,7 +1059,7 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
         history: list[dict] = []
         cur = conn.execute(
             "SELECT mode, grade, kills, deaths, assists, cs, cs_per_min "
-            "FROM matches WHERE mode != 'TFT' AND id != ? "
+            f"FROM matches WHERE {league} AND id != ? "
             "ORDER BY timestamp DESC LIMIT ?",
             (int(mid), baseline)
         )

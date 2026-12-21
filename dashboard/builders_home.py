@@ -21,6 +21,7 @@ import math
 import re
 import sqlite3
 
+from core.match_db import league_rows_sql
 from dashboard._context import (
     APP_DIR as _APP_DIR,
     DB_CONN_LOCAL as _DB_CONN_LOCAL,
@@ -308,6 +309,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         out["error"] = "match_history.db missing"
         return out
     try:
+        league = league_rows_sql(conn)
         # Recent 3 games (operator ruling 2026-07-04 round 2: 5 -> 3, all
         # mode tabs). TFT is excluded - those rows store the comp
         # name (e.g. "Dark Star Vertical") in the champion column, which
@@ -323,7 +325,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
             "SELECT timestamp, mode, champion, grade, kda_str, "
             "       game_time_s, kills, deaths, assists, cs, cs_per_min, "
             "       label, raw_data "
-            "FROM matches WHERE mode != 'TFT'" + mode_pred +
+            f"FROM matches WHERE {league}" + mode_pred +
             " ORDER BY timestamp DESC LIMIT 3",
             mode_args
         )
@@ -360,7 +362,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         rows = conn.execute(
             "SELECT mode, champion, grade, kills, deaths, assists "
             "FROM matches WHERE timestamp LIKE ? || '%' "
-            "  AND mode != 'TFT'" + mode_pred,
+            f"  AND {league}" + mode_pred,
             (today, *mode_args)
         ).fetchall()
         grades: dict[str, int] = {}
@@ -388,7 +390,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         cur = conn.execute(
             "SELECT champion, mode, grade, kills, deaths, assists, cs, cs_per_min, game_time_s "
             "FROM matches WHERE timestamp >= ? AND champion != '' "
-            "  AND mode != 'TFT'" + mode_pred,
+            f"  AND {league}" + mode_pred,
             (week_cutoff, *mode_args)
         )
         champ_agg: dict[str, dict] = {}
@@ -567,7 +569,8 @@ def _home_trends_14d(db_path, mode_filter: str | None = None) -> dict:
     in chronological order, padded with None for days with no games.
 
     ``mode_filter`` (HOME mode tabs): when set, only rows of that mode
-    feed the series; None keeps today's exact all-modes behavior."""
+    feed the series; None feeds every League mode. A TFT game never feeds it:
+    its 0/0/0 would pull the day's KDA down (RM-2239)."""
     from datetime import datetime, timedelta
     out = {"cs_per_min": [], "gold_per_min": [], "kda": []}
     conn = _ro_conn(db_path)
@@ -581,7 +584,7 @@ def _home_trends_14d(db_path, mode_filter: str | None = None) -> dict:
     try:
         cutoff = days[0]
         sql = ("SELECT timestamp, cs_per_min, gold_per_min, kills, deaths, assists "
-               "FROM matches WHERE timestamp >= ?")
+               f"FROM matches WHERE timestamp >= ? AND {league_rows_sql(conn)}")
         params: tuple = (cutoff,)
         if mode_filter:
             sql += " AND mode = ?"

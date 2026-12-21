@@ -32,6 +32,7 @@ import urllib.request as _ur  # module scope: tests fake it with tests/_module_v
 from datetime import datetime
 from pathlib import Path
 
+from core.match_db import league_rows_sql
 from core.ranked_seasons import season_window
 from core.resolved_wr import classify, resolution_select, resolved_wr, wr_pct
 from core.runtime_paths import logs_dir
@@ -143,13 +144,13 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
     # resolve to win=None (no result tint, not a guessed outcome).
     # S144-U-930: a row holding a LATER game's detail (the pre-item-211
     # ingest race) reads as a pre-ingest row (_own_game_raw).
-    sql = ("SELECT timestamp, mode, champion, grade, kda_str, "
-           "       game_time_s, kills, deaths, assists, label, raw_data "
-           "FROM matches WHERE mode != 'TFT' "
-           "ORDER BY timestamp DESC")
-    if limit:
-        sql += f" LIMIT {int(limit)}"
     try:
+        sql = ("SELECT timestamp, mode, champion, grade, kda_str, "
+               "       game_time_s, kills, deaths, assists, label, raw_data "
+               f"FROM matches WHERE {league_rows_sql(conn)} "
+               "ORDER BY timestamp DESC")
+        if limit:
+            sql += f" LIMIT {int(limit)}"
         rows = [_match_row(cells) for cells in conn.execute(sql)]
     except sqlite3.Error:
         getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db), None)

@@ -48,6 +48,7 @@ import time
 from collections import deque
 from datetime import datetime
 
+from core.match_db import league_rows_sql
 from dashboard.builders import _build_last_match, _clamp_baseline
 from dashboard._context import APP_DIR as _APP_DIR
 from dashboard._dispatch import equals
@@ -252,9 +253,10 @@ def _row_match_by_game_id(conn: sqlite3.Connection, game_id: int):
     or None. game_id == 0 (unknown / legacy) is intentionally skipped."""
     if not game_id:
         return None
+    league = league_rows_sql(conn)
     cur = conn.execute(
         "SELECT id, raw_data FROM matches "
-        "WHERE mode != 'TFT' AND game_id = ? LIMIT 1",
+        f"WHERE {league} AND game_id = ? LIMIT 1",
         (int(game_id),),
     )
     return cur.fetchone()
@@ -270,9 +272,10 @@ def _row_match_by_timestamp_window(conn: sqlite3.Connection,
     if not game_creation_ms:
         return None
     game_end_unix = (int(game_creation_ms) + int(game_duration_s or 0) * 1000) // 1000
+    league = league_rows_sql(conn)
     cur = conn.execute(
         "SELECT id, raw_data, timestamp FROM matches "
-        "WHERE mode != 'TFT' AND game_id = 0 "
+        f"WHERE {league} AND game_id = 0 "
         "ORDER BY timestamp DESC LIMIT 50"
     )
     best = None
