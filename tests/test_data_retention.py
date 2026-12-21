@@ -194,11 +194,14 @@ def test_apply_refuses_a_class_that_is_not_auto_eligible(tmp_path):
 def test_game_information_manifest_covers_riot_derived_paths(tmp_path):
     _seed(tmp_path)
     _write(tmp_path / "aram_coaching_data.json", 128)
+    (tmp_path / "tft").mkdir()
+    _write(tmp_path / "tft" / "gep_events.jsonl", 128)
     manifest = dr.game_information_manifest(tmp_path)
 
     names = {p.name for p in manifest.paths}
     assert "rewind_history.db" in names
     assert "riot_api_cache.db" in names
+    assert "gep_events.jsonl" in names
     assert manifest.total_bytes > 0
 
 

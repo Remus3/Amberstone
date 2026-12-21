@@ -26,7 +26,9 @@ augments) are in the spec, section 2.
   retry/backoff. The list EXCLUDES `augments` on purpose.
 - Subscribes to `new-info-update` and `new-game-event`, runs every event
   through the single scrub choke point (`src/scrub.js`), and POSTs the result
-  to RC at `http://127.0.0.1:8888/api/tft/gep` with an `X-RC-Token` header.
+  to RC at `http://127.0.0.1:8888/api/tft/gep` with an `X-RC-Token` header. Set
+  `RC_GEP_ENDPOINT` to `https://127.0.0.1:8888/api/tft/gep` for RC's dev dashboard,
+  which serves TLS; any host but loopback is refused.
 - When RC is down (connection refused) or replies non-2xx, the scrubbed event
   is appended to a local, size-capped jsonl spool under the app's userData
   directory (`<userData>/spool/events.jsonl`; never inside the app bundle,

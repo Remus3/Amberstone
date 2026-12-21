@@ -596,6 +596,7 @@ _CENSUS = {
     'dashboard/routes_summspell_wpa.py': 6,
     'dashboard/routes_team_context.py': 21,
     'dashboard/routes_tft.py': 22,
+    'dashboard/routes_tft_gep.py': 1,
     'dashboard/routes_tft_scouting.py': 1,
     'dashboard/routes_vision_calibrator.py': 19,
     'dashboard/routes_ward_heat.py': 3,
@@ -795,6 +796,7 @@ _CENSUS = {
     'tft/setdata_infer.py': 5,
     'tft/sources/__init__.py': 1,
     'tft/sources/eog_file.py': 11,
+    'tft/sources/gep.py': 1,
     'tft/sources/tft_log.py': 10,
     'tft/tft_coach_engine.py': 15,
     'tft/tft_data.py': 5,
@@ -1114,13 +1116,13 @@ _FROZEN_ROWS = {
 # S144-R-236: +2 core/ranked_seasons.py (module, season_window).
 # S144-R-247: +1 core/riot_api.py (get_match documents want_puuid).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_OWNERS = {'Module': 942, 'FunctionDef': 6558, 'ClassDef': 336, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7771, 'r"""': 88}
+_OWNERS = {'Module': 944, 'FunctionDef': 6558, 'ClassDef': 336, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7773, 'r"""': 88}
 # s144 S144-T-2703: +1 (tools/perf/process_inventory.py parse_ports, a plain
 # FunctionDef docstring at column 4).
 # S144-T-2899: +1 (tools/build_installer_license.py main gained a second
 # paragraph, a plain FunctionDef docstring at column 4).
-_COLUMNS = {0: 942, 4: 6467, 8: 450}
+_COLUMNS = {0: 944, 4: 6467, 8: 450}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1281,10 +1283,11 @@ def test_census_totals():
     # S144-P-1380: -5, the five core/*_shadow.py _append_line copies gave way to core/jsonl_append.py.
     # S144-P-1392: -1, scripts/data_pipeline.py cmd_all has a one-line docstring now.
     # S144-P-1395: +1, scripts/rewind_catchup.py window_start_ms.
-    # s203 RM-2244: +1, the module docstring of tft/hud/publish.py (repo style D212), on purpose.
-    assert sum(_CENSUS.values()) == 7859
-    assert len(_CENSUS) == 1041
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 145
+    # s203 RM-2244: +3, the module docstrings of tft/hud/publish.py, tft/sources/gep.py and
+    # dashboard/routes_tft_gep.py (repo style D212), on purpose.
+    assert sum(_CENSUS.values()) == 7861
+    assert len(_CENSUS) == 1043
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 147
     assert max(_CENSUS.values()) == 522
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 275
@@ -1346,7 +1349,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7859
+    assert total == 7861
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

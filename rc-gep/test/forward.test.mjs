@@ -9,13 +9,15 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { Forwarder, loadToken, isLoopbackHost } from "../src/forward.js";
+import { DEFAULT_ENDPOINT, Forwarder, loadToken, isLoopbackHost } from "../src/forward.js";
 
 function tmpSpool() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rcgep-"));
@@ -48,6 +50,60 @@ test("loopback guard: a non-loopback endpoint is refused at construction", () =>
   assert.throws(() => new Forwarder({ endpoint: "http://10.0.0.5:8888/api/tft/gep" }));
   assert.equal(isLoopbackHost("127.0.0.1"), true);
   assert.equal(isLoopbackHost("8.8.8.8"), false);
+});
+
+// A throwaway self-signed certificate, built here so that no key is committed.
+// DER by hand: node can sign but not issue one.
+function selfSigned() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const der = (tag, ...parts) => {
+    const body = Buffer.concat(parts);
+    const n = body.length;
+    const len = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];
+    return Buffer.concat([Buffer.from([tag, ...len]), body]);
+  };
+  const oid = (hex) => der(0x06, Buffer.from(hex, "hex"));
+  const seq = (...parts) => der(0x30, ...parts);
+  const ecdsaSha256 = seq(oid("2a8648ce3d040302"));
+  const name = seq(der(0x31, seq(oid("550403"), der(0x0c, Buffer.from("rc-gep test")))));
+  const utc = (text) => der(0x17, Buffer.from(text));
+  const tbs = seq(
+    der(0x02, Buffer.from([1])), ecdsaSha256, name,
+    seq(utc("200101000000Z"), utc("491231235959Z")), name,
+    publicKey.export({ type: "spki", format: "der" }),
+  );
+  const sig = crypto.sign("sha256", tbs, privateKey);
+  const cert = seq(tbs, ecdsaSha256, der(0x03, Buffer.from([0]), sig));
+  return {
+    key: privateKey.export({ type: "pkcs8", format: "pem" }),
+    cert: "-----BEGIN CERTIFICATE-----\n" + cert.toString("base64") + "\n-----END CERTIFICATE-----\n",
+  };
+}
+
+test("send delivers over TLS to RC's self-made certificate (RC_GEP_ENDPOINT)", async () => {
+  const received = [];
+  const server = https.createServer(selfSigned(), (req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      received.push(JSON.parse(body));
+      res.statusCode = 202;
+      res.end("{}");
+    });
+  });
+  const port = await listen(server);
+  const f = new Forwarder({ endpoint: "https://127.0.0.1:" + port + "/api/tft/gep", spoolPath: tmpSpool(), retries: 0 });
+  const res = await f.send({ type: "new-info-update", event: { gold: 5 } });
+  assert.deepEqual(res, { ok: true, spooled: false });
+  assert.deepEqual(received, [{ type: "new-info-update", event: { gold: 5 } }]);
+  await closeServer(server);
+});
+
+test("https is loopback only, and with no override the endpoint is the packaged dashboard's", () => {
+  assert.throws(() => new Forwarder({ endpoint: "https://10.0.0.5:8888/api/tft/gep", spoolPath: tmpSpool() }), /loopback/);
+  assert.equal(new Forwarder({ endpoint: undefined, spoolPath: tmpSpool() }).endpoint, DEFAULT_ENDPOINT);
+  const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  assert.match(main, /new Forwarder\(\{[^}]*endpoint: process\.env\.RC_GEP_ENDPOINT \|\| undefined/);
 });
 
 test("send delivers to a live RC with the X-RC-Token header", async () => {

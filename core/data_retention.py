@@ -273,6 +273,7 @@ _GAME_INFO_RULES: tuple[tuple[str, str], ...] = (
     ("match_metrics", "match_metrics.db"),
     ("per_mode_db", "db/"),
     ("live_game_state", "_coaching_data.json"),
+    ("live_game_state", "tft/gep_events.jsonl"),
     ("live_game_shadow", "_shadow.jsonl"),
     ("live_game_shadow", "_trace.jsonl"),
     ("replay_corpus", "rewind_cache/"),

@@ -186,6 +186,7 @@ path. It is joined to the cached payload at serve time, and a new read is pushed
 | `/api/sr-draft/user-builds` | `{builds: [...]}` | Save SR user build list |
 | `/api/team-context/refresh` | `TeamContextRefreshRequest` | Force team-context recompute |
 | `/api/tft/match/<id>/export` | `{name?}` (`[A-Za-z0-9_-]`, max 64) | Write the match's scrubbed fixture (players `P1`..`P8`, relative times) to `data/tft/exports/<name>.json`; returns `{ok, match_id, name, path}`. 400 `bad_name`, 404 `not_found`, 422 `scrub_failed` (fixed reply; the violation detail goes to `logs/` only, RM-835), 503 `store_unavailable` (also when a read of the store fails) |
+| `/api/tft/gep` | `{type, gameId, ts, event}` (`rc-gep/src/main.js` `toForwardEnvelope`) | One scrubbed Overwolf event from the rc-gep companion. Only the info keys of `rc-gep/src/features.js` `INFO_MAP` are kept (never augments or the opponent roster), and of a game event its name. Stage, level, gold and own HP go to `/api/state` `tft_hud` as `src: "gep"`; the event is appended to `data/tft/gep_events.jsonl` (5 MiB cap, oldest dropped). 202 `{ok, kept}`, also for an event RC drops, so the companion does not spool it; 503 `journal_unavailable` when the log cannot be written |
 | `/api/top8` | - | Lobby top-8 refresh |
 | `/api/vision-reference` / `/api/vision-regions` | - | Vision-calibrator reference/region writes |
 

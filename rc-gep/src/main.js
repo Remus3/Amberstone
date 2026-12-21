@@ -293,7 +293,7 @@ async function bootstrap() {
   // s185 C42: every runtime write goes under userData (getPath works before
   // ready), never into the read-only app bundle.
   const dataDir = resolveDataDir({ app });
-  const forwarder = new Forwarder({ token, dataDir });
+  const forwarder = new Forwarder({ token, dataDir, endpoint: process.env.RC_GEP_ENDPOINT || undefined });
 
   // --replay drains the spool to RC and exits.
   if (process.argv.includes("--replay")) {

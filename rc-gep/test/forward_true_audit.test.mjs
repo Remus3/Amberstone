@@ -229,10 +229,10 @@ test("S144-T-2766 junk numeric options fall back to their defaults", () => {
   assert.equal(f.retries, 0);
 });
 
-test("S144-T-2766 the endpoint must be a plain http URL", () => {
+test("S144-T-2766 the endpoint must be a loopback http or https URL", () => {
   const spoolPath = tmpSpool();
   for (const endpoint of [
-    "https://127.0.0.1:8888/api/tft/gep",
+    "https://10.0.0.5:8888/api/tft/gep",
     "ftp://127.0.0.1/x",
     "file:///tmp/x",
     "http://user:pw@127.0.0.1:8888/api/tft/gep",  // rc-credential-scan: allow-fixture

@@ -200,7 +200,7 @@ def _gather_post() -> list:
                                routes_sr_draft, routes_sr_user_builds,
                                routes_team_context,
                                routes_archetype, routes_last_match,
-                               routes_tft,
+                               routes_tft, routes_tft_gep,
                                routes_vision_calibrator)
         # RM-2163: POST /api/scouting (League per-player rank fan-out) is not
         # shipped in a distribution bundle, so its module is an optional import.
@@ -227,6 +227,7 @@ def _gather_post() -> list:
                        + list(routes_archetype.POST_ROUTES)
                        + list(routes_last_match.POST_ROUTES)
                        + list(routes_tft.POST_ROUTES)
+                       + list(routes_tft_gep.POST_ROUTES)
                        + list(routes_vision_calibrator.POST_ROUTES))
     return _POST_CACHE
 

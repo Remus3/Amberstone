@@ -6,8 +6,11 @@
 //
 // Design rules:
 //   - LOOPBACK ONLY. The default endpoint is 127.0.0.1; a caller may override
-//     host/port, but the endpoint must be a plain http:// URL on a loopback
-//     host with no credentials, or the constructor throws.
+//     host/port, but the endpoint must be an http:// or https:// URL on a
+//     loopback host with no credentials, or the constructor throws. https is
+//     for RC's dev dashboard, whose certificate is self-made: it is not
+//     verified, which is safe only because the host is this machine.
+//     main.js passes env RC_GEP_ENDPOINT.
 //   - The X-RC-Token header comes from env RC_GEP_TOKEN, else RC's token
 //     source file, else a token file the caller names (main.js passes
 //     RC_GEP_TOKEN_FILE; the gitignored rc-gep/.rc-token is the usual one).
@@ -41,6 +44,7 @@
 "use strict";
 
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -161,8 +165,8 @@ export class Forwarder {
   constructor(opts = {}) {
     this.endpoint = opts.endpoint || DEFAULT_ENDPOINT;
     const u = new URL(this.endpoint);
-    if (u.protocol !== "http:") {
-      throw new Error("rc-gep: forward endpoint must be http://, got " + u.protocol);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      throw new Error("rc-gep: forward endpoint must be http:// or https://, got " + u.protocol);
     }
     if (u.username || u.password) {
       throw new Error("rc-gep: forward endpoint must not carry credentials");
@@ -171,6 +175,7 @@ export class Forwarder {
       throw new Error("rc-gep: forward endpoint must be loopback, got " + u.hostname);
     }
     this.url = u;
+    this._tls = u.protocol === "https:";
     const token = opts.token;
     if (token === undefined || token === null || token === "") {
       this.token = null;
@@ -192,8 +197,8 @@ export class Forwarder {
     this.timeoutMs = numberOption(opts.timeoutMs, DEFAULT_TIMEOUT_MS, 1, MAX_TIMEOUT_MS);
     this.retries = numberOption(opts.retries, DEFAULT_RETRIES, 0, MAX_RETRIES, true);
     this.backoffMs = numberOption(opts.backoffMs, DEFAULT_BACKOFF_MS, 0, MAX_BACKOFF_MS);
-    // Injectable for tests; defaults to node:http.request.
-    this._request = opts.request || http.request;
+    // Injectable for tests; defaults to the endpoint's own node client.
+    this._request = opts.request || (this._tls ? https.request : http.request);
     this._sleep = opts.sleep || sleep;
     // Every spool read-modify-write (append, trim, replay write-back) runs
     // through this one chain, so no two interleave (Windows O_APPEND is not
@@ -236,7 +241,9 @@ export class Forwarder {
         const req = this._request(
           {
             hostname: this.url.hostname,
-            port: this.url.port || 80,
+            port: this.url.port || (this._tls ? 443 : 80),
+            // Loopback only (checked above): RC's dev certificate is self-made.
+            ...(this._tls ? { rejectUnauthorized: false } : {}),
             path: this.url.pathname + this.url.search,
             method: "POST",
             headers: this._headers(body),

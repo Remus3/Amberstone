@@ -155,6 +155,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `dashboard/routes_spike_markers.py` | live power-spike markers backend |
 | `dashboard/routes_team_context.py` | GET /api/team-context + POST /api/team-context/refresh |
 | `dashboard/routes_tft.py` | TFT view API (live round, matches, match digest, icons, scouting, engine) + /api/state tft_context |
+| `dashboard/routes_tft_gep.py` | Overwolf GEP event intake route (POST /api/tft/gep) |
 | `dashboard/routes_tft_scouting.py` | TFT opponent scouting digest route (GET /api/tft/scouting) |
 | `dashboard/routes_vision_calibrator.py` | GET/POST vision-region calibrator (frame proxy + regions read/write + page) |
 | `dashboard/routes_ward_heat.py` | ward-coverage heat strip backend |
@@ -306,6 +307,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `tests/test_rm303_tft_unit_list_sanitizer.py` | regression - RM-303 one sanitizer for TFT board/bench/shop + numeric hp clamp |
 | `tft/hud/publish.py` | in-memory TFT HUD scalars (stage / level / gold / own HP) served as /api/state tft_hud |
 | `tft/local_player.py` | the ONE local-player selector for TFT per-round / EoG player lists |
+| `tft/sources/gep.py` | Overwolf GEP companion events - allowlist, tft_hud values, capped journal |
 | `tft/tft_scouting.py` | TFT opponent scouting digest (LCU identities + Riot TFT API / LCU history) |
 | `tft/tft_standalone.py` | standalone Unreal TFT client live source (no :2999) |
 
