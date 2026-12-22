@@ -438,3 +438,84 @@ The session 202 commits replayed on top, old to new:
 | `781ed280ef` | `4adcb026bd` |
 | `07940bcfa7` | `ea322d288f` |
 | `64e836e16a` | `b82204c2a4` |
+
+## S203 partial squash (2026-12-21): 67 local commits -> `6cce6a3907`
+
+Not an RM-501 repair: these commits were never published. The operator ruled in
+chat on 2026-12-21 that they land as the one commit `6cce6a3907`
+(`docs/rulings/2026-12-21-held-push-pragma-rewrite.md`). Every citation of a
+commit in the table means `6cce6a3907` on the remote. Its message lists all 67
+by hash and subject, so `git log --grep=<hash>` finds it in any clone. The
+original commit resolves only in RC's own clone, through the local ref
+`refs/backup/s203/pre-rewrite-main` (never pushed, never deleted). The citing
+documents are not edited.
+
+| cited commit | subject |
+|---|---|
+| `6804d30d21` | fix(keys): RM-827 a key or token file saved with a byte-order mark is read (s203 C19) |
+| `c12f4c6c75` | fix(tft): S144-R-243 the live board and coach prompt use the Set 19 names |
+| `a47e5580f0` | fix(supervisor): RM-2248 the phase 3 watcher identifies a process before it ends it (s203 C12) |
+| `d3e6f4c029` | fix(supervisor): RM-2249 (d) (e) the phase 3 watcher asks the launcher first (s203 C12) |
+| `c1401b8c2c` | fix(supervisor): RM-2246 a stale-code kill waits until the new code can start (s203 C12) |
+| `228bc7d8f4` | fix(supervisor): the phase 3 watcher leaves a starting supervisor alone for 60 s (s203 C12) |
+| `866e01dd25` | docs(ops): the phase 3 watcher's new holds (RM-2246, RM-2248, RM-2249) |
+| `a64ca23fff` | fix(tests): RM-2132 nested awaited-future recorder keeps the session's sinks (s203 C18) |
+| `d885c8b770` | test(suite): RM-2132 / RM-2250 log each worker's memory per test file (s203 C18) |
+| `999d18e507` | fix(suite): RM-2132 --rc-mem-log=auto reaches the xdist workers (s203 C18) |
+| `6fd2780360` | fix(stats): S144-R-246 count the games of every operator account in champ select and the lobby |
+| `5709bfe74f` | fix(stats): S144-R-246 write no player id to champ_kda.json, count seats stored without an id |
+| `7a81082a2d` | feat(tft): read the HUD every second, and OCR only what changed (RM-2244) |
+| `49a1c9874f` | fix(tft): S144-R-82 a round store closed on a full queue stops its writer |
+| `b4d2e09b08` | fix(tft): S144-R-83 a live rank is no longer stored as the final standing |
+| `2299869c3b` | fix(tft): RM-2241 one stored round per combat, with how much of it was seen |
+| `354a6fc2b8` | feat(tft): RM-2241 record each TFT round while the game is played |
+| `e3856b436e` | refactor(tft): RM-2241 shape the round recorder to the lint census |
+| `e4949ff5a9` | fix(tft): RM-2241 the round recorder's loop guards its own body |
+| `10e331047c` | test(tft): S144-R-82 the close tests always start from a full queue |
+| `6e712c3a8a` | fix(tft): RM-2241 a missed elimination no longer swallows the next round |
+| `a67b1742d6` | fix(tft): RM-2241 a hung file read is reported and does not block later games |
+| `8bb3fa06be` | test(census): re-measure four pins on the tree with the s203 slices merged |
+| `45584f9a30` | docs(backlog): bring the rows up to date with session 203 (s203 C9) |
+| `6d48a200bf` | fix(tft): RM-2240 the match-v1 status file lives under the state root (WA9) |
+| `b8a04cde66` | test(census): D213 row for core/operator_rows.py, D210 space in a test docstring |
+| `b9ad32f0a6` | chore(data): rebuild champ_kda.json without the account id prefix (S144-R-246) |
+| `7b8b3dfd06` | docs(archive): s203 tracked copy of the test-suite review note to MAIN (reached 1/1) |
+| `d6acac4052` | perf(inbox): S144-R-218 - the reply email check is linear (s203 C25 D) |
+| `eb84076eeb` | perf(ds-tests): S144-R-217 - compare the scorer calls before asserting (s203 C25 D) |
+| `6622a63408` | perf(tests): share the stop-gate walks in the S144-Q-340 tests (s203 C25 D) |
+| `2195d75265` | perf(tests): share the stop-gate walks in the S144-Q-330 tests (s203 C25 D) |
+| `c0aea32ddf` | fix(tft): RM-2241 the round store lives under the state root in the packaged app (WA9) |
+| `65469674ad` | test(tft): S144-R-82 the close time bound scales with the box and stays below the old wait |
+| `8e6422cfea` | chore(fleet): adopt kit v40 (AI name refused before the address, nested tags, needs-operator state, run --help) |
+| `6a6e17b100` | perf(tests): the repo walker remembers paths and listings of this checkout (C25-A) |
+| `8f4d1fec30` | perf(tests): 256 census files resolve the path of a finding once (C25-A) |
+| `6c3b273998` | refactor(tests): 100 production censuses share one is_prod and one held (C25-A) |
+| `20d7987a44` | fix(tests): the walker's directory stamps use pathlib (C25-A) |
+| `6b62207717` | test: the new walker tests are no census of the tree (C25-A) |
+| `700f28d488` | perf(tests): seven whole-tree guards scan once and share only their findings (S144-R-219, C25-B) |
+| `81d4f045c4` | test(snapshot): S144-R-223 - 18 build-row browser files stop waiting out the page's own poll (s203 C25) |
+| `0e59849877` | test(snapshot): S144-R-224 - the champion-select wrong-type file waits for its answers, not 1 to 1.5 s (s203 C25) |
+| `75542d1d86` | test(snapshot): S144-R-223/224 - RepaintClock moves animations and frames too (s203 C25) |
+| `2e0ab7b51d` | test(suite): S144-R-220 a run that names files skips the files nobody named (s203 C25 E) |
+| `2c219d8531` | docs(tests): guards are chosen with the selector, not by file name (s203 C25 E) |
+| `c9affdbfb8` | fix(tools): the guard selector names the guards that judge every test file (s203 C25 E) |
+| `a760b38cc5` | docs(backlog): bring the rows up to date with the second half of s203 (C9b) |
+| `8b33264042` | fix(tests): two database-leak tests pass on Python 3.12 too (s203 C26) |
+| `b8ce51267a` | fix(tests): the OCR cache test runs without pytesseract (s203 C26) |
+| `741436ff0f` | fix(tests): the too-deep quota state test holds on Python 3.12 (s203 C26) |
+| `291b69b3e7` | refactor(version): one test in the last elif of read_rc_version (s203 C26) |
+| `fddc0df6dc` | fix(web): the review's champion name keeps the left edge of its J (s203 C26) |
+| `89c0491d67` | fix(tests): the Home retry test waits for the snapshot card (s203 C26) |
+| `c2f7f01039` | fix(web): Home keeps its place when text is 2 percent wider (s203 C26) |
+| `0d408bebf1` | fix(web): the Home hero line has room at every width (s203 C26) |
+| `1d1085c8cc` | fix(tests): live-half digests for home.css and last_match.css (s203 C26) |
+| `b2c1fb33d7` | fix(tests): cites and one source check follow main.js (s203 C10) |
+| `d453481035` | fix(tests): four test files close the databases they open (s203 C10) |
+| `0629a3ac28` | fix(tests): the waiter test's hang guard allows for its heap walks (s203 C10) |
+| `5f6cbb34e6` | fix(web): the overlay's BUILD status line takes the overlay's size (s203 C10) |
+| `2d1594ee92` | fix(web): a shorter comment keeps overlay.css under its size cap (s203 C10) |
+| `b473a80895` | fix(tests): drop a stale opener row; isolate the HTTPError test (s203 C10) |
+| `ef91df7600` | fix(tests): the GAP chip test waits for the answer, not the wait card (s203 C10) |
+| `abdc8633e8` | fix(tests): nine browser tests wait for the answer, not the wait card (s203 C10) |
+| `1af77393bc` | fix(tests): the see-through overlay shot waits for the page's own fades (s203 C10) |
+| `477519c4b5` | chore(loop): re-pin the subagent CLI to 2.1.354 (s203 C10) |
