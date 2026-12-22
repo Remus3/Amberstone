@@ -192,7 +192,11 @@ class BucketSelectionPropertyTests(unittest.TestCase):
         # arena table at 7fbe7aead vs bfefceee7: +Camille +Vi +Volibear +Wukong,
         # -Lee Sin -Olaf -Trundle (net +1). The 16.19.1 arena table (1161a52e3)
         # has the identical 65-champion diverging set; sr / aram still 71.
-        expected_counts = {"sr": 71, "aram": 71, "arena": 65}
+        # Re-measured 2026-12-22 (s204, ENGINE 1.294.0, RM-2271 landing
+        # ccd8db8620): the 16.24.1 tables regenerated for the item-engine batch
+        # S144-R-176..S144-R-192 lean on 72 champions in every mode
+        # (sr 71 -> 72, aram 71 -> 72, arena 65 -> 72).
+        expected_counts = {"sr": 72, "aram": 72, "arena": 72}
         for _game_mode, stem in MODE_STEMS:
             table = _table(stem)
             diverging = sum(

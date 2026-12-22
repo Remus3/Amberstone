@@ -153,7 +153,8 @@ def test_ehp_docstring_carries_both_omission_bullets():
 def test_build_champion_aggregates_item_stat_blocks():
     src = inspect.getsource(engine.build_champion)
     assert 'item_stat_blocks = [rec.get("stats", {}) for rec in item_records]' in src
-    assert "item_totals = aggregate_item_stats(item_stat_blocks)" in src
+    # S144-R-180 (RM-2271, ENGINE 1.294.0): the totals drop mana for a champion without mana.
+    assert "item_totals = _without_mana(champ, aggregate_item_stats(item_stat_blocks))" in src
     dps_src = (DS / "dps.py").read_text(encoding="utf-8")
     assert 'snapshot.item(i).get("stats", {}) for i in resolved.item_ids' in dps_src
 
