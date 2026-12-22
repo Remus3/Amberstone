@@ -6,7 +6,8 @@ gated whole-suite launch and enforces its stops. NA6 builds it with two:
 
 - physical-memory STOP: available physical under 1024 MB on TWO consecutive
   reads (a recovered read resets the count);
-- game-process STOP: a League / Riot / Vanguard process appearing.
+- game-process STOP: a League / Riot / TFT process appearing (Vanguard's
+  resident tray and service are never a game, RM-2052).
 
 "Stop the run" = `taskkill /F /T /PID <pid>` of the ONE child the sampler
 launched itself, never anything else. Every reader, the launcher and the
@@ -83,8 +84,6 @@ def test_game_process_present_stops_on_one_read():
         "LeagueClientUx.exe",
         "RiotClientServices.exe",
         "Riot Client.exe",
-        "vgc.exe",
-        "vgtray.exe",
         "TFTClient-Win64-Shipping.exe",
     ):
         t = ls.StopTracker()
@@ -99,6 +98,47 @@ def test_game_process_absent_does_not_stop():
     for _ in range(3):
         assert t.update(25000.0, names) is None
     assert ls.game_hits(names) == []
+
+
+# RM-2052: Vanguard's tray and service stay resident whenever Vanguard is
+# installed, with no game up, so they are never a game process.
+VANGUARD = ("vgtray.exe", "vgc.exe", "VGTRAY.EXE", "Vgc.exe")
+
+
+@pytest.mark.parametrize("image", VANGUARD)
+def test_rm2052_vanguard_tray_and_service_are_never_a_game(image):
+    t = ls.StopTracker()
+    for _ in range(3):
+        assert t.update(25000.0, ["python.exe", image]) is None
+    assert ls.game_hits([image]) == []
+
+
+def test_rm2052_vanguard_images_are_named_and_disjoint_from_the_game_set():
+    # Anchor: the exclusion is a real, non-empty set, and no game pattern
+    # (exact or prefix) can re-admit one of its images.
+    assert {"vgtray.exe", "vgc.exe"} <= ls.VANGUARD_IMAGES
+    assert not (ls.VANGUARD_IMAGES & ls.GAME_IMAGES)
+    assert not any(v.startswith(ls.GAME_IMAGE_PREFIXES) for v in ls.VANGUARD_IMAGES)
+
+
+def test_rm2052_vanguard_beside_a_game_still_reports_only_the_game():
+    hits = ls.game_hits(["vgtray.exe", "vgc.exe", "League of Legends.exe", "TFTClient-Win64-Shipping.exe"])
+    assert hits == ["league of legends.exe", "tftclient-win64-shipping.exe"]
+
+
+def test_rm2052_resident_vgtray_launches_and_a_later_league_game_voids(tmp_path):
+    # BACKLOG RM-2052 acceptance: a pre-existing vgtray is no refusal; a
+    # League game that appears after it is a stop.
+    child = _FakeChild()
+    reads = _seq([["vgtray.exe", "vgc.exe"], ["vgtray.exe"], ["vgtray.exe", "League of Legends.exe"]])
+    rc, launched = _run(tmp_path, child, lambda: 25000.0, reads)
+    assert launched, "a resident Vanguard tray refused the launch"
+    assert not (tmp_path / "sampler" / "REFUSED.json").exists()
+    assert rc == ls.EXIT_VOID
+    assert child.killed == 1
+    void = json.loads((tmp_path / "sampler" / "VOID.json").read_text(encoding="ascii"))
+    assert "league of legends.exe" in void["reason"]
+    assert "vgtray" not in void["reason"]
 
 
 def test_an_unreadable_process_list_is_not_a_stop():
@@ -222,7 +262,7 @@ def test_run_game_process_appearing_mid_run_voids(tmp_path):
 
 def test_run_game_process_before_launch_refuses_and_launches_nothing(tmp_path):
     child = _FakeChild()
-    rc, launched = _run(tmp_path, child, lambda: 25000.0, lambda: ["vgc.exe"])
+    rc, launched = _run(tmp_path, child, lambda: 25000.0, lambda: ["LeagueClient.exe"])
     assert rc == ls.EXIT_REFUSED
     assert launched == []
     assert child.killed == 0
@@ -909,19 +949,19 @@ def test_launch_line_reads_are_one_sleep_apart_and_the_second_is_last_before_lau
 
 
 def test_launch_line_a_game_on_the_first_read_refuses_without_waiting(tmp_path):
-    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N + 1, N + 1], names=lambda: ["vgtray.exe"])
+    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N + 1, N + 1], names=lambda: ["RiotClientServices.exe"])
     assert rc == ls.EXIT_REFUSED
     assert launched == []
     assert sleeps == []
-    assert "vgtray.exe" in _refused(tmp_path)["reason"]
+    assert "riotclientservices.exe" in _refused(tmp_path)["reason"]
 
 
 def test_launch_line_a_game_on_the_second_read_refuses(tmp_path):
-    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N + 1, N + 1], names=_seq([[], ["vgc.exe"]]))
+    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N + 1, N + 1], names=_seq([[], ["TFTClient-Win64-Shipping.exe"]]))
     assert rc == ls.EXIT_REFUSED
     assert launched == []
     assert sleeps == [10.0]
-    assert "vgc.exe" in _refused(tmp_path)["reason"]
+    assert "tftclient-win64-shipping.exe" in _refused(tmp_path)["reason"]
 
 
 def test_no_launch_line_keeps_the_single_pre_read_and_never_sleeps(tmp_path):

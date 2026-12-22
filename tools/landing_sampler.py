@@ -9,8 +9,9 @@ enforces the two STOPs owed by the s151 hand-off (LEDGER 2056):
 - physical-memory STOP: available physical memory under PHYS_STOP_MB (1024)
   on PHYS_STOP_READS (2) CONSECUTIVE reads. A read at or above the floor
   resets the count; an unreadable read neither counts nor resets it.
-- game-process STOP: any League / Riot / Vanguard process image (game_hits)
-  on ONE read. An unreadable process list is no evidence, not a stop.
+- game-process STOP: any League / Riot / TFT process image (game_hits) on
+  ONE read. An unreadable process list is no evidence, not a stop. Vanguard's
+  tray and service (VANGUARD_IMAGES) are never a game (RM-2052).
 
 It also RECORDS (no stop) free commit and, with --repo, that checkout's HEAD.
 The other ruling stops (free commit on 3 reads, a HEAD / porcelain straddle,
@@ -157,10 +158,17 @@ EXIT_VOID_UNCONFIRMED = 92
 EXIT_INTERRUPTED = 94
 
 # Lower-case image names. The s152 ruling's list: LeagueClient*, League of
-# Legends, RiotClient*, vgc, vgtray; plus "Riot Client.exe" and the TFT game
-# image (core/hot_reload.py GAME_PROCESS_NAMES).
+# Legends, RiotClient*; plus "Riot Client.exe" and the TFT game image
+# (core/hot_reload.py GAME_PROCESS_NAMES).
 GAME_IMAGE_PREFIXES = ("league of legends", "leagueclient", "riotclient", "riot client")
-GAME_IMAGES = frozenset({"vgc.exe", "vgtray.exe", "tftclient-win64-shipping.exe"})
+GAME_IMAGES = frozenset({"tftclient-win64-shipping.exe"})
+# RM-2052: the s152 list also named vgc and vgtray, but Vanguard's tray and
+# service stay resident whenever Vanguard is installed, game or no game, so
+# they refused every graded run. They are never a game here (the same rule
+# as core/hot_reload.py, ops/launcher/updater.py and rc-shell riot_watcher.js);
+# a real game always brings a League / Riot / TFT image above. game_hits
+# drops these even if a later pattern would match them.
+VANGUARD_IMAGES = frozenset({"vgc.exe", "vgtray.exe"})
 
 _CREATE_NO_WINDOW = 0x08000000
 
@@ -172,10 +180,12 @@ def _flags() -> int:
 
 
 def game_hits(names: Iterable[str]) -> list:
-    """Sorted lower-case League / Riot / Vanguard images among `names`."""
+    """Sorted lower-case League / Riot / TFT images among `names`."""
     hits = set()
     for name in names:
         low = str(name).lower()
+        if low in VANGUARD_IMAGES:  # never a game (RM-2052)
+            continue
         if low in GAME_IMAGES or low.startswith(GAME_IMAGE_PREFIXES):
             hits.add(low)
     return sorted(hits)

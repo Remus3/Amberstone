@@ -98,17 +98,57 @@ def test_a_game_at_the_start_second_is_in_the_new_season(shown):
     assert shown("prior_season", DEC_19, (start, before)) == [before]
 
 
+def _plus(stamp, **delta):
+    return (_dt.datetime.strptime(stamp, FMT) + _dt.timedelta(**delta)).strftime(FMT)
+
+
 def test_the_last_known_season_stays_when_no_later_one_is_listed(shown):
+    # Aimed at whatever row is last in the REAL table, so a new season row
+    # re-aims it instead of reddening it (s201 made a name pin fail here; the
+    # s202 hand-off asked to re-point it). Every expected list is non-empty,
+    # so an empty store or an empty table cannot pass.
     from core import ranked_seasons as rs
 
+    assert rs.SEASONS, "the season table is empty"
     last = rs.SEASONS[-1]
-    # s201 landing merge: a skip here was an always-passing guard once a later
-    # season lands; fail instead so the pins below get re-aimed at the new last season.
-    assert last.name == "2026 Season 3", "a later season is in the table - re-aim this test at it"
-    assert last.end < "2027-01-07 00:00:00"
-    late = "2027-01-06 22:00:00"
-    stamps = (late, *STORE)
-    assert shown("season", "2027-01-07 09:00:00", stamps) == [late, S3_GAME]
+    assert last.end, "the last season has no end: pick `now` from its start"
+    before = _plus(last.start, seconds=-1)
+    first = last.start
+    late = _plus(last.end, hours=-2)
+    after_end = _plus(last.end, hours=3)
+    now = _plus(last.end, hours=9)
+    stamps = (after_end, late, first, before)
+    # `end` bounds nothing: past it, with no later row, the scope stays put.
+    assert shown("season", now, stamps) == [after_end, late, first]
+    assert before not in shown("season", now, stamps)
+
+
+def test_the_next_season_takes_over_and_the_last_becomes_prior(shown, monkeypatch):
+    # Today the real table ends at 2026 Season 3, so the row added here is
+    # Season 4 (2027 Season 1). It is SYNTHETIC and lives in this test only:
+    # Riot has not dated it (core/ranked_seasons.py), and its start is derived
+    # from the last real row, so a new real row re-aims the test by itself.
+    from core import ranked_seasons as rs
+
+    assert len(rs.SEASONS) >= 2, "needs a season before the last one"
+    prev, last = rs.SEASONS[-2], rs.SEASONS[-1]
+    assert last.end, "the last season has no end to place the next one after"
+    next_start = _plus(last.end, days=1, hours=12)
+    monkeypatch.setattr(rs, "SEASONS", (
+        *rs.SEASONS, rs.RankedSeason("next season (test row)", next_start, None, "Patch test row")))
+    prev_game = _plus(prev.start, days=1)
+    last_game = _plus(last.start, days=1)
+    in_gap = _plus(last.end, hours=6)  # after the last season's end, before the next
+    next_game = _plus(next_start, days=1)
+    stamps = (next_game, in_gap, last_game, prev_game)
+    now = _plus(next_start, days=12)
+    assert shown("season", now, stamps) == [next_game]
+    # The gap game belongs to the season that just ended.
+    assert shown("prior_season", now, stamps) == [in_gap, last_game]
+    # One second before the next season starts, the last one is still current.
+    edge = _plus(next_start, seconds=-1)
+    assert shown("season", edge, stamps[1:]) == [in_gap, last_game]
+    assert shown("prior_season", edge, stamps[1:]) == [prev_game]
 
 
 def test_no_season_has_begun_or_none_comes_before(shown):
