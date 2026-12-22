@@ -99,8 +99,11 @@ updates:
       # RUF070 baseline, the ARG001/ARG002, PLR0913 and PLR0917 census
       # ratchets). Held until those are re-measured on one tree and the F402
       # loop variable is renamed. Drop the entry when that lands.
+      # PR #43 (s204 re-apply): ruff 0.17.8 measured the same F402
+      # (`ruff check .` red, 1 error), so its ruff half is declined too
+      # and the range widens to 0.17.8; the rest of #43 is applied.
       - dependency-name: "ruff"
-        versions: [">0.17.6,<=0.17.7"]
+        versions: [">0.17.6,<=0.17.8"]
 
   # npm: every tracked package.json that declares dependencies.
   # package-lock.json is gitignored repo-wide EXCEPT rc-shell/package-lock.json,
