@@ -65,7 +65,20 @@ import { renderObjectiveChips } from './panels/objective_chips.js';
 // SR mode; a cheap no-op on the 1920 dashboard.
 import { renderObjectiveGauges } from './panels/objective_gauges.js';
 import { renderNextBuy } from './panels/next_buy.js';
-import { wireLastMatchOnce, fetchAndRenderLastMatch } from './panels/last_match.js';
+import { wireLastMatchOnce, fetchAndRenderLastMatch as _fetchLastMatchNow } from './panels/last_match.js';
+// RM-2253: the game-end edge in _viewAutoDerive asks for the review and the
+// same pass then switches to last-match, whose applyView asks again: two
+// /api/last-match requests for one game end. Calls made in one synchronous
+// pass are one request; a later call (the 10 s retry, a view switch on
+// another tick) always sends its own. Guard:
+// tests/snapshot_panels/test_league_review_survives_stream_down_rm2253.py.
+let _lastMatchAskedThisPass = false;
+function fetchAndRenderLastMatch() {
+  if (_lastMatchAskedThisPass) return;
+  _lastMatchAskedThisPass = true;
+  queueMicrotask(() => { _lastMatchAskedThisPass = false; });
+  _fetchLastMatchNow();
+}
 import { refreshBranchReview } from './panels/branch_review.js';
 // HIST2: detached historical PGR (archive view for a clicked History /
 // Session match row). Separate DOM + state from last_match.js - never
@@ -9476,26 +9489,26 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       try {
         const st = await _fetchStatePoll();
         if (st) {
-          // RM-2238: the router (next line) reads these two together. With the last
-          // match row's live block still cached, the match's end resolved to an
-          // unpinned review and the next poll went Home. TFT rows only: the other
-          // modes keep their stamp order below.
-          state.latest.tft_context = st.tft_context || null;
-          if (st.tft_context && st.tft_context.active) state.latest.liveclient = st.liveclient || null;
-          if (st && st.lcu) handleLcuEnvelope(st.lcu);
+          // RM-2238 / RM-2253: the router (handleLcuEnvelope below) reads
+          // liveclient and tft_context with the phase, so every sibling is
+          // stamped FIRST, as the SSE and HTTP-fallback sites do. With the
+          // ended game's live block still cached, EndOfGame resolved to an
+          // unpinned review and the next poll went Home (RM-2238 fixed TFT
+          // rows only; RM-2253 is the League modes).
           // 2026-05-25 item 201 fix: stamp siblings here too so the
           // independent LCU poller path also keeps state.latest fresh.
-          if (st) {
-            state.latest.liveclient = st.liveclient || null;
-            state.latest.mode_key = st.mode_key || null;  // S134 T1: B4 gate
-            // Item-378 tail: see HTTP-fallback site above.
-            state.latest.coach = st.coach || null;
-            state.latest.lead_projection = st.lead_projection || null;
-            state.latest.minimap_rect = st.minimap_rect || null;  // ZOI w-mmrect (item 567)
-            state.latest.zoi = st.zoi || null;  // ZOI w-mmrect fill (item 567 slice 3)
-            state.latest.callouts = st.callouts || null;
-          }
-          if (st) { renderTeamContext(st); renderScreenRead(st); }
+          state.latest.tft_context = st.tft_context || null;
+          state.latest.liveclient = st.liveclient || null;
+          state.latest.mode_key = st.mode_key || null;  // S134 T1: B4 gate
+          // Item-378 tail: see HTTP-fallback site above.
+          state.latest.coach = st.coach || null;
+          state.latest.lead_projection = st.lead_projection || null;
+          state.latest.minimap_rect = st.minimap_rect || null;  // ZOI w-mmrect (item 567)
+          state.latest.zoi = st.zoi || null;  // ZOI w-mmrect fill (item 567 slice 3)
+          state.latest.callouts = st.callouts || null;
+          if (st.lcu) handleLcuEnvelope(st.lcu);
+          renderTeamContext(st);
+          renderScreenRead(st);
         }
       } catch (_) { /* silent */ }
       finally { inflight = false; }
