@@ -194,10 +194,10 @@ class TaxonomyTests(unittest.TestCase):
             {"frontline_heavy", "burst_heavy", "poke", "mixed"},
         )
 
-    def test_every_archetype_has_a_bias(self):
-        self.assertEqual(
-            set(bop.COMP_BIAS.keys()), set(bop.COMP_ARCHETYPES)
-        )
+    def test_every_archetype_has_an_enemy_and_a_share_in_every_mode(self):
+        self.assertEqual(set(bop.CLASS_ENEMY), set(bop._MODE_KEYS))
+        for enemy in (*bop.CLASS_ENEMY.values(), bop._COMP_SHARES):
+            self.assertEqual(set(enemy), set(bop.COMP_ARCHETYPES))
 
     def test_bias_keys_are_engine_levers(self):
         # Each bias is a dict of exactly the plan_build_order enemy-context
@@ -206,21 +206,22 @@ class TaxonomyTests(unittest.TestCase):
             "target_armor", "target_mr", "target_max_hp", "target_bonus_hp",
             "enemy_ad_share", "enemy_ap_share", "target_current_hp_pct",
         }
-        for cls, bias in bop.COMP_BIAS.items():
-            self.assertEqual(set(bias.keys()), expected, f"bias for {cls}")
+        for cls in bop.COMP_ARCHETYPES:
+            self.assertEqual(set(bop.bias_for(cls)), expected, f"bias for {cls}")
 
     def test_frontline_is_tankier_than_burst(self):
         # The whole point of the axis: a frontline comp presents more armor/mr
-        # and far more HP than a burst comp, so the engine values %max-HP /
+        # and more HP than a burst comp, so the engine values %max-HP /
         # armor-pen there and raw early power vs burst.
-        fl = bop.COMP_BIAS["frontline_heavy"]
-        bu = bop.COMP_BIAS["burst_heavy"]
-        self.assertGreater(fl["target_max_hp"], bu["target_max_hp"])
-        self.assertGreater(fl["target_armor"], bu["target_armor"])
-        self.assertGreater(fl["target_mr"], bu["target_mr"])
+        for mode in bop.CLASS_ENEMY:
+            fl = bop.bias_for("frontline_heavy", mode)
+            bu = bop.bias_for("burst_heavy", mode)
+            for key in ("target_armor", "target_mr", "target_max_hp", "target_bonus_hp"):
+                self.assertGreater(fl[key], bu[key], (mode, key))
 
     def test_shares_sum_within_one(self):
-        for cls, bias in bop.COMP_BIAS.items():
+        for cls in bop.COMP_ARCHETYPES:
+            bias = bop.bias_for(cls)
             s = bias["enemy_ad_share"] + bias["enemy_ap_share"]
             self.assertLessEqual(s, 1.0 + 1e-9, f"shares over 1.0 for {cls}")
 

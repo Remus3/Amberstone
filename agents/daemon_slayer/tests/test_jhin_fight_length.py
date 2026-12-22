@@ -90,9 +90,10 @@ class RankItemsValueTests(_Base):
                 f"{item} at {p} in the SUSTAINED default (expected >15 / absent)",
             )
 
-    def test_fl_lifts_each_lethality_item_vs_default(self) -> None:
-        # The knob strictly improves EVERY lethality item's position vs the
-        # sustained default (the robust, data-tolerant form of the claim).
+    def test_fl_lifts_each_pure_lethality_item_vs_default(self) -> None:
+        # The knob strictly improves every PURE lethality item's position vs the
+        # sustained default. The Collector stands at rank 9 there and 10 here
+        # since the on-hit items lost value for ranged champions (S144-R-176).
         blended = self._jhin_names(_JHIN_FL)
         default = self._jhin_names(None)
         big = 10_000
@@ -100,7 +101,7 @@ class RankItemsValueTests(_Base):
         def rank(names, item):
             return _pos(names, item) or big
 
-        for item in _LETHALITY:
+        for item in _PURE_LETHALITY:
             self.assertLess(
                 rank(blended, item), rank(default, item),
                 f"{item}: fl={_JHIN_FL} pos {rank(blended, item)} not better than "

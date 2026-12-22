@@ -16,12 +16,12 @@ from coach_integration.enemy_stats import (
 
 class TestEnemyStatsBasics(unittest.TestCase):
     def test_default_mode_is_sr(self):
-        # None / empty / unknown all fall back to SR anchors.
+        # None / empty / unknown all fall back to the SR curve.
         s = compute_enemy_stats(None, level=11)
         self.assertGreater(s.armor, 0)
         self.assertGreater(s.mr, 0)
-        # SR @ lvl 11: armor = 40 + 5*11 = 95
-        self.assertEqual(s.armor, 95.0)
+        # SR @ lvl 11 is measured (S144-R-191): 84.
+        self.assertEqual(s.armor, 84.0)
 
     def test_returns_enemy_stats_dataclass(self):
         s = compute_enemy_stats("sr", level=11)
@@ -66,10 +66,11 @@ class TestModeDifferentiation(unittest.TestCase):
 
     def test_brawl_close_to_sr(self):
         # Brawl is "SR but compressed" - should be in the same neighborhood.
+        # Not measured, so S144-R-191 left it on the former Rift estimate:
+        # 100 against 84 (it was 100 against 95).
         s_sr    = compute_enemy_stats("sr", level=11)
         s_brawl = compute_enemy_stats("brawl", level=11)
-        # Within 15 armor of each other at the same level.
-        self.assertLess(abs(s_sr.armor - s_brawl.armor), 15.0)
+        self.assertLess(abs(s_sr.armor - s_brawl.armor), 20.0)
 
     def test_uppercase_mode_normalized(self):
         s_lower = compute_enemy_stats("sr", level=11)
@@ -91,40 +92,38 @@ class TestLevelDerivation(unittest.TestCase):
     def test_explicit_level_wins_over_game_seconds(self):
         # game_seconds=0 + level=18 should produce the lvl-18 curve, not lvl-1.
         s = compute_enemy_stats("sr", game_seconds=0, level=18)
-        # SR @ lvl 18: armor = 40 + 5*18 = 130
-        self.assertEqual(s.armor, 130.0)
+        self.assertEqual(s.armor, 155.0)
 
     def test_game_seconds_fallback(self):
         # ~1 level per 90s - 9 minutes = ~7 levels.
         s = compute_enemy_stats("sr", game_seconds=540)
-        # Effective level ~7, armor = 40 + 5*7 = 75
-        self.assertAlmostEqual(s.armor, 75.0, places=0)
+        # Level 7 is a third of the way from 6 (51) to 9 (69).
+        self.assertEqual(s.armor, 57.0)
 
     def test_enemy_levels_overrides_level_arg(self):
         # enemy_levels supplied -> averaged + used directly.
         s = compute_enemy_stats("sr", level=1, enemy_levels=[11, 11, 11, 11, 11])
-        self.assertEqual(s.armor, 95.0)  # SR @ lvl 11
+        self.assertEqual(s.armor, 84.0)  # SR @ lvl 11
 
     def test_enemy_levels_averaged(self):
         # Stomp scenario: enemies are lvl 14, you're 9.
         s = compute_enemy_stats("sr", level=9, enemy_levels=[14, 14, 14, 14, 13])
-        # avg = 13.8, armor = 40 + 5*13.8 = 109
-        self.assertEqual(s.armor, 109.0)
+        # avg = 13.8, between 11 (84) and 14 (112): 84 + 28 * 2.8/3
+        self.assertEqual(s.armor, 110.1)
 
     def test_empty_enemy_levels_falls_to_level_arg(self):
         s = compute_enemy_stats("sr", level=11, enemy_levels=[])
-        self.assertEqual(s.armor, 95.0)
+        self.assertEqual(s.armor, 84.0)
 
     def test_enemy_levels_filters_zero(self):
         # Zero-level entries (Live Client placeholder) should be excluded.
         s = compute_enemy_stats("sr", level=1, enemy_levels=[11, 0, 11])
         # Two valid levels averaged to 11.
-        self.assertEqual(s.armor, 95.0)
+        self.assertEqual(s.armor, 84.0)
 
 
 class TestBonusHpOverride(unittest.TestCase):
     def test_override_replaces_heuristic_value(self):
-        # Without override: bonus_hp ~ max_hp - 600 base.
         s_default = compute_enemy_stats("sr", level=11)
         # With override: take exactly the override value.
         s_override = compute_enemy_stats("sr", level=11, bonus_hp_override=1500.0)
@@ -151,8 +150,7 @@ class TestBonusHpOverride(unittest.TestCase):
 
 class TestCaps(unittest.TestCase):
     def test_armor_caps_at_220(self):
-        # Level cap is 18, so check the arena anchor at lvl 18:
-        # armor = 40 + 8*18 = 184 - under the 220 cap.
+        # Level cap is 18: Arena @ lvl 18 reads 195, under the 220 cap.
         s = compute_enemy_stats("arena", level=18)
         self.assertLessEqual(s.armor, 220.0)
 
@@ -175,22 +173,11 @@ class TestCaps(unittest.TestCase):
 
 
 class TestPreservesPreviousBehavior(unittest.TestCase):
-    """Old call site was target_armor=80.0; new helper at SR mid-game
-    should produce a roughly similar number so historical DS picks
-    don't shift wildly on the very first deploy.
-    """
-
-    def test_sr_lvl_8_close_to_80(self):
-        # SR @ lvl 8: armor = 40 + 5*8 = 80 - matches the prior anchor.
-        s = compute_enemy_stats("sr", level=8)
-        self.assertEqual(s.armor, 80.0)
+    """The old call site's target_armor=80.0 is a level 11 enemy: 84 measured."""
 
     def test_sr_lvl_11_close_to_old_80(self):
-        # SR @ lvl 11: armor = 95 - modest bump from prior 80, still
-        # reasonable (mid-game enemies usually have a giant's-belt +
-        # bramble vest by lvl 11 anyway).
         s = compute_enemy_stats("sr", level=11)
-        self.assertLessEqual(abs(s.armor - 80.0), 20.0)
+        self.assertLessEqual(abs(s.armor - 80.0), 5.0)
 
 
 if __name__ == "__main__":

@@ -45,8 +45,10 @@ from agents.daemon_slayer._crit_conversion_overrides import (
     CritConversionEntry,
     crit_conversion_entry,
 )
+from agents.daemon_slayer._effects_types import CallContext
 from agents.daemon_slayer.data_loader import DataSnapshot
-from agents.daemon_slayer.dps import DEFAULT_CRIT_BONUS, compute_dps
+from agents.daemon_slayer.dps import DEFAULT_CRIT_BONUS, _per_attack_proc_damage, compute_dps
+from agents.daemon_slayer.effects import ITEM_EFFECTS
 
 ASHE = "Ashe"
 APHELIOS = "Aphelios"          # negative control: no registry entry
@@ -77,7 +79,9 @@ GOLDEN_WEIGHTED_DPS = {
     (ASHE, (BERSERKERS,)): 46.23721226731604,
     (ASHE, (BERSERKERS, INFINITY_EDGE)): 101.42297828433249,
     (ASHE, (BERSERKERS, PHANTOM_DANCER)): 69.76064417326164,
-    (ASHE, (BERSERKERS, RUNAANS)): 123.37587370353087,
+    # Bolts 60% AD (S144-R-177), and none in Ashe's one-target rotations: they hit
+    # other enemies only (RM-2271; it was 128.76935452117155).
+    (ASHE, (BERSERKERS, RUNAANS)): 64.04758470948323,
     (APHELIOS, (BERSERKERS,)): 91.88821206250002,
     (APHELIOS, (BERSERKERS, INFINITY_EDGE)): 214.55251616640632,
     (APHELIOS, (BERSERKERS, PHANTOM_DANCER)): 154.43751616015624,
@@ -284,9 +288,21 @@ class TestRunaansCritDeny(unittest.TestCase):
         # conversion is an AA-only term, so the bolt damage must be invariant.
         off = _dps(ASHE, (BERSERKERS, RUNAANS))
         on = _dps(ASHE, (BERSERKERS, RUNAANS), apply_crit_conversion=True)
-        self.assertGreater(off.per_attack_on_hit_damage, 0.0)
         self.assertEqual(on.per_attack_on_hit_damage,
                          off.per_attack_on_hit_damage)
+        # Ashe's own rotations are one-target, so the bolts land nowhere there
+        # (RM-2271). With two other enemies they land, and the deny set leaves
+        # them whole: the bolt has no crit term to strip.
+        ctx = CallContext(base_ad=100.0, bonus_ad=50.0, level=GATE_LEVEL,
+                          crit_chance=1.0, targets_in_rotation=3.0, is_melee=False)
+        bolts = [ITEM_EFFECTS[RUNAANS]]
+        plain = _per_attack_proc_damage(bolts, 0.0, 0.0, 1.0, ctx)
+        denied = _per_attack_proc_damage(
+            bolts, 0.0, 0.0, 1.0, ctx,
+            crit_denied_item_ids=crit_conversion_entry(ASHE).crit_denied_item_ids,
+        )
+        self.assertGreater(plain, 0.0)
+        self.assertEqual(denied, plain)
 
     def test_deny_set_zeroes_a_crit_scaling_proc(self):
         # Mechanism proof. Essence Reaver's proc reads CallContext.crit_chance
@@ -324,13 +340,14 @@ class TestGateOrdering(unittest.TestCase):
         ie_before, ie_after = before.index(INFINITY_EDGE), after.index(INFINITY_EDGE)
         pd_before, pd_after = before.index(PHANTOM_DANCER), after.index(PHANTOM_DANCER)
         # The pure crit-chance item must close the gap on IE, IE must slip, and
-        # PD must gain. Measured at the gate params: IE #8 -> #10, PD #36 -> #30
-        # (PART 7's pre-code simulation filed #8 -> #9 and #35 -> #29).
+        # PD must gain. Measured at the gate params: IE #5 -> #8, PD #32 -> #27
+        # (RM-2271 dropped Runaan's below both, one-target rotations land no bolt;
+        # before it IE #6 -> #9, PD #33 -> #28; S144-R-176/177 moved the on-hit items; it was #8 -> #10, #36 -> #30; PART 7's pre-code simulation filed #8 -> #9 and #35 -> #29).
         self.assertGreater(pd_before - ie_before, pd_after - ie_after)
         self.assertLess(pd_after, pd_before)
         self.assertGreater(ie_after, ie_before)
-        self.assertEqual((ie_before + 1, ie_after + 1), (8, 10))
-        self.assertEqual((pd_before + 1, pd_after + 1), (36, 30))
+        self.assertEqual((ie_before + 1, ie_after + 1), (5, 8))
+        self.assertEqual((pd_before + 1, pd_after + 1), (32, 27))
 
     def test_aphelios_ordering_is_byte_identical(self):
         self.assertEqual(_ranked_ids(APHELIOS), _ranked_ids(APHELIOS, convert=True))

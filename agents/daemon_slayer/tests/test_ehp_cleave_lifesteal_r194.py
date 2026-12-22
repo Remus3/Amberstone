@@ -113,8 +113,11 @@ def _resolved_ad_as(snap, champion, level, items, mode):
         float(r.stats.get("lifesteal", 0.0)),
     )
 
+# The Arena active hits for 130% total AD (S144-R-179, CommunityDragon 16.24).
+_ARENA_CRESCENT_AD_RATIO = 1.30
 
-def _expected_cleave_damage(base_ad, bonus_ad, attack_speed, targets):
+
+def _expected_cleave_damage(base_ad, bonus_ad, attack_speed, targets, crescent_ratio=None):
     """Closed form of the credited pre-mitigation damage over the fight window.
 
     Independent restatement of the seam's arithmetic - Cleave fires once per
@@ -125,7 +128,7 @@ def _expected_cleave_damage(base_ad, bonus_ad, attack_speed, targets):
     total_ad = base_ad + bonus_ad
     attacks = attack_speed * _FIGHT_WINDOW_S
     cleave = attacks * max(0.0, targets - 1.0) * _RAVENOUS_CLEAVE_AD_RATIO * total_ad
-    crescent = _RAVENOUS_CRESCENT_AD_RATIO * total_ad
+    crescent = (crescent_ratio or _RAVENOUS_CRESCENT_AD_RATIO) * total_ad
     return cleave + crescent
 
 
@@ -451,11 +454,13 @@ class ArenaMirrorTests(unittest.TestCase):
         self.assertGreater(r.heal_cleave_lifesteal, 0.0)
         self.assertAlmostEqual(
             r.heal_cleave_lifesteal,
-            ls * _expected_cleave_damage(base_ad, bonus_ad, aspd, 3.0),
+            ls * _expected_cleave_damage(
+                base_ad, bonus_ad, aspd, 3.0, _ARENA_CRESCENT_AD_RATIO
+            ),
             places=9,
         )
 
-    def test_mirror_and_base_share_one_magnitude(self):
+    def test_mirror_differs_from_base_only_in_the_crescent(self):
         base = _cleave_vamp_damage(
             ["3074"], base_ad=100.0, bonus_ad=150.0, attack_speed=0.9,
             targets_in_rotation=3.0, assume_cleave_lifesteal=True,
@@ -464,7 +469,8 @@ class ArenaMirrorTests(unittest.TestCase):
             ["223074"], base_ad=100.0, bonus_ad=150.0, attack_speed=0.9,
             targets_in_rotation=3.0, assume_cleave_lifesteal=True,
         )
-        self.assertEqual(mirror, base)
+        gap = (_ARENA_CRESCENT_AD_RATIO - _RAVENOUS_CRESCENT_AD_RATIO) * 250.0
+        self.assertAlmostEqual(mirror, base + gap)
 
 
 class HydraFamilyDedupTests(unittest.TestCase):

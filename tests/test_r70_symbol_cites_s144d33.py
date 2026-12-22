@@ -84,10 +84,12 @@ def test_fields_are_item_effect_fields_defaulting_zero():
 
 
 def test_fields_are_read_only_by_the_helper():
+    # _item_variants names the fields it swaps for a mode; it never sums them.
     readers = sorted(
         {
             f"{path.name}:{_enclosing_function(tree, node)}"
             for path, tree in _engine_trees()
+            if path.name != "_item_variants.py"
             for node in ast.walk(tree)
             if (isinstance(node, ast.Attribute) and node.attr in _FIELDS)
             or (isinstance(node, ast.Constant) and node.value in _FIELDS)

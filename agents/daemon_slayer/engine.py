@@ -250,6 +250,25 @@ def _aram_champion_is_melee(champ_rec: Optional[dict]) -> bool:
     return not attackrange_is_ranged(rng)
 
 
+def _without_mana(champ: dict, stats: dict[str, float]) -> dict[str, float]:
+    """Return ``stats``, with the mana taken out when the champion has none."""
+    # DDragon's ``mp`` is the size of ANY resource bar (200 energy for Zed) and a
+    # placeholder of 10000 for Viego, who has no bar. Mana items must not turn it
+    # into attack damage, ability power, damage or a shield.
+    if champ.get("partype", "Mana") == "Mana":
+        return stats
+    kept = {k: v for k, v in stats.items() if not k.startswith("mp")}
+    return kept | dict.fromkeys(stats.keys() & {"mp", "mpregen"}, 0.0)
+
+
+def _scale_usable_base(
+    champ: dict, champ_stats: dict, level: int, mode_addends: dict | None,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Return the leveled base block without unusable mana, and the raw base."""
+    scaled, raw_base = _scale_champion_base(champ_stats, level, mode_addends)
+    return _without_mana(champ, scaled), raw_base
+
+
 def _apply_mode_modifiers(
     scaled: dict[str, float],
     raw_base: dict[str, float],
@@ -362,7 +381,7 @@ def build_champion(
     item_records = [snapshot.item(i) for i in item_id_list]
     gold_spent = sum(int((rec.get("gold") or {}).get("total", 0)) for rec in item_records)
     item_stat_blocks = [rec.get("stats", {}) for rec in item_records]
-    item_totals = aggregate_item_stats(item_stat_blocks)
+    item_totals = _without_mana(champ, aggregate_item_stats(item_stat_blocks))
 
     aug_list: tuple[str, ...] = tuple(str(x) for x in (augments or ()))
     augment_overlay = compute_augment_stats(aug_list, snapshot) if aug_list else {}
@@ -376,7 +395,7 @@ def build_champion(
         if apply_mode_modifiers
         else None
     )
-    scaled, raw_base = _scale_champion_base(champ_stats, level, mode_addends)
+    scaled, raw_base = _scale_usable_base(champ, champ_stats, level, mode_addends)
 
     # Phase 4 batch 20 (2026-05-04): item-passive bonus AD as a percentage of
     # leveled base AD (Sterak's "+45% base AD as bonus AD"). Walked here -
@@ -405,9 +424,8 @@ def build_champion(
     # produces ``item_totals["mp_flat"]`` so the items' own mana pools
     # (Manamune 500, Muramana 1000) are included in the conversion base.
     # Awe is mana -> AD one-way - no feedback loop, no need to iterate to a
-    # fixed point. Manaless champions (energy users) have ``scaled["mp"]``
-    # = 0; if their build also has no item mp_flat the Awe contribution
-    # resolves to 0, so the walk is safe to run unconditionally.
+    # fixed point. A champion without mana has neither here (_without_mana), so
+    # the walk is safe to run unconditionally.
     total_max_mp = scaled.get("mp", 0.0) + item_totals.get("mp_flat", 0.0)
     if total_max_mp > 0:
         passive_ad_from_mp = 0.0

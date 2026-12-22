@@ -6,8 +6,8 @@ mechanic the item no longer has. Its own DDragon 223095 description, at
 BOTH 16.15.1 and 16.18.1, reads Energized "Bolt": the Energized Attack
 applies bonus MAGIC damage, and "Energized stacks twice as fast in
 Arena". DDragon carries no Bolt magnitude (RM-323 class: the <stats>
-block is base stats only), so the magnitude rides the SR twin (3095,
-Meraki 100 magic) while the cadence is the Arena-stated one: SR 4.0s
+block is base stats only); CommunityDragon does: 100 to 250 by level
+(S144-R-179). The cadence is the Arena-stated one: SR 4.0s
 halved to 2.0s.
 
 Sibling: Arena Rapid Firecannon 223094. Its own DDragon line states
@@ -39,12 +39,9 @@ class ArenaStormrazorEnergizedBoltTests(unittest.TestCase):
         self.assertEqual(p.name, "Energized Bolt")
         self.assertEqual(p.damage_type, MAGICAL)
 
-    def test_223095_magnitude_rides_sr_twin(self) -> None:
-        self.assertEqual(
-            _proc("223095").resolve_damage(_CTX),
-            _proc("3095").resolve_damage(_CTX),
-        )
-        self.assertEqual(_proc("223095").resolve_damage(_CTX), 100.0)
+    def test_223095_magnitude_is_its_own(self) -> None:
+        # 100 to 250 by level (S144-R-179); level 13 here.
+        self.assertAlmostEqual(_proc("223095").resolve_damage(_CTX), 100.0 + 150.0 * 12 / 17)
 
     def test_223095_charges_twice_as_fast_as_sr(self) -> None:
         self.assertAlmostEqual(

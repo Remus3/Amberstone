@@ -52,10 +52,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-from typing import Iterable, Optional
+from typing import TYPE_CHECKING, Iterable, Optional
 
 from .data_loader import DataSnapshot, canonical_mode
 from .effects import (
+    ASSUMED_CASTER_MISSING_HP,
     CallContext,
     ItemEffect,
     PHYSICAL,
@@ -82,6 +83,9 @@ from ._rune_offense_grants import jack_of_all_trades_stacks, rune_offense_grants
 from .engine import build_champion
 from .stats import clamp_level
 from .ult_rates import get_ult_casts_per_sec
+
+if TYPE_CHECKING:
+    from ._effects_types import PeriodicProc
 
 # Base bonus crit damage on auto-attacks. ``effects.ITEM_EFFECTS`` adds
 # per-item bumps (e.g. Infinity Edge = +0.30) on top.
@@ -127,7 +131,7 @@ _ASSUMED_TAKEDOWN_STACKS = 1
 # 0.35 / 0.70 = 0.5 of the max amp, mirroring the R77/R80 half-share doctrine.
 # Both are inert at the default flag (assume_caster_lowhp=False).
 _RETRIBUTION_CAP_MISSING_HP = 0.70
-_ASSUMED_CASTER_MISSING_HP = 0.35
+_ASSUMED_CASTER_MISSING_HP = ASSUMED_CASTER_MISSING_HP
 
 # DSV4 (1.127.0): Spear of Shojin Focused Will stacks assumed when the ability
 # scorers' ``assume_ability_amp`` seam is ON. 4 = the item's max stacks (a
@@ -209,6 +213,10 @@ class DpsResult:
     target_lifeline_shield: float = 0.0
     stats: dict[str, float] = field(default_factory=dict)
     notes: tuple[str, ...] = field(default_factory=tuple)
+    # The part of ``per_attack_on_hit_damage`` that is a share of the target's
+    # CURRENT health (Blade of The Ruined King), at the health this call was
+    # given. ``burst`` lowers it as the combo takes the health away.
+    on_hit_current_hp_damage: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -301,6 +309,91 @@ def _armor_factor(armor: float) -> float:
     return 2.0 - 100.0 / (100.0 - armor)
 
 
+SPELLBLADE_UNIQUE_KEY = "spellblade"
+
+# Energized (S144-R-181). 100 stacks make an Energized attack (live item text). An
+# attack gives 6 stacks and 24 units of walking give 1: wiki, used as a fact, no Riot
+# file states them. How much of a fight the champion walks is an ASSUMPTION, and the
+# weakest number here. Stacks from dashes and on-hit abilities are not counted.
+_ENERGIZED_FULL = 100.0
+_ENERGIZED_PER_ATTACK = 6.0
+_ENERGIZED_UNITS_PER_STACK = 24.0
+_ENERGIZED_WALKING_SHARE = 0.5
+
+
+def _energized_stacks(
+    effects: list[ItemEffect], attacks: float, move_speed: float, duration: float,
+) -> float:
+    """Energized stacks a rotation gathers from its attacks and from walking."""
+    per_attack = _ENERGIZED_PER_ATTACK + sum(e.energized_bonus_stacks for e in effects)
+    walked = move_speed * _ENERGIZED_WALKING_SHARE * duration
+    return attacks * per_attack + walked / _ENERGIZED_UNITS_PER_STACK
+
+
+# Guinsoo's Rageblade (S144-R-182). Four attacks fill its stacks, then every third
+# attack applies the on-hit effects twice. A scenario rotation is a slice of a fight,
+# often 3 to 8 seconds long, so the four attacks are spread over an assumed fight.
+_PHANTOM_FILL_ATTACKS = 4.0
+_PHANTOM_EVERY_N_ATTACKS = 3.0
+_PHANTOM_FIGHT_SECONDS = 10.0
+
+
+def _extra_on_hit_applications(
+    effects: list[ItemEffect], total_attacks: float, duration: float,
+) -> float:
+    """How often the build applies its on-hit effects beyond once per attack."""
+    if total_attacks <= 0 or not any(e.phantom_hit for e in effects):
+        return 0.0
+    fight_attacks = total_attacks / duration * _PHANTOM_FIGHT_SECONDS
+    full_share = max(0.0, 1.0 - _PHANTOM_FILL_ATTACKS / fight_attacks)
+    return total_attacks * full_share / _PHANTOM_EVERY_N_ATTACKS
+
+
+def _attack_counted_procs(
+    proc: PeriodicProc,
+    total_attacks: float,
+    duration: float,
+    on_hit_attack_multiplier: float,
+    extra_on_hit: float,
+) -> float:
+    """How often an ``every_n_attacks`` proc fires in a rotation with attacks."""
+    # RM-42: an every-AA extra shot that APPLIES ON-HIT multiplies the
+    # applications counted here; the time-interval procs never see it. The
+    # identity skips the multiply so the OFF path keeps the same float.
+    proc_attacks = total_attacks
+    if on_hit_attack_multiplier != 1.0:
+        proc_attacks = total_attacks * on_hit_attack_multiplier
+    if proc.on_hit:
+        proc_attacks += extra_on_hit
+    if proc.stack_ramp_seconds <= 0:
+        return proc_attacks / proc.every_n_attacks
+    # ENGINE 1.26.0 (2026-05-21): stack-ramp-gated procs (Dead Man's Plate
+    # Shipwrecker). The effective period is the LATER of the attack-counted
+    # period and the ramp: one stack-ramp + one attack to discharge.
+    attack_period_s = duration / proc_attacks
+    return duration / max(
+        proc.stack_ramp_seconds, attack_period_s * proc.every_n_attacks,
+    )
+
+
+def _paced_procs(
+    proc: PeriodicProc,
+    duration: float,
+    total_attacks: float,
+    spellblade_hits: float | None,
+    energized_stacks: float | None,
+) -> float:
+    """Return how often a proc with ``every_n_seconds`` fires in a rotation."""
+    # ``spellblade_hits`` is None for every item that is not a Spellblade, and both
+    # counts are None for a rotation that does not carry them.
+    if spellblade_hits is not None:
+        return spellblade_hits
+    if energized_stacks is not None and proc.energized_rate > 0:
+        return min(total_attacks, proc.energized_rate * energized_stacks / _ENERGIZED_FULL)
+    # every_n_seconds > 0 is enforced by PeriodicProc.__post_init__
+    return duration / proc.every_n_seconds
+
+
 def _periodic_proc_dps(
     effects: list[ItemEffect],
     total_attacks: float,
@@ -348,10 +441,15 @@ def _periodic_proc_dps(
     converted crit (Ashe's Frost Shot, whose passive states Runaan's Hurricane
     bolts deal no additional damage on crit). Empty by default -> no ctx copy,
     byte-identical.
+
+    S144-R-180 / S144-R-181: the pace of Spellblade and Energized procs comes from
+    ``call_ctx.spellblade_hits`` and ``call_ctx.energized_stacks`` when they are set
+    (``_rotation_context``).
     """
     if duration <= 0:
         return 0.0
     total = 0.0
+    extra_on_hit = _extra_on_hit_applications(effects, total_attacks, duration)
     denied_ctx = (
         replace(call_ctx, crit_chance=0.0) if crit_denied_item_ids else call_ctx
     )
@@ -367,33 +465,18 @@ def _periodic_proc_dps(
             if proc.every_n_attacks > 0:
                 if total_attacks <= 0:
                     continue
-                # RM-42: an every-AA extra shot that APPLIES ON-HIT multiplies
-                # the applications this branch counts. Bound here rather than
-                # at the caller so the every_n_seconds arm below provably
-                # cannot see it. The identity skips the multiply so the OFF
-                # path binds the same float rather than an equal one.
-                if on_hit_attack_multiplier != 1.0:
-                    proc_attacks = total_attacks * on_hit_attack_multiplier
-                else:
-                    proc_attacks = total_attacks
-                # ENGINE 1.26.0 (2026-05-21): stack-ramp-gated procs (Dead
-                # Man's Plate Shipwrecker, future stack-discharge items).
-                # When stack_ramp_seconds > 0, the effective period is
-                # gated by the LATER of the attack-counted period and the
-                # ramp. Each rotation tick: one stack-ramp + one attack
-                # to discharge. Default stack_ramp_seconds=0.0 leaves
-                # existing every_n_attacks procs unchanged (max(a, 0)=a).
-                if proc.stack_ramp_seconds > 0:
-                    attack_period_s = duration / proc_attacks
-                    eff_period_s = max(
-                        proc.stack_ramp_seconds,
-                        attack_period_s * proc.every_n_attacks,
-                    )
-                    procs = duration / eff_period_s
-                else:
-                    procs = proc_attacks / proc.every_n_attacks
-            else:  # every_n_seconds > 0 enforced by PeriodicProc.__post_init__
-                procs = duration / proc.every_n_seconds
+                procs = _attack_counted_procs(
+                    proc, total_attacks, duration, on_hit_attack_multiplier, extra_on_hit,
+                )
+            else:
+                procs = _paced_procs(
+                    proc,
+                    duration,
+                    total_attacks,
+                    call_ctx.spellblade_hits
+                    if e.unique_passive_key == SPELLBLADE_UNIQUE_KEY else None,
+                    call_ctx.energized_stacks,
+                )
             # DSV1: the ability/AP scorer (compute_ability_dps) passes
             # ability_dot_only=True so it folds ONLY the ability-triggered AP
             # damage-over-time burns explicitly tagged ability_dot (Liandry
@@ -414,7 +497,6 @@ def _periodic_proc_dps(
     return total / duration
 
 
-SPELLBLADE_UNIQUE_KEY = "spellblade"
 LIGHTSHIELD_STRIKE_PROC_NAME = "Lightshield Strike"
 
 
@@ -546,6 +628,9 @@ def _per_attack_proc_damage(
     (5% target current HP), Statikk Shiv (4-stack proc), Triforce
     Spellblade (off base_ad), Lich Bane (AP-scaling spellblade), etc.
 
+    Guinsoo's Rageblade adds nothing here beyond its own Wrath: a burst combo
+    ends before four attacks have filled its stacks (S144-R-182).
+
     Returns the total on-hit damage a single AA contributes - already
     armor/MR-mitigated, mode-multiplied, magic-amp-applied for magical
     procs, and wrapped in ``damage_amp`` to match the rotation pipeline.
@@ -578,7 +663,7 @@ def _per_attack_proc_damage(
             # to avoid over-attributing per-AA on items whose proc
             # cannot have accumulated by attack #1. Sustained DPS still
             # captures the contribution via _periodic_proc_dps.
-            if proc.stack_ramp_seconds > 0:
+            if proc.stack_ramp_seconds > 0 and not proc.ready_at_start:
                 continue
             procs_per_aa = 1.0 / proc.every_n_attacks
             is_physical = proc.damage_type == PHYSICAL
@@ -588,6 +673,39 @@ def _per_attack_proc_damage(
             dmg = proc.resolve_damage(proc_ctx)
             total += procs_per_aa * dmg * _armor_factor(resist) * mode_dmg_mult * type_amp
     return total * damage_amp
+
+
+def _spellblade_hits(rotation: dict) -> float | None:
+    """Spellblade hits in a rotation; None for a rotation without the count."""
+    sheen = rotation.get("sheen")
+    return None if sheen is None else max(0.0, float(sheen))
+
+
+def _rotation_context(
+    call_ctx: CallContext,
+    effects: list[ItemEffect],
+    rotation: dict,
+    total_attacks: float,
+    stats: dict[str, float],
+) -> CallContext:
+    """Return ``call_ctx`` with this rotation's target count and proc pace."""
+    # Cleave-to-others procs (Ravenous Hydra) read ``targets_in_rotation``. Only the
+    # fields that differ are replaced, and ``call_ctx`` itself is returned when none
+    # does: ``dataclasses.replace`` is slow and this runs once per rotation per
+    # candidate build.
+    changes: dict[str, float] = {}
+    targets = float(rotation.get("numberOfTargets", 1.0) or 1.0)
+    if targets != call_ctx.targets_in_rotation:
+        changes["targets_in_rotation"] = targets
+    if any(e.unique_passive_key == SPELLBLADE_UNIQUE_KEY for e in effects):
+        hits = _spellblade_hits(rotation)
+        if hits is not None:
+            changes["spellblade_hits"] = hits
+    if any(p.energized_rate > 0 for e in effects for p in e.periodics):
+        changes["energized_stacks"] = _energized_stacks(
+            effects, total_attacks, float(stats.get("ms", 0.0)), float(rotation["duration"]),
+        )
+    return replace(call_ctx, **changes) if changes else call_ctx
 
 
 def _rotation_attack_dps(
@@ -648,28 +766,21 @@ def _rotation_attack_dps(
     eff_as = float(stats.get("as", 0.0))
     total_attacks = basic + basic_time * eff_as
     if total_attacks <= 0:
-        return 0.0
+        # An ability that applies on-hit effects (Ezreal Q, Gangplank Q) lands
+        # the Spellblade hit without a basic attack (S144-R-180). Nothing else
+        # in this function fires without one.
+        if not _spellblade_hits(rotation):
+            return 0.0
+        effects = [e for e in effects if e.unique_passive_key == SPELLBLADE_UNIQUE_KEY]
     ad = float(stats.get("ad", 0.0))
     crit = min(float(stats.get("crit", 0.0)), 1.0)
     armor_factor = _armor_factor(target_armor_for_physical)
     avg_dmg = ad * (1 + crit * crit_bonus) * armor_factor * mode_dmg_mult
     base_dps = total_attacks * avg_dmg / duration
-    # Phase 4 batch 7 (2026-05-04): rebind call_ctx with this rotation's
-    # numberOfTargets. Cleave-to-others procs (Ravenous Hydra) reference
-    # targets_in_rotation; default 1.0 keeps every other proc unchanged.
-    rotation_targets = float(rotation.get("numberOfTargets", 1.0) or 1.0)
-    # Skip the dataclasses.replace (field-introspection heavy, hot: called
-    # once per rotation per candidate build) when the rotation's target count
-    # already equals the ctx value - the replaced object would be field-equal
-    # to call_ctx, and CallContext is frozen + read-only downstream, so reuse
-    # is byte-identical. Most single-target rotations hit this fast path.
-    if rotation_targets == call_ctx.targets_in_rotation:
-        rotation_ctx = call_ctx
-    else:
-        rotation_ctx = replace(call_ctx, targets_in_rotation=rotation_targets)
     proc_dps = _periodic_proc_dps(
         effects, total_attacks, duration,
-        target_armor_for_physical, target_mr, mode_dmg_mult, rotation_ctx,
+        target_armor_for_physical, target_mr, mode_dmg_mult,
+        _rotation_context(call_ctx, effects, rotation, total_attacks, stats),
         magic_amp=magic_amp, apply_melee_aa_gate=apply_melee_aa_gate,
         crit_denied_item_ids=crit_denied_item_ids,
         on_hit_attack_multiplier=on_hit_attack_multiplier,
@@ -1022,7 +1133,7 @@ def compute_dps(
     # / effective-resist fields are themselves derived from ``item_effects``,
     # which is what this call produces. ``effects.dedupe_context`` documents
     # every excluded term and ``ExclusionGuardTests`` pins the list.
-    dedupe_ctx = dedupe_context(
+    dedupe_ctx = replace(dedupe_context(
         stats,
         resolved.base_stats,
         level,
@@ -1031,7 +1142,7 @@ def compute_dps(
         target_max_hp=target_max_hp,
         target_bonus_hp=target_bonus_hp,
         target_current_hp_pct=target_current_hp_pct,
-    )
+    ), mode=mode)
     item_effects = collect_effects(resolved.item_ids, dedupe_ctx)
     crit_bonus = DEFAULT_CRIT_BONUS + total_crit_damage_bonus(item_effects)
     # Arena augment crit damage (Aim for the Head: flat bonus + converted
@@ -1220,12 +1331,13 @@ def compute_dps(
     ap_amp = total_ap_amp_multiplier(item_effects)
     if ap_amp != 1.0:
         ap *= ap_amp
-    # Phase 4 batch 56 (2026-05-04): caster HP-scaled multiplicative AP amp.
-    # Demonic Embrace (444637 Arena) Sinister Pact: +1.5% AP per 100 HP,
-    # capped at 45%. Applied AFTER Rabadon's (ap_amp) so the amplified AP
-    # feeds into this second multiplicative layer - consistent with League's
-    # buff-system stacking: each multiplier applies to the running total.
-    hp_ap_amp = total_caster_hp_scaled_ap_amp(item_effects, caster_max_hp)
+    # Demonic Embrace (444637 Arena) Sinister Pact: +1.5% AP per 100 missing
+    # HP, capped at 45%, only in the assumed low-health state (S144-R-178).
+    # Applied AFTER Rabadon's (ap_amp): each multiplier applies to the
+    # running total.
+    hp_ap_amp = total_caster_hp_scaled_ap_amp(
+        item_effects, caster_max_hp, assume_caster_lowhp=assume_caster_lowhp,
+    )
     if hp_ap_amp != 1.0:
         ap *= hp_ap_amp
     # Phase 4 batch 21 (2026-05-04): crit_chance plumbed into CallContext
@@ -1468,6 +1580,7 @@ def compute_dps(
         ult_casts_per_sec=ult_casts_per_sec,
         target_current_hp_pct=target_current_hp_pct,
         is_melee=float((champ.get("stats") or {}).get("attackrange", 0) or 0) < MELEE_RANGE_CEILING,
+        mode=mode,
     )
 
     # Phase 4 batch 34 (2026-05-04): magic-only target-debuff amp.
@@ -2033,6 +2146,13 @@ def compute_dps(
         target_lifeline_shield=target_lifeline_shield_value,
         stats=dict(stats),
         notes=tuple(notes),
+        on_hit_current_hp_damage=per_attack_on_hit_damage - _per_attack_proc_damage(
+            item_effects, target_armor_eff, target_mr_eff, mode_mult,
+            replace(call_ctx, target_current_hp_pct=0.0),
+            magic_amp=magic_amp, damage_amp=damage_amp,
+            apply_melee_aa_gate=apply_melee_aa_gate,
+            crit_denied_item_ids=crit_denied_item_ids,
+        ),
     )
 
 

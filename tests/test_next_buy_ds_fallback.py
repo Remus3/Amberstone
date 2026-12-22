@@ -43,8 +43,11 @@ CURATED = ["Caitlyn", "Jinx", "Miss Fortune", "Nilah", "Tristana", "Vayne"]
 # Ahri's SR balanced order carries these two; her Arena order carries
 # NEITHER (measured from build_orders_{sr,arena}.json, patch 16.14.1).
 AHRI_SR_ONLY = {"Rabadon's Deathcap", "Shadowflame"}
-# ... and her Arena order carries these, which her SR order does not.
-AHRI_ARENA_ONLY = {"Innervating Locket", "Demonic Embrace"}
+# ... and her Arena order carries these, which her SR order does not. ENGINE
+# 1.294.0 (S144-R-178 / S144-R-179, patch 16.24.1): Innervating Locket and Demonic
+# Embrace left her Arena order; Stormsurge and Detonation Orb are the Arena-only
+# pair now.
+AHRI_ARENA_ONLY = {"Stormsurge", "Detonation Orb"}
 
 
 def _item(name: str, item_id: str = "0") -> dict:

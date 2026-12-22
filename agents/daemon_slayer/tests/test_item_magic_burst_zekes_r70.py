@@ -147,14 +147,14 @@ class MerakiTruth(unittest.TestCase):
         self.assertNotIn("% AP", self.text)
 
     def test_mirror_ids_have_no_meraki_entry(self) -> None:
-        # The Arena and map-11 copies carry no Meraki entry; their pins ride the
-        # SR 3050 truth per the mirror convention (R69 223152 pattern).
+        # The Arena and map-11 copies carry no Meraki entry; the map-11 pin rides
+        # the SR 3050 truth (R69 223152 pattern).
         self.assertNotIn(_ZEKES_ARENA, self.meraki)
         self.assertNotIn(_ZEKES_MAP11, self.meraki)
 
     def test_registry_matches_meraki_values(self) -> None:
         total = float(self._parse_total())
-        for iid in _ZEKES_ALL:
+        for iid in (_ZEKES, _ZEKES_MAP11):
             eff = ITEM_EFFECTS[iid]
             self.assertAlmostEqual(eff.magic_burst_base, total, msg=iid)
             self.assertAlmostEqual(eff.magic_burst_ap_ratio, 0.0, msg=iid)
@@ -166,12 +166,13 @@ class RegistryPins(unittest.TestCase):
     def test_zekes_pins(self) -> None:
         for iid in _ZEKES_ALL:
             eff = ITEM_EFFECTS[iid]
-            self.assertAlmostEqual(eff.magic_burst_base, 150.0, msg=iid)
-            self.assertAlmostEqual(eff.magic_burst_ap_ratio, 0.0, msg=iid)
+            # Arena: 375 + 50% AP (S144-R-179, CommunityDragon 16.24).
+            want = (375.0, 0.5) if iid == _ZEKES_ARENA else (150.0, 0.0)
+            self.assertEqual((eff.magic_burst_base, eff.magic_burst_ap_ratio), want, msg=iid)
 
-    def test_mirrors_match_sr_exactly(self) -> None:
+    def test_map11_copy_matches_sr_exactly(self) -> None:
         base = ITEM_EFFECTS[_ZEKES]
-        for iid in (_ZEKES_ARENA, _ZEKES_MAP11):
+        for iid in (_ZEKES_MAP11,):
             mirror = ITEM_EFFECTS[iid]
             self.assertAlmostEqual(
                 mirror.magic_burst_base, base.magic_burst_base, msg=iid
@@ -251,16 +252,16 @@ class MagicBurstHelper(unittest.TestCase):
             )
 
     def test_mirror_singles(self) -> None:
-        for iid in (_ZEKES_ARENA, _ZEKES_MAP11):
+        for iid, want in ((_ZEKES_ARENA, 625.0), (_ZEKES_MAP11, 150.0)):
             effs = collect_effects([iid])
             self.assertAlmostEqual(
-                total_magic_burst_damage(effs, 500.0), 150.0, msg=iid
+                total_magic_burst_damage(effs, 500.0), want, msg=iid
             )
 
     def test_additive_with_existing_carrier(self) -> None:
         effs = collect_effects([_ZEKES, _LUDENS])
-        # 150 + (75 + 0.05 * 200) = 235 at AP=200.
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 235.0)
+        # 150 + (150 + 0.10 * 200) = 320 at AP=200.
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 320.0)
 
 
 class ComputeBurstSeam(unittest.TestCase):
@@ -342,9 +343,9 @@ class SiblingGuards(unittest.TestCase):
 
     def test_r69_and_existing_carriers_unchanged(self) -> None:
         for iid, base, ratio in (
-            (_ROCKETBELT, 100.0, 0.10),
-            (_ROCKETBELT_ARENA, 100.0, 0.10),
-            (_LUDENS, 75.0, 0.05),
+            (_ROCKETBELT, 135.0, 0.15),
+            (_ROCKETBELT_ARENA, 135.0, 0.15),
+            (_LUDENS, 150.0, 0.10),
         ):
             eff = ITEM_EFFECTS[iid]
             self.assertAlmostEqual(eff.magic_burst_base, base, msg=iid)

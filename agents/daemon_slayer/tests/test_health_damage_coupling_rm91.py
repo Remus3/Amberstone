@@ -124,20 +124,21 @@ _STRENGTH = 8.0
 # by construction be present in a pre-change capture. Its OFF value is pinned
 # separately at 0.0 for every row, so nothing is hidden by the exclusion - what
 # the digest proves is that no VALUE and no ORDERING moved.
+# S144-R-184 re-pinned these with the flags off: item numbers moved, not the coupling.
 _PRE_CHANGE_DIGESTS = {
-    "Braum": "c4ea805c625d088709c96f01794682b3c8c7108e59c295c4513b078036e29bd0",
-    "Chogath": "a7718e59d817c39582afd7c47dda0a125222f8be4ac6904bb0445a7fa297d919",
-    "DrMundo": "a4ecb38659035d5923d5ffd02165e86d7e103e61cf571873edda13d926b5844d",
-    "KSante": "a343ef94765b80af567b8953eaa632dd7d3b05b673f9370ed5b35db41945bbec",
-    "Maokai": "43de6657b666cf7e8c896fb39fe3e1ebda723cc688bed671327610eba85ca589",
-    "Nunu": "85934d03467573fd9a6f6fe80979a5523315612d51a738fc6f3d47081edf0055",
-    "Sejuani": "884c3d67e58931eb154c3bfaa96fcf3a0835c3353fed5ee640221c6dfe0a04eb",
-    "Shen": "b36698736900ddbfb955b606b713f1e2ab80a1bfc691e6377e9ff715c70cb42e",
-    "Skarner": "1afdfc5545ce0a57596f894d517f4c63a3c762442274a5d55f006598e03d5f77",
-    "TahmKench": "63dd1376e8822a8dab51635b10f87aa1e579aee8fcd0772ebc83212571d41275",
-    "Zac": "be688c76b145e2038924eebe2d327b481925372755d334c9d45afc61a2e39b6d",
-    "Poppy": "e81fcc5bfe8cc2c056006f32109bbb89c821c4f0e88d3d1b7f86f29c838e92f7",
-    "Leona": "d3f206395933c77c4c06241bcf77716e2fac5649e842ce13342462231b1cff48",
+    "Braum": "5ee42b6f8570d55a4cc0f85d2300c75614c5bfa2e2cacd65f319c683d5580825",
+    "Chogath": "0cd395484c716a9b7ab6364ea6fe2cb49bf0e15b5c7f35fe9c2769dbda7bec4b",
+    "DrMundo": "917c292c8193489c1acd05df9f242a3b203e88a9ef852c9f7cf3921b1a8bb851",
+    "KSante": "5902a4dd8afbc6fb0f76a6294cc62d1370de904bfd4b4310f2ddd127c5650843",
+    "Maokai": "e790b6632828484f44d613dbb49a56930bf4edb08f744db4ce9471ab2fdec9e2",
+    "Nunu": "f1157af081d6c360eb4fb182bd6b37202c22d70958c5024f4df88986803223e3",
+    "Sejuani": "06ae07bfdd96959b1721c01f8dc521309e7cb1c1f234894f48038dbc2e4668af",
+    "Shen": "7bc3889c07f629cbe0c0b2e207f310e0d78097324e7d73df6300f4fd0f407be8",
+    "Skarner": "861f54ebba6553a134cb452bb6ee34574653b2b7df2f81a4dbddea5aa0c8bf31",
+    "TahmKench": "0f7d6110f250410fd1d86c81181beb222bd97fb6862dce62e8206c0e35933e12",
+    "Zac": "bf26a20f48da374a211644d91b96dbfcf2de6209b766253e6f446c7527676e24",
+    "Poppy": "57118bddc819e689331f2a05ee12e464c028df12b557c4cfcdde810a4c15ecd9",
+    "Leona": "91e674142f0174a26161a2a5e597d7a0563cef70092302bc06d190fefe03f9be",
 }
 
 

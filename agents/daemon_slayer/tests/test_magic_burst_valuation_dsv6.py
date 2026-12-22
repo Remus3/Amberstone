@@ -57,7 +57,7 @@ class MagicBurstData(unittest.TestCase):
 
     def test_pins(self) -> None:
         for iid, base, ratio in (
-            (_LUDENS, 75.0, 0.05),
+            (_LUDENS, 150.0, 0.10),
             (_STORMSURGE, 125.0, 0.10),
             (_MALIGNANCE, 180.0, 0.15),
         ):
@@ -84,13 +84,13 @@ class MagicBurstHelper(unittest.TestCase):
 
     def test_single_item(self) -> None:
         effs = collect_effects([_LUDENS])
-        # 75 + 0.05 * 200 = 85.
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 85.0)
+        # 150 + 0.10 * 200 = 170.
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 170.0)
 
     def test_additive_across_items(self) -> None:
         effs = collect_effects([_LUDENS, _STORMSURGE])
-        # (75 + 10) + (125 + 20) = 230 at AP=200.
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 230.0)
+        # (150 + 20) + (125 + 20) = 315 at AP=200.
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 315.0)
 
     def test_malignance_one_zone(self) -> None:
         effs = collect_effects([_MALIGNANCE])
@@ -200,7 +200,7 @@ class ComputeAbilityDpsInertSeam(unittest.TestCase):
 
 class EngineVersionPin(unittest.TestCase):
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

@@ -119,14 +119,16 @@ class ReweightEngagesTests(_Base):
 
 
 class BurstVsSustainedInversionTests(_Base):
-    # Serylda's Grudge is a lethality (flat, burst-weighted) item; Runaan's
-    # Hurricane is an attack-speed (multiplier, sustained-DPS) item. On a short
+    # Serylda's Grudge is a lethality (flat, burst-weighted) item; Guinsoo's
+    # Rageblade is an attack-speed (multiplier, sustained-DPS) item. On a short
     # fight the lethality item out-ranks the AS item; on a long fight the AS
-    # item's compounding DPS inverts that order. Verified against live 16.x
-    # data (Caitlyn vs 100 armor, top_n=40): Serylda's short=#5 long=#17;
-    # Runaan's short=#18 long=#4. top_n=40 so both are present in both rankings.
+    # item's compounding DPS inverts that order. Verified against 16.24.1 data
+    # (Caitlyn vs 100 armor, top_n=40): Serylda's short=#6 long=#14; Guinsoo's
+    # short=#12 long=#2. top_n=40 so both are present in both rankings. It was
+    # Runaan's Hurricane until RM-2271: Caitlyn's rotations are one-target, so its
+    # bolts land on nobody and it left the top 40.
     _BURSTY = "Serylda's Grudge"
-    _SUSTAINED = "Runaan's Hurricane"
+    _SUSTAINED = "Guinsoo's Rageblade"
 
     def test_short_vs_long_fight_inverts(self) -> None:
         short = self._rank(fight_length=2.0, top_n=40)

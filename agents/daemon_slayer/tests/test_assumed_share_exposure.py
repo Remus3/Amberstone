@@ -73,9 +73,10 @@ _LEVEL = 13
 
 # Measured 2026-07-25 on ENGINE 1.249.0 at the params above. The FULL default
 # top-8 order; 3143 leads.
-_DEFAULT_TOP8 = ("3143", "3083", "3084", "6665", "2504", "3053", "4401", "663058")
-# The same probe with all three seams forced OFF - Randuin's falls to rank 6.
-_FORCED_OFF_TOP8 = ("3083", "3084", "2504", "6665", "3053", "3143", "4401", "663058")
+# S144-R-184 gave Protoplasm Harness 2525 its heal: rank 2.
+_DEFAULT_TOP8 = ("3143", "2525", "3083", "3084", "6665", "2504", "3053", "4401")
+# The same probe with all three seams forced OFF - Randuin's falls to rank 7.
+_FORCED_OFF_TOP8 = ("2525", "3083", "3084", "2504", "6665", "3053", "3143", "4401")
 
 # Exact shipped row values at the default (the byte-identical pin).
 _DEFAULT_DELTA_EHP = {

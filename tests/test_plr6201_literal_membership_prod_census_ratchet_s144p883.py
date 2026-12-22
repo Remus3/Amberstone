@@ -110,7 +110,6 @@ _CENSUS = {
     'core/aram_item_interaction.py': 3,
     'core/archetype_picks.py': 1,
     'core/arena_coach_shadow.py': 1,
-    'core/build_order.py': 2,
     'core/coach_choices.py': 1,
     'core/comp_coverage.py': 2,
     'core/config_validator.py': 2,
@@ -319,8 +318,8 @@ _CENSUS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_OPERATORS = {"In": 367, "NotIn": 138}
-_TUPLE_SIZES = {2: 368, 3: 76, 4: 40, 5: 16, 6: 3, 7: 1, 22: 1}
+_OPERATORS = {"In": 365, "NotIn": 138}
+_TUPLE_SIZES = {2: 368, 3: 76, 4: 39, 5: 16, 6: 2, 7: 1, 22: 1}
 _MULTILINE_SITES = 14
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -380,10 +379,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 505
-    assert len(_CENSUS) == 255
-    assert sum(_OPERATORS.values()) == 505
-    assert sum(_TUPLE_SIZES.values()) == 505
+    assert sum(_CENSUS.values()) == 503
+    assert len(_CENSUS) == 254
+    assert sum(_OPERATORS.values()) == 503
+    assert sum(_TUPLE_SIZES.values()) == 503
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

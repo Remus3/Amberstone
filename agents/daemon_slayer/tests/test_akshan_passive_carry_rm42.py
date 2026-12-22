@@ -216,9 +216,18 @@ class AkshanOrderingIsMeasuredNotAssertedTest(unittest.TestCase):
         REFUTATION. If a future change makes crit lead here, that is a real
         finding about some other seam and this should be re-opened
         deliberately - not quietly deleted.
+
+        RE-OPENED DELIBERATELY by RM-2271 (s204): Runaan's #1 was its two bolts,
+        credited in Akshan's one-target rotations; they hit other enemies only, so
+        it fell out of the head. With the passive on, Lord Dominik's Regards (armor
+        penetration and crit) now edges BotRK for #1; with it off BotRK is #1. The
+        RM-42 claim stays refuted in its own terms: on-hit is not dropped out of
+        the lead, BotRK holds the top two.
         """
         on = _rank("Akshan", DEPTH, apply_passive_damage=True)
-        self.assertIn(_ids(on)[0], (_BOTRK, _RUNAANS))
+        off = _rank("Akshan", DEPTH)
+        self.assertIn(_BOTRK, _ids(on)[:2])
+        self.assertEqual(_ids(off)[0], _BOTRK)
 
     def test_onhit_lead_is_not_asserted_away(self):
         """A REFUSAL, recorded on purpose.

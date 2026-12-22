@@ -76,6 +76,12 @@ from agents.daemon_slayer.rank import (  # noqa: E402
     _is_ranged_marksman,
 )
 from core import polled_json  # noqa: E402
+from core.measured_enemy_stats import (
+    ARAM_FLAT_AT_14,
+    ARENA_BY_LEVEL,
+    RIFT_ALL_AT_14,
+    StatLine,
+)
 
 _LOADOUTS = _ROOT / "data" / "champion_loadouts.json"
 
@@ -88,11 +94,13 @@ _MODE_FOR_COLLAPSED = {
     "aram-collapsed": _ARAM,
     "arena-collapsed": _ARENA,
 }
-_TARGET_ARMOR = 80.0
-_TARGET_MR = 60.0
-_TARGET_MAX_HP = 2000.0
-_TARGET_BONUS_HP = 600.0
+# Engine mode -> the average enemy team at _LEVEL (armor, mr, max_hp, bonus_hp).
 _LEVEL = 14
+_TARGETS: dict[str, StatLine] = {
+    "SR": RIFT_ALL_AT_14,
+    "ARAM": ARAM_FLAT_AT_14,
+    "ARENA": ARENA_BY_LEVEL[_LEVEL],
+}
 _SLOTS = 6
 
 # Variant-key tokens that mark a carry-axis (ADC) build path. These are
@@ -207,16 +215,17 @@ def _regen_carry_path(champion: str, engine_mode: str, inject_boots: bool):
     None if the engine could not plan."""
     from core.build_order import plan_build_order
 
+    armor, mr, max_hp, bonus_hp = _TARGETS[engine_mode]
     res = plan_build_order(
         champion,
         "carry",
         level=_LEVEL,
         owned_item_ids=[],
         mode=engine_mode,
-        target_armor=_TARGET_ARMOR,
-        target_mr=_TARGET_MR,
-        target_max_hp=_TARGET_MAX_HP,
-        target_bonus_hp=_TARGET_BONUS_HP,
+        target_armor=armor,
+        target_mr=mr,
+        target_max_hp=max_hp,
+        target_bonus_hp=bonus_hp,
         slots=_SLOTS,
         inject_boots=inject_boots,
         timeout=15.0,

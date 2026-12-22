@@ -74,7 +74,8 @@ class RegistryPins(unittest.TestCase):
         for iid in _HYDRA_080_IDS:
             self.assertAlmostEqual(
                 ITEM_EFFECTS[iid].physical_burst_total_ad_ratio,
-                0.80,
+                # Arena Ravenous 130%, Arena Stridebreaker 175% (S144-R-179).
+                {"223074": 1.30, "226631": 1.75}.get(iid, 0.80),
                 msg=iid,
             )
 

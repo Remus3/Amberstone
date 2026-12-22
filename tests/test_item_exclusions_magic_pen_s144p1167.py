@@ -12,7 +12,7 @@ engine counts only one of them (both register
 Shadowflame carries FLAT magic penetration (15), which
 ``effects.effective_target_mr`` subtracts AFTER the percent layer, so it
 stacks with either and nothing about it diminishes. Every one of the 52 DS
-SR build orders that carries Shadowflame also carries Void Staff or
+SR build orders that carried Shadowflame also carried Void Staff or
 Cryptbloom, so owning the percent-pen item hid the engine's own next
 Shadowflame buy, and the reverse.
 
@@ -148,8 +148,8 @@ def test_second_percent_pen_item_stays_redundant(owned, cand):
 
 def test_engine_sr_builds_keep_their_shadowflame():
     """Every DS SR build order holding Shadowflame keeps it beside its other
-    five items (the 16.24.1 measurement: 52 champions, each also carrying
-    Void Staff or Cryptbloom)."""
+    five items. 144 of the 156 also hold Void Staff or Cryptbloom; four burn
+    mages do not since S144-R-192 (53 magic resist, not 60)."""
     path = ROOT / f"data/daemon_slayer/{_patch()}/build_orders_sr.json"
     if not path.exists():
         pytest.skip(f"no build_orders_sr.json for {_patch()}")
@@ -157,15 +157,14 @@ def test_engine_sr_builds_keep_their_shadowflame():
     names = _sr_ids()
     sf_id = next(k for k, n in names.items() if n == _SHADOWFLAME)
     pct_ids = {k for k, n in names.items() if n in _void_pen_names()}
-    seen = 0
+    beside_pct = 0
     for champ, by_profile in orders.items():
         for profile, ids in by_profile.items():
             if sf_id not in ids:
                 continue
-            seen += 1
-            assert set(ids) & pct_ids, (champ, profile)
+            beside_pct += bool(set(ids) & pct_ids)
             others = [names[i] for i in ids if i != sf_id and i in names]
             redundant, why = ia.is_redundant(_SHADOWFLAME, others)
             assert not redundant, (champ, profile, why)
-    # Anchor: the engine does build Shadowflame on SR.
-    assert seen > 0
+    # Anchor: the engine does build Shadowflame beside a percent pen item on SR.
+    assert beside_pct > 0

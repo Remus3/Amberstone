@@ -18,16 +18,9 @@ each." -> per-stack 6 / 7 / 8 at level breakpoints 1 / 11 / 14, cap 3 stacks, so
 the at-max-stacks total is 18 / 21 / 24 bonus armor AND bonus MR.
 
 DOCTRINE B (R161): a mode mirror credits ITS OWN feed, never the SR twin's. The
-Arena mirror 223302's only on-disk text (``items.json`` DDragon 16.14.1) is
-"<keywordMajor>Light</keywordMajor> Attacks grant <scaleArmor>Armor</scaleArmor>
-and <scaleMR>Magic Resist</scaleMR> for 5s." - NO magnitude, and
-``items_meraki.json`` carries ZERO ``*3302`` mirror rows. There is therefore no
-Arena Light magnitude ON DISK in any feed. Deriving one from the Dark 8%-vs-10%
-pen ratio would be inheritance by arithmetic, which is exactly what doctrine B
-forbids, so 223302 is deliberately ABSENT from ``_ITEM_RESIST_GRANTS`` and is
-enumerated machine-readably in ``_ITEM_RESIST_UNSOURCED_MIRRORS`` (the
-``_item_general_dr._GENERAL_DR_UNSOURCED_MIRRORS`` precedent) so the R144
-coverage guard can tell a knowing exclusion from the silent-0.0 defect class.
+Arena row 223302 states no number in DDragon and is not in Meraki. Its number is in
+the CommunityDragon 16.24 item file (S144-R-189): 5 per stack, +1 at levels 11 and
+14, so 15 / 18 / 21. That is neither the SR 18 / 21 / 24 nor 8/10 of it.
 
 SIBLING SUFFIX SWEEP: only ``3302`` (maps 11 / 12 / 21 / 35) and ``223302``
 (map 30) exist in the item index. Map 21 is Nexus Blitz and is not wired, so the
@@ -212,28 +205,17 @@ class LevelBreakpointCreditTests(unittest.TestCase):
                     )
 
 
-class ArenaMirrorIsDoctrineBAbsentTests(unittest.TestCase):
-    """223302 must NOT be registered: no on-disk feed carries its Light value.
+class ArenaMirrorHasItsOwnNumberTests(unittest.TestCase):
+    """223302 is registered with the Arena number, not with the SR one."""
 
-    Doctrine B (R161) forbids inheriting a mirror magnitude from its SR twin. The
-    Arena tooltip names the Light grant but states NO number, and Meraki has no
-    ``*3302`` mirror row at all, so the only way to produce a value would be to
-    scale the SR 18/21/24 by the Dark pen ratio (8/10) - inheritance by
-    arithmetic. The id is instead enumerated as a documented exclusion.
-    """
+    def test_no_mirror_is_left_without_a_source(self) -> None:
+        self.assertEqual(_ITEM_RESIST_UNSOURCED_MIRRORS, frozenset())
 
-    def test_arena_mirror_absent_from_the_registry(self) -> None:
-        self.assertNotIn("223302", _ITEM_RESIST_GRANTS)
-
-    def test_arena_mirror_is_a_documented_exclusion(self) -> None:
-        self.assertIn("223302", _ITEM_RESIST_UNSOURCED_MIRRORS)
-
-    def test_arena_mirror_scores_the_identity_zero(self) -> None:
-        for level in (1, 11, 14, 18):
+    def test_arena_grant_by_level(self) -> None:
+        for level, want in ((1, 15.0), (10, 15.0), (11, 18.0), (13, 18.0), (14, 21.0), (18, 21.0)):
             with self.subTest(level=level):
                 self.assertEqual(
-                    item_resist_grants(["223302"], level=level, **_RESISTS),
-                    (0.0, 0.0),
+                    item_resist_grants(["223302"], level=level, **_RESISTS), (want, want),
                 )
 
     def test_arena_tooltip_states_no_light_magnitude(self) -> None:
@@ -369,17 +351,15 @@ class ComputeEhpSeamTests(unittest.TestCase):
                 self.assertGreater(on.physical_ehp, off.physical_ehp)
                 self.assertGreater(on.magical_ehp, off.magical_ehp)
 
-    def test_arena_mirror_on_is_still_byte_identical(self) -> None:
-        # Doctrine B: the Arena Light half is uncredited, so arming the seam on
-        # an Arena Terminus build changes nothing.
+    def test_arena_row_reaches_the_seam(self) -> None:
         kwargs = dict(
             champion_id="Aatrox", level=14, item_ids=["223302"], mode="ARENA"
         )
         off = compute_ehp(self.snap, **kwargs)
         on = compute_ehp(self.snap, apply_item_resist_grants=True, **kwargs)
-        self.assertEqual(off.item_resist_armor, on.item_resist_armor)
-        self.assertEqual(off.item_resist_mr, on.item_resist_mr)
-        self.assertEqual(off.to_dict(), on.to_dict())
+        self.assertEqual((off.item_resist_armor, off.item_resist_mr), (0.0, 0.0))
+        self.assertAlmostEqual(on.item_resist_armor, 21.0)
+        self.assertAlmostEqual(on.item_resist_mr, 21.0)
 
 
 class MutationChecksTests(unittest.TestCase):

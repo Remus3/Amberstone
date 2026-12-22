@@ -70,7 +70,7 @@ def test_new_kwarg_is_byte_identical_on_the_off_path():
     for comp in (None, HEAVY_CC_COMP, NO_CC_COMP):
         for arch, armor, mr, expected in (
             ("marksman", 0.0, 70.0, "3006"),
-            ("bruiser", 0.0, 70.0, "3111"),
+            ("bruiser", 0.0, 70.0, "3047"),
             ("tank", 120.0, 0.0, "3047"),
             ("mage", 120.0, 0.0, "3020"),
         ):

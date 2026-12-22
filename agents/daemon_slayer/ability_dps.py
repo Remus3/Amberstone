@@ -1304,7 +1304,7 @@ def compute_ability_dps(
     # DEDUPE-INDEPENDENT quantities only. Not the AbilityContext ``ctx`` above:
     # its AP is amplified three lines below using the list this call produces.
     # ``effects.dedupe_context`` documents every excluded term.
-    dedupe_ctx = dedupe_context(
+    dedupe_ctx = replace(dedupe_context(
         resolved.stats,
         resolved.base_stats,
         level,
@@ -1313,7 +1313,7 @@ def compute_ability_dps(
         target_max_hp=target_max_hp,
         target_bonus_hp=target_bonus_hp,
         target_current_hp_pct=target_current_hp_pct,
-    )
+    ), mode=mode)
     item_effects = collect_effects(resolved.item_ids, dedupe_ctx)
     ap_from_hp = total_bonus_ap_from_hp(item_effects, ctx.caster_bonus_hp)
     stacked_ap = total_stacked_ap(item_effects)
@@ -1626,6 +1626,8 @@ def compute_ability_dps(
         caster_max_mp=ctx.caster_max_mp,
         ult_casts_per_sec=get_ult_casts_per_sec(resolved.champion_name, mode),
         target_current_hp_pct=target_current_hp_pct,
+        is_melee=dedupe_ctx.is_melee,
+        mode=mode,
     )
     item_proc_dps = _periodic_proc_dps(
         item_effects, 0.0, 1.0, target_armor_eff, target_mr_eff,

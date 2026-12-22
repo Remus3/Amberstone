@@ -128,12 +128,13 @@ def test_probe_is_live(source):
 _NAN = float("nan")
 
 
+# S144-R-191: the Rift curve is measured per level, so every column is a constant.
 @pytest.mark.parametrize("level, armor, mr, max_hp, bonus_hp", [
-    (-3, 45.0, 33.0, 1110.0, 510.0),   # below level 1 floors at level 1
-    (1, 45.0, 33.0, 1110.0, 510.0),
-    (9, 85.0, 57.0, 1990.0, 1390.0),
-    (18, 130.0, 84.0, 2980.0, 2380.0),
-    (40, 130.0, 84.0, 2980.0, 2380.0),  # above level 18 caps at level 18
+    (-3, 30.0, 31.0, 708.0, 93.0),     # below level 1 floors at level 1
+    (1, 30.0, 31.0, 708.0, 93.0),
+    (9, 69.0, 47.0, 1688.0, 363.0),
+    (18, 155.0, 84.0, 3245.0, 866.0),
+    (40, 155.0, 84.0, 3245.0, 866.0),  # above level 18 caps at level 18
 ])
 def test_enemy_stats_level_clamp_keeps_its_table(level, armor, mr, max_hp, bonus_hp):
     from coach_integration import enemy_stats as es

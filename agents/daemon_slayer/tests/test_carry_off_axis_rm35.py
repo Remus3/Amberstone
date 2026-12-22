@@ -182,12 +182,18 @@ class OffAxisStripMovesTheGapChampionTests(unittest.TestCase):
                 kept = [i for i in _ids(self.off[champ]) if i in set(on_ids)]
                 self.assertEqual(on_ids, kept)
 
-    def test_on_lifts_the_crit_core_into_the_top_eight(self) -> None:
+    def test_on_lifts_the_crit_core(self) -> None:
         for champ in (_GAP, _MAPPED_LIVE):
             with self.subTest(champ=champ):
-                before = len(_CRIT_CORE & set(_ids(self.off[champ])[:8]))
-                after = len(_CRIT_CORE & set(_ids(self.on[champ])[:8]))
-                self.assertGreater(after, before)
+                # Ranks, not a count: since S144-R-176 four of the five already
+                # stand in Twitch's top eight with the flag off.
+                off, on = _ids(self.off[champ]), _ids(self.on[champ])
+                for item_id in _CRIT_CORE:
+                    self.assertLessEqual(on.index(item_id), off.index(item_id))
+                self.assertGreaterEqual(len(_CRIT_CORE & set(on[:8])), 4)
+                self.assertLess(
+                    sum(map(on.index, _CRIT_CORE)), sum(map(off.index, _CRIT_CORE)),
+                )
 
     def test_new_path_executed(self) -> None:
         """The delta came through the new gate - counted, not inferred."""

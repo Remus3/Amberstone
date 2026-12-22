@@ -208,7 +208,6 @@ _CENSUS = {
     "core/draft_elo_db.py": 2,
     "core/draft_meta_freshness.py": 2,
     "core/draft_score.py": 4,
-    "core/ds_burst_target.py": 1,
     "core/ds_calibration.py": 3,
     "core/ds_coach_shadow.py": 4,
     "core/ds_onhit_ap_roster.py": 1,
@@ -701,13 +700,13 @@ _CENSUS = {
 
 # S144-P-1380: -4, the _torn_tail copies in four core/*_shadow.py files gave way to core/jsonl_append.py.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 1968
-_FILES = 633
+_TOTAL = 1967
+_FILES = 632
 _TOP_DIRS = {
-    "core": 604, "tools": 522, "dashboard": 215, "ops": 176, "tft": 157, "agents": 111, "coaches": 53, "scripts": 43, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 603, "tools": 522, "dashboard": 215, "ops": 176, "tft": 157, "agents": 111, "coaches": 53, "scripts": 43, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1968, "function": 1967, "async_function": 1, "module_level": 1884,
+    "docstring_node": 1967, "function": 1966, "async_function": 1, "module_level": 1883,
     "in_class": 74, "nested": 10, "decorated": 17, "multiline": 1209, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 

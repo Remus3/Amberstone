@@ -162,8 +162,9 @@ class DpsRouteMeleeGateTests(unittest.TestCase):
 
     def test_melee_gate_drops_ranged_bolt_credit(self):
         # B1: Runaan's 3085 Wind's Fury bolts are ranged_only; the gate drops
-        # them on a melee champ (Briar, 125 attackrange).
-        body = {"champion": "Briar", "level": 11, "mode": "SR", "items": ["3085"]}
+        # them on a melee champ (Malphite, 125 attackrange; his level 11
+        # rotation has 3 targets, so the bolts land on the other two, RM-2271).
+        body = {"champion": "Malphite", "level": 11, "mode": "SR", "items": ["3085"]}
         off = server._route_dps(dict(body))["weighted_dps"]
         on = server._route_dps(dict(body, apply_melee_aa_gate=True))["weighted_dps"]
         self.assertGreater(off, on)

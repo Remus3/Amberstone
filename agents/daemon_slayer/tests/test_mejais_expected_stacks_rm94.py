@@ -29,7 +29,8 @@ item itself declares you are ahead, and 10 is also the single-death penalty, so
 any sustained count at or above 10 presumes the snowball has already happened.
 The assumed count is therefore the midpoint of the not-yet-ahead band 0..10 = 5
 stacks -> 25.0 AP. Midpoint-of-band matches the other ``bonus_ap_stacked``
-occupant (Innervating Locket 447104 = 175.0, the midpoint of its 100-250 range),
+occupant (Innervating Locket 447104 = 85.75, the middle of its 100-250 range for the
+49% of a round it is charged),
 so both users of the field now express an EXPECTED value rather than a peak.
 """
 
@@ -103,16 +104,14 @@ class MejaisStackedApSiblingSweepTests(unittest.TestCase):
         eff = ITEM_EFFECTS["1082"]
         self.assertAlmostEqual(eff.bonus_ap_stacked, 0.0)
 
-    def test_innervating_locket_keeps_its_midpoint(self) -> None:
-        """447104 is the only other occupant and is NOT the same failure mode.
+    def test_innervating_locket_is_an_expected_value_too(self) -> None:
+        """447104 is the only other occupant and carries no death penalty.
 
-        Fill the Soul charges accrue from the caster's AND allies' casts inside
-        an Arena round, carry no death penalty, and the registry already stores
-        the MIDPOINT of the item's 100-250 level range rather than its peak. It
-        is already an expected value, so it is left alone.
+        Its charges start at zero every Arena round, so the row holds the middle of
+        the 100-250 level range for the 49% of a round it is charged (S144-R-179).
         """
         eff = ITEM_EFFECTS["447104"]
-        self.assertAlmostEqual(eff.bonus_ap_stacked, 175.0, places=1)
+        self.assertAlmostEqual(eff.bonus_ap_stacked, 85.75, places=1)
 
     def test_stacked_ap_field_has_no_other_occupants(self) -> None:
         # RM-808 (b) added the three Dawncore rows: First Light's AP half is a

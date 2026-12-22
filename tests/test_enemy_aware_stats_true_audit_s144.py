@@ -103,8 +103,8 @@ def test_display_name_reaches_the_target_end_to_end(catalogs):
 
 def test_unknown_champion_still_contributes_zero(catalogs):
     catalogs({"Garen": _champ("Garen", "Garen")}, _THORNMAIL)
-    assert eas._champ_base_by_level("NotAChampion", 11) == (0.0, 0.0, 0.0, 0.0)
-    assert eas._champ_base_by_level("", 11) == (0.0, 0.0, 0.0, 0.0)
+    assert eas._champ_base_by_level("NotAChampion", 11) == (0.0, 0.0, 0.0)
+    assert eas._champ_base_by_level("", 11) == (0.0, 0.0, 0.0)
 
 
 def test_every_real_ddragon_display_name_resolves_to_its_id():
@@ -148,7 +148,7 @@ def test_bad_champion_rows_are_skipped_not_fatal(catalogs):
         "Garen": _champ("Garen", "Garen", armor=36.0),
     }, _THORNMAIL)
     assert eas._champ_base_by_level("Garen", 1)[0] == 36.0
-    assert eas._champ_base_by_level("Bad3", 1) == (0.0, 0.0, 500.0, 0.0)
+    assert eas._champ_base_by_level("Bad3", 1) == (0.0, 0.0, 500.0)
 
 
 @pytest.mark.parametrize("text", ["[1, 2]", '{"data": [1, 2]}', '"x"'],
@@ -296,7 +296,7 @@ def test_huge_integer_stat_reads_zero_not_raised(catalogs):
                    ' "3075": {"stats": {"FlatArmorMod": 75}}}}'))
     assert eas._load_stat_index().get("3075") == {"armor": 75.0, "mr": 0.0, "hp": 0.0}
     assert "1" not in eas._load_stat_index()
-    assert eas._champ_base_by_level("Garen", 1) == (0.0, 0.0, 600.0, 0.0)
+    assert eas._champ_base_by_level("Garen", 1) == (0.0, 0.0, 600.0)
 
 
 def test_huge_integer_level_degrades_to_items_only(catalogs):

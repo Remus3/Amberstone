@@ -9,7 +9,6 @@ extractor manifest is the trigger), exactly as before the split.
 
 from __future__ import annotations
 
-import dataclasses
 
 from ._effects_types import (
     ANY,
@@ -72,32 +71,29 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # (stale magnitude).
             bonus_damage=100.0,
             damage_type=MAGICAL,
-            every_n_seconds=4.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        note="Stormrazor: Energized Bolt +100 bonus magic dmg every ~4s",
+        note="Stormrazor: Energized Bolt +100 bonus magic dmg per Energized attack",
     ),
     "6672": ItemEffect(
         item_id="6672",
         name="Kraken Slayer",
         periodics=(PeriodicProc(
             name="Bring It Down",
-            # Meraki bulk items (patch 16.10.1) "Bring It Down": every
-            # 3rd basic (2 stacks build, 3rd consumes) deals a melee
-            # base of cdragon ramp "150 + (200-150)/10*(x-1) for 13" -
-            # i.e. 150 at L1, +5 per level, capped after 10 steps
-            # (level 11) at 200; the "for 13" only bounds the level
-            # range. Was a flat 100 (stale magnitude). Engine uses the
-            # melee value (same convention as Hullbreaker / the Bring
-            # It Down family). The target's-missing-HP amplifier
-            # (0-75%) stays unmodeled - it is a target-state proc, same
-            # deliberate clamp as BotRK's %-current-HP.
-            bonus_damage=lambda c: 150.0 + 5.0 * (min(c.level, 11) - 1),
+            # S144-R-177: 150 up to level 8, then +5 per level, 200 at level 18
+            # (CommunityDragon 16.24 DamageAmount, breakpoint at level 9). The
+            # Meraki text was read as reaching 200 at level 11. The missing-
+            # health amp (0-75%) stays unmodeled - a target-state proc, the
+            # same deliberate clamp as BotRK's %-current-HP.
+            bonus_damage=lambda c: c.pick(1.0, 0.8, aram=1.0)
+                * (150.0 + 5.0 * max(0, min(c.level, 18) - 8)),
             damage_type=PHYSICAL,
             every_n_attacks=3,
         ),),
         note=(
-            "Kraken Slayer: Bring It Down 150 (L1) -> 200 (L11+) physical "
-            "every 3rd attack"
+            "Kraken Slayer: Bring It Down 150 (to L8) -> 200 (L18) physical "
+            "every 3rd attack (ranged 80%, full in ARAM)"
         ),
     ),
     "6673": ItemEffect(
@@ -113,14 +109,14 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # gating from batch 11 (Essence Reaver) applies - re-evaluate.
         unique_passive_key="lifeline",
         # ENGINE 1.27.0 (2026-05-21): Phase 1.5 shield throughput. Meraki
-        # 16.10.1 "400 to 700 for 11 levels" with levels=1;9 to 18 -
-        # holds at 400 from L1-L8, ramps 400 -> 700 across L9-L18.
-        # Ranged is 80% of melee (Meraki: "400*0.8 to 700*0.8"). Damage
+        # 16.10.1 "400 to 700": 400 up to level 8, then +30 per level, 700 at
+        # level 18 (CommunityDragon 16.24 ShieldAmount, S144-R-177). Ranged is
+        # 80% of melee. Damage
         # type ANY: absorbs all 3 components.
         shield=ItemShield(
             damage_type=ANY,
             flat=400.0,
-            level_lerp_low=9,
+            level_lerp_low=8,
             level_lerp_high=18,
             level_lerp_high_value=700.0,
             ranged_modifier=0.80,
@@ -136,22 +132,17 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Statikk Shiv",
         periodics=(PeriodicProc(
             name="Electrospark",
-            # Meraki bulk items (patch 16.10.1) "Electrospark": next 3
-            # basic attacks within 8s deal 60 bonus magic damage on-hit
-            # each (85 vs non-champions, chained to up to 5 targets).
-            # Cooldown ramps 25s at L1 down to 10s at L6+ (pp|25 to 10
-            # for 6). Engine pins the L6+ steady-state cooldown (10s)
-            # and the per-cycle payload (3 * 60 = 180 magic), modeled as
-            # 180 every 10s = 18 magic/s (same convention as the
-            # Kraken / Stormrazor energized-family encoding: payload-
-            # per-cooldown-cycle, NOT per-attack). Was bonus_damage=110
-            # every 3s (~36.7/s; iter-7 era stale magnitude that pre-
-            # dated the Meraki 16.10.1 Electrospark spec, ~2x too high).
-            bonus_damage=180.0,
+            # 60 magic damage to the target per Energized attack (ARAM 70), and
+            # 9 extra stacks per attack (S144-R-181, CommunityDragon 16.24
+            # ChainDamage, BonusEnergizedStacks). The old three hits per 10
+            # seconds are gone from the item.
+            bonus_damage=lambda c: c.pick(60.0, aram=70.0),
             damage_type=MAGICAL,
-            every_n_seconds=10.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        note="Statikk Shiv: Electrospark 3x60 bonus magic dmg per 10s cooldown cycle (Meraki 16.10.1)",
+        energized_bonus_stacks=9.0,
+        note="Statikk Shiv: Electrospark 60 (ARAM 70) bonus magic dmg per Energized attack, +9 stacks per attack",
     ),
     "3094": ItemEffect(
         item_id="3094",
@@ -163,9 +154,10 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # Was 120 (stale magnitude).
             bonus_damage=40.0,
             damage_type=MAGICAL,
-            every_n_seconds=3.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        note="Rapid Firecannon: Sharpshooter +40 bonus magic dmg every ~3s",
+        note="Rapid Firecannon: Sharpshooter +40 bonus magic dmg per Energized attack",
     ),
     "3091": ItemEffect(
         item_id="3091",
@@ -179,6 +171,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=45.0,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note="Wit's End: Fray +45 bonus magic damage on-hit (flat, every AA)",
     ),
@@ -187,19 +180,21 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Runaan's Hurricane",
         periodics=(PeriodicProc(
             name="Wind's Fury",
-            # Meraki bulk items (patch 16.10.1) "Wind's Fury": fires up
-            # to 2 extra bolts, each dealing 55% AD physical (Riot "AD"
-            # is TOTAL AD = base + bonus). Old model (0.60 * bonus_ad)
-            # was wrong on both the coefficient and the base. Still
-            # assumes both bolts find a target (max-uptime convention).
-            bonus_damage=lambda c: 2.0 * 0.55 * (c.base_ad + c.bonus_ad),
+            # Wind's Fury: up to 2 extra bolts, each 60% of TOTAL AD
+            # (CommunityDragon 16.24 BoltDamage, S144-R-177; it was 55%).
+            # The bolts hit OTHER enemies near the target, never the target, so
+            # they follow the cleave-to-others rule of the Hydras: one bolt per
+            # other enemy in the rotation, at most 2 (RM-2271). It assumed two
+            # bolts on every attack, a one-target rotation included.
+            bonus_damage=lambda c: min(2.0, max(0.0, c.targets_in_rotation - 1.0))
+                * 0.60 * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
             # B1 (1.141.0): bolts fire on RANGED basics only - gated off melee
             # autos when compute_dps(apply_melee_aa_gate=True).
             ranged_only=True,
         ),),
-        note="Runaan's Hurricane: 2 extra bolts on-hit, 55% total AD each",
+        note="Runaan's Hurricane: up to 2 bolts at other enemies, 60% total AD each",
     ),
     "3078": ItemEffect(
         item_id="3078",
@@ -207,8 +202,8 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Spellblade",
             # Spellblade: next basic after spell deals 200% base AD bonus
-            # physical. Approximation: fires ~once per 3s in active rotations
-            # (real CD is 1.5s after spell cast, gated by ability cadence).
+            # physical. The rotation says how many Spellblade hits land; the 3
+            # seconds below are for a rotation without that count (S144-R-180).
             bonus_damage=lambda c: 2.0 * c.base_ad,
             damage_type=PHYSICAL,
             every_n_seconds=3.0,
@@ -220,21 +215,21 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # its own "Lightshield Strike" label, not Spellblade - distinct
         # mechanic, no dedup.
         unique_passive_key="spellblade",
-        note="Trinity Force: Spellblade ~200% base AD on-hit, ~once per 3s in rotation",
+        note="Trinity Force: Spellblade ~200% base AD on-hit, per Spellblade hit",
     ),
     "6699": ItemEffect(
         item_id="6699",
         name="Voltaic Cyclosword",
         periodics=(PeriodicProc(
             name="Firmament",
-            # Iter 15 (2026-05-20): Meraki bulk items 16.10.1 - Firmament
-            # is now a flat 100 bonus physical damage, the 25% bonus AD
-            # scaling clause is stale (it was a pre-rework formula).
-            # Slow utility unchanged + unmodeled. Charges over 4s of
-            # moving / attacking.
-            bonus_damage=100.0,
+            # S144-R-177: percent of current health (CommunityDragon 16.24
+            # PercentCurrentHPMelee / Ranged). The slow and the 15 (ranged
+            # 12) extra lethality for 4 seconds are not modeled.
+            bonus_damage=lambda c: c.pick(0.08, 0.06)
+                * c.target_max_hp * c.target_current_hp_pct,
             damage_type=PHYSICAL,
-            every_n_seconds=4.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
         # Phase 4 batch 30 (2026-05-04): 10 Lethality piece added via the
         # lethality plumbing schema. Was unmodeled prior - Voltaic's stat
@@ -242,53 +237,41 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # lists it. Pipeline now accounts for the level-scaled flat pen
         # alongside the existing Energized periodic proc.
         lethality=10.0,
-        note="Voltaic Cyclosword: Energized release 100 flat bonus physical every ~4s + 10 Lethality (level-scaled flat pen)",
+        note="Voltaic Cyclosword: Energized release 8% (ranged 6%) of target current HP physical + 10 Lethality (level-scaled flat pen)",
     ),
     "6610": ItemEffect(
         item_id="6610",
         name="Sundered Sky",
         periodics=(PeriodicProc(
             name="Lightshield Strike",
-            # Iter 16 (2026-05-20) recalibration vs Meraki 16.10.1:
-            # Meraki text: "next basic attack against a champion is
-            # empowered to critically strike for 60-80 bonus damage +
-            # 80% total critical damage". Old encoding "20 + 200%
-            # base_ad" was the pre-rework flat-magnitude estimate.
-            # New encoding tracks the empowered-crit delta-vs-normal-AA:
-            #   70 flat (midpoint of the 60-80 bonus damage band)
-            #   + 80% of TOTAL AD (the 80% total-crit-damage modifier
-            #     applied to the AA hit). At default 175% crit damage,
-            #     a guaranteed crit on a 1.0 total_AD AA does 1.75x
-            #     damage; +80% of that is ~ 0.8 * total_AD additional
-            #     above the normal-AA baseline that compute_dps
-            #     already counts. This is a CALIBRATION fix - same
-            #     periodic shape, same 8s cadence; structural
-            #     re-encoding as a crit-guarantee proc on the burst
-            #     side is deferred (would touch burst.py + dps.py +
-            #     CallContext crit-damage field).
+            # A guaranteed crit on the next basic attack. The damage below (70
+            # + 80% total AD) is the 16.10.1 reading. Live 16.24 it is a crit
+            # at 80% of normal crit damage with no flat part (CritModifier
+            # 0.8); that waits for the crit constant of S144-R-170. The 10
+            # second cooldown is live (S144-R-177).
             bonus_damage=lambda c: 70.0 + 0.8 * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
-            every_n_seconds=8.0,
+            every_n_seconds=10.0,
         ),),
         # ENGINE 1.28.0 (2026-05-21): Phase 6 healing throughput - Lightshield
-        # Strike heal piece. Meraki 16.10.1: "heal you for 100% base AD melee
-        # / 50% base AD ranged (+ 6% missing health) (10s cooldown per
-        # target)". One-trigger-per-fight model (10s CD per target > typical
+        # Strike heal piece: 90% base AD + 4% missing health, half for a ranged
+        # owner (CommunityDragon 16.24, S144-R-177). One trigger per fight (10s
+        # CD per target > typical
         # 6s fight window). Phase 6.5 (2026-05-21): missing-HP additive
         # wired via ItemHeal.missing_hp_pct + ehp.py's
         # _MISSING_HP_SHARE_FOR_HEALS=0.5 mid-fight convention. Closes the
         # Phase 6 deliberate-omission (4) on Sundered Sky.
         heal=ItemHeal(
-            base_ad_scaling=1.0,
-            missing_hp_pct=0.06,
+            base_ad_scaling=0.90,
+            missing_hp_pct=0.04,
             ranged_modifier=0.5,
-            note="Sundered Sky Lightshield Strike base AD heal + 6% missing HP",
+            note="Sundered Sky Lightshield Strike 90% base AD heal + 4% missing HP",
         ),
         note=(
             "Sundered Sky: Lightshield Strike ~70 + 80% total AD bonus on "
-            "guaranteed-crit empowered AA, every ~8s (calibrated to "
-            "Meraki 16.10.1 60-80 + 80% total-crit-damage) + 100% base AD "
-            "heal melee / 50% ranged + 6% missing HP per trigger "
+            "guaranteed-crit empowered AA, every 10s (calibrated to "
+            "Meraki 16.10.1 60-80 + 80% total-crit-damage) + 90% base AD "
+            "heal melee / half ranged + 4% missing HP per trigger "
             "(mid-fight 50% HP share assumption at consumer site)"
         ),
     ),
@@ -308,24 +291,16 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
                 bonus_damage=30.0,
                 damage_type=MAGICAL,
                 every_n_attacks=1,
-            ),
-            PeriodicProc(
-                name="Phantom Hit",
-                # Every 3rd attack triggers an extra on-hit. Approximated as
-                # 50% bonus AD physical - under-counts on-hit stacking with
-                # other items (BotRK, Wit's End) but those self-stack via
-                # their own periodic entries.
-                bonus_damage=lambda c: 0.50 * c.bonus_ad,
-                damage_type=PHYSICAL,
-                every_n_attacks=3,
+                on_hit=True,
             ),
         ),
         # R66 (2026-07-03): Seething Strike on the R42 conditional-AS lane,
         # full-stack steady-state pin (Meraki 16.13.1: 8% bonus AS per basic
         # attack, stacks to 4 = 32%). Ungated per Gemini director - same
         # no-flag convention as Yun Tal Flurry on this field.
+        phantom_hit=True,
         bonus_as_conditional=0.32,
-        note="Guinsoo's Rageblade: Wrath +30 magic on-hit every AA + Phantom Hit every 3rd attack ~50% bonus AD physical + Seething Strike 8%x4 = 32% bonus AS at full stacks (Meraki 16.13.1)",
+        note="Guinsoo's Rageblade: Wrath +30 magic on-hit every AA + Phantom Hit repeats every on-hit effect on each 3rd attack at full stacks + Seething Strike 8%x4 = 32% bonus AS at full stacks (Meraki 16.13.1)",
     ),
 
     # -- Phase 4 expansion: armor pen / reduction --
@@ -485,18 +460,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Sterak's Gage",
         unique_passive_key="lifeline",
         # Phase 4 batch 20 (2026-05-04): "The Claws that Catch" promoted
-        # from unmodeled. Meraki bulk items snapshot resolves the
-        # numeric scaling DDragon stripped: "Gain bonus attack damage
-        # equal to 45% base AD". This is a stat layer (not a proc) -
-        # always-on flat AD added at build time, scales with the
-        # leveled champion base AD (e.g. Sett base AD ~76 at lvl 11 ->
-        # +34 bonus AD from Sterak's). Engine wires this in
+        # from unmodeled: bonus AD equal to 50% base AD (CommunityDragon 16.24
+        # ADtoAD, S144-R-177; it was 45%). This is a stat layer (not a proc) -
+        # always-on flat AD added at build time, wired in
         # ``build_champion`` via the ``bonus_ad_pct_base_ad`` field.
         # The Lifeline shield piece (unique_passive_key="lifeline")
         # remains non-DPS - deduped against Shieldbow / Maw / Sterak.
         # Engine still treats the item as having a non-DPS lifeline
         # piece + a DPS-positive Claws piece, both modeled correctly.
-        bonus_ad_pct_base_ad=0.45,
+        bonus_ad_pct_base_ad=0.50,
         # ENGINE 1.27.0 (2026-05-21): Phase 1.5 shield throughput.
         # Meraki 16.10.1: "absorbs damage equal to 60% of bonus
         # health". Damage type ANY (lifeline absorbs all 3 components).
@@ -508,7 +480,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             note="Sterak's Gage Lifeline 60% bonus HP (Meraki 16.10.1)",
         ),
         note=(
-            "Sterak's Gage: The Claws that Catch +45% base AD as bonus AD "
+            "Sterak's Gage: The Claws that Catch +50% base AD as bonus AD "
             "(stat layer) + Lifeline (low-HP shield, deduped)"
         ),
     ),
@@ -558,13 +530,14 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # - Boarding Party (ally-side siege minion buff) is non-DPS.
         periodics=(PeriodicProc(
             name="Skipper",
-            bonus_damage=lambda c: 1.20 * c.base_ad + 0.05 * c.caster_max_hp,
+            bonus_damage=lambda c: c.pick(1.0, 0.7)
+                * (1.20 * c.base_ad + 0.05 * c.caster_max_hp),
             damage_type=PHYSICAL,
             every_n_attacks=5,
         ),),
         note=(
             "Hullbreaker: Skipper every-5th-attack 120% base AD + 5% caster "
-            "max HP bonus physical (champ/epic/structure-gated; engine over-"
+            "max HP bonus physical, ranged 70% (champ/epic/structure-gated; engine over-"
             "counts vs minion rotations) + Boarding Party (ally-side, no DPS)"
         ),
     ),
@@ -601,20 +574,21 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # DS target-current-HP% lever: this IS a current-HP proc, so the
             # magnitude scales by c.target_current_hp_pct (default 1.0 =
             # steady-state current==max, byte-identical to pre-lever).
-            bonus_damage=lambda c: 0.09 * c.target_max_hp * c.target_current_hp_pct,
+            bonus_damage=lambda c: c.pick(0.09, 0.06, aram=0.12, aram_ranged=0.10)
+                * c.target_max_hp * c.target_current_hp_pct,
             damage_type=PHYSICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
-        note="Blade of the Ruined King: Mist's Edge 9% target HP on-hit (Meraki melee, steady-state approx)",
+        note="Blade of the Ruined King: Mist's Edge 9% (ranged 6%) target HP on-hit, 12% / 10% in ARAM (steady-state approx)",
     ),
     "3302": ItemEffect(
         item_id="3302",
         name="Terminus",
         # Phase 4 batch 13 (2026-05-04): promoted from defensive_only.
-        # The "alternating physical/magical" wording in the prior note
-        # was incorrect - DDragon shows Shadow is a constant on-hit
-        # (30 magic, every basic), and Juxtaposition is the alternating
-        # part (Light buff = caster resists, defensive; Dark buff = pen).
+        # S144-R-177: Shadow is 30 + 10% bonus AD + 10% AP on every hit
+        # (CommunityDragon 16.24 OnHitDamage). Juxtaposition alternates Light
+        # hits (caster resists) and Dark hits (penetration).
         # R67 (2026-07-03): Meraki 16.13.1 says Dark hits grant 10%
         # armor pen AND magic pen per stack, "stacks up to 3 times" =
         # "30% resistances penetration at maximum stacks". The prior
@@ -634,14 +608,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # ENGINE 1.199.0).
         periodics=(PeriodicProc(
             name="Shadow",
-            bonus_damage=30.0,
+            bonus_damage=lambda c: 30.0 + 0.10 * c.bonus_ad + 0.10 * c.ap,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         armor_pen_pct=0.30,
         magic_pen_pct=0.30,
         note=(
-            "Terminus: Shadow on-hit ~30 magic damage per attack + "
+            "Terminus: Shadow on-hit 30 + 10% bonus AD + 10% AP magic per attack + "
             "Juxtaposition Dark 3-stack steady-state 30% armor pen + "
             "30% magic pen (BC full-stack convention); the Light caster-side "
             "18/21/24 bonus armor+MR half is credited on the EHP denominator "
@@ -653,15 +628,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Eclipse",
         periodics=(PeriodicProc(
             name="Ever Rising Moon",
-            # 6% target max HP physical, gated on hitting the same target
-            # with two damage instances within 1.5s. In an active basic-
-            # attack rotation the 2-attack gate is the binding constraint,
-            # so every_n_attacks=2 is the right shape. Note: real proc
-            # has a 6s CD per target - under-counts when sustained, but
-            # most rotations don't fire 2 procs within 6s anyway.
-            bonus_damage=lambda c: 0.06 * c.target_max_hp,
+            # S144-R-177: two hits within 2 seconds deal 8% (ranged 5%) target
+            # max HP, once per 6 seconds per target (CommunityDragon 16.24
+            # MaxHealthDamageCalc, Cooldown). The proc is there on the first
+            # pair of hits, so the burst path keeps it.
+            bonus_damage=lambda c: c.pick(0.08, 0.05) * c.target_max_hp,
             damage_type=PHYSICAL,
             every_n_attacks=2,
+            stack_ramp_seconds=6.0,
+            ready_at_start=True,
         ),),
         # R97 (2026-07-10): the uncredited SHIELD half of Ever Rising Moon (the
         # damage half above is already modeled). Credited via the default-OFF
@@ -669,13 +644,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # conservatively opt-in like Kaenic R92 rather than the always-on pool.
         shield=ItemShield(
             damage_type=ANY,
-            flat=160.0,
+            flat=150.0,
             bonus_ad_scaling=0.40,
             ranged_modifier=0.5,
             default_off=True,
-            note="Eclipse Ever Rising Moon 160 (+40% bonus AD) generic shield 2s; 0.5x ranged -> 80 (+20%); Meraki 16.13.1",
+            note="Eclipse Ever Rising Moon 150 (+40% bonus AD) generic shield 2s; half for a ranged owner",
         ),
-        note="Eclipse: Ever Rising Moon ~6% target max HP every 2 attacks (physical)",
+        note="Eclipse: Ever Rising Moon 8% (ranged 5%) target max HP on the 2nd attack, once per 6s (physical)",
     ),
 
     # -- Phase 4 expansion 2026-05-04: high-pickrate SR legendaries --
@@ -729,7 +704,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # amp is a conditional ability-scorer seam, not a direct DPS proc.
         ability_damage_amp_per_stack=0.03,
         ability_damage_amp_max_stacks=4,
-        note="Spear of Shojin: Dragonforce (25 basic AH, stat) + Focused Will (3% per stack ability/passive amp, max 4 stacks = 12%; valued on the ability scorers via assume_ability_amp, DSV4)",
+        note="Spear of Shojin: Dragonforce (25 basic AH, stat) + Focused Will (3% per stack, ranged 1.5%, ability/passive amp, max 4 stacks = 12%; valued on the ability scorers via assume_ability_amp, DSV4)",
     ),
     # Phase 4 batch 21 (2026-05-04): ER promoted from defensive_only via
     # the new CallContext.crit_chance schema. Per Meraki bulk text:
@@ -758,7 +733,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # promotion comment on TF flagged this exact dedup question;
         # batch 21 closes it by joining the family.
         unique_passive_key="spellblade",
-        note="Essence Reaver: Spellblade 125% base AD + 0.5/crit% bonus physical on-hit, ~once per 3s in rotation",
+        note="Essence Reaver: Spellblade 125% base AD + 0.5/crit% bonus physical on-hit, per Spellblade hit",
     ),
     "3084": ItemEffect(
         item_id="3084",
@@ -855,7 +830,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # zero DPS - preserves the historic single-target shape for
             # all-n=1 rotations.
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * c.pick(0.40, 0.20) * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
@@ -906,7 +881,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # zero DPS - preserves the historic single-target shape for
             # all-n=1 rotations.
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * c.pick(0.40, 0.20) * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
@@ -927,12 +902,11 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Lich Bane",
         periodics=(PeriodicProc(
             name="Spellblade",
-            # 75% base AD + 40% AP bonus magic on next basic after ability.
-            # Real CD 1.5s; rotation cadence approx ~3s same as Trinity Force
+            # 75% base AD + 45% AP bonus magic on the next basic after an
+            # ability (CommunityDragon 16.24 LichBaneAPValue, S144-R-177; it
+            # was 40%). Item CD 1.5s; the rotation cadence of ~3s is
             # spellblade (gated by ability cast frequency, not item CD).
-            # AP coefficient verified against Meraki bulk 16.10.1
-            # (pre-2026-05-20 the engine had 50% AP - drifted).
-            bonus_damage=lambda c: 0.75 * c.base_ad + 0.40 * c.ap,
+            bonus_damage=lambda c: 0.75 * c.base_ad + 0.45 * c.ap,
             damage_type=MAGICAL,
             every_n_seconds=3.0,
         ),),
@@ -942,7 +916,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # building [LB, TF] keeps LB's. Both are reasonable approximations
         # of a single in-game spellblade firing.
         unique_passive_key="spellblade",
-        note="Lich Bane: Spellblade ~75% base AD + 40% AP magic, ~once per 3s in rotation",
+        note="Lich Bane: Spellblade ~75% base AD + 45% AP magic, per Spellblade hit",
     ),
     "6662": ItemEffect(
         item_id="6662",
@@ -969,7 +943,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # the engine doesn't pick "best", it picks "first" - and that
         # behavior is documented and intentional.
         unique_passive_key="spellblade",
-        note="Iceborn Gauntlet: Spellblade ~150% base AD on-hit, ~once per 3s in rotation",
+        note="Iceborn Gauntlet: Spellblade ~150% base AD on-hit, per Spellblade hit",
     ),
     "3115": ItemEffect(
         item_id="3115",
@@ -982,6 +956,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=lambda c: 15.0 + 0.15 * c.ap,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note="Nashor's Tooth: Icathian Bite on-hit ~15 + 15% AP magic per attack",
     ),
@@ -991,12 +966,8 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Hextech Gunblade",
         # Phase 4 batch 22 (2026-05-04): promoted from defensive_only.
         # Lightning Bolt active deals 175->253 (level 1->18, linear) +
-        # 30% AP magic damage, 40s cooldown. Meraki text:
-        #   "175 + (253-175)/17*(x-1) for 20" + 30% AP magic damage.
-        # Cooldown sourced from in-game / wiki (Meraki bulk has the
-        # cooldown field null on this item); 40s pins the in-game value.
-        # Modeled as a long-CD periodic proc - same shape as Sundered
-        # Sky's Lightshield Strike (8s) just with a far longer cadence.
+        # 30% AP magic damage, 60s cooldown (CommunityDragon 16.24, S144-R-177;
+        # it was 40s). Modeled as a long-CD periodic proc.
         # Slow (25% / 1.5s) is utility, not damage - not modeled. Per the
         # batch 21 stat-property pattern, c.ap is build-derived and lives
         # on CallContext at compute_dps construction time; pre-batch
@@ -1006,32 +977,30 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             name="Lightning Bolt",
             bonus_damage=lambda c: 175.0 + (253.0 - 175.0) / 17.0 * (c.level - 1) + 0.30 * c.ap,
             damage_type=MAGICAL,
-            every_n_seconds=40.0,
+            every_n_seconds=60.0,
         ),),
-        note="Hextech Gunblade: Lightning Bolt 175->253 + 30% AP magic, 40s CD (slow not modeled)",
+        note="Hextech Gunblade: Lightning Bolt 175->253 + 30% AP magic, 60s CD (slow not modeled)",
     ),
     "6655": ItemEffect(
         item_id="6655",
         name="Luden's Echo",
-        # Phase 4 batch 52 (2026-05-04): promoted. Meraki confirms:
-        # "75 (+ 5% AP) bonus magic damage, 12s CD." Primary-target DPS only -
-        # multi-target splash (one additional enemy per Echo stack beyond first)
-        # not modeled (requires target-count context). every_n_seconds=12.0
-        # represents per-champion cooldown; in solo target fight this is exact.
+        # S144-R-177: 75 + 5% AP, and the five other charges deal 20% each to
+        # the same target, so twice that on one target (CommunityDragon 16.24
+        # SingleTargetMax). 12s cooldown.
         periodics=(PeriodicProc(
             name="Echo",
-            bonus_damage=lambda c: 75.0 + 0.05 * c.ap,
+            bonus_damage=lambda c: 2.0 * (75.0 + 0.05 * c.ap),
             damage_type=MAGICAL,
             every_n_seconds=12.0,
         ),),
         # DSV6 (1.152.0): single-Echo burst-window magnitude for the on-cast
-        # magic-burst seam (assume_magic_burst). Same Meraki 75 (+5% AP) as the
+        # magic-burst seam (assume_magic_burst), the same amount as the
         # periodic; credited once per burst combo by compute_burst_damage. The
         # periodic above owns the sustained-DPS valuation in compute_dps (no
         # double-count - the one-shot magnitude lives only in the burst window).
-        magic_burst_base=75.0,
-        magic_burst_ap_ratio=0.05,
-        note="Luden's Echo: Echo 75 (+5% AP) magic / 12s primary target (Meraki confirmed; AoE splash not modeled)",
+        magic_burst_base=150.0,
+        magic_burst_ap_ratio=0.10,
+        note="Luden's Echo: Echo 150 (+10% AP) magic / 12s on one target (first hit 75 + 5% AP, five more at 20% each)",
     ),
     "4633": ItemEffect(
         item_id="4633",
@@ -1114,9 +1083,10 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
                 # axes (flat 5 -> 0, bonus_hp -> max_hp, 1.5% -> 1.0%).
                 # Engine pins the melee value (1%), same convention as
                 # BotRK 9% / Eclipse 6% / Hullbreaker / Kraken.
-                bonus_damage=lambda c: 0.01 * c.caster_max_hp,
+                bonus_damage=lambda c: c.pick(0.01, 0.005) * c.caster_max_hp,
                 damage_type=PHYSICAL,
                 every_n_attacks=1,
+                on_hit=True,
             ),
             # Iter 8 (2026-05-19): Meraki bulk items (patch 16.10.1):
             # "... and 3% (ranged 1.5%) maximum health physical damage
@@ -1127,7 +1097,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Cleave (to nearby)",
                 bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                    * 0.03 * c.caster_max_hp,
+                    * c.pick(0.03, 0.015) * c.caster_max_hp,
                 damage_type=PHYSICAL,
                 every_n_attacks=1,
             ),
@@ -1138,7 +1108,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # nearby pieces of the same Cleave; only the FIRST hydra in the
         # build keeps both, the rest are dropped).
         unique_passive_key="hydra_cleave",
-        note="Titanic Hydra: Cleave 1% max HP primary on-hit + 3% max HP to nearby (Meraki 16.10.1 melee values)",
+        note="Titanic Hydra: Cleave 1% max HP primary on-hit + 3% max HP to nearby (ranged half; Meraki 16.10.1 melee values)",
     ),
 
     # -- Phase 4 batch 7 (2026-05-04): multi-target rotations --
@@ -1162,7 +1132,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # so 0.35 was stale-patch drift. The family pins the melee
             # value - no ranged split, same call as 6631 / 6698.
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * c.pick(0.40, 0.20) * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
@@ -1199,18 +1169,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Sunfire Aegis",
         periodics=(PeriodicProc(
             name="Immolate",
-            # Iter 8 (2026-05-19): Meraki bulk items (patch 16.10.1) -
-            # "Deal 20 (+ 1% bonus health) magic damage per second".
-            # Engine prior: 12 + 1.5% bonus_hp - stale magnitude on both
-            # the base (12 -> 20) and the bonus_hp coefficient
-            # (1.5% -> 1.0%).
+            # S144-R-177: 20 + 1.5% bonus health per second (CommunityDragon
+            # 16.24 DamagePerTick).
             bonus_damage=lambda c: c.targets_in_rotation
-                * (20.0 + 0.010 * c.caster_bonus_hp),
+                * (20.0 + 0.015 * c.caster_bonus_hp),
             damage_type=MAGICAL,
             every_n_seconds=1.0,
         ),),
         unique_passive_key="immolate",
-        note="Sunfire Aegis: Immolate 20 + 1% bonus HP magic per second to nearby (Meraki 16.10.1)",
+        note="Sunfire Aegis: Immolate 20 + 1.5% bonus HP magic per second to nearby",
     ),
     "6664": ItemEffect(
         item_id="6664",
@@ -1345,6 +1312,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=lambda c: 0.012 * c.caster_max_mp,
             damage_type=PHYSICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note=(
             "Muramana: Awe +2% max mana as bonus AD + Shock 1.2% max mana "
@@ -1510,7 +1478,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Torment",
                 every_n_seconds=1.0,
-                bonus_damage=lambda c: 0.02 * c.target_max_hp,
+                bonus_damage=lambda c: c.pick(0.02, aram=0.018) * c.target_max_hp,
                 damage_type=MAGICAL,
                 ability_dot=True,
             ),
@@ -1518,7 +1486,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         note=(
             "Liandry's Torment: Suffering ~6% damage amp at full ramp "
             "(3s in champ combat; sustained-DPS approximation) + Torment "
-            "2% target max HP/s magic burn (6% over 3s; ability-trigger "
+            "2% (ARAM 1.8%) target max HP/s magic burn (6% over 3s; ability-trigger "
             "modeled sustained per the always-active convention, sibling "
             "of Azakana's Gaze)"
         ),
@@ -1835,16 +1803,17 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         defensive_only=True,
         # R69 (1.176.0): Supersonic one-cast burst rides the DSV6
         # assume_magic_burst seam. Meraki 16.13.1: dash + rocket arc deals
-        # "100 (+ 10% AP) magic damage ... once per cast" - a one-cast
+        # 135 + 15% AP magic damage once per cast (CommunityDragon 16.24
+        # FireboltDamage, S144-R-177) - a one-cast
         # magnitude, exactly what the burst-window seam credits. The DPS
         # side stays intentionally unmodeled: long-CD active, no
         # PeriodicProc, so no double-count anywhere. defensive_only stays
         # True - the flag documents "no sustained-DPS proc", which still
         # holds; it gates nothing in the engine.
-        magic_burst_base=100.0,
-        magic_burst_ap_ratio=0.10,
+        magic_burst_base=135.0,
+        magic_burst_ap_ratio=0.15,
         note=(
-            "Hextech Rocketbelt: Supersonic active 100 (+10% AP) magic once "
+            "Hextech Rocketbelt: Supersonic active 135 (+15% AP) magic once "
             "per cast - one-cast burst-window magnitude rides the DSV6 "
             "assume_magic_burst seam; DPS side intentionally unmodeled "
             "(long-CD active, no PeriodicProc, no double-count)"
@@ -1894,12 +1863,12 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             name="Spellblade",
             bonus_damage=lambda c: 0.75 * c.base_ad + 0.10 * c.ap,
             damage_type=MAGICAL,
-            every_n_seconds=1.5,
+            every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
         note=(
             "Dusk and Dawn: Spellblade 75% base AD + 10% AP bonus magic "
-            "damage every ~1.5s; joins Trinity Force / Lich Bane / ER / "
+            "damage per Spellblade hit; joins Trinity Force / Lich Bane / ER / "
             "Iceborn Gauntlet spellblade dedup family; on-hit echo not modeled"
         ),
     ),
@@ -1926,28 +1895,26 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "2520": ItemEffect(
         item_id="2520",
         name="Bastionbreaker",
-        # Phase 4 batch 59 (2026-05-04): promoted. Meraki confirms Shaped Charge:
-        # 45s CD - "your next ability hit deals 15 (+ 0.75 per lethality) bonus
-        # true damage" (ranged values; melee = 30 + 1.5/leth). Item CD = 45s is
-        # the binding rate constraint (same CD-as-timer approach as HG active 40s).
+        # S144-R-177: every 20s the next ability hit deals 40 + 1.5 per
+        # lethality true damage, half for a ranged owner (CommunityDragon 16.24
+        # AbilityDamageCalc).
         # Sabotage (takedown-conditional turret bonus) is utility-only.
         # RM-804: DDragon 16.21.1 prints its duration as 25000 s (16.20.1 and
         # Meraki: 90 s) - an upstream placeholder; nothing here reads it.
         # Lethality is the DDragon <stats> magnitude (CLAUDE.md Settled): 22 ->
         # 18 at 16.21.1 (RM-766; guarded by tests/test_item_pen_ddragon_sync.py
-        # via ops/audit/item_pen_drift_check.py). The Shaped Charge formula is
-        # Meraki-sourced and unchanged; it reads caster_lethality, so the lower
-        # stat line also lowers the proc.
+        # via ops/audit/item_pen_drift_check.py). Shaped Charge reads
+        # caster_lethality, so the stat line also moves the proc.
         lethality=18.0,
         periodics=(PeriodicProc(
             name="Shaped Charge",
-            bonus_damage=lambda c: 15.0 + 0.75 * c.caster_lethality,
+            bonus_damage=lambda c: c.pick(1.0, 0.5) * (40.0 + 1.5 * c.caster_lethality),
             damage_type=TRUE,
-            every_n_seconds=45.0,
+            every_n_seconds=20.0,
         ),),
         note=(
-            "Bastionbreaker: 18 Lethality + Shaped Charge 15 + 0.75 x lethality "
-            "true damage every 45s (Meraki CD; ranged values; Sabotage takedown utility-only)"
+            "Bastionbreaker: 18 Lethality + Shaped Charge 40 + 1.5 x lethality "
+            "true damage every 20s (ranged half; Sabotage takedown utility-only)"
         ),
     ),
     "2501": ItemEffect(
@@ -2010,7 +1977,9 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
                 # Zone under target deals (60+5%AP)/0.25s for 3s = 180+15%AP total per ult hit.
                 # every_n_seconds=1.0 is a normalization anchor; multiplying by ult_casts_per_sec
                 # makes this champion-aware without changing the PeriodicProc schema.
-                bonus_damage=lambda c: (180.0 + 0.15 * c.ap) * c.ult_casts_per_sec,
+                bonus_damage=lambda c: (
+                    c.pick(180.0, aram=120.0) + c.pick(0.15, aram=0.084) * c.ap
+                ) * c.ult_casts_per_sec,
                 damage_type=MAGICAL,
                 every_n_seconds=1.0,
             ),
@@ -2021,7 +1990,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         # burst combo by compute_burst_damage; no double-count with the periodic.
         magic_burst_base=180.0,
         magic_burst_ap_ratio=0.15,
-        note="Malignance Hatefog: (180+15%AP) magic per ult zone hit; rate from rewind_history spell4_casts",
+        note="Malignance Hatefog: (180+15%AP, ARAM 120+8.4%AP) magic per ult zone hit; rate from rewind_history spell4_casts",
     ),
     "2503": ItemEffect(
         item_id="2503",
@@ -2229,7 +2198,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Watch Them Fall",
             bonus_damage=lambda c: c.targets_in_rotation * (
-                50.0 + (100.0 / 17.0) * (c.level - 1)
+                40.0 + (110.0 / 17.0) * (c.level - 1)
                 + 0.40 * c.ap
                 + 0.04 * c.caster_max_hp
             ),
@@ -2238,8 +2207,8 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         ),),
         note=(
             "Cruelty (SR 667109): Watch Them Fall - comet on immobilize/ground, "
-            "50->150 + 40% AP + 4% caster max HP magic, 6s CD (Meraki 447109 confirms "
-            "identical passive; DDragon 667109 description matches). "
+            "40->150 + 40% AP + 4% caster max HP magic, 6s CD (CommunityDragon "
+            "16.24). "
             "CC-triggered; 6s CD is the binding constraint."
         ),
     ),
@@ -2267,12 +2236,12 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Perplexity",
         armor_pen_pct=0.22,
         magic_pen_pct=0.30,
-        giant_slayer_pct_per_100hp=0.006,
+        giant_slayer_pct_per_100hp=0.005,
         giant_slayer_max_pct=0.15,
         note=(
             "Perplexity: 22% armor pen + 30% magic pen (dual-pen). "
             "Giant Slayer 0-15% damage amp based on (target_max_hp - caster_max_hp) "
-            "/ 100 x 0.6%, capped at 15% (2500 HP diff = cap). "
+            "/ 100 x 0.5%, capped at 15% (3000 HP diff = cap, S144-R-179). "
             "Key: MAX HP diff, not bonus HP - distinct from LDR Giant Slayer schema"
         ),
     ),
@@ -2295,7 +2264,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         unique_passive_key="spellblade",
         note=(
             "Divine Sunderer: Spellblade 125% base AD + 6% target max HP physical "
-            "every ~3s (joins spellblade dedup family; Sandforce heal utility-only)"
+            "per Spellblade hit (joins spellblade dedup family; Sandforce heal utility-only)"
         ),
     ),
     # Navori Flickerblade (6675): Meraki 16.13.1 lists a SINGLE passive -
@@ -2329,20 +2298,23 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Char",
             damage_type=PHYSICAL,
-            every_n_seconds=15.0,
-            # DS target-current-HP% lever: Char scales off the target's
-            # CURRENT HP, so the outer magnitude carries
-            # c.target_current_hp_pct (default 1.0 = byte-identical). The
-            # inner hd = caster_max_hp - target_max_hp term is a tankiness
-            # comparison (NOT current HP) and stays max-HP based.
-            bonus_damage=lambda c: (
-                lambda hd: c.target_max_hp * c.target_current_hp_pct * (
-                    (0.05 + 0.05 * hd / 2000.0)
-                    + c.caster_lethality * (0.002 + 0.002 * hd / 2000.0)
-                )
-            )(min(2000.0, max(0.0, c.caster_max_hp - c.target_max_hp))),
+            every_n_seconds=8.0,
+            # S144-R-179: 7% + 0.05% per lethality of the target's CURRENT
+            # health over 4 seconds, once per 8 seconds. It grows to three
+            # times that with how much more maximum health the target has than
+            # the owner: one more for each 1000, full at 3000 (CommunityDragon
+            # 16.24 CurrentHealthCalc, HealthFactor, MaxMultiplier; DDragon
+            # prints "how much more max Health they have than you" and "3000
+            # health difference").
+            bonus_damage=lambda c: c.target_max_hp * c.target_current_hp_pct
+                * (0.07 + 0.0005 * c.caster_lethality)
+                * min(3.0, max(1.0, (c.target_max_hp - c.caster_max_hp) / 1000.0)),
         ),),
-        note="Hellfire Hatchet: Char 15s CD; (5+5*hp_diff/2k)% + lethality*(0.2+0.2*hp_diff/2k)% target maxHP physical/15s",
+        note=(
+            "Hellfire Hatchet: Char 7% + 0.05% per lethality of target current "
+            "HP physical / 8s, up to 3x against a target with 3000 more max HP "
+            "(S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     # -- defensive_only (6) --
     "6630": ItemEffect(
@@ -2447,6 +2419,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Resonate",
                 every_n_attacks=1,
+                on_hit=True,
                 bonus_damage=lambda c: 10.0 + 0.02 * c.caster_bonus_hp,
                 damage_type=MAGICAL,
             ),
@@ -2606,16 +2579,18 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Gash",
                 every_n_attacks=1,
+                on_hit=True,
                 bonus_damage=lambda c: (
-                    (10.0 + 10.0 / 17.0 * (c.level - 1))
-                    + 0.20 * c.caster_bonus_armor
+                    c.pick(2.0, 1.0) * (10.0 + 10.0 / 17.0 * (c.level - 1))
+                    + c.pick(0.25, 0.20) * c.caster_bonus_armor
                 ),
                 damage_type=TRUE,
             ),
         ),
         note=(
-            "Darksteel Talons: Gash every basic attack (10->20 level-scaled) + 20% bonus armor "
-            "true damage (ranged Meraki values; Batch 58 - caster_bonus_armor fully wired)"
+            "Darksteel Talons: Gash every basic attack 20->40 by level + 25% "
+            "bonus armor true damage, ranged 10->20 + 20% (S144-R-179, "
+            "CommunityDragon 16.24)"
         ),
     ),
     # Fulmination (443055): Dynamo - every 100th attack 13% CURRENT target HP magic damage.
@@ -2628,7 +2603,8 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(
             PeriodicProc(
                 name="Dynamo",
-                every_n_attacks=100,
+                every_n_seconds=7.0,
+                energized_rate=1.0,
                 # DS target-current-HP% lever: Dynamo hits a % of the
                 # target's CURRENT HP, so the magnitude scales by
                 # c.target_current_hp_pct (default 1.0 = byte-identical).
@@ -2637,9 +2613,9 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             ),
         ),
         note=(
-            "Fulmination: Dynamo every 100th attack 13% CURRENT target HP magic "
+            "Fulmination: Dynamo per Energized attack 13% CURRENT target HP magic "
             "(target_max_hp used as upper-bound; current HP unavailable). "
-            "Polarity Energized mechanic deferred (movement-stack complexity)"
+            "Polarity, which refills the stacks on a new target, is not modeled"
         ),
     ),
     # Reaper's Toll (443090): Reap - every basic attack 0.7% target max HP true damage
@@ -2652,12 +2628,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Reap",
                 every_n_attacks=1,
-                bonus_damage=lambda c: 0.007 * c.target_max_hp,
+                on_hit=True,
+                bonus_damage=lambda c: c.pick(0.007, 0.005) * c.target_max_hp,
                 damage_type=TRUE,
             ),
         ),
         note=(
-            "Reaper's Toll: Reap every basic attack 0.7% target max HP true damage "
+            "Reaper's Toll: Reap every basic attack 0.7% (ranged 0.5%) target max HP true damage "
             "(pinned at 0 stacks - infinite per-target stacking deferred). "
             "Sow on-kill heal utility-only"
         ),
@@ -2701,17 +2678,21 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             "grants 500 bonus HP and healing - HP/sustain gain, no DPS proc"
         ),
     ),
-    # Innervating Locket (447104): Fill the Soul - 30 ability charges (self + allies
-    # within 800 units) -> grants pp|100 to 250 AP at max charge for rest of round.
-    # No CD; fires once per Arena round. Models as bonus_ap_stacked=175 (midpoint of
-    # 100-250 AP across levels 1-18). In Arena, 30 stacks are reliably reached early
-    # each round given ally casts; AP applies for most of the round.
+    # Innervating Locket (447104): Fill the Soul - every ability cast within 800 units
+    # is a charge; at 30 charges it grants 100 to 250 AP for the REST of the round, and
+    # the next round starts at zero. So the row holds the 49% of a round a player really
+    # has the AP (_item_variants.LOCKET_CHARGED_SHARE), at the middle level value.
     "447104": ItemEffect(
         item_id="447104",
         name="Innervating Locket",
-        bonus_ap_stacked=175.0,
+        bonus_ap_stacked=85.75,
         unique_passive_key="innervating_fill",
-        note="Innervating Locket: Fill the Soul 30-charge AP burst; pp|100-250 AP at max charge; 175 AP midpoint (Arena-only; ally casts count)",
+        note=(
+            "Innervating Locket: Fill the Soul 100->250 AP by level at 30 "
+            "charges, held for 49% of a round (S144-R-179, CommunityDragon 16.24; "
+            "the per-level value is in _item_variants, 85.75 is the middle for a "
+            "caller without a level)"
+        ),
     ),
     "447105": ItemEffect(
         item_id="447105",
@@ -3041,9 +3022,12 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         item_id="443193",
         name="Gargoyle Stoneplate",
         defensive_only=True,
+        # 300 + 100% bonus health, once per fight at full value like Sterak's Gage,
+        # which also decays (S144-R-184, CommunityDragon 16.24 TotalShield).
         note=(
-            "Gargoyle Stoneplate: Unbreakable active - decaying shield + size increase. "
-            "Shield mechanic, active-only, no DPS contribution"
+            "Gargoyle Stoneplate (Arena 443193): Unbreakable active - 300 + 100% bonus HP "
+            "shield that decays over 5s, 30s cooldown. Not credited: at full size it is "
+            "the best 5th item for nearly every tank and bruiser (S144-R-184)"
         ),
     ),
     "2525": ItemEffect(
@@ -3051,6 +3035,17 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Protoplasm Harness",
         defensive_only=True,
         unique_passive_key="lifeline",
+        # 100 to 400 by level + 175% bonus armor + 175% bonus magic resist
+        # (S144-R-184, CommunityDragon 16.24 TotalHealthRegen). The 100 to 300
+        # maximum health for 5 seconds is not credited: no source says whether it
+        # raises current health too.
+        heal=ItemHeal(
+            flat=100.0,
+            flat_at_18=400.0,
+            bonus_armor_scaling=1.75,
+            bonus_mr_scaling=1.75,
+            note="Protoplasm Harness Lifeline 100->400 by level + 175% bonus armor + 175% bonus MR",
+        ),
         note=(
             "Protoplasm Harness: Lifeline - triggered MAX-HEALTH grant when dropping below "
             "30% HP (gain maximum Health for 5s), then heal Health over that duration, "
@@ -3116,16 +3111,26 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Spellblade",
                 every_n_seconds=3.0,
-                bonus_damage=lambda c: 1.80 * c.base_ad + 0.02 * c.target_max_hp,
+                bonus_damage=lambda c: 1.80 * c.base_ad
+                    + c.pick(0.06, 0.04) * c.target_max_hp,
                 damage_type=PHYSICAL,
             ),
         ),
         unique_passive_key="spellblade",
+        # The Spellblade hit heals for 70% of its damage before resistances: 126%
+        # base AD + 4.2% (ranged 2.8%) of the target's maximum health (S144-R-184,
+        # CommunityDragon 16.24 HealConversionPercent). This scorer knows no
+        # target, so the flat part assumes ONE hit per fight on 2000 health. The
+        # ranged value is in _item_variants.
+        heal=ItemHeal(
+            base_ad_scaling=1.26,
+            flat=84.0,
+            note="Divine Sunderer (Arena) Spellblade heal 70% of 180% base AD + 6% of 2000 HP",
+        ),
         note=(
-            "Divine Sunderer (Arena 446632): Spellblade 180% base AD + 2% target max HP "
-            "physical ~every 3s (ranged value; Arena version has higher base-AD coefficient "
-            "than SR 6632's 125%). Joins spellblade unique-passive family. "
-            "Sandforce heal utility-only"
+            "Divine Sunderer (Arena 446632): Spellblade 180% base AD + 6% "
+            "(ranged 4%) target max HP physical (S144-R-179, CommunityDragon "
+            "16.24)"
         ),
     ),
     # Overlord's Bloodmail (447111, Arena variant): Tyranny - gain bonus AD equal to
@@ -3165,51 +3170,47 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(
             PeriodicProc(
                 name="Lightning Bolt",
-                bonus_damage=lambda c: 175.0 + (253.0 - 175.0) / 17.0 * (c.level - 1) + 0.30 * c.ap,
+                bonus_damage=lambda c: 175.0 + (253.0 - 175.0) / 17.0 * (c.level - 1)
+                + 0.30 * c.ap + 0.30 * c.bonus_ad,
                 damage_type=MAGICAL,
-                every_n_seconds=40.0,
+                every_n_seconds=20.0,
             ),
         ),
         note=(
-            "Hextech Gunblade (663146 Arena variant): Lightning Bolt same formula as SR 3146 "
-            "(175->253 by level + 30% AP magic, 40s cooldown). 25%/1.5s slow utility-only"
+            "Hextech Gunblade (663146): Lightning Bolt "
+            "(175->253 by level + 30% AP + 30% bonus AD magic, 20s cooldown). Slow utility-only"
         ),
     ),
     # -- defensive_only (7) --
     "444636": ItemEffect(
         item_id="444636",
         name="Night Harvester",
-        # Phase 4 batch 52 (2026-05-04): promoted. Meraki confirms: "125 (+ 15%
-        # AP) bonus magic damage, 10s CD per champion." Same values as SR 4636.
         periodics=(PeriodicProc(
             name="Soulrend",
-            bonus_damage=lambda c: 125.0 + 0.15 * c.ap,
+            bonus_damage=lambda c: 160.0 + 0.40 * c.ap + 0.25 * c.bonus_ad,
             damage_type=MAGICAL,
-            every_n_seconds=10.0,
+            every_n_seconds=8.0,
         ),),
-        # RM-804: DDragon 16.21.1 moved Soulrend's move speed 40% -> 60% and
-        # its duration 1.5 -> 1 s (Meraki 25.15: 40% / 1.5 s; SR 4636 and
-        # 224636 read 25% / 1.5 s). MS is not modeled; the damage is unchanged.
+        # Its move speed is not modeled (RM-804).
         note=(
-            "Night Harvester (Arena 444636): Soulrend 125 (+15% AP) magic / 10s (Meraki "
-            "confirmed); its 60% move speed for 1 s (DDragon 16.21.1, was 40% / 1.5 s) "
-            "is not modeled"
+            "Night Harvester (Arena 444636): Soulrend 160 + 40% AP + 25% bonus "
+            "AD magic / 8s (S144-R-179, CommunityDragon 16.24); 60% move speed "
+            "for 1 s (DDragon) not modeled"
         ),
     ),
     "444637": ItemEffect(
         item_id="444637",
         name="Demonic Embrace",
-        # Phase 4 batch 56 (2026-05-04): promoted. Sinister Pact: +1.5% AP per 100
-        # current HP, capped at 45% (3000 HP). Modeled using caster max HP as a
-        # sustained-combat approximation (same convention as BotRK current-HP proc).
-        # A build with 3000 HP reaches the full 45% AP amplification; 2000 HP -> 30%.
-        # Distinct from SR 4637 which gives static bonus-HP -> bonus AP (additive);
-        # this is multiplicative (same layer as Rabadon's), so it stacks with ap_amp_pct.
-        ap_amp_pct_per_100_caster_hp=0.015,
-        ap_amp_pct_per_100_caster_hp_cap=0.45,
+        # S144-R-178: Sinister Pact pays 1.5% AP per 100 MISSING health, up to
+        # 45% (DDragon prints "Missing Health"; CommunityDragon 16.24 APMod,
+        # APModCap). At full health it pays nothing, so it is credited only
+        # behind the assume_caster_lowhp seam, as Overlord's Bloodmail is. It
+        # multiplies all AP, in the same layer as Rabadon's Deathcap.
+        ap_amp_pct_per_100_missing_hp=0.015,
+        ap_amp_pct_per_100_missing_hp_cap=0.45,
         note=(
-            "Demonic Embrace (444637 Arena): Sinister Pact +1.5% AP per 100 HP "
-            "(cap 45% at 3000 HP; modeled at max HP as sustained approximation)"
+            "Demonic Embrace (444637 Arena): Sinister Pact +1.5% AP per 100 missing HP "
+            "(cap 45%), credited only behind the assume_caster_lowhp seam"
         ),
     ),
     "446691": ItemEffect(
@@ -3381,7 +3382,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         defensive_only=True,
         note=(
             "Gargoyle Stoneplate (SR 663193): Unbreakable active - decaying shield + "
-            "size increase. Same mechanic as Arena 443193. Active-only, no DPS proc"
+            "size increase. Not credited: S144-R-185 asks whether the Rift sells it. No DPS proc"
         ),
     ),
     "664403": ItemEffect(
@@ -3461,14 +3462,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         defensive_only=True,
         unique_passive_key="lifeline",
         # ENGINE 1.27.0 (2026-05-21): Phase 1.5 shield throughput.
-        # Meraki 16.10.1: melee "110 to 280 for 11 levels" with levels=
-        # 1;9 to 18 - same shape as Shieldbow / Maw family. Below L9 =
-        # 110, lerp L9 -> L18 ramps 110 -> 280. Ranged is 75% (82.5 to
-        # 210). Magic-only damage absorption.
+        # 110 at level 1 to 280 at level 18, linear (CommunityDragon 16.24
+        # MeleeItemCalcValue, S144-R-177; it held 110 to level 9). Ranged is
+        # 75%. Magic-only damage absorption.
         shield=ItemShield(
             damage_type=MAGICAL,
             flat=110.0,
-            level_lerp_low=9,
+            level_lerp_low=1,
             level_lerp_high=18,
             level_lerp_high_value=280.0,
             ranged_modifier=0.75,
@@ -3516,27 +3516,26 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Sundered Sky",
         periodics=(PeriodicProc(
             name="Lightshield Strike",
-            # Iter 16 (2026-05-20): mirrors SR 6610 recalibration vs
-            # Meraki 16.10.1 - "70 + 80% total AD" tracks the
-            # empowered-crit delta on the next AA.
+            # A guaranteed crit on the next attack. The damage below (70 + 80%
+            # total AD) is the old Rift reading; live it is a full critical
+            # strike (CritModifier 1.0), which waits for the crit constant of
+            # S144-R-170.
             bonus_damage=lambda c: 70.0 + 0.8 * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_seconds=8.0,
         ),),
-        # ENGINE 1.28.0 (2026-05-21): Phase 6 healing throughput - Arena
-        # mirror of SR 6610 Lightshield Strike heal. 100% base AD melee /
-        # 50% base AD ranged per trigger. Phase 6.5 (2026-05-21): missing-
-        # HP additive 6% (mirror of SR 6610).
+        # Heal 150% base AD + 6% missing health, the base AD half for a ranged
+        # owner (S144-R-179, CommunityDragon 16.24 HealBaseADRatio).
         heal=ItemHeal(
-            base_ad_scaling=1.0,
+            base_ad_scaling=1.5,
             missing_hp_pct=0.06,
             ranged_modifier=0.5,
-            note="Sundered Sky Arena Lightshield Strike base AD heal + 6% missing HP",
+            note="Sundered Sky Arena Lightshield Strike 150% base AD heal + 6% missing HP",
         ),
         note=(
-            "Sundered Sky (Arena 226610): same as SR 6610 - Lightshield "
-            "Strike 70 + 80% total AD damage every 8s + 100% base AD heal "
-            "melee / 50% ranged + 6% missing HP per trigger"
+            "Sundered Sky (Arena 226610): Lightshield Strike 70 + 80% total AD "
+            "every 8s (old Rift reading) + 150% base AD heal, half for ranged, "
+            "+ 6% missing HP per trigger"
         ),
     ),
     "226631": ItemEffect(
@@ -3545,13 +3544,18 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Cleave",
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * c.pick(0.40, 0.20) * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
         unique_passive_key="hydra_cleave",
-        physical_burst_total_ad_ratio=0.80,
-        note="Stridebreaker (Arena 226631): same as SR 6631 - Cleave 40% AD to other enemies; Breaking Shockwave active 80% total AD physical AoE now modeled - rides the DSV8 assume_physical_burst burst window (Meraki 16.13.1, R113)",
+        physical_burst_total_ad_ratio=1.75,
+        note=(
+            "Stridebreaker (Arena 226631): Cleave 40% (ranged 20%) AD to other "
+            "enemies; Breaking Shockwave active 175% total AD physical AoE on "
+            "assume_physical_burst (S144-R-179, CommunityDragon 16.24); its "
+            "105% AP is not counted"
+        ),
     ),
     "226653": ItemEffect(
         item_id="226653",
@@ -3573,51 +3577,39 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Iceborn Gauntlet",
         periodics=(PeriodicProc(
             name="Spellblade",
-            bonus_damage=lambda c: 1.50 * c.base_ad,
+            bonus_damage=lambda c: 1.50 * c.base_ad + 0.25 * c.caster_bonus_armor,
             damage_type=PHYSICAL,
             every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
-        note="Iceborn Gauntlet (Arena 226662): same as SR 6662 - Spellblade 150% base AD, every ~3s",
+        note=(
+            "Iceborn Gauntlet (Arena 226662): Spellblade 150% base AD + 25% "
+            "bonus armor (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "226664": ItemEffect(
         item_id="226664",
         name="Hollow Radiance",
         periodics=(PeriodicProc(
             name="Immolate",
-            # Iter 8 (2026-05-19): mirrors SR 6664 corrected to Meraki
-            # 16.10.1 - 15 + 1% bonus_hp (was 12 + 1.5% bonus_hp).
+            # 15 + 5% bonus health per second in Arena (S144-R-179,
+            # CommunityDragon 16.24 DamagePerTick).
             bonus_damage=lambda c: c.targets_in_rotation
-                * (15.0 + 0.010 * c.caster_bonus_hp),
+                * (15.0 + 0.050 * c.caster_bonus_hp),
             damage_type=MAGICAL,
             every_n_seconds=1.0,
         ),),
         unique_passive_key="immolate",
-        # R70 (2026-07-03): Desolate eruption mirrors SR 6664 exactly (Arena
-        # mirror convention - 226664 has no own Meraki entry).
-        # PROVENANCE (corrected 2026-08-08, note-only): 226664 is ABSENT from
-        # items_meraki.json at EVERY patch on disk (16.10.1 - 16.15.1), and its
-        # DDragon description leaves the Immolate magnitude placeholder EMPTY.
-        # Both the Immolate formula and the Desolate eruption above are
-        # therefore ASSUMED SR-parity inheritances from 6664, not measurements
-        # of 226664. The STAT LINE is measured to DIVERGE: DDragon 16.15.1
-        # gives 226664 450 HP / 40 MR / 10 AH with NO "100% Base Health Regen"
-        # line, against SR 6664 400 HP / 40 MR / 10 AH / 100% Base Health
-        # Regen. Per R161 doctrine B an Arena mirror credits its OWN DDragon
-        # stat line, not the SR twin's.
+        # Desolate on a champion takedown is 4 Immolate ticks
+        # (ChampProcDPSMultiplier).
         takedown_eruption_base=60.0,
-        takedown_eruption_bonus_hp_ratio=0.04,
+        takedown_eruption_bonus_hp_ratio=0.20,
         note=(
-            "Hollow Radiance (Arena 226664): Immolate 15+1% bonus HP per "
-            "second is ASSUMED equal to SR 6664 - no source carries the Arena "
-            "row (absent from Meraki at every patch on disk; DDragon magnitude "
-            "placeholder empty). The stat line is MEASURED to differ from the "
-            "twin (226664 450 HP / 40 MR / 10 AH and NO 100% base health "
-            "regen, vs 6664 400 HP plus that regen), per R161 doctrine B. "
-            "Desolate champion-takedown eruption modeled R70 on "
-            "assume_takedown (400% Immolate = 60 + 4% bonus HP magic within "
-            "500), likewise inherited; 200% non-champion kill eruption "
-            "unmodeled"
+            "Hollow Radiance (Arena 226664): Immolate 15 + 5% bonus HP magic/s "
+            "(S144-R-179, CommunityDragon 16.24). Desolate champion-takedown "
+            "eruption 60 + 20% bonus HP magic on assume_takedown; the non- "
+            "champion kill eruption is not modeled. 450 HP and no base health "
+            "regen, unlike the Rift row"
         ),
     ),
     "226668": ItemEffect(
@@ -3652,21 +3644,20 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     ),
     "226672": ItemEffect(
         item_id="226672",
-        # DDragon 226672 == "Kraken Slayer" (Arena mirror of 6672), NOT
-        # Navori Flickerblade - the prior name/note/formula were a
-        # mislabel (Navori 6675's passive is Transcendence CDR, it has
-        # no Bring It Down proc). Corrected to mirror SR 6672 exactly.
+        # Same ramp as the Rift row 6672: 150 to level 8, 200 at level 18, 80%
+        # for a ranged owner (S144-R-179, CommunityDragon 16.24 DamageAmount).
         name="Kraken Slayer",
         periodics=(PeriodicProc(
             name="Bring It Down",
             every_n_attacks=3,
-            # Same melee ramp as SR 6672: 150 (L1) -> 200 (L11+).
-            bonus_damage=lambda c: 150.0 + 5.0 * (min(c.level, 11) - 1),
+            bonus_damage=lambda c: c.pick(1.0, 0.8)
+                * (150.0 + 5.0 * max(0, min(c.level, 18) - 8)),
             damage_type=PHYSICAL,
         ),),
         note=(
-            "Kraken Slayer (Arena 226672): same as SR 6672 - Bring It "
-            "Down 150 (L1) -> 200 (L11+) every 3rd attack"
+            "Kraken Slayer (Arena 226672): Bring It Down 150 (to L8) -> 200 "
+            "(L18) every 3rd attack, ranged 80% (S144-R-179, CommunityDragon "
+            "16.24)"
         ),
     ),
     "226692": ItemEffect(
@@ -3674,22 +3665,27 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Eclipse",
         periodics=(PeriodicProc(
             name="Ever Rising Moon",
-            bonus_damage=lambda c: 0.06 * c.target_max_hp,
+            bonus_damage=lambda c: c.pick(0.08, 0.05) * c.target_max_hp,
             damage_type=PHYSICAL,
             every_n_attacks=2,
+            stack_ramp_seconds=6.0,
+            ready_at_start=True,
         ),),
-        # R97 (2026-07-10): Arena mirror of 6692's shield half, same seam. The
-        # damage half above is already modeled; the shield rides the default-OFF
-        # assume_eclipse_shield seam identically to SR 6692.
+        # The shield rides the default-OFF assume_eclipse_shield seam, like
+        # 6692.
         shield=ItemShield(
             damage_type=ANY,
-            flat=160.0,
-            bonus_ad_scaling=0.40,
+            flat=300.0,
+            bonus_ad_scaling=0.50,
             ranged_modifier=0.5,
             default_off=True,
-            note="Eclipse (Arena 226692) Ever Rising Moon shield; mirrors SR 6692 (Meraki-absent; DDragon + SR-mirror grounding)",
+            note="Eclipse (Arena 226692) Ever Rising Moon 300 + 50% bonus AD shield, half for a ranged owner",
         ),
-        note="Eclipse (Arena 226692): same as SR 6692 - Ever Rising Moon 6% target max HP every 2 attacks",
+        note=(
+            "Eclipse (Arena 226692): Ever Rising Moon 8% (ranged 5%) target max "
+            "HP on the 2nd attack, once per 6s (S144-R-179, CommunityDragon "
+            "16.24)"
+        ),
     ),
     "226693": ItemEffect(
         item_id="226693",
@@ -3741,32 +3737,38 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Cleave",
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * c.pick(0.60, 0.30) * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
         unique_passive_key="hydra_cleave",
         physical_burst_total_ad_ratio=0.80,
-        note="Profane Hydra (Arena 226698): same as SR 6698 - Cleave 40% AD to other enemies; Heretical Cleave active 80% total AD physical AoE now modeled - rides the DSV8 assume_physical_burst burst window (Meraki 16.13.1, R113)",
+        note=(
+            "Profane Hydra (Arena 226698): Cleave 60% (ranged 30%) AD to other "
+            "enemies; Heretical Cleave active 80% total AD physical AoE on "
+            "assume_physical_burst (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "226699": ItemEffect(
         item_id="226699",
         name="Voltaic Cyclosword",
         periodics=(PeriodicProc(
             name="Firmament",
-            # Iter 15 (2026-05-20): mirror SR 6699 - Firmament is now
-            # flat 100 bonus physical (Meraki 16.10.1), 25% bonus AD
-            # scaling clause stripped.
-            bonus_damage=100.0,
+            # 10% (ranged 8%) of current health (S144-R-179, CommunityDragon
+            # 16.24 PercentCurrentHPMelee / Ranged).
+            bonus_damage=lambda c: c.pick(0.10, 0.08)
+                * c.target_max_hp * c.target_current_hp_pct,
             damage_type=PHYSICAL,
-            every_n_seconds=4.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        # R161 doctrine B: Arena feed states 20 Lethality vs SR 6699's 10;
-        # the explicitly-stated Arena value wins over SR inheritance. The
-        # Firmament coefficient above still rides the SR mirror (Meraki has
-        # no 226699 entry) - only the stated base stat line flips.
+        # R161 doctrine B: the Arena feed states 20 Lethality, the Rift one 10.
         lethality=20.0,
-        note="Voltaic Cyclosword (Arena 226699): Energized 100 flat bonus physical (SR 6699 mirror) + 20 lethality per the Arena feed (SR 6699 carries 10)",
+        note=(
+            "Voltaic Cyclosword (Arena 226699): Energized 10% (ranged 8%) of "
+            "target current HP physical + 20 lethality (S144-R-179, "
+            "CommunityDragon 16.24)"
+        ),
     ),
     "226701": ItemEffect(
         item_id="226701",
@@ -3782,21 +3784,17 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "226333": ItemEffect(
         item_id="226333",
         name="Death's Dance",
-        # ENGINE 1.57.0 (2026-05-25): Arena mirror of SR 6333 Defy heal -
-        # same takedown-gated 75% bonus AD over 2s schema. Arena fights
-        # tend to be shorter (multi-round cycles) but the operator-tunable
-        # _TAKEDOWN_RATE_PER_FIGHT constant is mode-agnostic by design;
-        # mode-specific calibration can layer on top via a future per-mode
-        # override. The Ignore Pain timing-shift piece is also not modeled
-        # (parallel to SR). Promoted from defensive_only.
+        # Defy heals 50% bonus AD on a champion takedown (S144-R-179,
+        # CommunityDragon 16.24 HealTotal), gated by _TAKEDOWN_RATE_PER_FIGHT.
+        # Its 30% AP has no field here. The Ignore Pain delay is not modeled.
         heal=ItemHeal(
-            bonus_ad_scaling=0.75,
+            bonus_ad_scaling=0.50,
             takedown_gated=True,
-            note="Death's Dance Defy (Arena 226333): 75% bonus AD heal on takedown",
+            note="Death's Dance Defy (Arena 226333): 50% bonus AD heal on takedown",
         ),
         note=(
             "Death's Dance (Arena 226333): Ignore Pain damage smoothing "
-            "(timing-shift, not modeled) + Defy 75% bonus AD heal over 2s "
+            "(timing-shift, not modeled) + Defy 50% bonus AD heal over 2s "
             "on takedown - gated by _TAKEDOWN_RATE_PER_FIGHT"
         ),
     ),
@@ -3864,24 +3862,22 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "226655": ItemEffect(
         item_id="226655",
         name="Luden's Echo",
-        # Phase 4 batch 52 (2026-05-04): promoted. Same Echo passive as SR 6655.
-        # DDragon strips numbers but Arena mirrors SR; using Meraki SR values:
-        # 75 (+5% AP) magic / 12s per champion.
+        # 80 + 5% AP every 6 seconds, and each of the five charges left over
+        # repeats it at 35% on the same target: 2.75 times in all (S144-R-179,
+        # CommunityDragon 16.24 Damage, MaxCharges, RepeatDamageReduction).
         periodics=(PeriodicProc(
             name="Echo",
-            bonus_damage=lambda c: 75.0 + 0.05 * c.ap,
+            bonus_damage=lambda c: 2.75 * (80.0 + 0.05 * c.ap),
             damage_type=MAGICAL,
-            every_n_seconds=12.0,
+            every_n_seconds=6.0,
         ),),
-        # RM-323: single-Echo burst-window magnitude from THIS row's own note
-        # (doctrine B). The Arena Echo mechanic TEXT differs from SR 6655's
-        # (Arena consumes all charges across the primary plus one nearby target
-        # per charge; SR fires remaining Echoes at 20%), but DDragon 16.15.1
-        # publishes no magnitude on either id, so the note stands and the
-        # unmodeled AoE spread stays unmodeled - the primary hit is credited.
-        magic_burst_base=75.0,
-        magic_burst_ap_ratio=0.05,
-        note="Luden's Echo (Arena 226655): Echo 75 (+5% AP) magic / 12s (SR Meraki values; AoE splash not modeled)",
+        # The same amount once in the burst lane (RM-323).
+        magic_burst_base=220.0,
+        magic_burst_ap_ratio=0.1375,
+        note=(
+            "Luden's Echo (Arena 226655): Echo 220 + 13.75% AP magic / 6s on "
+            "one target (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "226657": ItemEffect(
         item_id="226657",
@@ -3900,22 +3896,17 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Immortal Shieldbow",
         defensive_only=True,
         unique_passive_key="lifeline",
-        # RM-104 (2026-07-19): mirror carried the lifeline family key but no
-        # shield field, so it credited ZERO EHP on every Arena build. Unlike
-        # the Kaenic mirror this is always-on (default_off False, like its
-        # base) and needs no flag. Magnitude INHERITED-UNSOURCED from SR 6673:
-        # no repo feed states the mirror's curve. This is the one mirror of
-        # the four whose base stats are identical to the SR item (55 AD, and
-        # its shield is a flat level curve rather than a stat scaling), so
-        # inheritance is safe on its face here.
+        # 400 at level 1 to 1000 at level 18, 80% for a ranged owner
+        # (S144-R-179, CommunityDragon 16.24 ShieldAmount). Always on, like the
+        # Rift row (RM-104).
         shield=ItemShield(
             damage_type=ANY,
             flat=400.0,
-            level_lerp_low=9,
+            level_lerp_low=1,
             level_lerp_high=18,
-            level_lerp_high_value=700.0,
+            level_lerp_high_value=1000.0,
             ranged_modifier=0.80,
-            note="Immortal Shieldbow (Arena 226673) Lifeline (INHERITED-UNSOURCED from SR 6673)",
+            note="Immortal Shieldbow (Arena 226673) Lifeline 400->1000 by level",
         ),
         note="Immortal Shieldbow (Arena 226673): Lifeline shield; joins lifeline unique-passive family",
     ),
@@ -3981,10 +3972,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Anguish",
             every_n_seconds=4.0,
-            bonus_damage=lambda c: 0.03 * c.caster_bonus_hp,
+            bonus_damage=lambda c: 15.0 + 10.0 / 17.0 * (c.level - 1)
+                + 0.03 * c.caster_bonus_hp,
             damage_type=MAGICAL,
         ),),
-        note="Unending Despair (Arena 222502): same as SR 2502 - Anguish 3% caster bonus HP magic every 4s; SELF-heal half in _item_proc_heal.py (DEFAULT-OFF)",
+        note=(
+            "Unending Despair (Arena 222502): Anguish 15->25 by level + 3% "
+            "caster bonus HP magic every 4s (S144-R-179, CommunityDragon "
+            "16.24); SELF-heal half in _item_proc_heal.py (DEFAULT-OFF)"
+        ),
     ),
     "222503": ItemEffect(
         item_id="222503",
@@ -3992,11 +3988,14 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(PeriodicProc(
             name="Baleful Blaze",
             every_n_seconds=0.5,
-            bonus_damage=lambda c: 10.0 + 0.01 * c.ap,
+            bonus_damage=lambda c: 10.0 + 0.02 * c.ap,
             damage_type=MAGICAL,
             ability_dot=True,
         ),),
-        note="Blackfire Torch (Arena 222503): same as SR 2503 - Baleful Blaze 10+1% AP magic every 0.5s (60+6% AP total/3s, DSV1 Meraki re-pin)",
+        note=(
+            "Blackfire Torch (Arena 222503): Baleful Blaze 10 + 2% AP magic "
+            "every 0.5s (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "222504": ItemEffect(
         item_id="222504",
@@ -4033,12 +4032,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Dusk and Dawn",
         periodics=(PeriodicProc(
             name="Spellblade",
-            bonus_damage=lambda c: 0.75 * c.base_ad + 0.10 * c.ap,
+            bonus_damage=lambda c: 1.00 * c.base_ad + 0.10 * c.ap,
             damage_type=MAGICAL,
-            every_n_seconds=1.5,
+            every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
-        note="Dusk and Dawn (Arena 222510): same as SR 2510 - Spellblade 75% base AD + 10% AP magical every 1.5s",
+        note=(
+            "Dusk and Dawn (Arena 222510): Spellblade 100% base AD + 10% AP "
+            "magic (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "222512": ItemEffect(
         item_id="222512",
@@ -4069,6 +4071,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Protoplasm Harness",
         defensive_only=True,
         unique_passive_key="lifeline",
+        # 300% bonus armor + 300% bonus magic resist, no level part (S144-R-184,
+        # CommunityDragon 16.24 TotalHealthRegen).
+        heal=ItemHeal(
+            bonus_armor_scaling=3.0,
+            bonus_mr_scaling=3.0,
+            note="Protoplasm Harness (Arena) Lifeline 300% bonus armor + 300% bonus MR",
+        ),
         note=("Protoplasm Harness (Arena 222525): Lifeline max-Health grant then heal, NOT a shield; "
               "joins lifeline unique-passive family"),
     ),
@@ -4125,21 +4134,20 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "224646": ItemEffect(
         item_id="224646",
         name="Stormsurge",
-        # Phase 4 batch 53 (2026-05-04): Squall proc added; mirrors SR 4646.
         magic_pen_flat=15.0,
         periodics=(PeriodicProc(
             name="Squall",
-            bonus_damage=lambda c: 125.0 + 0.10 * c.ap,
+            bonus_damage=lambda c: 180.0 + 0.30 * c.ap,
             damage_type=MAGICAL,
             every_n_seconds=30.0,
         ),),
-        # RM-323: single-Squall burst-window magnitude, taken from THIS row's
-        # own note (doctrine B) - DDragon 16.15.1 gives the Squall text but no
-        # number for 224646 or SR 4646. Credited once per burst combo; the
-        # periodic above keeps the sustained-DPS valuation, so no double-count.
-        magic_burst_base=125.0,
-        magic_burst_ap_ratio=0.10,
-        note="Stormsurge (Arena 224646): same as SR 4646 - 15 flat magic pen + Squall 125 (+10% AP) magic / 30s",
+        # One Squall in the burst lane (RM-323).
+        magic_burst_base=180.0,
+        magic_burst_ap_ratio=0.30,
+        note=(
+            "Stormsurge (Arena 224646): 15 flat magic pen + Squall 180 + 30% AP "
+            "magic / 30s (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
 
     # -- 32xxxx map-11 (SR) copies -----------------------------------------
@@ -4284,8 +4292,11 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "223003": ItemEffect(
         item_id="223003",
         name="Archangel's Staff",
-        bonus_ap_pct_bonus_mp=0.01,
-        note="Archangel's Staff (Arena 223003): same as SR 3003 - Awe +1% bonus mana as AP",
+        bonus_ap_pct_bonus_mp=0.02,
+        note=(
+            "Archangel's Staff (Arena 223003): Awe +2% bonus mana as AP "
+            "(S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223004": ItemEffect(
         item_id="223004",
@@ -4327,14 +4338,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "223036": ItemEffect(
         item_id="223036",
         name="Lord Dominik's Regards",
-        # R161 doctrine B: Arena feed states 40% armor pen vs SR 3036's 35%;
-        # the explicitly-stated Arena value wins over SR inheritance. The
-        # Giant Slayer coefficients below still ride the SR mirror.
+        # S144-R-178: 40% armor penetration and no Giant Slayer. The Arena item
+        # text lists only AD, armor penetration and crit chance, and the
+        # CommunityDragon 16.24 file sets MaxBonusDamagePercent to 0. The Rift
+        # row 3036 keeps its 15%.
         armor_pen_pct=0.40,
-        target_bonus_hp_amp_max_pct=0.15,
-        target_bonus_hp_amp_cap=1500.0,
         unique_passive_key="last_whisper",
-        note="Lord Dominik's (Arena 223036): 40% armor pen per the Arena feed (SR 3036 carries 35%) + Giant Slayer up to 15% at 1500 bonus HP (SR 3036 mirror)",
+        note="Lord Dominik's (Arena 223036): 40% armor pen per the Arena feed (SR 3036 carries 35%) and no Giant Slayer (S144-R-178)",
     ),
     "223039": ItemEffect(
         item_id="223039",
@@ -4346,52 +4356,37 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "223053": ItemEffect(
         item_id="223053",
         name="Sterak's Gage",
-        bonus_ad_pct_base_ad=0.45,
+        bonus_ad_pct_base_ad=0.50,
         unique_passive_key="lifeline",
-        # RM-104 (2026-07-19): mirror carried the Claws stat layer + the
-        # lifeline family key but no shield field, so the Lifeline half
-        # credited ZERO EHP on every Arena build. Always-on (default_off
-        # False, like its base) - no flag needed. Magnitude
-        # INHERITED-UNSOURCED from SR 3053; no repo feed states it. The
-        # mirror grants 300 bonus HP vs the base's 400, but the coefficient
-        # is applied to the champion's resolved bonus_hp, so that retune
-        # already flows through the output without changing this number.
+        # Lifeline 70% bonus health and 50% base AD as bonus AD (S144-R-179,
+        # CommunityDragon 16.24 BaseShieldRatio, ADtoAD). Always on, like the
+        # Rift row (RM-104).
         shield=ItemShield(
             damage_type=ANY,
-            bonus_hp_scaling=0.60,
-            note="Sterak's Gage (Arena 223053) Lifeline 60% bonus HP (INHERITED-UNSOURCED from SR 3053)",
+            bonus_hp_scaling=0.70,
+            note="Sterak's Gage (Arena 223053) Lifeline 70% bonus HP",
         ),
-        note="Sterak's Gage (Arena 223053): same as SR 3053 - Lifeline + Primal Strength +45% base AD as bonus AD",
+        note=(
+            "Sterak's Gage (Arena 223053): Lifeline 70% bonus HP + the Claws "
+            "+50% base AD as bonus AD (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223068": ItemEffect(
         item_id="223068",
         name="Sunfire Aegis",
         periodics=(PeriodicProc(
             name="Immolate",
-            # Iter 8 (2026-05-19): mirrors SR 3068 corrected to Meraki
-            # 16.10.1 - 20 + 1% bonus_hp (was 12 + 1.5% bonus_hp).
+            # 20 + 5% bonus health per second in Arena (S144-R-179,
+            # CommunityDragon 16.24 DamagePerTick).
             bonus_damage=lambda c: c.targets_in_rotation
-                * (20.0 + 0.010 * c.caster_bonus_hp),
+                * (20.0 + 0.050 * c.caster_bonus_hp),
             damage_type=MAGICAL,
             every_n_seconds=1.0,
         ),),
         unique_passive_key="immolate",
-        # PROVENANCE (corrected 2026-08-08, note-only): 223068 is ABSENT from
-        # items_meraki.json at EVERY patch on disk (16.10.1 - 16.15.1; the
-        # Meraki bulk carries 320 rows and none is an Arena mirror), and its
-        # DDragon description leaves the Immolate magnitude placeholder EMPTY
-        # ("deal <magicDamage> magic damage</magicDamage> per second"). The
-        # formula above is therefore an ASSUMED SR-parity inheritance from
-        # 3068, not a measurement of 223068. The STAT LINE is measured to
-        # DIVERGE: DDragon 16.15.1 gives 223068 350 HP / 40 Armor / 10 AH
-        # against SR 3068 350 HP / 50 Armor / 10 AH. Per R161 doctrine B an
-        # Arena mirror credits its OWN DDragon stat line, not the SR twin's.
         note=(
-            "Sunfire Aegis (Arena 223068): Immolate 20+1% bonus HP magic/s is "
-            "ASSUMED equal to SR 3068 - no source carries the Arena row "
-            "(absent from Meraki at every patch on disk; DDragon magnitude "
-            "placeholder empty). The stat line is MEASURED to differ from the "
-            "twin (223068 40 Armor vs 3068 50 Armor), per R161 doctrine B. "
+            "Sunfire Aegis (Arena 223068): Immolate 20 + 5% bonus HP magic/s "
+            "(S144-R-179, CommunityDragon 16.24). 40 Armor, not the Rift 50. "
             "immolate-key"
         ),
     ),
@@ -4406,16 +4401,19 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Ravenous Hydra",
         periodics=(PeriodicProc(
             name="Cleave",
-            # R193: mirrors the SR 3074 correction from 0.35 to the Meraki
-            # 16.14.1 melee value. The family pins melee - no ranged split.
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * (c.pick(0.40, 0.20) * (c.base_ad + c.bonus_ad) + c.pick(0.28, 0.14) * c.ap),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
         unique_passive_key="hydra_cleave",
-        physical_burst_total_ad_ratio=0.80,
-        note="Ravenous Hydra (Arena 223074): same as SR 3074 - Cleave 40% AD to other enemies (melee pin); Ravenous Crescent active 80% total AD physical AoE now modeled - rides the DSV8 assume_physical_burst burst window (Meraki 16.14.1, R193)",
+        physical_burst_total_ad_ratio=1.30,
+        note=(
+            "Ravenous Hydra (Arena 223074): Cleave 40% AD + 28% AP (ranged "
+            "half) to other enemies; Ravenous Crescent active 130% total AD "
+            "physical AoE on assume_physical_burst (S144-R-179, CommunityDragon "
+            "16.24)"
+        ),
     ),
     "223078": ItemEffect(
         item_id="223078",
@@ -4434,50 +4432,51 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Heartsteel",
         periodics=(PeriodicProc(
             name="Colossal Consumption",
-            bonus_damage=lambda c: 70.0 + 0.06 * c.caster_max_hp,
+            bonus_damage=lambda c: 125.0 + 0.12 * c.caster_bonus_hp,
             damage_type=PHYSICAL,
-            # CADENCE CAVEAT (RM-99b / A-04): still the SR twin's old 3.5, and
-            # DELIBERATELY so. The SR entry 3084 was corrected to the real 30s
-            # per-target gate (operator-flipped 2026-07-24) but this mirror was
-            # held OFF: per R161 doctrine B the mirror's OWN feed was checked
-            # first and states no cooldown (absent from Meraki; its DDragon text
-            # renders "(0s) per target"), so 30s here would be INHERITED and
-            # UNSOURCED - and Riot demonstrably retuned this mirror on other
-            # axes (700 vs 900 Health, 2500g vs 3000g), so an SR magnitude is
-            # not a safe default. Correcting it is opt-in via
-            # ``apply_heartsteel_cadence_fix``. Re-source 223084's own cooldown
-            # before flipping that seam's default.
-            every_n_seconds=3.5,
+            # S144-R-178: 125 + 12% BONUS health, once per 30 seconds per
+            # target (CommunityDragon 16.24 DamageProcCalc, Cooldown and
+            # PerTargetCooldown on the Arena item itself). It held the Rift
+            # formula every 3.5 seconds.
+            every_n_seconds=30.0,
         ),),
-        note="Heartsteel (Arena 223084): same as SR 3084 - Colossal Consumption 70+6% caster max HP every 3.5s",
+        note="Heartsteel (Arena 223084): Colossal Consumption 125 + 12% bonus HP once per 30s per target (CommunityDragon 16.24)",
     ),
     "223085": ItemEffect(
         item_id="223085",
         name="Runaan's Hurricane",
         periodics=(PeriodicProc(
             name="Wind's Fury",
-            # Mirrors SR 3085 - Meraki: 2 extra bolts, each 55% TOTAL
-            # AD physical (was 0.60 * bonus_ad, wrong coefficient+base).
-            bonus_damage=lambda c: 2.0 * 0.55 * (c.base_ad + c.bonus_ad),
+            # Up to two bolts, each 70% total AD + 42% AP in Arena (S144-R-179,
+            # CommunityDragon 16.24 BoltDamage), one per OTHER enemy in the
+            # rotation like SR 3085 (RM-2271).
+            bonus_damage=lambda c: min(2.0, max(0.0, c.targets_in_rotation - 1.0))
+                * (0.70 * (c.base_ad + c.bonus_ad) + 0.42 * c.ap),
             damage_type=PHYSICAL,
             every_n_attacks=1,
             # B1 (1.141.0): ranged-only bolts (mirror SR 3085).
             ranged_only=True,
         ),),
-        note="Runaan's Hurricane (Arena 223085): same as SR 3085 - Wind's Fury 55% total AD x2 bolts",
+        note=(
+            "Runaan's Hurricane (Arena 223085): Wind's Fury up to 2 bolts at other "
+            "enemies, each 70% total AD + 42% AP (S144-R-179, CommunityDragon "
+            "16.24; one per other enemy in the rotation, RM-2271)"
+        ),
     ),
     "223087": ItemEffect(
         item_id="223087",
         name="Statikk Shiv",
         periodics=(PeriodicProc(
             name="Electrospark",
-            # Mirrors SR 3087 - Meraki 16.10.1 Electrospark: 3 attacks x
-            # 60 magic per 10s cooldown cycle (was 110 magic every 3s).
-            bonus_damage=180.0,
+            # 80 to 160 magic damage by level per Energized attack, and 9 extra
+            # stacks per attack (S144-R-181, CommunityDragon 16.24).
+            bonus_damage=lambda c: 80.0 + 80.0 / 17.0 * (c.level - 1),
             damage_type=MAGICAL,
-            every_n_seconds=10.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        note="Statikk Shiv (Arena 223087): same as SR 3087 - Electrospark 3x60 magic per 10s cycle",
+        energized_bonus_stacks=9.0,
+        note="Statikk Shiv (Arena 223087): Electrospark 80->160 magic per Energized attack, +9 stacks per attack",
     ),
     "223089": ItemEffect(
         item_id="223089",
@@ -4495,6 +4494,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=45.0,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note="Wit's End (Arena 223091): same as SR 3091 - Fray +45 bonus magic on-hit",
     ),
@@ -4503,45 +4503,48 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Rapid Firecannon",
         periodics=(PeriodicProc(
             name="Sharpshooter",
-            # F3 sibling (doctrine B): own DDragon 223094 line (16.15.1
-            # AND 16.18.1) states "Your Energized Attack applies 200 bonus
-            # magic damage" vs SR 3094's 40. The prior 40 was inherited
-            # from the SR Meraki audit (Meraki has no 223094 entry). No
-            # faster charge is stated, so the SR 3s cadence stays.
+            # Its own DDragon line states 200 bonus magic damage per Energized
+            # attack, the Rift one 40. It states no faster charge.
             bonus_damage=200.0,
             damage_type=MAGICAL,
-            every_n_seconds=3.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        note="Rapid Firecannon (Arena 223094): Sharpshooter +200 bonus magic every ~3s per the Arena DDragon line (SR 3094 carries 40)",
+        note="Rapid Firecannon (Arena 223094): Sharpshooter +200 bonus magic per Energized attack per the Arena DDragon line (SR 3094 carries 40)",
     ),
     "223100": ItemEffect(
         item_id="223100",
         name="Lich Bane",
         periodics=(PeriodicProc(
             name="Spellblade",
-            # Arena mirror inherits the SR 75% base AD + 40% AP Meraki shape
-            # (2026-05-20 fix - pre-fix was 50% AP across both 3100 and the
-            # Arena mirror).
-            bonus_damage=lambda c: 0.75 * c.base_ad + 0.40 * c.ap,
+            # 75% base AD + 70% AP in Arena (S144-R-179, CommunityDragon 16.24
+            # LichBaneAPValue).
+            bonus_damage=lambda c: 0.75 * c.base_ad + 0.70 * c.ap,
             damage_type=MAGICAL,
             every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
-        note="Lich Bane (Arena 223100): same as SR 3100 - Spellblade 75% base AD + 40% AP magical every ~3s, spellblade-key",
+        note=(
+            "Lich Bane (Arena 223100): Spellblade 75% base AD + 70% AP magic, "
+            "spellblade-key (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223115": ItemEffect(
         item_id="223115",
         name="Nashor's Tooth",
         periodics=(PeriodicProc(
             name="Icathian Bite",
-            # Arena mirror inherits the SR 15 + 15% AP Meraki shape
-            # (2026-05-20 fix - pre-fix was 20% AP across both 3115 and
-            # the Arena mirror).
-            bonus_damage=lambda c: 15.0 + 0.15 * c.ap,
+            # 15 + 20% AP in Arena (S144-R-179, CommunityDragon 16.24
+            # NashorsAPValue).
+            bonus_damage=lambda c: 15.0 + 0.20 * c.ap,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
-        note="Nashor's Tooth (Arena 223115): same as SR 3115 - Icathian Bite 15+15% AP magic on-hit",
+        note=(
+            "Nashor's Tooth (Arena 223115): Icathian Bite 15 + 20% AP magic on- "
+            "hit (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223124": ItemEffect(
         item_id="223124",
@@ -4555,19 +4558,15 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
                 bonus_damage=30.0,
                 damage_type=MAGICAL,
                 every_n_attacks=1,
-            ),
-            PeriodicProc(
-                name="Phantom Hit",
-                bonus_damage=lambda c: 0.50 * c.bonus_ad,
-                damage_type=PHYSICAL,
-                every_n_attacks=3,
+                on_hit=True,
             ),
         ),
         # R66 (2026-07-03): Arena mirror inherits the SR 3124 Seething Strike
         # full-stack pin (8% x 4 = 32% bonus AS, Meraki 16.13.1) on the
         # ungated R42 conditional-AS lane.
+        phantom_hit=True,
         bonus_as_conditional=0.32,
-        note="Guinsoo's Rageblade (Arena 223124): mirrors SR 3124 - Wrath +30 magic on-hit every AA + Phantom Hit every 3rd ~50% bonus AD + Seething Strike 8%x4 = 32% bonus AS at full stacks (Meraki 16.13.1)",
+        note="Guinsoo's Rageblade (Arena 223124): mirrors SR 3124 - Wrath +30 magic on-hit every AA + Phantom Hit repeats every on-hit effect on each 3rd attack at full stacks + Seething Strike 8%x4 = 32% bonus AS at full stacks (Meraki 16.13.1)",
     ),
     "223135": ItemEffect(
         item_id="223135",
@@ -4599,9 +4598,12 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             name="Lightning Bolt",
             bonus_damage=lambda c: 175.0 + (253.0 - 175.0) / 17.0 * (c.level - 1) + 0.30 * c.ap,
             damage_type=MAGICAL,
-            every_n_seconds=40.0,
+            every_n_seconds=30.0,
         ),),
-        note="Hextech Gunblade (Arena 223146): same as SR 3146 - Lightning Bolt 175->253+30% AP magic, 40s CD",
+        note=(
+            "Hextech Gunblade (Arena 223146): Lightning Bolt 175->253 + 30% AP "
+            "magic, 30s CD (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223153": ItemEffect(
         item_id="223153",
@@ -4611,48 +4613,51 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # DS target-current-HP% lever (RM-660): this IS a current-HP proc
             # like its SR twin 3153, so the magnitude scales by
             # c.target_current_hp_pct (default 1.0 = byte-identical).
-            bonus_damage=lambda c: 0.09 * c.target_max_hp * c.target_current_hp_pct,
+            bonus_damage=lambda c: c.pick(0.08, 0.05) * c.target_max_hp * c.target_current_hp_pct,
             damage_type=PHYSICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
-        note="Blade of the Ruined King (Arena 223153): same as SR 3153 - Mist's Edge 9% target current HP on-hit (scales by target_current_hp_pct; Meraki melee value)",
+        note=(
+            "Blade of The Ruined King (Arena 223153): Mist's Edge 8% (ranged "
+            "5%) of target current HP on-hit (S144-R-179, CommunityDragon "
+            "16.24)"
+        ),
     ),
     "223181": ItemEffect(
         item_id="223181",
         name="Hullbreaker",
         periodics=(PeriodicProc(
             name="Skipper",
-            bonus_damage=lambda c: 1.20 * c.base_ad + 0.05 * c.caster_max_hp,
+            bonus_damage=lambda c: c.pick(1.0, 0.7)
+                * (1.20 * c.base_ad + 0.05 * c.caster_max_hp),
             damage_type=PHYSICAL,
             every_n_attacks=5,
         ),),
-        note="Hullbreaker (Arena 223181): same as SR 3181 - Skipper every-5th-attack 120% base AD + 5% caster max HP",
+        note=(
+            "Hullbreaker (Arena 223181): Skipper every 5th attack 120% base AD "
+            "+ 5% caster max HP, ranged 70% (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223302": ItemEffect(
         item_id="223302",
         name="Terminus",
         periodics=(PeriodicProc(
             name="Shadow",
-            bonus_damage=30.0,
+            bonus_damage=lambda c: 30.0 + 0.10 * c.bonus_ad + 0.10 * c.ap,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         # R161 doctrine B: the Arena feed states Juxtaposition Dark at 8% pen
         # PER STACK (cap 3) vs SR 3302's 10% per stack, so full-stack steady
         # state is 0.24 here and stays 0.30 on the SR row.
         #
-        # The Juxtaposition LIGHT half stays UNCREDITED on this row - and, unlike
-        # SR 3302, is not credited in _item_resist_grants either. Not an oversight
-        # and not a missing path: NO on-disk feed carries an Arena Light
-        # magnitude. items.json 16.14.1 names the grant ("Light Attacks grant
-        # Armor and Magic Resist for 5s") with no number, and items_meraki.json
-        # holds zero *3302 mirror rows. Scaling the SR 18/21/24 by this row's
-        # 8-vs-10 pen ratio would be inheritance by arithmetic, which doctrine B
-        # forbids. Enumerated in _item_resist_grants._ITEM_RESIST_UNSOURCED_MIRRORS
-        # so the R144 coverage guard reads it as a knowing exclusion.
+        # The Juxtaposition LIGHT half (15 / 18 / 21 armor and magic resist in
+        # Arena) is in _item_resist_grants, like the Rift one (S144-R-189).
         armor_pen_pct=0.24,
         magic_pen_pct=0.24,
-        note="Terminus (Arena 223302): Shadow 30 magic on-hit (SR 3302 mirror) + Juxtaposition Dark 3-stack steady-state 24% armor+magic pen per the Arena feed's 8%/stack (SR 3302 is 10%/stack -> 30%); Light caster-side resists UNCREDITED on both this row and _item_resist_grants - no on-disk feed states an Arena Light magnitude (doctrine B, see _ITEM_RESIST_UNSOURCED_MIRRORS)",
+        note="Terminus (Arena 223302): Shadow 30 + 10% bonus AD + 10% AP magic on-hit + Juxtaposition Dark 3-stack steady-state 24% armor+magic pen per the Arena feed's 8%/stack (SR 3302 is 10%/stack -> 30%); Light caster-side resists UNCREDITED on both this row and _item_resist_grants - no on-disk feed states an Arena Light magnitude (doctrine B, see _ITEM_RESIST_UNSOURCED_MIRRORS)",
     ),
     "223508": ItemEffect(
         item_id="223508",
@@ -4669,20 +4674,22 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "223742": ItemEffect(
         item_id="223742",
         name="Dead Man's Plate",
-        # ENGINE 1.26.0 (2026-05-21): mirrors SR 3742 Shipwrecker stack-
-        # ramp discharge encoding. Arena map 30 keeps same passive math
-        # as SR; full-stack discharge 40 + base_ad physical on first
-        # attack post-ramp.
+        # Same stack-ramp shape as the Rift row 3742, with the Arena numbers:
+        # 80 + 120% base AD at full stacks (S144-R-179, CommunityDragon 16.24
+        # MaxDamageCalc).
         periodics=(
             PeriodicProc(
                 name="Shipwrecker",
-                bonus_damage=lambda c: 40.0 + c.base_ad,
+                bonus_damage=lambda c: 80.0 + 1.20 * c.base_ad,
                 damage_type=PHYSICAL,
                 every_n_attacks=1,
                 stack_ramp_seconds=3.57,
             ),
         ),
-        note="Dead Man's Plate (Arena 223742): same as SR 3742 - Shipwrecker full-stack discharge (ENGINE 1.26.0)",
+        note=(
+            "Dead Man's Plate (Arena 223742): Shipwrecker full-stack discharge "
+            "80 + 120% base AD (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223748": ItemEffect(
         item_id="223748",
@@ -4693,9 +4700,10 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
                 # Iter 8 (2026-05-19): mirrors SR 3748 corrected to
                 # Meraki 16.10.1 - 1% caster_max_hp (was 5 + 1.5%
                 # caster_bonus_hp).
-                bonus_damage=lambda c: 0.01 * c.caster_max_hp,
+                bonus_damage=lambda c: c.pick(0.01, 0.005) * c.caster_max_hp,
                 damage_type=PHYSICAL,
                 every_n_attacks=1,
+                on_hit=True,
             ),
             PeriodicProc(
                 name="Cleave (to nearby)",
@@ -4703,13 +4711,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
                 # Meraki 16.10.1 - 3% caster_max_hp per extra target
                 # (was 40% total AD).
                 bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                    * 0.03 * c.caster_max_hp,
+                    * c.pick(0.03, 0.015) * c.caster_max_hp,
                 damage_type=PHYSICAL,
                 every_n_attacks=1,
             ),
         ),
         unique_passive_key="hydra_cleave",
-        note="Titanic Hydra (Arena 223748): same as SR 3748 - Cleave 1% max HP primary + 3% max HP to nearby (Meraki 16.10.1)",
+        note="Titanic Hydra (Arena 223748): same as SR 3748 - Cleave 1% max HP primary + 3% max HP to nearby (ranged half; Meraki 16.10.1)",
     ),
     "223814": ItemEffect(
         item_id="223814",
@@ -4738,40 +4746,38 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         item_id="223047",
         name="Plated Steelcaps",
         defensive_only=True,
-        # R80 (1.181.0): Arena mirror of SR 3047 - Plating 10% basic-attack DR
-        # credited via item_aa_dr_multiplier behind default-OFF assume_item_aa_dr.
-        basic_attack_damage_reduction=0.10,
-        note="Plated Steelcaps (Arena 223047): Plating 10% incoming basic-attack damage reduction; no DPS proc",
+        # Plating 14% basic-attack damage reduction (DDragon 16.24.1 text;
+        # S144-R-179), credited behind the default-OFF assume_item_aa_dr.
+        basic_attack_damage_reduction=0.14,
+        note="Plated Steelcaps (Arena 223047): Plating 14% incoming basic-attack damage reduction; no DPS proc",
     ),
     "223050": ItemEffect(
         item_id="223050",
         name="Zeke's Convergence",
         defensive_only=True,
-        # R70 slice A: Arena map-30 mirror of SR 3050 - same Frostfire
-        # Tempest numbers per the mirror convention (no Meraki entry of
-        # its own). SELF storm on ult cast, NOT the stale "Conduit ally
-        # aura". Cryocombustion haste lives in _item_ability_haste.py;
-        # DPS side intentionally unmodeled (long-CD ult-triggered, no
-        # PeriodicProc, no double-count).
-        magic_burst_base=150.0,
-        magic_burst_ap_ratio=0.0,
+        # S144-R-179: 75 + 10% AP per second for 5 seconds in Arena
+        # (CommunityDragon 16.24 DamagePerSecond, Duration). It also deals 4%
+        # of the caster's maximum health per second, which the magic-burst
+        # fields cannot hold. The haste lives in _item_ability_haste.py.
+        magic_burst_base=375.0,
+        magic_burst_ap_ratio=0.50,
         note=(
-            "Zeke's Convergence (Arena 223050): Frostfire Tempest SELF "
-            "storm on ult cast (150 flat, mirrors SR 3050) on the DSV6 "
-            "assume_magic_burst seam; Cryocombustion haste lives in "
-            "_item_ability_haste.py; DPS side intentionally unmodeled"
+            "Zeke's Convergence (Arena 223050): Frostfire Tempest storm on ult "
+            "cast, 375 + 50% AP over 5s on the assume_magic_burst seam; its 4% "
+            "max HP per second is not counted (S144-R-179, CommunityDragon "
+            "16.24)"
         ),
     ),
     "223065": ItemEffect(
         item_id="223065",
         name="Spirit Visage",
         defensive_only=True,
-        # ENGINE 1.28.0 (2026-05-21): Phase 6 healing throughput - Arena
-        # mirror of SR 3065 Boundless Vitality. +25% to heal pool only;
-        # Phase 1.5 shield amp deferred per ItemEffect.heal_amp_pct docs.
-        heal_amp_pct=0.25,
+        # 30% to the heal pool (S144-R-179, CommunityDragon 16.24
+        # HealingIncrease); the shield half is deferred per
+        # ItemEffect.heal_amp_pct.
+        heal_amp_pct=0.30,
         note=(
-            "Spirit Visage (Arena 223065): Boundless Vitality +25% heal "
+            "Spirit Visage (Arena 223065): Boundless Vitality +30% heal "
             "amp (heal pool only; Phase 1.5 shields deferred to 6.5); "
             "no DPS proc"
         ),
@@ -4830,8 +4836,9 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         item_id="223110",
         name="Frozen Heart",
         defensive_only=True,
-        # R86 (1.182.0): mirror of SR 3110 - -20% nearby enemy AS physical-EHP seam.
-        enemy_attack_speed_slow=0.20,
+        # 30% nearby enemy attack-speed slow (S144-R-179, CommunityDragon 16.24
+        # ASPDSlow), read by the physical-EHP seam.
+        enemy_attack_speed_slow=0.30,
         note="Frozen Heart (Arena 223110): Winter's Caress AS-slow aura - defensive, no DPS proc",
     ),
     "223116": ItemEffect(
@@ -4846,20 +4853,21 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         periodics=(
             PeriodicProc(
                 name="Hatefog",
-                bonus_damage=lambda c: (180.0 + 0.15 * c.ap) * c.ult_casts_per_sec,
+                bonus_damage=lambda c: (345.0 + 0.15 * c.ap) * c.ult_casts_per_sec,
                 damage_type=MAGICAL,
                 every_n_seconds=1.0,
             ),
         ),
-        # RM-323: the burst lane excludes periodic procs, so without these two
-        # fields this row scored 0.00 magic burst while its note asserted a
-        # magnitude. Credited from THIS row's own note per doctrine B - DDragon
-        # 16.15.1 carries the Hatefog TEXT but no magnitude for 223118 OR 3118,
-        # so the note is the only authority; it happens to match SR 3118.
-        # No rate factor here (that is the periodic's sustained-DPS concept).
-        magic_burst_base=180.0,
+        # S144-R-179: 115 + 5% AP per second for 3 seconds in Arena
+        # (CommunityDragon 16.24 GroundBurnDamagePerTick, GroundDuration),
+        # counted once per ultimate in the burst lane (RM-323). The 25 magic
+        # resist it takes is not modeled.
+        magic_burst_base=345.0,
         magic_burst_ap_ratio=0.15,
-        note="Malignance Arena mirror (223118) Hatefog: (180+15%AP) magic per ult zone hit",
+        note=(
+            "Malignance (Arena 223118) Hatefog: 345 + 15% AP magic per ultimate "
+            "zone (S144-R-179, CommunityDragon 16.24)"
+        ),
     ),
     "223119": ItemEffect(
         item_id="223119",
@@ -4886,16 +4894,14 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         item_id="223152",
         name="Hextech Rocketbelt",
         defensive_only=True,
-        # R69 (1.176.0): Arena map-30 mirror of SR 3152 - same Supersonic
-        # numbers per the mirror convention. One-cast burst-window
-        # magnitude rides the DSV6 assume_magic_burst seam; DPS side
-        # intentionally unmodeled (long-CD active, no PeriodicProc).
-        magic_burst_base=100.0,
-        magic_burst_ap_ratio=0.10,
+        # 135 + 15% AP once per cast on the assume_magic_burst seam, as the
+        # Rift row (S144-R-179, CommunityDragon 16.24 FireboltDamage). A one-
+        # cast active, so there is no PeriodicProc.
+        magic_burst_base=135.0,
+        magic_burst_ap_ratio=0.15,
         note=(
-            "Hextech Rocketbelt (Arena 223152): Supersonic active 100 "
-            "(+10% AP) magic once per cast - mirrors SR 3152 on the DSV6 "
-            "assume_magic_burst seam; DPS side intentionally unmodeled"
+            "Hextech Rocketbelt (Arena 223152): Supersonic active 135 + 15% AP "
+            "magic once per cast (S144-R-179, CommunityDragon 16.24)"
         ),
     ),
     "223156": ItemEffect(
@@ -4972,10 +4978,10 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             name="Spellblade",
             bonus_damage=lambda c: 1.00 * c.base_ad,
             damage_type=PHYSICAL,
-            every_n_seconds=1.5,
+            every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
-        note="Sheen (3057): Spellblade 100% base AD physical bonus, 1.5s sustained cadence; shares spellblade-key",
+        note="Sheen (3057): Spellblade 100% base AD physical bonus per Spellblade hit; shares spellblade-key",
     ),
     "3077": ItemEffect(
         item_id="3077",
@@ -4989,7 +4995,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # all-n=1 rotations. Melee-pinned like the rest of the
             # hydra_cleave family (Meraki 16.14.1 reads 40% / 20%).
             bonus_damage=lambda c: max(0.0, c.targets_in_rotation - 1.0)
-                * 0.40 * (c.base_ad + c.bonus_ad),
+                * c.pick(0.40, 0.20) * (c.base_ad + c.bonus_ad),
             damage_type=PHYSICAL,
             every_n_attacks=1,
         ),),
@@ -5001,14 +5007,13 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
         name="Hextech Alternator",
         periodics=(PeriodicProc(
             name="Revved",
-            # Iter 15 (2026-05-20): Meraki bulk items 16.10.1 -
-            # "Damaging an enemy champion deals 65 bonus magic damage."
-            # Was 75 (stale magnitude from a prior patch).
+            # 65 bonus magic damage, 40s cooldown (CommunityDragon 16.24,
+            # S144-R-177; the cooldown was 5s).
             bonus_damage=65.0,
             damage_type=MAGICAL,
-            every_n_seconds=5.0,
+            every_n_seconds=40.0,
         ),),
-        note="Hextech Alternator (3145): Revved 65 bonus magic damage, 5s ICD (Meraki 16.10.1)",
+        note="Hextech Alternator (3145): Revved 65 bonus magic damage, 40s cooldown",
     ),
     "6660": ItemEffect(
         item_id="6660",
@@ -5036,6 +5041,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=20.0,
             damage_type=MAGICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note="Rageknife (6677): Wrath 20 magic on-hit (150% on crit - base value modeled)",
     ),
@@ -5485,22 +5491,23 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "223040": ItemEffect(
         item_id="223040",
         name="Seraph's Embrace",
-        bonus_ap_pct_bonus_mp=0.02,
+        bonus_ap_pct_bonus_mp=0.04,
         unique_passive_key="lifeline",
         shield=ItemShield(max_mana_scaling=0.18, damage_type=ANY, default_off=True),
-        note="Seraph's Embrace (Arena 223040): same as SR 3040 - Awe 2% bonus mana as AP + Lifeline 18% max mana generic shield at <30% HP (Meraki 16.13.1), default-off opt-in",
+        note="Seraph's Embrace (Arena 223040): Awe 4% bonus mana as AP (S144-R-179) + Lifeline 18% max mana generic shield at <30% HP (Meraki 16.13.1), default-off opt-in",
     ),
     "223042": ItemEffect(
         item_id="223042",
         name="Muramana",
-        bonus_ad_pct_max_mp=0.02,
+        bonus_ad_pct_max_mp=0.03,
         periodics=(PeriodicProc(
             name="Shock",
             bonus_damage=lambda c: 0.012 * c.caster_max_mp,
             damage_type=PHYSICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
-        note="Muramana (Arena 223042): same as SR 3042 - Awe 2% max mana as AD + Shock 1.2% max mana physical on-hit",
+        note="Muramana (Arena 223042): Awe 3% max mana as AD (S144-R-179) + Shock 1.2% max mana physical on-hit",
     ),
     "223057": ItemEffect(
         item_id="223057",
@@ -5509,28 +5516,26 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             name="Spellblade",
             bonus_damage=lambda c: 1.00 * c.base_ad,
             damage_type=PHYSICAL,
-            every_n_seconds=1.5,
+            every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
-        note="Sheen (Arena 223057): same as SR 3057 - Spellblade 100% base AD physical every 1.5s; spellblade-key",
+        note="Sheen (Arena 223057): same as SR 3057 - Spellblade 100% base AD physical per Spellblade hit; spellblade-key",
     ),
     "223095": ItemEffect(
         item_id="223095",
         name="Stormrazor",
-        # F3 (16.18.1 validation): was a "Stormraider" 0.75 * bonus AD
-        # PHYSICAL proc every 30s - a mechanic the item no longer has.
-        # Own DDragon 223095 line (16.15.1 AND 16.18.1): Energized "Bolt"
-        # applies bonus MAGIC damage, and "Energized stacks twice as fast
-        # in Arena". DDragon states no Bolt magnitude (RM-323 class), so
-        # the magnitude rides SR twin 3095 (Meraki 100) while the cadence
-        # is the Arena-stated one: SR 4.0s halved (doctrine B).
+        # 100 to 250 magic damage by level (S144-R-181, CommunityDragon 16.24
+        # TotalProcDamage). DDragon: "Energized stacks twice as fast in Arena."
+        # No other Energized item says so, so the double charge is on this row
+        # only until an Arena game shows more.
         periodics=(PeriodicProc(
             name="Energized Bolt",
-            bonus_damage=100.0,
+            bonus_damage=lambda c: 100.0 + 150.0 / 17.0 * (c.level - 1),
             damage_type=MAGICAL,
-            every_n_seconds=2.0,
+            every_n_seconds=3.5,
+            energized_rate=2.0,
         ),),
-        note="Stormrazor (Arena 223095): 50 AD + 25% AS + 25% crit (DDragon 16.18.1); Energized Bolt +100 bonus magic dmg (SR 3095 magnitude) every ~2s - Energized stacks twice as fast in Arena",
+        note="Stormrazor (Arena 223095): 50 AD + 25% AS + 25% crit (DDragon 16.18.1); Energized Bolt 100->250 magic per Energized attack, stacks twice as fast in Arena",
     ),
     "223185": ItemEffect(
         item_id="223185",
@@ -5555,6 +5560,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=lambda c: 0.012 * c.caster_max_mp,
             damage_type=PHYSICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note="Muramana (map-11 copy 323042): same as SR 3042 - Awe 2% max mana as AD + Shock 1.2% max mana physical on-hit",
     ),
@@ -5626,48 +5632,23 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "223069": ItemEffect(
         item_id="223069",
         name="Void Immolation",
-        # Phase 4 batch 57 (2026-05-04): promoted. Meraki confirms: "20 (+ 1.5%
-        # of your maximum health) true damage every second to enemies within 325
-        # units." Distinct from SR Immolate items (3068/6664) which deal MAGICAL
-        # damage off bonus HP; Void Immolation deals TRUE damage off max HP.
-        # unique_passive_key="immolate" prevents double-ticking if a build
-        # includes multiple Immolate items (Riot enforces unique-passive).
-        #
-        # WHERE THAT CITATION LIVES (2026-08-08, note-only - re-litigated once
-        # already): unlike every other Immolate row, Meraki files 223069's
-        # Immolate under the row's `active` key and its `passives` list is
-        # EMPTY (`[]`). A passives-only probe therefore reads this entry as
-        # UNSOURCED and concludes it is an inherited assumption. It is not:
-        # 223069 IS present in items_meraki.json at every patch on disk
-        # (16.10.1 - 16.15.1, the ONLY Arena Immolate id that is), and
-        # `items["223069"]["active"][0]["effects"]` carries the formula above
-        # verbatim. Probe `active` as well as `passives` before calling it
-        # unsourced.
-        #
-        # UPTIME IS MODELLED AS EQUAL TO SUNFIRE'S, AND THAT IS WRONG BY 3:5.
-        # Meraki/DDragon 16.15.1 both state Void Immolation activates for 5
-        # seconds where SR 3068 / 6660 / 6664 activate for 3. PeriodicProc has
-        # no window/duration field (see its docstring, limitation 1), so this
-        # proc and the SR procs are both modelled at full-rotation uptime.
-        # Crediting the longer window needs a schema lift, NOT a scaled
-        # bonus_damage here. Meraki also gives 223069 a 150 percent minion
-        # multiplier with no monster clause and no minion-execute clause,
-        # unlike its SR relatives - also unmodelled and consumer-less; the
-        # measured family census lives in the PeriodicProc docstring.
+        # 20 + 10% BONUS health MAGIC damage per second (S144-R-179,
+        # CommunityDragon 16.24 DamagePerTick; the Arena block "cherry" sets
+        # 10%, the base block says 3.5%). DDragon prints "magic damage" too.
+        # The frozen Meraki row says 1.5% of maximum health as true damage. The
+        # activation lasts 5 seconds and the Rift items' 3; both are modeled as
+        # always on, as PeriodicProc has no window field.
+        # unique_passive_key="immolate" keeps one Immolate per build.
         periodics=(PeriodicProc(
             name="Immolate",
-            bonus_damage=lambda c: c.targets_in_rotation * (20.0 + 0.015 * c.caster_max_hp),
-            damage_type=TRUE,
+            bonus_damage=lambda c: c.targets_in_rotation * (20.0 + 0.10 * c.caster_bonus_hp),
+            damage_type=MAGICAL,
             every_n_seconds=1.0,
         ),),
         unique_passive_key="immolate",
         note=(
-            "Void Immolation (Arena 223069): Immolate 20 + 1.5% max HP true damage/s "
-            "to nearby enemies (MEASURED, not inherited - Meraki files it under the "
-            "row's `active` key, `passives` is []; TRUE damage off max HP - distinct "
-            "from SR 3068/6664 which deal magical off bonus HP). Its 5-second "
-            "activation window is modelled with the same uptime as Sunfire's "
-            "3-second window: PeriodicProc has no window/duration field"
+            "Void Immolation (Arena 223069): Immolate 20 + 10% bonus HP magic/s "
+            "to nearby enemies (S144-R-179, CommunityDragon 16.24, Arena block)"
         ),
     ),
     "223105": ItemEffect(
@@ -5829,6 +5810,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             bonus_damage=15.0,
             damage_type=PHYSICAL,
             every_n_attacks=1,
+            on_hit=True,
         ),),
         note="Recurve Bow (1043): Sting - 15 bonus physical damage on every attack",
     ),
@@ -5931,9 +5913,10 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             name="Energized Bolt",
             bonus_damage=100.0,
             damage_type=MAGICAL,
-            every_n_seconds=4.0,
+            every_n_seconds=7.0,
+            energized_rate=1.0,
         ),),
-        note="Stormrazor (3095, live id since 16.17.1): 50 AD + 25% AS + 25% crit (DDragon 16.18.1); Energized Bolt +100 bonus magic dmg every ~4s, mirrored from 3097",
+        note="Stormrazor (3095, live id since 16.17.1): 50 AD + 25% AS + 25% crit (DDragon 16.18.1); Energized Bolt +100 bonus magic dmg per Energized attack, mirrored from 3097",
     ),
     "3144": ItemEffect(
         item_id="3144",
@@ -6018,21 +6001,22 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "3173": ItemEffect(item_id="3173", name="Chainlaced Crushers",
         defensive_only=True,
         # R99 (2026-07-10): the uncredited magic SHIELD of Noxian Persistence.
-        # Meraki 16.13.1: taking magic damage from champions grants a shield
-        # absorbing 100 (L1) -> 200 (L18) + 8% bonus health magic damage for 5s
+        # Taking magic damage from champions grants a shield of 90 up to level
+        # 8, then +10 per level, 190 at level 18, + 8% bonus health for 5s
+        # (CommunityDragon 16.24, S144-R-177)
         # (15s CD). Credited via the default-OFF assume_chainlaced_shield seam -
         # like Kaenic R92 the trigger (taking magic damage, 15s CD) is anti-
         # correlated with the fights where the shield matters, so conservatively
         # opt-in rather than the always-on lifeline pool. Byte-identical OFF.
         shield=ItemShield(
             damage_type=MAGICAL,
-            flat=100.0,
-            level_lerp_low=1,
+            flat=90.0,
+            level_lerp_low=8,
             level_lerp_high=18,
-            level_lerp_high_value=200.0,
+            level_lerp_high_value=190.0,
             bonus_hp_scaling=0.08,
             default_off=True,
-            note="Chainlaced Crushers Noxian Persistence 100 (L1)->200 (L18) +8% bonus HP magic shield 5s, 15s CD; Meraki 16.13.1",
+            note="Chainlaced Crushers Noxian Persistence 90 (to L8)->190 (L18) +8% bonus HP magic shield 5s, 15s CD; Meraki 16.13.1",
         ),
         note="Chainlaced Crushers (3173): MR + tenacity boots - no DPS contribution"),
     "3174": ItemEffect(
@@ -6250,18 +6234,18 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     "3877": ItemEffect(
         item_id="3877",
         name="Bloodsong",
-        damage_amp_pct=0.05,
+        damage_amp_pct=0.08,
         periodics=(PeriodicProc(
             name="Spellblade",
             bonus_damage=lambda c: 1.00 * c.base_ad,
             damage_type=PHYSICAL,
-            every_n_seconds=1.5,
+            every_n_seconds=3.0,
         ),),
         unique_passive_key="spellblade",
         note=(
-            "Bloodsong: Spellblade 100% base AD physical every ~1.5s + Expose Weakness "
-            "+5% all-source damage (ranged; +8% melee) at ~100% combat uptime. "
-            "damage_amp_pct modeled at ranged value; joins spellblade unique-passive family."
+            "Bloodsong: Spellblade 100% base AD physical per Spellblade hit + Expose Weakness "
+            "+8% all-source damage (ranged +5%) at ~100% combat uptime. "
+            "ranged value in _item_variants; joins spellblade unique-passive family."
         ),
     ),
 
@@ -6313,114 +6297,3 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
     ),
 
 }
-
-
-# ---------------------------------------------------------------------------
-# A-04 / RM-99b: Heartsteel damage-half cadence correction (DEFAULT-OFF seam)
-# ---------------------------------------------------------------------------
-#
-# WHAT IS WRONG. The 3084 / 223084 Colossal Consumption procs above carry
-# ``every_n_seconds=3.5``, which is NEITHER interval the item's own feed states.
-# Meraki ``items["3084"].passives[0].effects`` (the only feed that states a number
-# for this item) reads: "generate a stack on them each second, stacking up to 3
-# times" and "(30 second cooldown per target)". So the two real intervals are a
-# 3-second charge window and a 30-second per-target cooldown. The empowered attack
-# is gated by the COOLDOWN, not the charge. ``dps._periodic_proc_dps`` computes
-# ``procs = duration / every_n_seconds``, so a single-target rotation is credited
-# 30 / 3.5 = 8.5714x the real proc count. MEASURED at shipped build depth
-# (build_orders_sr.json 4-to-6 item prefixes, 8 bruiser/tank champions): the
-# isolated Heartsteel damage term is exactly 8.5714x too large in every case, and
-# it supplies 13% to 32% of total credited auto-attack DPS on those builds.
-#
-# WHY IT MATTERS BEYOND THE ONE ITEM. R137's ``_item_health_stack`` models the OTHER
-# half of the same passive (the permanent-HP-per-proc grant) and derives its proc
-# curve from the REAL 30s, then records the disagreement in its docstring as
-# deliberate and unresolved. The two halves of one item's model therefore disagree
-# about how often it fires. That disagreement - not the raw constant - is the
-# invariant ``tests/test_heartsteel_cadence_a04.py`` pins.
-#
-# WHY DEFAULT-OFF. Correcting the constant is a change to already-shipped damage
-# scoring, and it REORDERS live build orders hard: on /rank-bruiser at real depth
-# Heartsteel currently reads #1 or #2 for every bruiser measured and drops to #6
-# through #43 of a ~135-item pool once corrected. That is an operator call, not an
-# agent call, so the corrected value lands here behind a named flag that defaults
-# False and returns the live mapping ITSELF when off (identity - byte-identical, no
-# copy, no consumer change). Flipping the default is a one-line edit plus a wire in
-# ``dps.py`` / the rank routes; nothing is wired yet.
-#
-# ARENA MIRROR (R161 doctrine B - credit the mirror from its OWN feed). Checked
-# first, and the answer is that no feed states a cooldown for 223084: it is absent
-# from Meraki entirely, and its own DDragon description renders the cooldown as a
-# zeroed template ("Colossal Consumption (0s) per target"). Its description DOES
-# carry the literal "per target" token, so the per-target-cooldown STRUCTURE is
-# confirmed on the mirror's own data; only the magnitude is unavailable. The 30s
-# below is therefore INHERITED and UNSOURCED for 223084 - the same provenance
-# ``_item_health_stack`` records for its own 223084 coefficient, and Riot
-# demonstrably retuned this mirror on other axes (700 vs 900 Health, 2500g vs
-# 3000g). Re-source before any map-30 default-ON flip.
-
-# The real gate on the empowered attack, per the Meraki passive text quoted above.
-# Patch-pinned like every other constant in this file; the test parses the feed and
-# fails if this drifts from it.
-HEARTSTEEL_PER_TARGET_COOLDOWN_S: float = 30.0
-
-# ARENA MIRROR ONLY (operator decision 2026-07-24). The SR entry 3084 now ships
-# the corrected 30.0 directly in the table above - it is no longer behind this
-# seam, because the SR magnitude is sourced from the Meraki passive text. The
-# Arena mirror 223084 stays at the old 3.5 and is corrected only when this seam
-# is switched on, because 30s is UNSOURCED on 223084's own feed (R161 doctrine
-# B). If 223084's real per-target cooldown is ever sourced, correct the table
-# entry and retire this seam rather than flipping its default.
-HEARTSTEEL_CADENCE_FIX_IDS: tuple[str, ...] = ("223084",)
-
-
-def heartsteel_per_target_cooldown_s() -> float:
-    """Return the corrected Colossal Consumption cadence in seconds.
-
-    A function rather than a bare constant read so a consumer cannot accidentally
-    close over a stale value at import time.
-    """
-    return HEARTSTEEL_PER_TARGET_COOLDOWN_S
-
-
-def apply_heartsteel_cadence_fix(
-    effects: dict[str, ItemEffect] | None = None,
-    *,
-    apply_heartsteel_per_target_cadence: bool = False,
-) -> dict[str, ItemEffect]:
-    """Return item effects with the ARENA Heartsteel mirror's cadence corrected.
-
-    SCOPE NARROWED 2026-07-24 (operator decision). The SR entry 3084 now ships the
-    corrected 30s per-target gate directly in :data:`ITEM_EFFECTS`, so it is NOT
-    routed through this seam - flipping this flag does not move any SR scoring.
-    This seam covers only the Arena mirror 223084, whose 30s would be inherited
-    from the SR twin rather than sourced from its own feed (R161 doctrine B).
-
-    ``effects`` defaults to the live :data:`ITEM_EFFECTS`. When
-    ``apply_heartsteel_per_target_cadence`` is False (the default) the SAME mapping
-    object is returned unchanged - identity, so callers are byte-identical and no
-    scoring moves. When True, a shallow copy is returned in which each id in
-    :data:`HEARTSTEEL_CADENCE_FIX_IDS` has its seconds-based procs re-timed to
-    :func:`heartsteel_per_target_cooldown_s`; every other entry is the same object,
-    the damage FORMULA is untouched, and :data:`ITEM_EFFECTS` is never mutated.
-
-    Unregistered or attack-counted procs are left alone, so this is a no-op on any
-    build that does not carry the Arena Heartsteel mirror.
-    """
-    src = ITEM_EFFECTS if effects is None else effects
-    if not apply_heartsteel_per_target_cadence:
-        return src
-    cadence = heartsteel_per_target_cooldown_s()
-    patched = dict(src)
-    for item_id in HEARTSTEEL_CADENCE_FIX_IDS:
-        entry = patched.get(item_id)
-        if entry is None or not entry.periodics:
-            continue
-        procs = tuple(
-            dataclasses.replace(p, every_n_seconds=cadence)
-            if p.every_n_seconds > 0
-            else p
-            for p in entry.periodics
-        )
-        patched[item_id] = dataclasses.replace(entry, periodics=procs)
-    return patched

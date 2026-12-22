@@ -20,13 +20,16 @@ Seam ground truth (cited before writing this file):
   - The d(p) harness mirrors ``_dps`` in
     ``test_target_current_hp_pct_lever.py``.
   - The pre-existing 223153 pin
-    (``test_arena_223153_mists_edge_is_9pct_target_max_hp`` in
+    (``test_arena_223153_mists_edge_is_8pct_target_max_hp`` in
     ``test_meraki_formula_audit_pipeline_a.py``) evaluates the proc at the
     default 1.0 and must stay green.
 
 The seam stays default 1.0 (no default, flag or route is changed here),
 so every live default-path result is byte-identical; only a caller that
 passes a non-1.0 lever sees the Arena proc scale, exactly like SR.
+
+S144-R-176 / S144-R-179: the share is 9% (ranged 6%) on the Rift and 8%
+(ranged 5%) in Arena; the lever works on each. Voltaic Cyclosword joined the set.
 """
 
 import unittest
@@ -43,10 +46,10 @@ _ARENA_BOTRK = "223153"
 _SR_BOTRK = "3153"
 
 # The ONLY ITEM_EFFECTS rows whose proc reads the current-HP lever after
-# RM-660: the three SR current-HP procs plus the Arena BotRK mirror.
+# RM-660: the SR current-HP procs, the Arena BotRK mirror and both Voltaics.
 # Genuine %-MAX-HP procs (Eclipse 6692, Titanic 3748, Hullbreaker 223181,
 # Azakana's Gaze, Reaper's Toll 443090) must never join this set.
-_EXPECTED_LEVER_ROWS = frozenset({"3153", "223153", "4017", "443055"})
+_EXPECTED_LEVER_ROWS = frozenset({"3153", "223153", "4017", "443055", "6699", "226699"})
 
 # Rows whose periodic raised on the fixed guard ctx, id -> reason. Empty
 # at RM-660 (measured): a new raising row must be recorded here with its
@@ -74,6 +77,7 @@ def _ctx(p, *, target_max_hp=2500.0):
     return CallContext(
         base_ad=60.0, bonus_ad=0.0, level=11,
         target_max_hp=target_max_hp, target_current_hp_pct=p,
+        is_melee=True,
     )
 
 
@@ -92,16 +96,15 @@ class ArenaBotrkDefaultUnchangedTests(unittest.TestCase):
         explicit_one = _dps(self.snap, _ARENA_BOTRK, target_current_hp_pct=1.0)
         self.assertEqual(base, explicit_one)
 
-    def test_default_proc_equals_pre_rm660_formula(self) -> None:
-        # Pre-RM-660 the row was exactly ``0.09 * c.target_max_hp``; at the
-        # default lever the new row must reproduce it bit-for-bit.
+    def test_default_proc_is_the_share_of_max_hp(self) -> None:
         proc = _mists_edge(_ARENA_BOTRK)
         for hp in (0.0, 1000.0, 2500.0, 3000.0):
             with self.subTest(target_max_hp=hp):
                 ctx = CallContext(
                     base_ad=60.0, bonus_ad=0.0, level=11, target_max_hp=hp,
+                    is_melee=True,
                 )
-                self.assertEqual(proc.resolve_damage(ctx), 0.09 * hp)
+                self.assertEqual(proc.resolve_damage(ctx), 0.08 * hp)
 
 
 class ArenaBotrkLeverScalesTests(unittest.TestCase):
@@ -122,28 +125,28 @@ class ArenaBotrkLeverScalesTests(unittest.TestCase):
 
 
 class ArenaBotrkMirrorParityTests(unittest.TestCase):
-    """(c) the Arena proc resolves exactly like the SR proc at every lever."""
+    """(c) the Arena proc scales like the SR proc at every lever."""
 
-    def test_proc_is_9pct_of_current_hp(self) -> None:
+    def test_proc_is_8pct_of_current_hp(self) -> None:
         proc = _mists_edge(_ARENA_BOTRK)
         for p in (0.0, 0.25, 0.5, 1.0):
             with self.subTest(p=p):
                 self.assertAlmostEqual(
-                    proc.resolve_damage(_ctx(p)), 0.09 * 2500.0 * p, places=6,
+                    proc.resolve_damage(_ctx(p)), 0.08 * 2500.0 * p, places=6,
                 )
 
-    def test_arena_proc_matches_sr_proc(self) -> None:
+    def test_arena_proc_is_eight_ninths_of_the_sr_proc(self) -> None:
         arena = _mists_edge(_ARENA_BOTRK)
         sr = _mists_edge(_SR_BOTRK)
         for p in (0.0, 0.25, 0.5, 1.0):
             with self.subTest(p=p):
-                self.assertEqual(
-                    arena.resolve_damage(_ctx(p)), sr.resolve_damage(_ctx(p)),
+                self.assertAlmostEqual(
+                    arena.resolve_damage(_ctx(p)), sr.resolve_damage(_ctx(p)) * 8 / 9,
                 )
 
 
 class LeverRowSetGuardTests(unittest.TestCase):
-    """(d) tightest set: only the four current-HP rows move with the lever."""
+    """(d) tightest set: only the current-HP rows move with the lever."""
 
     def test_only_current_hp_rows_read_the_lever(self) -> None:
         def ctx(p):

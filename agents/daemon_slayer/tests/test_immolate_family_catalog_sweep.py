@@ -34,9 +34,9 @@ which Immolate is not). Verified at 16.15.1:
   starts at the upgrades, not the component.
 * ``6664`` Hollow Radiance - "15 (+ 1% bonus health) magic damage every
   second".
-* ``223069`` Void Immolation - "20 (+ 1.5% of your MAXIMUM health) TRUE damage
-  every second". Both halves differ from its SR relatives: TRUE rather than
-  magical, and MAXIMUM rather than bonus health. Filed under ``active``.
+* ``223069`` Void Immolation - magic damage, 20 + 10% BONUS health per second in
+  the 16.24 CommunityDragon item file (S144-R-179). The frozen Meraki copy still
+  says 1.5% of MAXIMUM health as TRUE damage.
 * ``223068`` / ``226660`` / ``226664`` are absent from Meraki at every patch on
   disk and their DDragon descriptions leave the magnitude placeholder empty, so
   they inherit their SR twin's formula. That inheritance is the pre-existing
@@ -85,7 +85,7 @@ _EXPECTED_SWEEP = ("223068", "223069", "226660", "226664", "3068", "6660", "6664
 # The single TRUE-damage member. Its damage type and its MAXIMUM-health basis
 # are the two properties that separate it from every other member, and both are
 # easy to "normalize" away by mistake, so both are pinned below.
-_TRUE_DAMAGE_ID = "223069"
+_VOID_IMMOLATION_ID = "223069"
 
 # Scale off caster BONUS health (Sunfire / Hollow Radiance and their mirrors).
 _BONUS_HP_SCALING = ("3068", "223068", "6664", "226664")
@@ -191,20 +191,18 @@ class ImmolateCatalogSweepTests(unittest.TestCase):
 
 
 class ImmolateDamageTypePartitionTests(unittest.TestCase):
-    """Void Immolation is TRUE damage; every other member is magical."""
+    """Every member is magical, Void Immolation included (S144-R-179)."""
 
-    def test_true_damage_row_is_exactly_void_immolation(self) -> None:
+    def test_no_member_is_true_damage(self) -> None:
         true_ids = {
             iid
             for iid in _swept_immolate_ids()
             if _immolate_proc(iid).damage_type == TRUE
         }
-        self.assertEqual(true_ids, {_TRUE_DAMAGE_ID})
+        self.assertEqual(true_ids, set())
 
-    def test_every_other_member_is_magical(self) -> None:
+    def test_every_member_is_magical(self) -> None:
         for iid in sorted(_swept_immolate_ids()):
-            if iid == _TRUE_DAMAGE_ID:
-                continue
             with self.subTest(item_id=iid):
                 self.assertEqual(_immolate_proc(iid).damage_type, MAGICAL)
 
@@ -213,25 +211,25 @@ class ImmolateScalingBasisTests(unittest.TestCase):
     """Which health pool each member reads - the basis, not the coefficient.
 
     Property-style: vary ONE pool at a time and assert the proc does or does
-    not respond. This pins the max-HP vs bonus-HP distinction on ``223069``
+    not respond. This pins the bonus-HP basis of ``223069``
     without duplicating the exact-magnitude pins in pipeline_a.
     """
 
     _HP_VALUES = (0.0, 1000.0, 2500.0)
 
-    def test_void_immolation_reads_maximum_health_not_bonus(self) -> None:
-        proc = _immolate_proc(_TRUE_DAMAGE_ID)
-        # Responds to caster_max_hp ...
+    def test_void_immolation_reads_bonus_health_not_maximum(self) -> None:
+        proc = _immolate_proc(_VOID_IMMOLATION_ID)
+        # Responds to caster_bonus_hp ...
         seen = {
-            proc.resolve_damage(_ctx(caster_max_hp=hp)) for hp in self._HP_VALUES
+            proc.resolve_damage(_ctx(caster_bonus_hp=hp)) for hp in self._HP_VALUES
         }
         self.assertEqual(len(seen), len(self._HP_VALUES))
-        # ... and is INVARIANT under caster_bonus_hp.
+        # ... and is INVARIANT under caster_max_hp.
         for hp in self._HP_VALUES:
-            with self.subTest(caster_bonus_hp=hp):
+            with self.subTest(caster_max_hp=hp):
                 self.assertAlmostEqual(
-                    proc.resolve_damage(_ctx(caster_bonus_hp=hp)),
-                    proc.resolve_damage(_ctx(caster_bonus_hp=0.0)),
+                    proc.resolve_damage(_ctx(caster_max_hp=hp)),
+                    proc.resolve_damage(_ctx(caster_max_hp=0.0)),
                     places=9,
                 )
 
@@ -304,8 +302,8 @@ class ImmolateResistRoutingTests(unittest.TestCase):
 
     ``dps._periodic_proc_dps`` selects ``resist = 0.0`` for TRUE, the target's
     armor for PHYSICAL and the target's MR otherwise. Immolate has no physical
-    member, so the two live invariants are: the true member ignores BOTH
-    resists, and the magical members respond to MR and ignore armor.
+    member, and no true one since S144-R-179: every member responds to MR and
+    ignores armor.
     """
 
     _DURATION = 10.0
@@ -326,20 +324,8 @@ class ImmolateResistRoutingTests(unittest.TestCase):
             ctx,
         )
 
-    def test_true_immolate_ignores_both_resists(self) -> None:
-        baseline = self._dps(_TRUE_DAMAGE_ID, armor=0.0, mr=0.0)
-        self.assertGreater(baseline, 0.0)
-        for armor in self._RESISTS:
-            for mr in self._RESISTS:
-                with self.subTest(armor=armor, mr=mr):
-                    self.assertAlmostEqual(
-                        self._dps(_TRUE_DAMAGE_ID, armor=armor, mr=mr),
-                        baseline,
-                        places=9,
-                    )
-
     def test_magical_immolate_is_mitigated_by_mr_exactly(self) -> None:
-        for iid in sorted(set(_swept_immolate_ids()) - {_TRUE_DAMAGE_ID}):
+        for iid in sorted(_swept_immolate_ids()):
             baseline = self._dps(iid, armor=0.0, mr=0.0)
             with self.subTest(item_id=iid):
                 self.assertGreater(baseline, 0.0)
@@ -351,7 +337,7 @@ class ImmolateResistRoutingTests(unittest.TestCase):
                     )
 
     def test_magical_immolate_ignores_target_armor(self) -> None:
-        for iid in sorted(set(_swept_immolate_ids()) - {_TRUE_DAMAGE_ID}):
+        for iid in sorted(_swept_immolate_ids()):
             baseline = self._dps(iid, armor=0.0, mr=60.0)
             with self.subTest(item_id=iid):
                 for armor in self._RESISTS:

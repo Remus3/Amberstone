@@ -74,7 +74,9 @@ class SeraphsShieldFieldTests(unittest.TestCase):
         """The shield add does not disturb the Awe AP or lifeline dedup key."""
         for iid in (_SERAPHS, _SERAPHS_ARENA, _SERAPHS_MAP11):
             eff = ITEM_EFFECTS[iid]
-            self.assertAlmostEqual(eff.bonus_ap_pct_bonus_mp, 0.02, places=6)
+            # Arena 4% (S144-R-179).
+            awe = 0.04 if iid == _SERAPHS_ARENA else 0.02
+            self.assertAlmostEqual(eff.bonus_ap_pct_bonus_mp, awe, places=6)
             self.assertEqual(eff.unique_passive_key, "lifeline")
 
 
@@ -238,7 +240,7 @@ class SeraphsEngineVersionPin(unittest.TestCase):
     """The Seraph's shield credit bumps the engine revision."""
 
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

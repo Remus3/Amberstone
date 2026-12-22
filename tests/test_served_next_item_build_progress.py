@@ -38,14 +38,17 @@ from dashboard import _deterministic_coaching as dc  # noqa: E402
 
 # Kalista's balanced order, in order. Ids and names both, because the helper
 # matches on ids with a name fallback and both paths are exercised here.
-_ORDER_IDS = ["3153", "3006", "3085", "3302", "3032", "3036"]
+# ENGINE 1.294.0 (S144-R-182, RM-2271): Guinsoo's Rageblade took slot 3 from
+# Runaan's Hurricane and Infinity Edge slot 6 from Lord Dominik's Regards on the
+# Rift; slot 5 is Yun Tal again.
+_ORDER_IDS = ["3153", "3006", "3124", "3302", "3032", "3031"]
 _ORDER_NAMES = [
     "Blade of The Ruined King",
     "Berserker's Greaves",
-    "Runaan's Hurricane",
+    "Guinsoo's Rageblade",
     "Terminus",
     "Yun Tal Wildarrows",
-    "Lord Dominik's Regards",
+    "Infinity Edge",
 ]
 _TRINKET_ID = "3363"        # Farsight Alteration
 _TRINKET_NAME = "Farsight Alteration"
@@ -146,7 +149,8 @@ def test_served_recall_line_names_the_right_item(monkeypatch):
     out = dc._compute_uncached(_gs(5), "sr")
     lines = _recall_lines(out)
     assert lines, "no served recall callout - the next item resolved to None"
-    assert any("Lord Dominik's Regards" in ln for ln in lines), lines
+    # Slot 6 of the order (Lord Dominik's Regards before ENGINE 1.294.0).
+    assert any("Infinity Edge" in ln for ln in lines), lines
 
 
 def test_served_next_item_uses_name_fallback_when_ids_absent(monkeypatch):
@@ -158,8 +162,9 @@ def test_served_next_item_uses_name_fallback_when_ids_absent(monkeypatch):
 
 
 def test_served_next_item_does_not_skip_an_unowned_item(monkeypatch):
-    """At 3 legendaries the pre-fix index (5 slots) pointed at Lord Dominik's
-    while Terminus was still unbought; the corrected index must not skip."""
+    """At 3 legendaries the pre-fix index (5 slots) pointed at slot 6 (Infinity
+    Edge, Lord Dominik's before ENGINE 1.294.0) while Terminus was still unbought;
+    the corrected index must not skip."""
     _stub_laning(monkeypatch)
     seen = _spy_next_callouts(monkeypatch)
     dc._compute_uncached(_gs(3), "sr")

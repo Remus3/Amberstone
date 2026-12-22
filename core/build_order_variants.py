@@ -181,8 +181,8 @@ VARIANTS: tuple[str, ...] = ("anti_tank", "anti_squishy")
 # Each variant -> the BASE enemy-context itemization bias threaded into the
 # shipped plan_build_order. Only these levers change per variant; the engine
 # does the reranking + reordering. The numbers are the typical enemy SHAPE at
-# each extreme, anchored off the HZ-B1 mixed baseline (armor 80 / mr 60 /
-# hp 2400 / bonus_hp 1000) and pushed to the ends:
+# each extreme, deliberately past any real level 11 team (HZ-B1 holds the measured
+# ones), pushed to the ends:
 #
 #   * anti_tank: a high-HP, high-resist WALL (armor 200 / mr 130 / hp 4200 /
 #     bonus_hp 2700, AD-leaning frontline) -> engine front-loads %max-HP +

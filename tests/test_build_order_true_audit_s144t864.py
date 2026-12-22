@@ -78,8 +78,10 @@ def test_control_shown_order_with_the_same_boots_is_held():
 
 
 def test_boots_pick_flip_keeps_the_rest_of_the_shown_order():
-    # Shown with Steelcaps; enemy MR now crosses 60, so the pick is Mercury's.
-    out = _plan(_paired_ranker, archetype="tank", target_mr=70.0,
+    # Shown with Steelcaps; the enemy now deals mostly magic damage, so the pick
+    # is Mercury's.
+    out = _plan(_paired_ranker, archetype="tank",
+                rank_kwargs={"enemy_ad_share": 0.3, "enemy_ap_share": 0.7},
                 incumbent=_shown_with("3047"))
     assert out.order[1].item_id == "3111"
     assert _ids(out) == _SHOWN

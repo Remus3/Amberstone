@@ -120,10 +120,11 @@ class EnemyClassMappingTests(unittest.TestCase):
         with mock.patch.object(gen, "plan_build_order", _spy):
             gen.build_order_for_class("Aatrox", "bruiser", "sr", "balanced")
         self.assertEqual(seen["level"], 11)
-        self.assertEqual(seen["target_armor"], 80.0)
-        self.assertEqual(seen["target_mr"], 60.0)
-        self.assertEqual(seen["target_max_hp"], 2000.0)
-        self.assertEqual(seen["target_bonus_hp"], 600.0)
+        # The average Rift team at level 11, measured (S144-R-192).
+        self.assertEqual(seen["target_armor"], 81.0)
+        self.assertEqual(seen["target_mr"], 53.0)
+        self.assertEqual(seen["target_max_hp"], 1948.0)
+        self.assertEqual(seen["target_bonus_hp"], 450.0)
         self.assertEqual(seen["slots"], 6)
 
 

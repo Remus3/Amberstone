@@ -147,7 +147,8 @@ def test_botrk_entry_still_carries_the_target_max_hp_lambda():
         if isinstance(k, ast.Constant) and k.value == "3153"
     )
     seg = ast.get_source_segment(_source("_effects_data"), entry) or ""
-    assert "bonus_damage=lambda c: 0.09 * c.target_max_hp" in seg
+    assert "* c.target_max_hp" in seg
+    assert "bonus_damage=lambda c: c.pick(0.09, 0.06" in seg
 
 
 def test_resolve_damage_drops_non_finite_to_zero():

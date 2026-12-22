@@ -84,14 +84,15 @@ def test_essence_reaver_proc_reads_crit_chance():
 
 
 def test_sr_and_arena_botrk_scale_by_the_current_hp_lever():
-    for item_id in ("3153", "223153"):
+    # The context is a ranged owner: 6% on the Rift, 5% in Arena (S144-R-176, -179).
+    for item_id, want in (("3153", 120.0), ("223153", 100.0)):
         (proc,) = ITEM_EFFECTS[item_id].periodics
         full = proc.resolve_damage(_ctx(target_max_hp=2000.0))
         half = proc.resolve_damage(
             _ctx(target_max_hp=2000.0, target_current_hp_pct=0.5),
         )
-        assert full == 180.0, item_id
-        assert half == 90.0, item_id
+        assert full == want, item_id
+        assert half == want / 2, item_id
 
 
 def test_seam_symbols_the_docstring_names_exist():
@@ -109,7 +110,7 @@ def test_cited_test_helpers_exist():
         ("test_target_current_hp_pct_lever.py", "_dps"),
         (
             "test_meraki_formula_audit_pipeline_a.py",
-            "test_arena_223153_mists_edge_is_9pct_target_max_hp",
+            "test_arena_223153_mists_edge_is_8pct_target_max_hp",
         ),
     ):
         tree = ast.parse(_source(DS_TESTS / name))

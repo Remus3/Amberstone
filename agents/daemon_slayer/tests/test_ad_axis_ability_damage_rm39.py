@@ -662,7 +662,9 @@ class AutoAttackDisjointnessTests(unittest.TestCase):
     silently inflating every AD bruiser.
     """
 
-    _AA_ONLY_ROTATION_KEYS = {"basic", "basicTime", "duration", "numberOfTargets"}
+    # "sheen" counts the Spellblade hits of the rotation (S144-R-180): item damage on
+    # an attack, not a cast count, so nothing is counted twice.
+    _AA_ONLY_ROTATION_KEYS = {"basic", "basicTime", "duration", "numberOfTargets", "sheen"}
     _ABILITY_CAST_KEYS = {"q", "w", "e", "r", "p"}
 
     def _rotation_keys_read_by_dps_module(self) -> set[str]:

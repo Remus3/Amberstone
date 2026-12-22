@@ -1331,6 +1331,31 @@ ENGINE_VERSION 1.10.0):
 
 ## ENGINE version changelog (former __init__ comment block)
 
+1.294.0 (2026-12-21) - S144-R-176 .. S144-R-189: item effects carry the live
+numbers of the CommunityDragon 16.24 item file, plus the target fix of
+S144-R-190 / S144-R-191.
+- values: ranged, ARAM and level values per item (S144-R-176, S144-R-177) and
+  Arena's own numbers for about 40 rows (S144-R-179); three Arena effects the
+  live items do not have are gone (S144-R-178).
+- pace: Spellblade hits come from the rotation (S144-R-180), Energized hits from
+  attacks and walking (S144-R-181).
+- Guinsoo's Rageblade repeats the on-hit effects of the build (S144-R-182).
+- heals: Protoplasm Harness and Arena Divine Sunderer (S144-R-184); Arena
+  Terminus resists sourced, still behind the default-off seam (S144-R-189).
+- burst: an on-hit share of CURRENT health falls with the health the combo took,
+  and the request's target_current_hp_pct reaches the attacks (S144-R-176).
+- a champion without mana (DDragon partype) has none, so mana items pay him no
+  attack damage, ability power, damage or shield (Viego, S144-R-180).
+- Arena Innervating Locket pays its charged ability power for 49% of a round, the
+  part that is left after 30 charges (S144-R-179).
+- held back because the ranking got worse: the on-hit repeat of Dusk and Dawn
+  (S144-R-183) and the Arena Gargoyle Stoneplate shield (part of S144-R-184).
+- Runaan's Hurricane (3085, Arena 223085): its bolts hit OTHER enemies near the
+  target, so they follow the cleave-to-others rule of the Hydras, one bolt per
+  other enemy in the rotation and at most 2 (RM-2271, s204). It was paid two
+  bolts on every attack, a one-target rotation included, and with the live
+  Arena Blade of The Ruined King (5% for ranged) every Arena marksman opened it.
+
 1.293.0 (2026-12-09) - s186 patch 16.23.1 -> 16.24.1 + lolmath changelog
 (2026-11-19 .. 2026-12-09: two automated JSON updates, nothing DS shares).
 - data: fresh extract at 16.24.1 (DDragon 173 champions / 699 items, Meraki

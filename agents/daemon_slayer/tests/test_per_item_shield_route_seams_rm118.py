@@ -161,10 +161,12 @@ _PROBES: dict[str, tuple[str, tuple[str, ...]]] = {
 # by substitution: the same code on the 16.20.1 snapshot reproduces the old
 # 5328.295964243422 / 5729.085216995396 exactly. The ON-minus-OFF lift is
 # unchanged (400.789...), so the wire is still proven live.
+# Re-measured for S144-R-177: the ON values of Eclipse (shield 160 -> 150) and
+# Chainlaced Crushers (90 to 190 from level 8) were 4674.362 and 6048.055.
 _MEASURED: dict[str, tuple[float, float]] = {
     _KAENIC: (6560.949098552632, 7002.336717677632),
-    _ECLIPSE: (4299.715930460527, 4674.362273881579),
-    _CHAINLACED: (5863.31949375, 6048.055390808824),
+    _ECLIPSE: (4299.715930460527, 4655.815425197369),
+    _CHAINLACED: (5863.31949375, 6021.22224375),
     _SERAPHS: (3655.9633000000003, 4343.5498450000005),
     _FIMBUL: (5514.429885032895, 5915.2191377848685),
 }

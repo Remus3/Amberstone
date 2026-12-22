@@ -53,7 +53,6 @@ _RULES = "E301,E303,E306,E261"
 # rule -> repo-relative file -> exact production finding count.
 _CENSUS = {
     "E261": {
-        "agents/daemon_slayer/_effects_types.py": 1,
         "core/queue_modes.py": 9,
         "modes/shared_vision.py": 1,
     },
@@ -134,8 +133,8 @@ def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E261", "E301", "E303", "E306"]
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [11, 25, 10, 13]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [3, 3, 7, 11]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [10, 25, 10, 13]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [2, 3, 7, 11]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():

@@ -82,46 +82,47 @@ class RapidFirecannonSharpshooterTests(unittest.TestCase):
 
 
 class RunaansWindsFuryTests(unittest.TestCase):
-    """Meraki: 2 bolts, each 55% total AD physical = 1.10 * (base+bonus AD).
+    """2 bolts, each 60% (Arena 70%) total AD physical (S144-R-177, S144-R-179).
 
     The prior model (0.60 * bonus_ad) was wrong on both the coefficient
-    and the base (bonus AD instead of total AD).
+    and the base (bonus AD instead of total AD). The bolts hit the OTHER enemies
+    of the rotation, so the two-bolt checks run with three targets (RM-2271).
     """
 
-    def _expected(self, base_ad: float, bonus_ad: float) -> float:
-        return 2.0 * 0.55 * (base_ad + bonus_ad)
+    def _expected(self, base_ad: float, bonus_ad: float, share: float = 0.60) -> float:
+        return 2.0 * share * (base_ad + bonus_ad)
 
-    def test_base_3085_two_bolts_55pct_total_ad(self) -> None:
+    def test_base_3085_two_bolts_60pct_total_ad(self) -> None:
         proc = _proc("3085")
         for base_ad, bonus_ad in ((60.0, 0.0), (70.0, 80.0), (90.0, 150.0)):
-            ctx = CallContext(base_ad=base_ad, bonus_ad=bonus_ad, level=11)
+            ctx = CallContext(
+                base_ad=base_ad, bonus_ad=bonus_ad, level=11, targets_in_rotation=3.0,
+            )
             self.assertAlmostEqual(
                 proc.resolve_damage(ctx),
                 self._expected(base_ad, bonus_ad),
                 places=6,
             )
 
-    def test_arena_223085_two_bolts_55pct_total_ad(self) -> None:
+    def test_arena_223085_two_bolts_70pct_total_ad(self) -> None:
         proc = _proc("223085")
-        ctx = CallContext(base_ad=70.0, bonus_ad=80.0, level=11)
+        ctx = CallContext(base_ad=70.0, bonus_ad=80.0, level=11, targets_in_rotation=3.0)
         self.assertAlmostEqual(
-            proc.resolve_damage(ctx), self._expected(70.0, 80.0), places=6
+            proc.resolve_damage(ctx), self._expected(70.0, 80.0, 0.70), places=6
         )
 
     def test_3085_uses_base_ad_not_only_bonus(self) -> None:
         # A build with zero bonus AD must still proc (base AD bolts).
         proc = _proc("3085")
-        ctx = CallContext(base_ad=80.0, bonus_ad=0.0, level=11)
+        ctx = CallContext(base_ad=80.0, bonus_ad=0.0, level=11, targets_in_rotation=2.0)
         self.assertGreater(proc.resolve_damage(ctx), 0.0)
 
 
 class KrakenBringItDownRampTests(unittest.TestCase):
-    """Meraki ramp: 150 + 5*(min(level,11)-1) melee, 150 (L1) .. 200 (L11+).
+    """Ramp: 150 up to level 8, then +5 per level to 200 at level 18 (melee).
 
-    cdragon source: ``150 + (200-150)/10*(x-1) for 13`` - the /10 caps
-    the per-level increment at 10 steps (level 11), the ``for 13`` only
-    bounds the level range. Engine uses the melee value (same convention
-    as Hullbreaker / Bring-It-Down family).
+    CommunityDragon 16.24 (S144-R-177); the frozen Meraki copy ramps from level 1
+    to level 11.
     """
 
     @classmethod
@@ -129,13 +130,13 @@ class KrakenBringItDownRampTests(unittest.TestCase):
         cls.snap = DataSnapshot.load()
 
     def _expected(self, level: int) -> float:
-        return 150.0 + 5.0 * (min(level, 11) - 1)
+        return 150.0 + 5.0 * max(0, level - 8)
 
     def test_base_6672_level_ramp(self) -> None:
         proc = _proc("6672")
-        for lvl, want in ((1, 150.0), (6, 175.0), (11, 200.0),
-                          (13, 200.0), (18, 200.0)):
-            ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=lvl)
+        for lvl, want in ((1, 150.0), (8, 150.0), (11, 165.0),
+                          (13, 175.0), (18, 200.0)):
+            ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=lvl, is_melee=True)
             self.assertAlmostEqual(proc.resolve_damage(ctx), want, places=6)
             self.assertAlmostEqual(
                 proc.resolve_damage(ctx), self._expected(lvl), places=6
@@ -145,8 +146,8 @@ class KrakenBringItDownRampTests(unittest.TestCase):
         # DDragon 226672 == "Kraken Slayer"; this is the Arena Kraken
         # mirror, not Navori. Same Bring It Down ramp as 6672.
         proc = _proc("226672")
-        for lvl, want in ((1, 150.0), (11, 200.0), (18, 200.0)):
-            ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=lvl)
+        for lvl, want in ((1, 150.0), (11, 165.0), (18, 200.0)):
+            ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=lvl, is_melee=True)
             self.assertAlmostEqual(proc.resolve_damage(ctx), want, places=6)
 
     def test_226672_relabeled_as_kraken_slayer(self) -> None:
@@ -179,17 +180,19 @@ class BotRKMistsEdgeRateTests(unittest.TestCase):
         proc = _proc("3153")
         ctx = CallContext(
             base_ad=60.0, bonus_ad=0.0, level=11, target_max_hp=2000.0,
+            is_melee=True,
         )
         # 9% * 2000 = 180.0
         self.assertAlmostEqual(proc.resolve_damage(ctx), 180.0, places=6)
 
-    def test_arena_223153_mists_edge_is_9pct_target_max_hp(self) -> None:
+    def test_arena_223153_mists_edge_is_8pct_target_max_hp(self) -> None:
         proc = _proc("223153")
         ctx = CallContext(
             base_ad=60.0, bonus_ad=0.0, level=11, target_max_hp=2500.0,
+            is_melee=True,
         )
-        # 9% * 2500 = 225.0
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 225.0, places=6)
+        # 8% * 2500 = 200.0 (S144-R-179)
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 200.0, places=6)
 
     def test_3153_scales_linearly_at_corrected_rate(self) -> None:
         # Three different target HP values, exact 9% multiplier on each.
@@ -197,6 +200,7 @@ class BotRKMistsEdgeRateTests(unittest.TestCase):
         for tgt_hp, want in ((1000.0, 90.0), (1750.0, 157.5), (3000.0, 270.0)):
             ctx = CallContext(
                 base_ad=60.0, bonus_ad=0.0, level=11, target_max_hp=tgt_hp,
+                is_melee=True,
             )
             self.assertAlmostEqual(proc.resolve_damage(ctx), want, places=6)
 
@@ -236,14 +240,13 @@ def _titanic_procs(item_id: str):
 
 
 class SunfireImmolateMagnitudeTests(unittest.TestCase):
-    """Meraki Sunfire Aegis Immolate: 20 + 1% bonus_hp magic per second.
+    """Sunfire Aegis Immolate: 20 + 1.5% bonus_hp magic per second (Arena 5%).
 
-    Engine prior: 12 + 1.5% caster_bonus_hp (multi-proc-mult by n).
-    Fix is base 12 -> 20 and bonus_hp coefficient 1.5% -> 1.0%.
+    CommunityDragon 16.24 (S144-R-177, S144-R-179); the frozen Meraki copy says 1%.
     """
 
     def _expected(self, bonus_hp: float, n: float) -> float:
-        return n * (20.0 + 0.010 * bonus_hp)
+        return n * (20.0 + 0.015 * bonus_hp)
 
     def test_base_3068_zero_bonus_hp_flat_20(self) -> None:
         proc = _proc("3068")
@@ -259,7 +262,7 @@ class SunfireImmolateMagnitudeTests(unittest.TestCase):
             base_ad=0.0, bonus_ad=0.0, level=11,
             caster_bonus_hp=1000.0, targets_in_rotation=1.0,
         )
-        # 1.0 * (20 + 0.010 * 1000) = 30
+        # 1.0 * (20 + 0.015 * 1000) = 35
         self.assertAlmostEqual(
             proc.resolve_damage(ctx), self._expected(1000.0, 1.0), places=6,
         )
@@ -270,19 +273,19 @@ class SunfireImmolateMagnitudeTests(unittest.TestCase):
             base_ad=0.0, bonus_ad=0.0, level=11,
             caster_bonus_hp=1000.0, targets_in_rotation=3.0,
         )
-        # 3.0 * (20 + 10) = 90
+        # 3.0 * (20 + 15) = 105
         self.assertAlmostEqual(
             proc.resolve_damage(ctx), self._expected(1000.0, 3.0), places=6,
         )
 
-    def test_arena_223068_mirrors_sr(self) -> None:
+    def test_arena_223068_reads_5pct(self) -> None:
         proc = _proc("223068")
         ctx = CallContext(
             base_ad=0.0, bonus_ad=0.0, level=11,
             caster_bonus_hp=800.0, targets_in_rotation=1.0,
         )
-        # 1.0 * (20 + 0.010 * 800) = 28
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 28.0, places=6)
+        # 1.0 * (20 + 0.05 * 800) = 60
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 60.0, places=6)
 
 
 class HollowRadianceImmolateMagnitudeTests(unittest.TestCase):
@@ -310,14 +313,14 @@ class HollowRadianceImmolateMagnitudeTests(unittest.TestCase):
         # 1.0 * (15 + 10) = 25
         self.assertAlmostEqual(proc.resolve_damage(ctx), 25.0, places=6)
 
-    def test_arena_226664_mirrors_sr(self) -> None:
+    def test_arena_226664_reads_5pct(self) -> None:
         proc = _proc("226664")
         ctx = CallContext(
             base_ad=0.0, bonus_ad=0.0, level=11,
             caster_bonus_hp=500.0, targets_in_rotation=2.0,
         )
-        # 2.0 * (15 + 0.010 * 500) = 2.0 * 20 = 40
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 40.0, places=6)
+        # 2.0 * (15 + 0.05 * 500) = 80
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 80.0, places=6)
 
 
 class BamisCinderImmolateMagnitudeTests(unittest.TestCase):
@@ -387,6 +390,7 @@ class TitanicHydraCleaveMagnitudeTests(unittest.TestCase):
             base_ad=80.0, bonus_ad=40.0, level=11,
             caster_max_hp=3000.0, caster_bonus_hp=1200.0,
             targets_in_rotation=1.0,
+            is_melee=True,
         )
         # 0.01 * 3000 = 30; AD totally unused.
         self.assertAlmostEqual(primary.resolve_damage(ctx), 30.0, places=6)
@@ -399,11 +403,13 @@ class TitanicHydraCleaveMagnitudeTests(unittest.TestCase):
             base_ad=60.0, bonus_ad=0.0, level=11,
             caster_max_hp=2500.0, caster_bonus_hp=0.0,
             targets_in_rotation=1.0,
+            is_melee=True,
         )
         b = CallContext(
             base_ad=120.0, bonus_ad=80.0, level=11,
             caster_max_hp=2500.0, caster_bonus_hp=1500.0,
             targets_in_rotation=1.0,
+            is_melee=True,
         )
         self.assertAlmostEqual(
             primary.resolve_damage(a),
@@ -417,10 +423,12 @@ class TitanicHydraCleaveMagnitudeTests(unittest.TestCase):
         ctx_n1 = CallContext(
             base_ad=80.0, bonus_ad=40.0, level=11,
             caster_max_hp=3000.0, targets_in_rotation=1.0,
+            is_melee=True,
         )
         ctx_n3 = CallContext(
             base_ad=80.0, bonus_ad=40.0, level=11,
             caster_max_hp=3000.0, targets_in_rotation=3.0,
+            is_melee=True,
         )
         # n=1: max(0, 0) * anything = 0
         self.assertAlmostEqual(cleave.resolve_damage(ctx_n1), 0.0, places=6)
@@ -434,10 +442,12 @@ class TitanicHydraCleaveMagnitudeTests(unittest.TestCase):
         a = CallContext(
             base_ad=60.0, bonus_ad=0.0, level=11,
             caster_max_hp=2400.0, targets_in_rotation=3.0,
+            is_melee=True,
         )
         b = CallContext(
             base_ad=160.0, bonus_ad=100.0, level=11,
             caster_max_hp=2400.0, targets_in_rotation=3.0,
+            is_melee=True,
         )
         self.assertAlmostEqual(
             cleave.resolve_damage(a),
@@ -454,6 +464,7 @@ class TitanicHydraCleaveMagnitudeTests(unittest.TestCase):
             base_ad=100.0, bonus_ad=50.0, level=11,
             caster_max_hp=3500.0, caster_bonus_hp=1500.0,
             targets_in_rotation=2.0,
+            is_melee=True,
         )
         # Primary: 0.01 * 3500 = 35
         self.assertAlmostEqual(primary.resolve_damage(ctx), 35.0, places=6)
@@ -462,25 +473,22 @@ class TitanicHydraCleaveMagnitudeTests(unittest.TestCase):
 
 
 class StatikkShivElectrosparkMagnitudeTests(unittest.TestCase):
-    """Meraki: Electrospark = next 3 basic attacks within 8s deal 60
-    bonus magic damage each on-hit; cooldown ramps 25s at L1 down to 10s
-    at L6+ (pp|25 to 10 for 6). Engine pins the L6+ steady-state
-    cooldown (10s) and the per-cycle payload (3 * 60 = 180 magic),
-    encoded as bonus_damage=180 every_n_seconds=10 (same shape as the
-    Kraken / Stormrazor energized-family encoding: payload-per-cycle,
-    NOT per-attack). Was bonus_damage=110 every 3s (~36.7/s; iter-7 era
-    stale magnitude, ~2x too high vs the 16.10.1 Electrospark spec).
+    """Electrospark is an Energized hit: 60 magic, Arena 80 to 160 by level.
+
+    CommunityDragon 16.24 (S144-R-181). The frozen Meraki copy describes an older
+    item (three attacks, 60 each, every 10s). The 7s here is only the fallback for a
+    caller without attacks.
     """
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.snap = DataSnapshot.load()
 
-    def test_base_3087_electrospark_is_180_per_cycle(self) -> None:
+    def test_base_3087_electrospark_is_60_per_energized_attack(self) -> None:
         proc = _proc("3087")
         ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=11)
-        self.assertEqual(proc.resolve_damage(ctx), 180.0)
-        self.assertEqual(proc.every_n_seconds, 10.0)
+        self.assertEqual(proc.resolve_damage(ctx), 60.0)
+        self.assertEqual(proc.every_n_seconds, 7.0)
 
     def test_base_3087_proc_named_electrospark(self) -> None:
         proc = _proc("3087")
@@ -489,20 +497,19 @@ class StatikkShivElectrosparkMagnitudeTests(unittest.TestCase):
         # is the takedown-reset secondary passive.
         self.assertEqual(proc.name, "Electrospark")
 
-    def test_base_3087_steady_state_magic_per_sec_is_18(self) -> None:
-        # 180 magic per 10s cycle = 18 magic/s steady-state. Roughly
-        # half the prior 110/3s = ~36.67/s (the iter-7 stale rate).
+    def test_base_3087_fallback_magic_per_sec(self) -> None:
+        # 60 magic per 7s.
         proc = _proc("3087")
         ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=11)
         self.assertAlmostEqual(
-            proc.resolve_damage(ctx) / proc.every_n_seconds, 18.0, places=6
+            proc.resolve_damage(ctx) / proc.every_n_seconds, 60.0 / 7.0, places=6
         )
 
-    def test_arena_223087_electrospark_mirrors_sr(self) -> None:
+    def test_arena_223087_electrospark_scales_by_level(self) -> None:
         proc = _proc("223087")
         ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=11)
-        self.assertEqual(proc.resolve_damage(ctx), 180.0)
-        self.assertEqual(proc.every_n_seconds, 10.0)
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 80.0 + 80.0 * 10 / 17)
+        self.assertEqual(proc.every_n_seconds, 7.0)
         self.assertEqual(proc.name, "Electrospark")
 
     def test_3087_proc_uses_magical_damage_type(self) -> None:

@@ -145,7 +145,7 @@ class ArenaImmolateMirrorsAreUnsourcedTests(unittest.TestCase):
 class PeriodicProcHasNoActivationWindowTests(unittest.TestCase):
     """Limitation 1 in the PeriodicProc docstring must stay true."""
 
-    def test_field_set_is_exactly_the_documented_eight(self) -> None:
+    def test_field_set_is_exactly_the_documented_one(self) -> None:
         self.assertEqual(
             [f.name for f in dataclasses.fields(PeriodicProc)],
             [
@@ -157,6 +157,10 @@ class PeriodicProcHasNoActivationWindowTests(unittest.TestCase):
                 "stack_ramp_seconds",
                 "ability_dot",
                 "ranged_only",
+                # S144-R-178, S144-R-181, S144-R-182
+                "ready_at_start",
+                "energized_rate",
+                "on_hit",
             ],
         )
 

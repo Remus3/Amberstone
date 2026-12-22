@@ -76,13 +76,14 @@ _ROCKETBELT_BUILD = ["3047", _ROCKETBELT]
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_bumped(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 class MerakiTruth(unittest.TestCase):
     """Registry pins derive from the vendored Meraki 16.13.1 active text;
-    a patch changing the numbers fails HERE instead of silently drifting."""
+    a patch changing the numbers fails HERE instead of silently drifting. The Rocketbelt rows left this copy in
+    S144-R-177: CommunityDragon 16.24 says 135 + 15% AP."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -135,13 +136,10 @@ class MerakiTruth(unittest.TestCase):
         self.assertEqual(pct, 85)
 
     def test_registry_matches_meraki_values(self) -> None:
-        r_base, r_pct = self._parse_rocketbelt()
         for iid in (_ROCKETBELT, _ROCKETBELT_ARENA):
             eff = ITEM_EFFECTS[iid]
-            self.assertAlmostEqual(eff.magic_burst_base, float(r_base), msg=iid)
-            self.assertAlmostEqual(
-                eff.magic_burst_ap_ratio, r_pct / 100.0, msg=iid
-            )
+            self.assertAlmostEqual(eff.magic_burst_base, 135.0, msg=iid)
+            self.assertAlmostEqual(eff.magic_burst_ap_ratio, 0.15, msg=iid)
         e_base, e_pct = self._parse_everfrost()
         eff = ITEM_EFFECTS[_EVERFROST_ARENA]
         self.assertAlmostEqual(eff.magic_burst_base, float(e_base))
@@ -153,8 +151,8 @@ class RegistryPins(unittest.TestCase):
 
     def test_rocketbelt_pins(self) -> None:
         eff = ITEM_EFFECTS[_ROCKETBELT]
-        self.assertAlmostEqual(eff.magic_burst_base, 100.0)
-        self.assertAlmostEqual(eff.magic_burst_ap_ratio, 0.10)
+        self.assertAlmostEqual(eff.magic_burst_base, 135.0)
+        self.assertAlmostEqual(eff.magic_burst_ap_ratio, 0.15)
 
     def test_everfrost_pins(self) -> None:
         eff = ITEM_EFFECTS[_EVERFROST_ARENA]
@@ -222,12 +220,12 @@ class MagicBurstHelper(unittest.TestCase):
 
     def test_rocketbelt_single(self) -> None:
         effs = collect_effects([_ROCKETBELT])
-        # 100 + 0.10 * 200 = 120.
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 120.0)
+        # 135 + 0.15 * 200 = 165.
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 165.0)
 
     def test_arena_rocketbelt_single(self) -> None:
         effs = collect_effects([_ROCKETBELT_ARENA])
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 120.0)
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 165.0)
 
     def test_everfrost_single(self) -> None:
         effs = collect_effects([_EVERFROST_ARENA])
@@ -236,8 +234,8 @@ class MagicBurstHelper(unittest.TestCase):
 
     def test_additive_with_existing_carrier(self) -> None:
         effs = collect_effects([_ROCKETBELT, _LUDENS])
-        # (100 + 20) + (75 + 10) = 205 at AP=200.
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 205.0)
+        # (135 + 30) + (150 + 20) = 335 at AP=200.
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 335.0)
 
 
 class ComputeBurstSeam(unittest.TestCase):
@@ -318,7 +316,7 @@ class SiblingGuards(unittest.TestCase):
 
     def test_existing_carriers_unchanged(self) -> None:
         for iid, base, ratio in (
-            (_LUDENS, 75.0, 0.05),
+            (_LUDENS, 150.0, 0.10),
             (_STORMSURGE, 125.0, 0.10),
             (_MALIGNANCE, 180.0, 0.15),
         ):

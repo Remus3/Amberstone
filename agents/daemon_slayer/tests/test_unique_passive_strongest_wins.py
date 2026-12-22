@@ -2,13 +2,13 @@
 changed the score.
 
 ``collect_effects`` de-duplicates items sharing a non-empty
-``unique_passive_key`` first-seen-wins. Sunfire Aegis (3068, Immolate 20 + 1%
+``unique_passive_key`` first-seen-wins. Sunfire Aegis (3068, Immolate 20 + 1.5%
 bonus HP) and Hollow Radiance (6664, Immolate 15 + 1% bonus HP) are both FULL
 items and legally co-ownable, so a build listing them in the other order kept
 the WEAKER passive:
 
     collect_effects(['6664','3068']) -> ['6664']   # 15 + 1% kept
-    collect_effects(['3068','6664']) -> ['3068']   # 20 + 1% kept
+    collect_effects(['3068','6664']) -> ['3068']   # 20 + 1.5% kept
 
 Operator decision: model STRONGEST-AT-CONTEXT WINS, behind a DEFAULT-OFF seam.
 ``caster_ctx=None`` (every existing caller) stays byte-identical first-seen-wins;
@@ -35,10 +35,10 @@ from agents.daemon_slayer.dps import _periodic_proc_dps
 from agents.daemon_slayer.effects import collect_effects
 
 # Immolate family (unique_passive_key="immolate").
-SUNFIRE = "3068"            # 20 + 1.0% bonus HP, MAGICAL
+SUNFIRE = "3068"            # 20 + 1.5% bonus HP, MAGICAL
 HOLLOW_RADIANCE = "6664"    # 15 + 1.0% bonus HP, MAGICAL
-HOLLOW_ARENA = "226664"     # Arena mirror of 6664 - IDENTICAL magnitude
-VOID_IMMOLATION = "223069"  # 20 + 1.5% MAX HP, TRUE (Arena)
+HOLLOW_ARENA = "226664"     # Arena mirror of 6664 - 15 + 5% bonus HP
+VOID_IMMOLATION = "223069"  # 20 + 10% bonus HP, MAGICAL (Arena)
 
 # Families with ZERO per-second periodics -> no comparable magnitude.
 LAST_WHISPER_A = "3036"     # Lord Dominik's Regards (pen only, no procs)
@@ -155,8 +155,8 @@ class ContextSensitiveWinnerTests(unittest.TestCase):
     """(c) The winner is context-dependent, not a static per-item ranking."""
 
     def test_void_immolation_beats_sunfire_at_a_tank_context(self):
-        # 223069: 20 + 1.5% MAX HP -> 20 + 51 = 71/s at 3400 max HP.
-        # 3068:   20 + 1.0% BONUS HP -> 20 + 20 = 40/s at 2000 bonus HP.
+        # 223069: 20 + 10% bonus HP -> 220/s at 2000 bonus HP.
+        # 3068:   20 + 1.5% bonus HP -> 50/s at 2000 bonus HP.
         ctx = _tank_ctx(bonus_hp=2000.0, max_hp=3400.0)
         self.assertEqual(
             [
@@ -173,36 +173,14 @@ class ContextSensitiveWinnerTests(unittest.TestCase):
             [VOID_IMMOLATION],
         )
 
-    def test_same_pair_flips_when_the_context_flips(self):
-        """A squishy with bonus HP but (contrived) no max-HP signal ranks the
-        MAGICAL Sunfire above the TRUE-damage Void Immolation."""
-        ctx = _tank_ctx(bonus_hp=3000.0, max_hp=0.0)
-        self.assertEqual(
-            [
-                e.item_id
-                for e in collect_effects([VOID_IMMOLATION, SUNFIRE], caster_ctx=ctx)
-            ],
-            [SUNFIRE],
-        )
-
-    def test_damage_type_is_not_a_tiebreak(self):
-        """(3) RAW pre-mitigation magnitude decides. Void Immolation deals TRUE
-        damage - strictly better post-mitigation than Sunfire's MAGICAL - and
-        still LOSES when its raw per-second number is lower. Pinning the
-        documented assumption so a future 'true damage should win' change is a
-        deliberate act, not a silent one."""
-        ctx = _tank_ctx(bonus_hp=3000.0, max_hp=0.0)
-        void_raw = ITEM_EFFECTS[VOID_IMMOLATION].periodics[0].resolve_damage(ctx)
-        sunfire_raw = ITEM_EFFECTS[SUNFIRE].periodics[0].resolve_damage(ctx)
-        self.assertLess(void_raw, sunfire_raw)
-        self.assertEqual(ITEM_EFFECTS[VOID_IMMOLATION].periodics[0].damage_type, "true")
-        self.assertEqual(
-            [
-                e.item_id
-                for e in collect_effects([VOID_IMMOLATION, SUNFIRE], caster_ctx=ctx)
-            ],
-            [SUNFIRE],
-        )
+    def test_pair_flips_when_the_context_flips(self):
+        """Hollow Radiance Arena (15 + 5% bonus HP) loses to Sunfire (20 + 1.5%)
+        without bonus HP and beats it with 2000 bonus HP."""
+        for bonus_hp, winner in ((0.0, SUNFIRE), (2000.0, HOLLOW_ARENA)):
+            with self.subTest(bonus_hp=bonus_hp):
+                ctx = _tank_ctx(bonus_hp=bonus_hp)
+                got = collect_effects([HOLLOW_ARENA, SUNFIRE], caster_ctx=ctx)
+                self.assertEqual([e.item_id for e in got], [winner])
 
     def test_per_second_normalisation_not_raw_tick(self):
         """A 2s-period proc worth 60 is 30/s and must LOSE to a 1s proc worth 40.
@@ -322,8 +300,9 @@ class FallbackTests(unittest.TestCase):
 class TieBreakTests(unittest.TestCase):
     """(f) Ties keep first-seen, so the ON path stays deterministic."""
 
-    def test_identical_magnitude_mirrors_keep_first_seen(self):
-        ctx = _tank_ctx()
+    def test_identical_magnitudes_keep_first_seen(self):
+        # Without bonus HP the mirror and its base are equal (15 per second).
+        ctx = _tank_ctx(bonus_hp=0.0)
         sr = ITEM_EFFECTS[HOLLOW_RADIANCE].periodics[0].resolve_damage(ctx)
         arena = ITEM_EFFECTS[HOLLOW_ARENA].periodics[0].resolve_damage(ctx)
         self.assertEqual(sr, arena)
@@ -375,10 +354,10 @@ class NonInertnessTests(unittest.TestCase):
             mode_dmg_mult=1.0,
             call_ctx=ctx,
         )
-        # Hollow Radiance 15 + 1% x 2000 = 35 magic/s; Sunfire 20 + 1% x 2000
-        # = 40 magic/s. Zero MR -> the mitigation factor is 1.0 on both.
+        # Hollow Radiance 15 + 1% x 2000 = 35 magic/s; Sunfire 20 + 1.5% x 2000
+        # = 50 magic/s. Zero MR -> the mitigation factor is 1.0 on both.
         self.assertAlmostEqual(off, 35.0, places=6)
-        self.assertAlmostEqual(on, 40.0, places=6)
+        self.assertAlmostEqual(on, 50.0, places=6)
         self.assertGreater(on, off)
 
     def test_strong_order_is_identical_off_and_on(self):
@@ -399,13 +378,13 @@ class NonInertnessTests(unittest.TestCase):
             collect_effects(strong_order, caster_ctx=ctx), **kw
         )
         self.assertAlmostEqual(off, on, places=9)
-        self.assertAlmostEqual(on, 40.0, places=6)
+        self.assertAlmostEqual(on, 50.0, places=6)
 
 
 class EngineVersionTests(unittest.TestCase):
     def test_engine_version(self):
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":  # pragma: no cover

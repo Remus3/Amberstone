@@ -392,8 +392,8 @@ class DpsRouteTests(_Base):
         on = server._route_dps(
             _dps_body(rune_ids=[_CONQUEROR], **{_OFFENSE: True})
         )["weighted_dps"]
-        self.assertAlmostEqual(off, 53.21843541666665, places=6)
-        self.assertAlmostEqual(on, 59.84518835784314, places=6)
+        self.assertAlmostEqual(off, 48.587102, places=6)
+        self.assertAlmostEqual(on, 55.213855, places=6)
 
     def test_off_registry_rune_is_inert_even_when_armed(self) -> None:
         self.assertEqual(

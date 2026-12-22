@@ -7,7 +7,9 @@ The `apply_melee_aa_gate` seam (default-OFF, byte-identical when off) drops a
 `MELEE_RANGE_CEILING`). Evidence: ops/audit/ds_cross_eval/TIER2_REPORT.md (B1).
 
 Difference-of-differences assertions (not fragile cross-item magnitudes): the
-gate removes >0 DPS for a melee champ and exactly 0 for a ranged champ.
+gate removes >0 DPS for a melee champ and exactly 0 for a ranged champ. The bolts
+hit OTHER enemies (RM-2271), so the melee cases are champions whose level 11
+rotation has more than one target (Illaoi 2.5, Malphite 3, Irelia 1.5).
 """
 
 import unittest
@@ -66,7 +68,7 @@ class TestMeleeAAGate(unittest.TestCase):
         self.assertEqual(a, b)
 
     def test_melee_champ_drops_bolt_credit_when_on(self):
-        for champ in ("Briar", "XinZhao", "Nilah"):  # 125 / 175 / 225 attackrange
+        for champ in ("Illaoi", "Malphite", "Irelia"):  # 125 / 125 / 200 attackrange
             self.assertGreater(self._dps(champ, False), self._dps(champ, True), champ)
 
     def test_ranged_champ_unaffected_by_gate(self):
@@ -74,7 +76,7 @@ class TestMeleeAAGate(unittest.TestCase):
             self.assertEqual(self._dps(champ, False), self._dps(champ, True), champ)
 
     def test_difference_of_differences(self):
-        melee_delta = self._dps("XinZhao", False) - self._dps("XinZhao", True)
+        melee_delta = self._dps("Malphite", False) - self._dps("Malphite", True)
         ranged_delta = self._dps("Senna", False) - self._dps("Senna", True)
         self.assertGreater(melee_delta, 0.0)
         self.assertEqual(ranged_delta, 0.0)

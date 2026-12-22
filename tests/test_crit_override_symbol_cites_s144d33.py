@@ -24,8 +24,11 @@ import inspect
 import re
 from pathlib import Path
 
+import pytest
+
 from agents.daemon_slayer import rank
 from agents.daemon_slayer._effects_data import ITEM_EFFECTS
+from agents.daemon_slayer._effects_types import CallContext
 
 REPO = Path(__file__).resolve().parent.parent
 DS = REPO / "agents" / "daemon_slayer"
@@ -108,13 +111,18 @@ def test_infinity_edge_row_matches_the_prose():
 
 def test_runaan_rows_have_no_crit_term():
     text = _source(TARGETS[1])
-    for item_id in ("3085", "223085"):
+    # Bolt share: S144-R-177 (Rift), S144-R-179 (Arena, which also has an AP part).
+    for item_id, share in (("3085", 0.60), ("223085", 0.70)):
         assert f'ITEM_EFFECTS["{item_id}"]' in text, item_id
         procs = ITEM_EFFECTS[item_id].periodics
         assert [p.name for p in procs] == ["Wind's Fury"], item_id
         src = inspect.getsource(procs[0].bonus_damage)
         assert "crit" not in src, (item_id, src)
-        assert "2.0 * 0.55 * (c.base_ad + c.bonus_ad)" in src, item_id
+        # Three targets: two other enemies take the two bolts (RM-2271).
+        ctx = CallContext(
+            base_ad=60.0, bonus_ad=40.0, level=11, crit_chance=1.0, targets_in_rotation=3.0,
+        )
+        assert procs[0].resolve_damage(ctx) == pytest.approx(2.0 * share * 100.0), item_id
 
 
 def test_compute_dps_imports_the_registry_only_behind_the_flag():

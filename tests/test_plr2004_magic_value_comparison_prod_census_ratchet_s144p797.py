@@ -118,7 +118,7 @@ _CENSUS = {
     "core/archetype_picks.py": 2,
     "core/arena_action_rule.py": 2,
     "core/augment_external_source.py": 1,
-    "core/build_order.py": 3,
+    "core/build_order.py": 1,
     "core/build_planner/champ_kit_data.py": 5,
     "core/build_planner/kit_synergy.py": 2,
     "core/build_planner/replan.py": 1,
@@ -536,7 +536,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     # S144-R-99: tft/tft_coach_engine.py (the level clamp moved out of _parse_response, the round sanitiser removed): -4.
-    assert sum(_CENSUS.values()) == 1391  # S144-T-2869: -1 credential_history_scan; s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+    assert sum(_CENSUS.values()) == 1389  # S144-T-2869: -1 credential_history_scan; s201 landing merge: re-measured on the merged tree of the seven s144 lanes
     assert len(_CENSUS) == 416
     assert max(_CENSUS.values()) == 59
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 59
@@ -572,8 +572,8 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["equality"] += 1
     # S144-T-2869: -1 int comparator, tools/credential_history_scan.py
     # `len(header) < 3` became a named-field check.
-    assert dict(kinds) == {"int": 1204, "float": 177, "signed": 10}
-    assert dict(side) == {"comparator": 1338, "left": 53}
+    assert dict(kinds) == {"int": 1204, "float": 175, "signed": 10}
+    assert dict(side) == {"comparator": 1336, "left": 53}
     assert dict(shape) == {"chained": 208, "equality": 273}
 
 

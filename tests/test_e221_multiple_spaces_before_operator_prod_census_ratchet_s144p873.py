@@ -62,7 +62,7 @@ _CENSUS = {
     "champion_profiles.py": 10,
     "coach_integration/_coach.py": 13,
     "coach_integration/_sr_prompt.py": 40,
-    "coach_integration/enemy_stats.py": 8,
+    "coach_integration/enemy_stats.py": 5,
     "coaches/_base_coach.py": 18,
     "coaches/aram_coach.py": 63,
     "coaches/arena_coach.py": 53,
@@ -126,8 +126,7 @@ _CENSUS = {
     "tft/tft_coach_engine.py": 39,
     "tft/tft_vision_reader.py": 1,
     "tools/bootstrap_env_check.py": 6,
-    "tools/champion_loadout_align.py": 5,
-    "tools/daemon_slayer_build_orders_generate.py": 4,
+    "tools/champion_loadout_align.py": 2,
     "tools/hotkey_listener.py": 16,
     "tools/lcu_agent.py": 12,
     "tools/match_monitor.py": 5,
@@ -154,7 +153,7 @@ _FROZEN_ROWS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_OPERATORS = {"=": 1245, "+=": 10, "*": 2, "/": 3}
+_OPERATORS = {"=": 1235, "+=": 10, "*": 2, "/": 3}
 _OPERATOR_AFTER = re.compile(r"[^\sA-Za-z0-9_(\[{\"']+")
 
 
@@ -213,12 +212,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1260
-    assert len(_CENSUS) == 81
-    assert sum(_OPERATORS.values()) == 1260
+    assert sum(_CENSUS.values()) == 1250
+    assert len(_CENSUS) == 80
+    assert sum(_OPERATORS.values()) == 1250
     assert max(_CENSUS.values()) == _CENSUS["core/game_snapshot.py"] == 179
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 8
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 10
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 9
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 

@@ -6,7 +6,9 @@ boots, no DPS proc, no shield), so its magic shield earned ZERO EHP. Meraki
 16.13.1 (items["3173"] passive "Noxian Persistence"): "Taking magic damage from
 champions grants you a shield that absorbs 100 to 200 (+ 8% bonus health) magic
 damage for 5 seconds" (15s cooldown). ``{{pp|100 to 200}}`` = per-champion-level
-scaling 100 (L1) -> 200 (L18); + 8% BONUS health; MAGICAL absorb.
+scaling 100 (L1) -> 200 (L18); + 8% BONUS health; MAGICAL absorb. Since
+S144-R-177 the engine reads 90 up to level 8, then to 190 at level 18
+(CommunityDragon 16.24).
 
 The credit rides the EXISTING ``ItemShield`` mechanism via a NEW default-OFF
 ``assume_chainlaced_shield`` seam (parallel to R92 ``assume_kaenic_shield`` and
@@ -39,22 +41,22 @@ _THORNMAIL = "3075"      # no ItemShield - stays zero regardless of the flag
 
 
 def _lerp_l11(bonus_hp: float) -> float:
-    """Noxian Persistence at champion level 11: lerp(100 at L1 -> 200 at L18) + 8% bonus HP."""
-    level_value = 100.0 + (200.0 - 100.0) * (11 - 1) / (18 - 1)
+    """Noxian Persistence at champion level 11: lerp(90 at L8 -> 190 at L18) + 8% bonus HP."""
+    level_value = 90.0 + (190.0 - 90.0) * (11 - 8) / (18 - 8)
     return level_value + 0.08 * bonus_hp
 
 
 class ChainlacedShieldFieldTests(unittest.TestCase):
-    """3173 carries a MAGICAL ItemShield marked default_off (Meraki 16.13.1)."""
+    """3173 carries a MAGICAL ItemShield marked default_off."""
 
     def test_field_pins(self) -> None:
         eff = ITEM_EFFECTS[_CHAINLACED]
         self.assertIsNotNone(eff.shield)
         self.assertEqual(eff.shield.damage_type, MAGICAL)
-        self.assertAlmostEqual(eff.shield.flat, 100.0, places=6)
-        self.assertEqual(eff.shield.level_lerp_low, 1)
+        self.assertAlmostEqual(eff.shield.flat, 90.0, places=6)
+        self.assertEqual(eff.shield.level_lerp_low, 8)
         self.assertEqual(eff.shield.level_lerp_high, 18)
-        self.assertAlmostEqual(eff.shield.level_lerp_high_value, 200.0, places=6)
+        self.assertAlmostEqual(eff.shield.level_lerp_high_value, 190.0, places=6)
         self.assertAlmostEqual(eff.shield.bonus_hp_scaling, 0.08, places=6)
         self.assertTrue(eff.shield.default_off)
 
@@ -65,17 +67,17 @@ class ChainlacedShieldFieldTests(unittest.TestCase):
 
 
 class ChainlacedResolveMagnitudeTests(unittest.TestCase):
-    """resolve_magnitude: 100 (L1) -> 200 (L18) level-lerp + 8% bonus HP, magic-only."""
+    """resolve_magnitude: 90 (L1-8) -> 190 (L18) level-lerp + 8% bonus HP, magic-only."""
 
     def test_level1_floor(self) -> None:
         shield = ITEM_EFFECTS[_CHAINLACED].shield
         hp = shield.resolve_magnitude(level=1, bonus_hp=1000.0)
-        self.assertAlmostEqual(hp, 100.0 + 0.08 * 1000.0, places=6)  # 180
+        self.assertAlmostEqual(hp, 90.0 + 0.08 * 1000.0, places=6)  # 170
 
     def test_level18_cap(self) -> None:
         shield = ITEM_EFFECTS[_CHAINLACED].shield
         hp = shield.resolve_magnitude(level=18, bonus_hp=1000.0)
-        self.assertAlmostEqual(hp, 200.0 + 0.08 * 1000.0, places=6)  # 280
+        self.assertAlmostEqual(hp, 190.0 + 0.08 * 1000.0, places=6)  # 270
 
     def test_level11_lerp(self) -> None:
         shield = ITEM_EFFECTS[_CHAINLACED].shield
@@ -191,7 +193,7 @@ class ChainlacedVersionPinTests(unittest.TestCase):
     """R99 bumps ENGINE_VERSION to 1.192.0."""
 
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

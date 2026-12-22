@@ -112,12 +112,13 @@ heal-only or shield-only amp items stay representable.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterable, Optional
 
 from .data_loader import DataSnapshot, canonical_mode
-from .effects import ITEM_EFFECTS, collect_effects
-from ._effects_types import ANY, CallContext, MAGICAL, PHYSICAL, TRUE
+from .effects import ITEM_EFFECTS, collect_effects, effect_of
+from ._item_variants import item_variant
+from ._effects_types import ANY, CallContext, ItemEffect, MAGICAL, PHYSICAL, TRUE
 from .engine import build_champion
 from ._passive_mitigation_overrides import mitigation_multipliers
 from ._passive_flat_mitigation_overrides import flat_mitigation_hp
@@ -287,8 +288,28 @@ def _is_ranged(base_stats: dict) -> bool:
     return attackrange_is_ranged(base_stats.get("attackrange", 0.0))
 
 
+def _owner_effects(item_ids: Iterable[str], mode: str, *, is_ranged: bool) -> list[ItemEffect]:
+    """Return the table rows of a build with the values of this mode and attack range."""
+    return [
+        item_variant(eff, mode, is_melee=not is_ranged)
+        for eff in map(effect_of, item_ids)
+        if eff is not None
+    ]
+
+
+def _owner_heals(
+    effects: list[ItemEffect], level: int, bonus_armor: float, bonus_mr: float,
+) -> list[ItemEffect]:
+    """Return the rows that heal, with the level and resist part of the heal resolved."""
+    return [
+        replace(eff, heal=eff.heal.for_owner(level, bonus_armor, bonus_mr))
+        for eff in effects
+        if eff.heal is not None
+    ]
+
+
 def _collect_shields(
-    item_ids: Iterable[str],
+    item_ids: Iterable[str | ItemEffect],
     level: int,
     bonus_hp: float,
     bonus_ad: float,
@@ -317,8 +338,8 @@ def _collect_shields(
     """
     totals: dict[str, float] = {ANY: 0.0, PHYSICAL: 0.0, MAGICAL: 0.0, TRUE: 0.0}
     sources: list[tuple[str, str, float]] = []
-    for item_id in item_ids:
-        eff = ITEM_EFFECTS.get(str(item_id))
+    for item in item_ids:
+        eff = effect_of(item)
         if eff is None or eff.shield is None:
             continue
         shield = eff.shield
@@ -339,7 +360,7 @@ def _collect_shields(
         # shield fires on immobilizing an enemy, 8s CD). None is folded into the
         # always-on lifeline pool.
         if shield.default_off:
-            iid = str(item_id)
+            iid = eff.item_id
             armed = (
                 (assume_kaenic_shield and iid in ("2504", "222504"))
                 or (assume_eclipse_shield and iid in ("6692", "226692"))
@@ -360,7 +381,7 @@ def _collect_shields(
         if hp <= 0:
             continue
         totals[shield.damage_type] = totals.get(shield.damage_type, 0.0) + hp
-        sources.append((str(item_id), shield.damage_type, hp))
+        sources.append((eff.item_id, shield.damage_type, hp))
     return totals, tuple(sources)
 
 
@@ -446,7 +467,7 @@ the calibration surface area beyond what the data supports.
 
 
 def _collect_heals(
-    item_ids: Iterable[str],
+    item_ids: Iterable[str | ItemEffect],
     base_ad: float,
     bonus_hp: float,
     bonus_ad: float,
@@ -487,8 +508,8 @@ def _collect_heals(
     """
     total = 0.0
     sources: list[tuple[str, float]] = []
-    for item_id in item_ids:
-        eff = ITEM_EFFECTS.get(str(item_id))
+    for item in item_ids:
+        eff = effect_of(item)
         if eff is None or eff.heal is None:
             continue
         magnitude = eff.heal.resolve_magnitude(
@@ -503,7 +524,7 @@ def _collect_heals(
         if magnitude <= 0:
             continue
         total += magnitude
-        sources.append((str(item_id), magnitude))
+        sources.append((str(eff.item_id), magnitude))
     return total, tuple(sources)
 
 
@@ -818,13 +839,13 @@ VAMP_ELIGIBLE_CLEAVE_ITEM_IDS: frozenset[str] = _resolve_vamp_eligible_cleave_id
 
 
 def _cleave_vamp_damage(
-    item_ids: Iterable[str | int],
+    item_ids: Iterable[str | int | ItemEffect],
     base_ad: float,
     bonus_ad: float,
     attack_speed: float,
     targets_in_rotation: float = 1.0,
-    fight_window_s: float = _FIGHT_WINDOW_S,
     assume_cleave_lifesteal: bool = False,
+    attackrange: float = 0.0,
 ) -> float:
     """R194 (slice C, RM-116c): lifesteal-eligible AoE damage over the fight window.
 
@@ -884,16 +905,17 @@ def _cleave_vamp_damage(
     ``_vamp_heal_pool``'s deliberate enemy-agnostic posture rather than
     introducing a second convention.
     """
-    if not assume_cleave_lifesteal or fight_window_s <= 0:
+    if not assume_cleave_lifesteal:
         return 0.0
     safe_base_ad = max(0.0, base_ad)
     safe_bonus_ad = max(0.0, bonus_ad)
-    attacks = max(0.0, attack_speed) * fight_window_s
+    attacks = max(0.0, attack_speed) * _FIGHT_WINDOW_S
     ctx = CallContext(
         base_ad=safe_base_ad,
         bonus_ad=safe_bonus_ad,
         level=1,
         targets_in_rotation=max(0.0, targets_in_rotation),
+        is_melee=not attackrange_is_ranged(attackrange),
     )
     total_ad = safe_base_ad + safe_bonus_ad
     total = 0.0
@@ -1799,7 +1821,7 @@ def compute_ehp(
         if omnivamp_frac > 0.0:
             stats["omnivamp"] = stats.get("omnivamp", 0.0) + omnivamp_frac
     shield_totals, shield_sources = _collect_shields(
-        resolved.item_ids,
+        _owner_effects(resolved.item_ids, mode, is_ranged=is_ranged),
         level=level,
         bonus_hp=bonus_hp,
         bonus_ad=bonus_ad,
@@ -1856,7 +1878,12 @@ def compute_ehp(
     # and stay at the always-on one-trigger-per-fight model.
     missing_hp = hp * _MISSING_HP_SHARE_FOR_HEALS
     heal_item_total, heal_sources = _collect_heals(
-        resolved.item_ids,
+        _owner_heals(
+            _owner_effects(resolved.item_ids, mode, is_ranged=is_ranged),
+            level,
+            armor - float(base.get("armor", 0.0)),
+            mr - float(base.get("mr", 0.0)),
+        ),
         base_ad=base_ad,
         bonus_hp=bonus_hp,
         bonus_ad=bonus_ad,
@@ -1907,12 +1934,13 @@ def compute_ehp(
     # a second unsourced assumption on top of the two the seam already carries.
     # 0.0 at the default flag -> byte-identical.
     heal_cleave_lifesteal = lifesteal_pct * _cleave_vamp_damage(
-        resolved.item_ids,
+        _owner_effects(resolved.item_ids, mode, is_ranged=is_ranged),
         base_ad=base_ad,
         bonus_ad=bonus_ad,
         attack_speed=float(stats.get("as", 0.0)),
         targets_in_rotation=targets_in_rotation,
         assume_cleave_lifesteal=assume_cleave_lifesteal,
+        attackrange=float(base.get("attackrange", 0.0)),
     )
     heal_lifesteal += heal_cleave_lifesteal
     heal_amp_mult = _total_heal_amp(resolved.item_ids)

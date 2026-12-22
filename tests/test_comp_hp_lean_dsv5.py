@@ -56,8 +56,8 @@ class SeamDefaultOffByteIdentical(unittest.TestCase):
 
     def test_no_comp_no_scale(self) -> None:
         s = compute_enemy_stats("sr", level=11)
-        # SR @ 11: 1000 + 110*11 = 2210, untouched.
-        self.assertEqual(s.max_hp, 2210.0)
+        # SR @ 11: the measured 2017 (S144-R-191), untouched.
+        self.assertEqual(s.max_hp, 2017.0)
         self.assertEqual(s.hp_scale, 1.0)
         self.assertEqual(s.tanky_count, 0)
 
@@ -74,7 +74,7 @@ class SeamDefaultOffByteIdentical(unittest.TestCase):
         s = compute_enemy_stats("sr", level=11, enemy_champions=_TANK_COMP,
                                 comp_hp_lean=False)
         self.assertEqual(s.hp_scale, 1.0)
-        self.assertEqual(s.max_hp, 2210.0)
+        self.assertEqual(s.max_hp, 2017.0)
 
 
 class SeamOnScalesByTankCount(unittest.TestCase):
@@ -86,7 +86,7 @@ class SeamOnScalesByTankCount(unittest.TestCase):
         self.assertGreaterEqual(s.tanky_count, 2)
         self.assertEqual(s.hp_scale, _expected_scale(s.tanky_count))
         self.assertGreater(s.hp_scale, 1.0)
-        self.assertAlmostEqual(s.max_hp, round(2210.0 * s.hp_scale, 1), places=1)
+        self.assertAlmostEqual(s.max_hp, round(2017.0 * s.hp_scale, 1), places=1)
 
     def test_squishy_comp_scales_down(self) -> None:
         s = compute_enemy_stats("sr", level=11, enemy_champions=_SQUISHY_COMP,
@@ -94,7 +94,7 @@ class SeamOnScalesByTankCount(unittest.TestCase):
         self.assertEqual(s.tanky_count, 0)
         # 0 tanks -> 1 + 0.10*(0-1) = 0.90.
         self.assertEqual(s.hp_scale, 0.9)
-        self.assertLess(s.max_hp, 2210.0)
+        self.assertLess(s.max_hp, 2017.0)
 
     def test_tankier_comp_outscales_squishier(self) -> None:
         tanky = compute_enemy_stats("sr", level=11, enemy_champions=_TANK_COMP,
@@ -117,7 +117,7 @@ class SeamOnScalesByTankCount(unittest.TestCase):
         s = compute_enemy_stats("sr", level=11, comp_hp_lean=True)
         self.assertEqual(s.tanky_count, 0)
         self.assertEqual(s.hp_scale, 1.0)
-        self.assertEqual(s.max_hp, 2210.0)
+        self.assertEqual(s.max_hp, 2017.0)
 
     def test_blank_only_comp_is_no_info(self) -> None:
         # A comp of only blank/empty ids carries no signal -> treated as
@@ -126,7 +126,7 @@ class SeamOnScalesByTankCount(unittest.TestCase):
                                 comp_hp_lean=True)
         self.assertEqual(s.tanky_count, 0)
         self.assertEqual(s.hp_scale, 1.0)
-        self.assertEqual(s.max_hp, 2210.0)
+        self.assertEqual(s.max_hp, 2017.0)
 
     def test_known_squishy_still_discounts_vs_no_info_neutral(self) -> None:
         # The distinction the no-info guard preserves: a REAL all-squishy comp

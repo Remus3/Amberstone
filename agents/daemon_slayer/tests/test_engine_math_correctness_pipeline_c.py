@@ -498,27 +498,17 @@ class AbilityProcLambdaLinearityTests(unittest.TestCase):
                 if all(abs(d) < 1e-9 for d in deltas):
                     continue  # constant in level - not a scaling proc
                 checked += 1
-                # 1) No acceleration: deltas must be non-increasing. A
-                #    quadratic-up scaling has strictly increasing deltas.
-                for i in range(1, len(deltas)):
-                    self.assertLessEqual(
-                        deltas[i], deltas[i - 1] + 1e-9,
-                        msg=f"{eff.name}/{proc.name}: per-level deltas "
-                        f"ACCELERATE ({deltas}) - looks quadratic. "
-                        "Ability proc scalings must stay linear.",
-                    )
-                # 2) Shape is a single ramp (+ optional cap tail): at
-                #    most two distinct delta values. Genuine curvature
-                #    yields many distinct deltas.
+                # Shape is one slope plus flat parts: at most two distinct
+                # delta values, one of them 0. Kraken Slayer is flat to level 8
+                # and Terminus steps at 11 and 14 (S144-R-177). Genuine
+                # curvature yields many distinct deltas.
                 distinct = sorted(set(deltas))
                 self.assertLessEqual(
                     len(distinct), 2,
                     msg=f"{eff.name}/{proc.name}: >2 distinct per-level "
-                    f"deltas {distinct} - not a linear(+clamp) scaling; "
+                    f"deltas {distinct} - not a linear(+flat) scaling; "
                     "a quadratic 'fix' likely leaked in.",
                 )
-                # If two distinct values, the cap tail must be the 0 one
-                # (ramp then clamp), i.e. the smaller value is ~0.
                 if len(distinct) == 2:
                     self.assertAlmostEqual(
                         min(distinct), 0.0, places=9,
@@ -532,19 +522,18 @@ class AbilityProcLambdaLinearityTests(unittest.TestCase):
             "changed; re-verify this test still covers the property",
         )
 
-    def test_kraken_slayer_is_linear_ramp_then_clamp_at_cap(self) -> None:
+    def test_kraken_slayer_is_flat_then_one_linear_ramp(self) -> None:
         # Anchor one well-known proc against its exact Riot shape derived
-        # from the endpoints: Kraken Slayer "Bring It Down" ramps
-        # linearly 150 -> 200 then clamps. The ramp slope and cap are
-        # derived, not hardcoded magic: slope = (cap - start)/(cap_level
-        # - 1) where the proc reaches its max and holds.
+        # from the endpoints: Kraken Slayer "Bring It Down" holds its first
+        # value to level 8, then ramps linearly to level 18. This context is
+        # ranged, so 80% of 150 -> 200.
         target = None
         for eff in self.effects.values():
             if "Kraken" not in eff.name:
                 continue
             for proc in eff.periodics:
                 vals = self._proc_vals_over_levels(proc)
-                if vals and abs(vals[0] - 150.0) < 1e-6:
+                if vals and abs(vals[0] - 120.0) < 1e-6:
                     target = vals
                     break
             if target:
@@ -552,17 +541,15 @@ class AbilityProcLambdaLinearityTests(unittest.TestCase):
         self.assertIsNotNone(target,
                              "Kraken Slayer scaling proc not found")
         start, cap = target[0], target[-1]
-        # The value at every level must equal min(cap, linear ramp from
-        # the first two samples' slope) - i.e. piecewise-linear, never
-        # above the cap, never accelerating.
-        slope = target[1] - target[0]
+        slope = target[-1] - target[-2]
+        self.assertEqual(cap, 160.0)
         for i, v in enumerate(target):
             lvl = i + 1
-            expected = min(cap, start + slope * (lvl - 1))
+            expected = start + slope * max(0, lvl - 8)
             self.assertAlmostEqual(
                 v, expected, places=6,
-                msg=f"Kraken Slayer @L{lvl}={v} not on the linear-ramp"
-                f"-then-clamp line (expected {expected})",
+                msg=f"Kraken Slayer @L{lvl}={v} not on the flat-"
+                f"then-ramp line (expected {expected})",
             )
         self.assertGreater(slope, 0.0)
         self.assertEqual(cap, max(target))

@@ -110,14 +110,16 @@ class SelectBootsSRTests(unittest.TestCase):
         iid, _ = _select_boots("mage", 120.0, 30.0)
         self.assertEqual(iid, "3020")
 
-    def test_high_mr_swaps_to_mercurys_for_non_dps(self):
-        # Tank facing AP-heavy + CC comp -> Mercury's Treads.
-        iid, _ = _select_boots("tank", 30.0, 70.0)
+    def test_magic_damage_swaps_to_mercurys_for_a_tank(self):
+        # The enemy's damage decides, never its resists (S144-R-193).
+        iid, _ = _select_boots("tank", 30.0, 70.0, enemy_ad_share=0.3, enemy_ap_share=0.7)
         self.assertEqual(iid, "3111")
+        iid, _ = _select_boots("tank", 30.0, 70.0, enemy_ad_share=0.7, enemy_ap_share=0.3)
+        self.assertEqual(iid, "3047")
 
-    def test_high_mr_keeps_berserkers_for_dps(self):
+    def test_magic_damage_keeps_berserkers_for_dps(self):
         # ADC facing AP comp keeps Berserker's Greaves.
-        iid, _ = _select_boots("carry", 30.0, 70.0)
+        iid, _ = _select_boots("carry", 30.0, 70.0, enemy_ad_share=0.3, enemy_ap_share=0.7)
         self.assertEqual(iid, "3006")
 
     def test_unknown_archetype_falls_to_berserkers(self):
@@ -180,8 +182,9 @@ class SelectBootsArenaMirrorTests(unittest.TestCase):
         iid, _ = _select_boots("mage", 50.0, 30.0, mode="CHERRY")
         self.assertEqual(iid, "223020")
 
-    def test_arena_high_mr_mirrors_mercurys(self):
-        iid, _ = _select_boots("tank", 30.0, 70.0, mode="ARENA")
+    def test_arena_magic_damage_mirrors_mercurys(self):
+        iid, _ = _select_boots(
+            "tank", 30.0, 70.0, mode="ARENA", enemy_ad_share=0.3, enemy_ap_share=0.7)
         self.assertEqual(iid, "223111")
 
     def test_arena_assassin_mirrors_ionian(self):
@@ -250,7 +253,8 @@ class BootsInjectionTests(unittest.TestCase):
             level=11,
             owned_item_ids=[],
             target_armor=30.0,
-            target_mr=80.0,  # AP-heavy enemy
+            target_mr=80.0,
+            rank_kwargs={"enemy_ad_share": 0.3, "enemy_ap_share": 0.7},  # AP-heavy enemy
             slots=6,
             rank_fn=ranker,
         )

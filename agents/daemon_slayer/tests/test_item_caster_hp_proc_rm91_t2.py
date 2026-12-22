@@ -41,11 +41,9 @@ THE GUARDS HERE
 2.  Every seeded coefficient is re-derived from ``ITEM_EFFECTS`` in the test
     itself, never restated from the module.
 3.  4017 Hellfire Hatchet is pinned OUT: its ``caster_max_hp`` appears only
-    inside ``min(2000, max(0, caster_max_hp - target_max_hp))``, a tankiness
-    COMPARISON that amplifies damage when the caster out-tanks the target. The
-    caster's health is not the damage SOURCE, so crediting it would be a
-    category error - and a finite-difference probe happily reports a 6 percent
-    slope, which is exactly why the deny is explicit and by ID.
+    in ``target_max_hp - caster_max_hp``, a COMPARISON. The caster's health is not
+    the damage SOURCE, so crediting it would be a category error. Since S144-R-179
+    more caster health LOWERS the burn; the deny stays explicit and by ID.
 4.  Byte-identical OFF: flags omitted, and flags sent at zero strength.
 5.  THE ACCEPTANCE TEST: armed, a real core HP item outranks Randuin's 3143 for
     each of the five headline tanks.
@@ -105,14 +103,14 @@ _TITANIC = "3748"
 _FROZEN_HEART = "3110"
 
 # Machine-derived from ITEM_EFFECTS at 16.14.1: every proc whose damage responds
-# to caster_max_hp / caster_bonus_hp. 17 ids, all LINEAR in the probed pool.
+# to caster_max_hp / caster_bonus_hp at the probe point. 16 ids, all LINEAR in the probed pool.
 _EXPECTED_SENSITIVE_IDS = frozenset({
-    "2502", "3068", "3084", "3181", "3748", "4017", "6664",
+    "2502", "3068", "3084", "3181", "3748", "6664",
     "222502", "223068", "223069", "223084", "223181", "223748", "226664",
     "447109", "447114", "667109",
 })
-# 4017 is the sole documented reject, so the credited population is 16.
-_EXPECTED_CREDITED_IDS = _EXPECTED_SENSITIVE_IDS - {"4017"}
+# 4017 (health comparison) is flat at the probe point and denied by id on top.
+_EXPECTED_CREDITED_IDS = _EXPECTED_SENSITIVE_IDS
 
 # Strength floor measured on the shipped tree for the acceptance flip. Pinned so
 # a regression in the credit scale fails loudly rather than silently needing a
@@ -164,7 +162,7 @@ def _probe_ctx(**kw) -> CallContext:
     base = dict(
         base_ad=100.0, bonus_ad=50.0, level=13,
         caster_max_hp=3000.0, caster_bonus_hp=1500.0,
-        ap=0.0, targets_in_rotation=1.0, target_max_hp=2400.0,
+        ap=0.0, targets_in_rotation=1.0, target_max_hp=2400.0, is_melee=True,
     )
     base.update(kw)
     return CallContext(**base)
@@ -228,24 +226,24 @@ class CensusPopulationTests(unittest.TestCase):
         self.assertAlmostEqual(census["3084"].max_hp_pct, 6.0, places=6)
         self.assertAlmostEqual(census["3181"].max_hp_pct, 5.0, places=6)
         # Void Immolation has NO SR twin - 223069 is the only id.
-        self.assertAlmostEqual(census["223069"].max_hp_pct, 1.5, places=6)
+        self.assertAlmostEqual(census["223069"].bonus_hp_pct, 10.0, places=6)
         self.assertAlmostEqual(census["2502"].bonus_hp_pct, 3.0, places=6)
-        self.assertAlmostEqual(census["3068"].bonus_hp_pct, 1.0, places=6)
+        self.assertAlmostEqual(census["3068"].bonus_hp_pct, 1.5, places=6)
         self.assertAlmostEqual(census["6664"].bonus_hp_pct, 1.0, places=6)
         self.assertAlmostEqual(census["447114"].bonus_hp_pct, 2.0, places=6)
         self.assertAlmostEqual(census["667109"].max_hp_pct, 4.0, places=6)
 
-    def test_mirror_cadence_divergence_is_preserved(self) -> None:
-        """Heartsteel's period DIVERGES across the mirror - 30s SR, 3.5s Arena.
+    def test_mirror_divergence_is_preserved(self) -> None:
+        """Heartsteel reads max health on the Rift, bonus health in Arena.
 
         A by-name coefficient table would have flattened these to one value.
-        The Arena mirror therefore fires ~8.6x as often for the same 6 percent.
         """
         census = caster_hp_proc_census()
-        self.assertAlmostEqual(census["3084"].max_hp_pct,
-                               census["223084"].max_hp_pct, places=6)
-        self.assertGreater(census["223084"].fires_per_fight,
-                           census["3084"].fires_per_fight * 8.0)
+        self.assertAlmostEqual(census["3084"].max_hp_pct, 6.0, places=6)
+        self.assertAlmostEqual(census["223084"].max_hp_pct, 0.0, places=6)
+        self.assertAlmostEqual(census["223084"].bonus_hp_pct, 12.0, places=6)
+        self.assertAlmostEqual(census["223084"].fires_per_fight,
+                               census["3084"].fires_per_fight, places=6)
 
     def test_cadence_is_read_per_proc_not_assumed(self) -> None:
         census = caster_hp_proc_census()
@@ -277,7 +275,7 @@ class CensusPopulationTests(unittest.TestCase):
 
 
 class DocumentedRejectTests(unittest.TestCase):
-    """4017 probes as a 6 percent converter and is NOT one."""
+    """4017 compares two health pools; it converts neither."""
 
     def test_hellfire_hatchet_is_denied_by_id(self) -> None:
         self.assertIn("4017", _DENIED_ITEM_IDS)
@@ -285,13 +283,15 @@ class DocumentedRejectTests(unittest.TestCase):
         self.assertNotIn("4017", caster_hp_proc_census())
 
     def test_the_deny_is_not_vacuous(self) -> None:
-        """Without the deny the probe WOULD credit it - that is the trap."""
+        """Against a tougher target the caster's health moves the burn: downwards."""
         eff = ITEM_EFFECTS["4017"]
         slope = 0.0
         for proc in (eff.periodics or ()):
-            base = proc.resolve_damage(_probe_ctx())
-            slope += proc.resolve_damage(_probe_ctx(caster_max_hp=4000.0)) - base
-        self.assertGreater(slope, 0.0)
+            base = proc.resolve_damage(_probe_ctx(target_max_hp=6000.0))
+            slope += proc.resolve_damage(
+                _probe_ctx(caster_max_hp=4000.0, target_max_hp=6000.0)
+            ) - base
+        self.assertLess(slope, 0.0)
 
     def test_perplexity_carries_no_proc_at_all(self) -> None:
         """4015's caster_max_hp lives in a note + a target-comparison field.

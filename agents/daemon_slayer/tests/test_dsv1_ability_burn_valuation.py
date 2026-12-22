@@ -66,27 +66,27 @@ class LiandryTormentPeriodicData(unittest.TestCase):
 
 
 class BlackfireBalefulMerakiPin(unittest.TestCase):
-    """2503 + Arena 222503 Baleful Blaze == Meraki 60 (+6% AP) over 3s."""
+    """2503 + Arena 222503 Baleful Blaze == 60 (+6% AP, Arena +12%) over 3s."""
 
-    def _assert_baleful(self, item_id: str) -> None:
+    def _assert_baleful(self, item_id: str, tick_ap: float) -> None:
         eff = ITEM_EFFECTS[item_id]
         baleful = [p for p in eff.periodics if p.name == "Baleful Blaze"]
         self.assertEqual(len(baleful), 1)
         proc = baleful[0]
         self.assertEqual(proc.damage_type, MAGICAL)
         self.assertAlmostEqual(proc.every_n_seconds, 0.5, places=4)
-        # per-tick (every 0.5s, 6 ticks over 3s): 10 (+1% AP).
+        # per-tick (every 0.5s, 6 ticks over 3s): 10 (+1% AP, Arena +2%).
         self.assertAlmostEqual(proc.resolve_damage(_ctx(ap=0.0)), 10.0, places=4)
-        self.assertAlmostEqual(proc.resolve_damage(_ctx(ap=300.0)), 13.0, places=4)
-        # 6-tick total over 3s == Meraki 60 (+6% AP): at 300 AP -> 78.
+        self.assertAlmostEqual(proc.resolve_damage(_ctx(ap=300.0)), 10.0 + tick_ap * 300.0, places=4)
+        # 6-tick total over 3s: at 300 AP -> 78, Arena 96.
         total_3s = proc.resolve_damage(_ctx(ap=300.0)) * 6
-        self.assertAlmostEqual(total_3s, 60.0 + 0.06 * 300.0, places=2)
+        self.assertAlmostEqual(total_3s, 60.0 + 6 * tick_ap * 300.0, places=2)
 
     def test_sr_blackfire(self) -> None:
-        self._assert_baleful("2503")
+        self._assert_baleful("2503", 0.01)
 
     def test_arena_blackfire(self) -> None:
-        self._assert_baleful("222503")
+        self._assert_baleful("222503", 0.02)
 
 
 class AbilityScorerValuesItemBurn(unittest.TestCase):
@@ -133,7 +133,7 @@ class AbilityScorerValuesItemBurn(unittest.TestCase):
 
 class EngineVersionCurrentTests(unittest.TestCase):
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

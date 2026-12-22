@@ -47,6 +47,7 @@ FROZEN_HEART_ARENA = "223110"
 STEELCAPS = "3047"
 RANDUINS = "3143"
 AS_SLOW = 0.20
+AS_SLOW_ARENA = 0.30  # S144-R-179
 
 
 class ItemEnemyAsSlowFieldTests(unittest.TestCase):
@@ -69,7 +70,7 @@ class ItemEnemyAsSlowFieldTests(unittest.TestCase):
 
     def test_frozen_heart_arena_mirror_field_pinned(self):
         self.assertAlmostEqual(
-            ITEM_EFFECTS[FROZEN_HEART_ARENA].enemy_attack_speed_slow, AS_SLOW
+            ITEM_EFFECTS[FROZEN_HEART_ARENA].enemy_attack_speed_slow, AS_SLOW_ARENA
         )
 
     def test_frozen_heart_still_defensive_only(self):
@@ -103,9 +104,10 @@ class ItemEnemyAsSlowMultiplierTests(unittest.TestCase):
             item_enemy_as_slow_multiplier((FROZEN_HEART_MAP11,), True), self._expected()
         )
 
-    def test_arena_mirror_same_multiplier(self):
+    def test_arena_mirror_multiplier(self):
         self.assertAlmostEqual(
-            item_enemy_as_slow_multiplier((FROZEN_HEART_ARENA,), True), self._expected()
+            item_enemy_as_slow_multiplier((FROZEN_HEART_ARENA,), True),
+            1.0 - AS_SLOW_ARENA * _ASSUMED_INCOMING_AA_SHARE,
         )
 
     def test_on_without_frozen_heart_is_identity(self):
@@ -177,7 +179,7 @@ class ComputeEhpEnemyAsSlowTests(unittest.TestCase):
 
 class EngineVersionTests(unittest.TestCase):
     def test_engine_version_bumped(self):
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

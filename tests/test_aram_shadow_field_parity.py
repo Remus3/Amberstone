@@ -40,8 +40,10 @@ from dashboard._deterministic_coaching import (
 # order (data/daemon_slayer/<patch>/build_orders_aram.json + items.json). Index
 # 2 is the assertion target: a player owning the FIRST TWO must be pointed at
 # the third, no matter how many consumables share the inventory.
-_KALISTA_BUILD_IDS = ["3153", "3006", "3085", "3302", "6672", "3036"]
-_KALISTA_THIRD_ITEM = "Runaan's Hurricane"
+# ENGINE 1.294.0 (S144-R-182, RM-2271): Guinsoo's Rageblade took the third slot
+# from Runaan's Hurricane.
+_KALISTA_BUILD_IDS = ["3153", "3006", "3124", "3302", "3032", "3036"]
+_KALISTA_THIRD_ITEM = "Guinsoo's Rageblade"
 
 # Trinket + potion ids. These occupy inventory slots but are NOT build items,
 # and they are exactly what inflated the old raw-len() index.
@@ -180,7 +182,7 @@ def test_reset_item_names_the_gap_when_items_are_bought_out_of_order(tmp_path):
     owned_ids = [_KALISTA_BUILD_IDS[0], _KALISTA_BUILD_IDS[2], _TRINKET_ID]
     shadow_log_aram_coach(
         {"champion": "Kalista", "hp_pct": 70},
-        _aram_lc(owned_ids, ["Blade of The Ruined King", "Runaan's Hurricane",
+        _aram_lc(owned_ids, ["Blade of The Ruined King", "Guinsoo's Rageblade",
                              "Scrying Orb"]),
         "aram",
         path=target,

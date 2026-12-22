@@ -109,11 +109,10 @@ class TestDpsSeam(unittest.TestCase):
                         prefer_kit_axis_by_win=True)
         self.assertTrue(_partitioned(on))
         surfaced = {r.item_id for r in on.ranked if r.kit_axis_score > 0.0}
-        # At least IE (3031) was buried (>top tier) off and surfaces on.
+        # IE (3031) is rank 4 off (S144-R-176 moved it up) and first on.
         self.assertIn("3031", surfaced)
-        off_top4 = set(_ids(off)[:4])
-        self.assertNotIn("3031", off_top4)  # was buried before the seam
-        self.assertIn("3031", set(_ids(on)[:4]))  # floated after
+        self.assertGreater(_ids(off).index("3031"), 0)
+        self.assertEqual(_ids(on)[0], "3031")
 
     def test_untabled_champ_is_noop(self) -> None:
         off = rank_items(self.snap, "Caitlyn", _LEVEL, mode="ARAM", top_n=20)
@@ -152,7 +151,7 @@ class TestBurstSeam(unittest.TestCase):
 
 class TestEnginePin(unittest.TestCase):
     def test_engine_version(self) -> None:
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

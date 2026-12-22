@@ -43,8 +43,9 @@ are hand-authored from the verbatim cited fragment, one champion at a time.
 notes state verbatim: "Runaan's Hurricane's will not deal additional damage on
 critical strikes." Any proc riding a denied item is therefore resolved against a
 crit_chance=0.0 context, so a crit-scaling on-hit rider can never be credited the
-converted crit. Runaan's own ``Wind's Fury`` proc is a flat ``2 x 55% total AD``
-with no crit term (``ITEM_EFFECTS["3085"]`` in ``_effects_data.py``), so the
+converted crit. Runaan's own ``Wind's Fury`` proc is up to ``2 x 60% total AD``
+(one bolt per other enemy in the rotation, RM-2271) with no crit term
+(``ITEM_EFFECTS["3085"]`` in ``_effects_data.py``), so the
 shipped 3085 / 223085 entry measures as a REGRESSION GUARD rather than a
 numeric demotion today - it pins the invariant that a future re-model of the bolts cannot quietly hand Ashe
 the Frost bonus twice. The mechanism itself is live and is proven to bite in

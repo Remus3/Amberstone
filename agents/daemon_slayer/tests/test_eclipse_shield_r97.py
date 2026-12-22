@@ -6,7 +6,8 @@ attacks) was already modeled as a ``PeriodicProc`` in ITEM_EFFECTS, but the
 SHIELD half was credited as ZERO EHP. Meraki 16.13.1 (items["6692"] passive
 "Ever Rising Moon"): "...grants you a shield for {{rd|160|80}} (+ {{rd|40%|20%}}
 bonus AD) for 2 seconds." So melee = 160 flat + 40% bonus AD, ranged = 80 flat +
-20% bonus AD (ranged_modifier 0.5), generic (ANY) shield, 2s.
+20% bonus AD (ranged_modifier 0.5), generic (ANY) shield, 2s. Since S144-R-177 /
+S144-R-179 the engine reads CommunityDragon 16.24: 150 + 40%, Arena 300 + 50%.
 
 The credit rides the EXISTING ``ItemShield`` mechanism via a NEW default-OFF
 ``assume_eclipse_shield`` seam (parallel to R92's ``assume_kaenic_shield``).
@@ -19,8 +20,7 @@ DEFAULT-OFF is BYTE-IDENTICAL: ``assume_eclipse_shield=False`` (the default) dro
 opt-in shield from leaking credit into another (Eclipse ON must not credit Kaenic
 and vice versa).
 
-Arena mirror 226692 mirrors SR 6692 (Meraki-absent for the Arena id; grounded by
-DDragon items.json + the SR-6692 mirror convention its periodic already follows).
+Arena mirror 226692 is absent from Meraki.
 446692 / 326692 do not exist in the item pool.
 """
 from __future__ import annotations
@@ -40,38 +40,38 @@ _THORNMAIL = "3075"      # no ItemShield - stays zero regardless of the flag
 
 
 class EclipseShieldFieldTests(unittest.TestCase):
-    """6692 + 226692 carry a generic ItemShield marked default_off (Meraki 16.13.1)."""
+    """6692 + 226692 carry a generic ItemShield marked default_off."""
 
-    def _assert_meraki_pins(self, item_id: str) -> None:
+    def _assert_pins(self, item_id: str, flat: float, share: float) -> None:
         eff = ITEM_EFFECTS[item_id]
         self.assertIsNotNone(eff.shield)
         self.assertEqual(eff.shield.damage_type, ANY)
-        self.assertAlmostEqual(eff.shield.flat, 160.0, places=6)
-        self.assertAlmostEqual(eff.shield.bonus_ad_scaling, 0.40, places=6)
+        self.assertAlmostEqual(eff.shield.flat, flat, places=6)
+        self.assertAlmostEqual(eff.shield.bonus_ad_scaling, share, places=6)
         self.assertAlmostEqual(eff.shield.ranged_modifier, 0.5, places=6)
         self.assertTrue(eff.shield.default_off)
 
     def test_sr_eclipse_field_pins(self) -> None:
-        self._assert_meraki_pins(_ECLIPSE)
+        self._assert_pins(_ECLIPSE, 150.0, 0.40)
 
     def test_arena_eclipse_field_pins(self) -> None:
-        self._assert_meraki_pins(_ECLIPSE_ARENA)
+        self._assert_pins(_ECLIPSE_ARENA, 300.0, 0.50)
 
 
 class EclipseResolveMagnitudeTests(unittest.TestCase):
-    """resolve_magnitude: melee 160 + 40% bonus AD; ranged halves to 80 + 20%."""
+    """resolve_magnitude: melee 150 + 40% bonus AD; ranged halves to 75 + 20%."""
 
     def test_melee_magnitude(self) -> None:
         shield = ITEM_EFFECTS[_ECLIPSE].shield
         bonus_ad = 1000.0
         hp = shield.resolve_magnitude(level=11, bonus_ad=bonus_ad, is_ranged=False)
-        self.assertAlmostEqual(hp, 160.0 + 0.40 * bonus_ad, places=6)  # 560
+        self.assertAlmostEqual(hp, 150.0 + 0.40 * bonus_ad, places=6)  # 550
 
     def test_ranged_magnitude_halves(self) -> None:
         shield = ITEM_EFFECTS[_ECLIPSE].shield
         bonus_ad = 1000.0
         hp = shield.resolve_magnitude(level=11, bonus_ad=bonus_ad, is_ranged=True)
-        self.assertAlmostEqual(hp, 80.0 + 0.20 * bonus_ad, places=6)   # 280
+        self.assertAlmostEqual(hp, 75.0 + 0.20 * bonus_ad, places=6)   # 275
 
     def test_ranged_is_exactly_half_of_melee(self) -> None:
         shield = ITEM_EFFECTS[_ECLIPSE].shield
@@ -96,7 +96,7 @@ class EclipseCollectShieldsGateTests(unittest.TestCase):
             [_ECLIPSE], level=11, bonus_hp=0.0, bonus_ad=1000.0,
             is_ranged=False, max_hp=3000.0, assume_eclipse_shield=True,
         )
-        self.assertAlmostEqual(totals[ANY], 160.0 + 0.40 * 1000.0, places=6)  # 560
+        self.assertAlmostEqual(totals[ANY], 150.0 + 0.40 * 1000.0, places=6)  # 550
         self.assertTrue(any(s[0] == _ECLIPSE for s in sources))
 
     def test_on_credits_eclipse_ranged_half(self) -> None:
@@ -104,9 +104,9 @@ class EclipseCollectShieldsGateTests(unittest.TestCase):
             [_ECLIPSE], level=11, bonus_hp=0.0, bonus_ad=1000.0,
             is_ranged=True, max_hp=3000.0, assume_eclipse_shield=True,
         )
-        self.assertAlmostEqual(totals[ANY], 80.0 + 0.20 * 1000.0, places=6)   # 280
+        self.assertAlmostEqual(totals[ANY], 75.0 + 0.20 * 1000.0, places=6)   # 275
 
-    def test_arena_mirror_behaves_identically(self) -> None:
+    def test_arena_mirror_has_its_own_magnitude(self) -> None:
         sr, _ = _collect_shields(
             [_ECLIPSE], level=11, bonus_hp=0.0, bonus_ad=800.0,
             is_ranged=False, max_hp=3000.0, assume_eclipse_shield=True,
@@ -115,8 +115,8 @@ class EclipseCollectShieldsGateTests(unittest.TestCase):
             [_ECLIPSE_ARENA], level=11, bonus_hp=0.0, bonus_ad=800.0,
             is_ranged=False, max_hp=3000.0, assume_eclipse_shield=True,
         )
-        self.assertAlmostEqual(sr[ANY], arena[ANY], places=6)
-        self.assertGreater(arena[ANY], 0.0)
+        self.assertAlmostEqual(sr[ANY], 150.0 + 0.40 * 800.0, places=6)
+        self.assertAlmostEqual(arena[ANY], 300.0 + 0.50 * 800.0, places=6)
 
     def test_on_no_leak_to_other_types(self) -> None:
         totals, _ = _collect_shields(
@@ -213,7 +213,7 @@ class EclipseVersionPinTests(unittest.TestCase):
     """R97 bumps ENGINE_VERSION to 1.191.0."""
 
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

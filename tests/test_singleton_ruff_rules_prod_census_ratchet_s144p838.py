@@ -2,9 +2,10 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select ...`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite. Twelve
-rules each report between one and three sites, 20 findings in total, and no test named any of them: F841 (2),
-PLR0124 (2), RUF059 (2), C420 (3), RET504 (3), SIM114 (2), PLW0602 (1), PLC3002 (1), PERF402 (1), FLY002 (1), C416 (1)
-and E271 (1). Nineteen are reported by the stable rule set; E271 is preview-only.
+rules each reported between one and three sites, 20 findings in total (19 since S144-R-179: PLC3002 has none
+left), and no test named any of them: F841 (2),
+PLR0124 (2), RUF059 (2), C420 (3), RET504 (3), SIM114 (2), PLW0602 (1), PERF402 (1), FLY002 (1), C416 (1)
+and E271 (1). The rest are reported by the stable rule set; E271 is preview-only.
 
 What the sites are, so a reader does not have to re-derive them:
 
@@ -17,7 +18,7 @@ What the sites are, so a reader does not have to re-derive them:
   (SIM114, C416, E271): counted only, a rewrite waits for that work to land.
 
 The sites are counted, not rewritten, on purpose: every one is a readability or style opinion over a path that
-already behaves correctly, and a quarter of them (5 of 20) sit in frozen files. A NEW finding is a new instance of one of the
+already behaves correctly, and a quarter of them (5 of 19) sit in frozen files. A NEW finding is a new instance of one of the
 twelve patterns: fix it, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -60,7 +61,6 @@ _CENSUS = {
     ("F841", "lcu/lcu_client.py"): 1,
     ("FLY002", "docs/_rescore/tally.py"): 1,
     ("PERF402", "agents/daemon_slayer/combo.py"): 1,
-    ("PLC3002", "agents/daemon_slayer/_effects_data.py"): 1,
     ("PLR0124", "core/zoi_influence.py"): 2,
     ("PLW0602", "app/_loop.py"): 1,
     ("RET504", "agents/daemon_slayer/matchup.py"): 1,
@@ -74,7 +74,7 @@ _CENSUS = {
 
 # Per-rule totals.
 _RULE_TOTALS = {
-    "C416": 1, "C420": 3, "E271": 1, "F841": 2, "FLY002": 1, "PERF402": 1, "PLC3002": 1, "PLR0124": 2,
+    "C416": 1, "C420": 3, "E271": 1, "F841": 2, "FLY002": 1, "PERF402": 1, "PLC3002": 0, "PLR0124": 2,
     "PLW0602": 1, "RET504": 3, "RUF059": 2, "SIM114": 2,
 }
 
@@ -89,7 +89,6 @@ _FRAGMENTS = {
     ("F841", "lcu/lcu_client.py"): ['action_type = my_pick.get("assignedPosition", "")'],
     ("FLY002", "docs/_rescore/tally.py"): ['"\\t".join(["chunk1", "chunk2"'],
     ("PERF402", "agents/daemon_slayer/combo.py"): ["notes.append(n)"],
-    ("PLC3002", "agents/daemon_slayer/_effects_data.py"): ["bonus_damage=lambda c: ("],
     ("PLR0124", "core/zoi_influence.py"): ["if f != f or f in", "power == power"],
     ("PLW0602", "app/_loop.py"): ["global _INSTANCE"],
     ("RET504", "agents/daemon_slayer/matchup.py"): ["return burst"],
@@ -151,17 +150,17 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one rule's count for another's."""
-    assert sum(_CENSUS.values()) == 20
-    assert len(_CENSUS) == 19
-    assert sum(_RULE_TOTALS.values()) == 20
+    assert sum(_CENSUS.values()) == 19
+    assert len(_CENSUS) == 18
+    assert sum(_RULE_TOTALS.values()) == 19
     assert set(_RULE_TOTALS) == set(_RULES.split(","))
     by_rule: Counter = Counter()
     for (code, _), n in _CENSUS.items():
         by_rule[code] += n
-    assert dict(by_rule) == _RULE_TOTALS
+    assert {code: by_rule[code] for code in _RULE_TOTALS} == _RULE_TOTALS
     assert not [rel for _, rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert set(_FRAGMENTS) == set(_CENSUS)
-    assert sum(len(v) for v in _FRAGMENTS.values()) == 20
+    assert sum(len(v) for v in _FRAGMENTS.values()) == 19
 
 
 def test_frozen_rows_are_counted_never_edited():
@@ -196,7 +195,7 @@ def test_only_e271_is_preview_only():
     files = sorted({rel for _, rel in _CENSUS})
     stable_rules = ",".join(sorted(set(_RULES.split(",")) - _PREVIEW_ONLY))
     stable = Counter(d["code"] for d in _ruff(files, preview=False, rules=stable_rules))
-    assert dict(stable) == {c: n for c, n in _RULE_TOTALS.items() if c not in _PREVIEW_ONLY}
+    assert dict(stable) == {c: n for c, n in _RULE_TOTALS.items() if n and c not in _PREVIEW_ONLY}
 
 
 def test_probe_flags_each_pattern_but_not_the_near_misses():

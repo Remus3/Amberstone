@@ -69,8 +69,9 @@ DS_COMP_ARCHETYPES = ("frontline_heavy", "burst_heavy", "poke", "mixed")
 # Per-durability representative target (armor_base, armor_per_level, mr_base,
 # mr_per_level, max_hp, bonus_hp). The armor/mr bases MIRROR burst.py
 # _TARGET_PRESETS (DSP8): squishy (22, 4.5, 30, 0.5), bruiser (35, 5.5, 30, 2.5),
-# tank (50, 13, 40, 7); the hp/bonus_hp mirror core/build_order_precompute.COMP_BIAS
-# (burst_heavy 1900/500, frontline_heavy 3200/1800). Duplicated as 4 constants (not
+# tank (50, 13, 40, 7); the hp/bonus_hp are the values
+# core/build_order_precompute held before S144-R-192 measured real teams
+# (burst_heavy 1900/500, frontline_heavy 3200/1800); kept, so the sweep stays comparable. Duplicated as 4 constants (not
 # imported) so the hermetic helper path stays free of the heavy engine import; the
 # live re-rank in main() uses the engine's own values via rank_for_primary_archetype.
 _DUR_PRESET: dict[str, tuple[float, float, float, float, float, float]] = {

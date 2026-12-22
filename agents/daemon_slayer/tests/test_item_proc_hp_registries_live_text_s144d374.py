@@ -219,10 +219,8 @@ def test_health_stack_quotes_the_live_ddragon_sentence() -> None:
 
 def test_health_stack_cadence_prose_matches_the_damage_half() -> None:
     assert ITEM_EFFECTS["3084"].periodics[0].every_n_seconds == 30.0
-    assert ITEM_EFFECTS["223084"].periodics[0].every_n_seconds == 3.5
-    assert effects_data_mod.HEARTSTEEL_CADENCE_FIX_IDS == ("223084",)
+    assert ITEM_EFFECTS["223084"].periodics[0].every_n_seconds == 30.0
     assert "``every_n_seconds=30.0``" in _STACK_DOC
-    assert "HEARTSTEEL_CADENCE_FIX_IDS" in _STACK_DOC
     assert "RM-99b" in _STACK_DOC
     assert (
         "The damage half in ``_effects_data`` carries ``every_n_seconds=3.5``"
@@ -267,13 +265,13 @@ def test_caster_hp_proc_fraction_ceiling_names_the_live_maximum() -> None:
         for iid, e in census.items()
     }
     top = max(ceilings, key=ceilings.__getitem__)
-    assert top == "447114"
-    assert ceilings[top] == pytest.approx(0.20)
-    assert ceilings[top] < hp_proc_mod._MAX_CONVERTED_FRACTION
-    assert ceilings["223084"] > 0.10
-    assert ceilings["223069"] > 0.10
+    assert top == "223069"
+    assert ceilings[top] == pytest.approx(1.0)
+    assert ceilings[top] == pytest.approx(hp_proc_mod._MAX_CONVERTED_FRACTION)
+    assert ceilings["447114"] == pytest.approx(0.20)
     src = _source(hp_proc_mod)
     assert "the largest shipped value is Sunfire / Titanic at 0.10" not in src
+    assert "Immolation 223069" in src
     assert "Reverberation 447114" in src
 
 
@@ -285,7 +283,7 @@ def test_caster_hp_proc_one_pool_per_item_at_the_cited_patch() -> None:
 
 
 # --------------------------------------------------------------------------
-# S144-D-377 - Hellfire Hatchet Char direction (filed, Tier-2)
+# S144-D-377 - Hellfire Hatchet Char direction (fixed by S144-R-179)
 # --------------------------------------------------------------------------
 
 
@@ -310,16 +308,12 @@ def test_hellfire_live_text_scales_on_target_minus_caster() -> None:
     assert "maximum is reached at 3000 health difference" in text
 
 
-def test_hellfire_engine_still_reads_caster_minus_target() -> None:
-    # The filed S144-D-377 state: the engine rewards the wielder out-tanking the
-    # target, the opposite of the live text. A Tier-2 fix makes this fail on
-    # purpose; update it and the docstring together.
-    # Same target, so the outer target-max-HP magnitude is fixed: only the
-    # health-difference term moves.
-    assert _char(3000.0, 2400.0) > _char(2400.0, 2400.0)
-    # A target with MORE max health than the wielder earns no difference bonus,
-    # however large the gap; live text says that gap is the bonus.
-    assert _char(1000.0, 3000.0) == pytest.approx(_char(3000.0, 3000.0))
+def test_hellfire_engine_reads_target_minus_caster() -> None:
+    # Same target, so only the health-difference term moves: out-tanking the
+    # target earns nothing, a tougher target earns up to three times the burn.
+    assert _char(3000.0, 2400.0) == pytest.approx(_char(2400.0, 2400.0))
+    assert _char(1000.0, 3000.0) == pytest.approx(2.0 * _char(3000.0, 3000.0))
+    assert _char(1000.0, 5000.0) == pytest.approx(3.0 * _char(5000.0, 5000.0))
 
 
 def test_hellfire_docstring_names_the_filed_gap_and_keeps_the_deny() -> None:

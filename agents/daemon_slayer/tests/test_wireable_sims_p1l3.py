@@ -244,6 +244,8 @@ class TargetMrProcDerivation(_SnapBase):
         # the ENTIRE delta between two MR values is the proc scaled by the
         # MR armor-factor. Derive the per-second proc value and assert the
         # MR-100 vs MR-0 delta equals proc_per_sec*(1 - 0.5) exactly.
+        # The Energized pace comes from the rotation (S144-R-181), so the
+        # per-second value is read from a second pair of MR values.
         sid = "3095"
         e = ITEM_EFFECTS.get(sid)
         # ITEM_EFFECTS is a TRACKED python registry, so both of these are
@@ -270,12 +272,14 @@ class TargetMrProcDerivation(_SnapBase):
         # Magic proc is unaffected by target_armor at 0 (sanity: equal).
         self.assertAlmostEqual(no_mr.weighted_dps,
                                also_armor.weighted_dps, places=9)
-        # The proc fires once / every_n_seconds; per-second value at
-        # MR=0 is dmg/period (factor 1.0), at MR=100 it is dmg/period*0.5.
-        per_sec_full = float(proc.bonus_damage) / proc.every_n_seconds
-        expected_delta = per_sec_full * (1.0 - (100.0 / 200.0))
+        # MR=100 halves the proc and MR=300 quarters it.
+        top_mr = compute_dps(self.snap, "Aatrox", level=11,
+                             item_ids=[sid], target_mr=300.0,
+                             target_armor=0.0)
+        per_sec_full = (no_mr.weighted_dps - top_mr.weighted_dps) / 0.75
+        self.assertGreater(per_sec_full, 0.0)
         self.assertAlmostEqual(no_mr.weighted_dps - hi_mr.weighted_dps,
-                               expected_delta, places=2)
+                               per_sec_full * 0.5, places=6)
 
 
 # === WIREABLE INPUT: target_max_hp (Giant Slayer LDR amp) ==================

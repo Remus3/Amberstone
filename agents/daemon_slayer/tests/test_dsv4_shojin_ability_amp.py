@@ -95,15 +95,16 @@ class ComputeAbilityDpsSeam(unittest.TestCase):
                                   target_mr=60, assume_ability_amp=False)
         self.assertEqual(base.total_ability_dps, off.total_ability_dps)
 
-    def test_shojin_amp_raises_ability_dps_12pct(self) -> None:
+    def test_shojin_amp_raises_ability_dps_6pct_ranged(self) -> None:
         off = compute_ability_dps(self.snap, "Veigar", 11, item_ids=["3161"],
                                   target_mr=60)
         on = compute_ability_dps(self.snap, "Veigar", 11, item_ids=["3161"],
                                  target_mr=60, assume_ability_amp=True)
         self.assertGreater(on.total_ability_dps, off.total_ability_dps)
-        # Shojin alone carries no DoT proc, so the spell sum is amped exactly 12%.
+        # Shojin alone carries no DoT proc, so the spell sum is amped by
+        # exactly the ranged amp: 4 stacks of 1.5% (S144-R-176).
         self.assertAlmostEqual(
-            on.total_ability_dps, off.total_ability_dps * 1.12, places=2
+            on.total_ability_dps, off.total_ability_dps * 1.06, places=2
         )
 
     def test_non_shojin_build_byte_identical_on(self) -> None:
@@ -135,9 +136,9 @@ class ComputeBurstSeam(unittest.TestCase):
                                   target_mr=60, target_max_hp=2000,
                                   assume_ability_amp=True)
         self.assertGreater(on.ability_damage, off.ability_damage)
-        # Ability damage amped exactly 12%; AA damage is NOT touched.
+        # Ability damage amped exactly 6% (ranged); AA damage is NOT touched.
         self.assertAlmostEqual(
-            on.ability_damage, off.ability_damage * 1.12, places=2
+            on.ability_damage, off.ability_damage * 1.06, places=2
         )
         self.assertAlmostEqual(
             on.auto_attack_damage, off.auto_attack_damage, places=4
@@ -173,7 +174,7 @@ class RankThreadingByteIdentical(unittest.TestCase):
 
 class EngineVersionPin(unittest.TestCase):
     def test_engine_version(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

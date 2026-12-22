@@ -247,8 +247,7 @@ def test_precompute_symbols():
 
 def test_generator_symbols():
     rel = "tools/daemon_slayer_build_orders_generate.py"
-    for name in ("_COMP_SHARES", "_TARGET_ARMOR", "_TARGET_MR", "_TARGET_MAX_HP",
-                 "_TARGET_BONUS_HP", "_LEVEL", "_TIMEOUT"):
+    for name in ("_COMP_SHARES", "_TARGETS", "_LEVEL", "_TIMEOUT"):
         _top_assign(rel, name)
     assert "plan_build_order" in _calls(_top(rel, "build_order_for_class"))
     assert "--score-by" in _strings(_top(rel, "_build_arg_parser"))

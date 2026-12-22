@@ -631,7 +631,7 @@ class BelvethIntegrationTests(unittest.TestCase):
         )
         self.assertAlmostEqual(credited, expected)
 
-    def test_belveth_bruiser_top_pick_is_not_off_axis(self):
+    def test_belveth_bruiser_top_two_are_not_off_axis(self):
         """Regression pin on COMPUTED axis behavior, not an item-name list.
 
         Off-axis-ness is decided by the same data-driven helper the burst
@@ -639,6 +639,11 @@ class BelvethIntegrationTests(unittest.TestCase):
         literal list. Pre-fix the top two were Liandry's Torment and Blackfire
         Torch, BOTH magic-only offense on a 0.698-physical kit; the assertion
         is that neither leading slot is off-axis any more.
+
+        The enemy is the measured level 11 team of the Rift. Against the 2500
+        health target of this file, which no recorded team has at that level,
+        Liandry's is second by 1.7 DPS (S144-R-180). Recorded games: 0 of 109
+        Bel'Veth players bought Liandry's.
 
         DELIBERATELY SCOPED TO THE TOP TWO. ``hybrid_score`` is
         ``alpha * dps + beta * ehp`` and Liandry's carries 300 HP, so it still
@@ -654,8 +659,9 @@ class BelvethIntegrationTests(unittest.TestCase):
         axis = champion_burst_axis(self.snap.champions.get("Belveth"))
         self.assertEqual(axis, "ad")
         res = rank_items_by_hybrid(
-            self.snap, champion_id="Belveth", level=_LEVEL,
-            current_item_ids=[], mode="SR", top_n=5, **_TARGET_KW,
+            self.snap, champion_id="Belveth", level=11,
+            current_item_ids=[], mode="SR", top_n=5,
+            target_armor=81.0, target_mr=53.0, target_max_hp=1948.0, target_bonus_hp=450.0,
         )
         self.assertGreaterEqual(len(res.ranked), 2)
         lead_ids = [str(r.item_id) for r in res.ranked[:2]]

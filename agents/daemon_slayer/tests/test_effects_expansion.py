@@ -202,9 +202,8 @@ class EnergizedFamilyTests(unittest.TestCase):
         self.assertGreater(with_rf.weighted_dps, bare.weighted_dps)
 
     def test_voltaic_cyclosword_flat_proc(self) -> None:
-        # Iter 15 (2026-05-20): Meraki bulk items 16.10.1 - Firmament is
-        # now flat 100 bonus physical (the 25% bonus AD scaling clause
-        # was a pre-rework formula; stripped in this iter). Voltaic +
+        # Firmament is 8% of the target's current HP (S144-R-177), so it
+        # does not read bonus AD. Voltaic +
         # Bloodthirster still raises DPS via AA bonus AD contribution
         # alone - same final assertion, the proc itself no longer
         # contributes the bonus AD lift.
@@ -214,10 +213,10 @@ class EnergizedFamilyTests(unittest.TestCase):
         # Direct proc check: bonus_ad does NOT alter the Firmament damage.
         from agents.daemon_slayer.effects import ITEM_EFFECTS, CallContext
         proc = ITEM_EFFECTS["6699"].periodics[0]
-        d0 = proc.resolve_damage(CallContext(base_ad=60.0, bonus_ad=0.0, level=11))
-        d100 = proc.resolve_damage(CallContext(base_ad=60.0, bonus_ad=100.0, level=11))
-        self.assertAlmostEqual(d0, 100.0, places=2)
-        self.assertAlmostEqual(d100, 100.0, places=2)
+        d0 = proc.resolve_damage(CallContext(base_ad=60.0, bonus_ad=0.0, level=11, target_max_hp=2000.0, is_melee=True))
+        d100 = proc.resolve_damage(CallContext(base_ad=60.0, bonus_ad=100.0, level=11, target_max_hp=2000.0, is_melee=True))
+        self.assertAlmostEqual(d0, 160.0, places=2)
+        self.assertAlmostEqual(d100, 160.0, places=2)
 
     def test_sundered_sky_raises_dps(self) -> None:
         bare = compute_dps(self.snap, "Aatrox", level=11)
@@ -1202,6 +1201,7 @@ class StridebreakerCleaveTests(unittest.TestCase):
         # Both: 2 * 0.40 * 150 = 120.
         ctx = CallContext(
             base_ad=100.0, bonus_ad=50.0, level=11, targets_in_rotation=3.0,
+            is_melee=True,
         )
         sb_dmg = sb.resolve_damage(ctx)
         rh_dmg = rh.resolve_damage(ctx)
@@ -1215,6 +1215,7 @@ class StridebreakerCleaveTests(unittest.TestCase):
         sb = ITEM_EFFECTS["6631"].periodics[0]
         ctx = CallContext(
             base_ad=100.0, bonus_ad=50.0, level=11, targets_in_rotation=1.0,
+            is_melee=True,
         )
         self.assertEqual(sb.resolve_damage(ctx), 0.0)
 
@@ -1295,6 +1296,7 @@ class ProfaneHydraCleaveTests(unittest.TestCase):
         # n=3, base_ad=100, bonus_ad=50 -> 2 * 0.40 * 150 = 120 each.
         ctx = CallContext(
             base_ad=100.0, bonus_ad=50.0, level=11, targets_in_rotation=3.0,
+            is_melee=True,
         )
         ph_dmg = ph.resolve_damage(ctx)
         sb_dmg = sb.resolve_damage(ctx)
@@ -1310,6 +1312,7 @@ class ProfaneHydraCleaveTests(unittest.TestCase):
         rh = ITEM_EFFECTS["3074"].periodics[0]
         ctx = CallContext(
             base_ad=100.0, bonus_ad=50.0, level=11, targets_in_rotation=3.0,
+            is_melee=True,
         )
         self.assertAlmostEqual(
             ph.resolve_damage(ctx), rh.resolve_damage(ctx), places=3,
@@ -1322,6 +1325,7 @@ class ProfaneHydraCleaveTests(unittest.TestCase):
         ph = ITEM_EFFECTS["6698"].periodics[0]
         ctx = CallContext(
             base_ad=100.0, bonus_ad=50.0, level=11, targets_in_rotation=1.0,
+            is_melee=True,
         )
         self.assertEqual(ph.resolve_damage(ctx), 0.0)
 
@@ -1496,8 +1500,8 @@ class HextechGunbladeTests(unittest.TestCase):
     defensive_only.
 
     Lightning Bolt active is a long-CD targeted nuke: 175->253 (level
-    1->18, linear) + 30% AP magic damage, 40s cooldown. Modeled as a
-    PeriodicProc with ``every_n_seconds=40.0`` - same shape as Sundered
+    1->18, linear) + 30% AP magic damage, 60s cooldown. Modeled as a
+    PeriodicProc with ``every_n_seconds=60.0`` - same shape as Sundered
     Sky's 8s Lightshield Strike, just a far longer cadence. The 25%/1.5s
     slow is utility, not damage, and is not modeled. AP scales via
     ``c.ap`` (build-derived stat-property, plumbed at compute_dps
@@ -1514,7 +1518,7 @@ class HextechGunbladeTests(unittest.TestCase):
         self.assertNotEqual(e.periodics, ())
         proc = e.periodics[0]
         self.assertEqual(proc.damage_type, MAGICAL)
-        self.assertEqual(proc.every_n_seconds, 40.0)
+        self.assertEqual(proc.every_n_seconds, 60.0)
         self.assertEqual(proc.every_n_attacks, 0)
         self.assertEqual(proc.name, "Lightning Bolt")
         self.assertIn("lightning bolt", e.note.lower())
@@ -1674,6 +1678,7 @@ class MultiProcSchemaTests(unittest.TestCase):
         cleave_others = ITEM_EFFECTS["3748"].periodics[1]
         ctx = CallContext(
             base_ad=80, bonus_ad=40, level=11, targets_in_rotation=1.0,
+            is_melee=True,
         )
         self.assertEqual(cleave_others.resolve_damage(ctx), 0.0)
 
@@ -1685,6 +1690,7 @@ class MultiProcSchemaTests(unittest.TestCase):
         ctx = CallContext(
             base_ad=80, bonus_ad=40, level=11,
             caster_max_hp=2000, targets_in_rotation=3.0,
+            is_melee=True,
         )
         self.assertAlmostEqual(cleave_others.resolve_damage(ctx), 120.0, places=3)
 
@@ -1708,6 +1714,7 @@ class MultiProcSchemaTests(unittest.TestCase):
             base_ad=80, bonus_ad=40, level=11,
             caster_max_hp=2500, caster_bonus_hp=600,
             targets_in_rotation=3.0,
+            is_melee=True,
         )
         effects = collect_effects(["3748"])
         # 1.0 attack, 1.0 second rotation (so DPS == per-attack damage).
@@ -1731,6 +1738,7 @@ class MultiProcSchemaTests(unittest.TestCase):
             base_ad=80, bonus_ad=40, level=11,
             caster_max_hp=2500, caster_bonus_hp=600,
             targets_in_rotation=1.0,
+            is_melee=True,
         )
         effects = collect_effects(["3748"])
         dps = _periodic_proc_dps(
@@ -1779,24 +1787,24 @@ class ImmolateItemTests(unittest.TestCase):
 
     def test_immolate_resolves_with_bonus_hp_and_n_equals_1(self) -> None:
         # Iter 8 (2026-05-19): Sunfire Immolate corrected to Meraki
-        # 16.10.1 - 20 + 1% bonus_hp. Single-target rotation, 1000 bonus
-        # HP -> 1.0 * (20 + 0.010 * 1000) = 30 per second.
+        # 16.10.1, 1.5% bonus HP since S144-R-177. Single-target rotation,
+        # 1000 bonus HP -> 1.0 * (20 + 0.015 * 1000) = 35 per second.
         proc = ITEM_EFFECTS["3068"].periodics[0]
         ctx = CallContext(
             base_ad=0, bonus_ad=0, level=11,
             caster_bonus_hp=1000.0, targets_in_rotation=1.0,
         )
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 30.0, places=3)
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 35.0, places=3)
 
     def test_immolate_aoe_incl_primary_multiplier(self) -> None:
         # Iter 8 (2026-05-19): 3-target rotation, 1000 bonus HP ->
-        # 3.0 * (20 + 0.010 * 1000) = 90 per second.
+        # 3.0 * (20 + 0.015 * 1000) = 105 per second.
         proc = ITEM_EFFECTS["3068"].periodics[0]
         ctx = CallContext(
             base_ad=0, bonus_ad=0, level=11,
             caster_bonus_hp=1000.0, targets_in_rotation=3.0,
         )
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 90.0, places=3)
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 105.0, places=3)
 
     def test_immolate_zero_bonus_hp_floor(self) -> None:
         # Iter 8 (2026-05-19): Sunfire base raised 12 -> 20. No HP items
@@ -1828,9 +1836,9 @@ class ImmolateItemTests(unittest.TestCase):
 
     def test_immolate_engine_per_second_tick(self) -> None:
         # End-to-end test that the engine does the per-second math right.
-        # Iter 8 (2026-05-19): Sunfire 20 + 1% bonus_hp. 1.0 second
+        # Iter 8 (2026-05-19): Sunfire 20 + 1.5% bonus_hp. 1.0 second
         # rotation duration with Sunfire, 1000 bonus HP, n=1: should
-        # emit 30 dps (1 second * 30 damage/second).
+        # emit 35 dps (1 second * 35 damage/second).
         from agents.daemon_slayer.dps import _periodic_proc_dps
         from agents.daemon_slayer.effects import collect_effects
         ctx = CallContext(
@@ -1839,17 +1847,17 @@ class ImmolateItemTests(unittest.TestCase):
         )
         effects = collect_effects(["3068"])
         # No basic attacks; the proc fires on the seconds-track (every_n_seconds=1.0).
-        # 1.0 second / 1.0 = 1 proc, damage 30 -> 30 dps.
+        # 1.0 second / 1.0 = 1 proc, damage 35 -> 35 dps.
         dps = _periodic_proc_dps(
             effects, total_attacks=0.0, duration=1.0,
             target_armor_for_physical=0.0, target_mr=0.0,
             mode_dmg_mult=1.0, call_ctx=ctx,
         )
-        self.assertAlmostEqual(dps, 30.0, places=3)
+        self.assertAlmostEqual(dps, 35.0, places=3)
 
     def test_immolate_engine_aoe_uplift_in_rotation(self) -> None:
         # Iter 8 (2026-05-19): Same harness, n=3: 3 nearby enemies each
-        # take 30 dps -> 90 dps total.
+        # take 35 dps -> 105 dps total.
         from agents.daemon_slayer.dps import _periodic_proc_dps
         from agents.daemon_slayer.effects import collect_effects
         ctx = CallContext(
@@ -1862,12 +1870,12 @@ class ImmolateItemTests(unittest.TestCase):
             target_armor_for_physical=0.0, target_mr=0.0,
             mode_dmg_mult=1.0, call_ctx=ctx,
         )
-        self.assertAlmostEqual(dps, 90.0, places=3)
+        self.assertAlmostEqual(dps, 105.0, places=3)
 
     def test_immolate_uses_target_mr_not_armor(self) -> None:
         # Magic-typed proc -> MR resists, not armor. With target_mr=100,
         # damage is halved (factor 100/(100+100) = 0.5). Iter 8: Sunfire
-        # 20 + 1% bonus_hp at 1000 bonus_hp, n=1 -> 30 raw, 15 post-MR.
+        # 20 + 1.5% bonus_hp at 1000 bonus_hp, n=1 -> 35 raw, 17.5 post-MR.
         from agents.daemon_slayer.dps import _periodic_proc_dps
         from agents.daemon_slayer.effects import collect_effects
         ctx = CallContext(
@@ -1881,7 +1889,7 @@ class ImmolateItemTests(unittest.TestCase):
             target_armor_for_physical=0.0, target_mr=100.0,
             mode_dmg_mult=1.0, call_ctx=ctx,
         )
-        self.assertAlmostEqual(dps, 15.0, places=3)
+        self.assertAlmostEqual(dps, 17.5, places=3)
 
 
 class UniquePassiveTests(unittest.TestCase):
@@ -1936,12 +1944,12 @@ class UniquePassiveTests(unittest.TestCase):
 
     def test_sunfire_solo_unchanged(self) -> None:
         # Single-item Sunfire DPS regression guard. Iter 8 (2026-05-19):
-        # rebaselined for the Meraki 16.10.1 Immolate fix - 20 + 1%
-        # bonus_hp (was 12 + 1.5% bonus_hp). Aatrox L11 with Sunfire
-        # 350 bonus HP -> per-tick 20 + 0.010 * 350 = 23.5 (was 17.25).
+        # rebaselined for the Meraki 16.10.1 Immolate fix, and again for
+        # 20 + 1.5% bonus HP (S144-R-177). Aatrox L11 with Sunfire
+        # 350 bonus HP -> per-tick 20 + 0.015 * 350 = 25.25.
         self.assertAlmostEqual(
             compute_dps(self.snap, "Aatrox", level=11, item_ids=["3068"]).weighted_dps,
-            67.945515625, places=4,
+            69.695516, places=4,
         )
 
     def test_sunfire_plus_hollow_radiance_no_double_count(self) -> None:
@@ -1951,16 +1959,14 @@ class UniquePassiveTests(unittest.TestCase):
         # not a second Immolate tick.
         sunfire_only = compute_dps(self.snap, "Aatrox", level=11, item_ids=["3068"])
         both = compute_dps(self.snap, "Aatrox", level=11, item_ids=["3068", "6664"])
-        # Iter 8 (2026-05-19): post-Meraki-fix coefficient is 1% bonus_hp
-        # (was 1.5%). Bonus HP rises from 350 -> 750 (Sunfire 350 + HR
-        # 400). Sunfire's Immolate proc damage = 20 + 0.010 * 750 = 27.5
-        # per second per target (vs 23.5 with Sunfire alone). So delta
-        # should be 27.5 - 23.5 = 4.0 dps. NOT 27.5 + 25 (double-count)
-        # = ~52.5 over solo, which would be the regression case.
+        # Bonus HP rises from 350 -> 750 (Sunfire 350 + HR
+        # 400). Sunfire's Immolate proc damage = 20 + 0.015 * 750 = 31.25
+        # per second per target (vs 25.25 with Sunfire alone). So delta
+        # should be 6.0 dps. A double-count would add HR's own tick (~25).
         delta = both.weighted_dps - sunfire_only.weighted_dps
-        # 4.0 dps from HR's HP raising Sunfire's proc; floor below the
+        # 6.0 dps from HR's HP raising Sunfire's proc; floor below the
         # double-count signal at ~25 dps.
-        self.assertAlmostEqual(delta, 4.0, places=1)
+        self.assertAlmostEqual(delta, 6.0, places=1)
         self.assertLess(delta, 12.0,
             "Double-count regression: HR added a second Immolate tick")
 
@@ -2040,16 +2046,17 @@ class SpellbladeUniquePassiveTests(unittest.TestCase):
         # quadratic stat growth (was 85.08 on Ahri lvl 11 under the old
         # linear scaling; lvl-11 base AD is now correctly lower).
         r = compute_dps(self.snap, "Ahri", level=11, item_ids=["3078"])
-        self.assertAlmostEqual(r.weighted_dps, 81.71458333333334, places=4)
+        self.assertAlmostEqual(r.weighted_dps, 68.49375, places=4)
 
     def test_lich_bane_solo_unchanged(self) -> None:
         # Lich Bane alone regression guard. Rebaselined for the 2026-05-20
         # AP coefficient correction (50% -> 40% per Meraki 16.10.1; the
         # solo value drops because the AP term contributes less per proc).
         # Prior baselines on Ahri lvl 11: 58.17 (linear stat growth, AP 50%),
-        # 56.329 (post-1.5.0 quadratic growth + AP 50%), 52.996 (AP 40%).
+        # 56.329 (post-1.5.0 quadratic growth + AP 50%), 52.996 (AP 40%),
+        # 45.955 (AP 45%, one Spellblade hit per 3 s; S144-R-177, S144-R-180).
         r = compute_dps(self.snap, "Ahri", level=11, item_ids=["3100"])
-        self.assertAlmostEqual(r.weighted_dps, 52.99583333333334, places=4)
+        self.assertAlmostEqual(r.weighted_dps, 45.954688, places=4)
 
     def test_triforce_plus_lich_bane_no_double_count(self) -> None:
         # Pre-fix this build was 122.50 dps (sum of solo deltas =
@@ -2072,7 +2079,7 @@ class SpellbladeUniquePassiveTests(unittest.TestCase):
             "Spellblade double-count regression: LB proc still firing",
         )
         # And both must be well above bare - TF's spellblade still fires.
-        self.assertGreater(delta_both, 50.0)
+        self.assertGreater(delta_both, 40.0)
 
     def test_triforce_plus_lich_bane_order_swap_yields_the_same_number(self) -> None:
         # RM-187 (ENGINE 1.277.0) INVERTED this assertion. It used to read
@@ -2199,9 +2206,9 @@ class TerminusPromotionTests(unittest.TestCase):
         self.assertEqual(proc.name, "Shadow")
         self.assertEqual(proc.damage_type, MAGICAL)
         self.assertEqual(proc.every_n_attacks, 1)
-        # Constant 30 (not stat-scaling). Pinned per current patch.
+        # 30, +3 at level 11 and +3 at level 14 (S144-R-177).
         ctx = CallContext(base_ad=60, bonus_ad=30, level=11)
-        self.assertEqual(proc.resolve_damage(ctx), 30.0)
+        self.assertEqual(proc.resolve_damage(ctx), 33.0)
 
     def test_terminus_armor_and_magic_pen(self) -> None:
         # R67 (ENGINE 1.174.0): rebaselined 0.10 -> 0.30. Meraki 16.13.1
@@ -2783,6 +2790,7 @@ class HullbreakerSkipperTests(unittest.TestCase):
         ctx = CallContext(
             base_ad=80.0, bonus_ad=0.0, level=11,
             caster_max_hp=2400.0,
+            is_melee=True,
         )
         # 1.20*80 + 0.05*2400 = 96 + 120 = 216
         self.assertAlmostEqual(proc.resolve_damage(ctx), 216.0, places=3)
@@ -2791,7 +2799,7 @@ class HullbreakerSkipperTests(unittest.TestCase):
         # If caller can't supply caster_max_hp (default 0.0), the proc
         # still pays out the base_ad piece - never crashes, never NaN.
         proc = ITEM_EFFECTS["3181"].periodics[0]
-        ctx = CallContext(base_ad=70.0, bonus_ad=0.0, level=8)
+        ctx = CallContext(base_ad=70.0, bonus_ad=0.0, level=8, is_melee=True)
         # 1.20*70 + 0.05*0 = 84
         self.assertAlmostEqual(proc.resolve_damage(ctx), 84.0, places=3)
 
@@ -2846,7 +2854,7 @@ class SteraksClawsThatCatchTests(unittest.TestCase):
 
     def test_field_present_with_correct_value(self) -> None:
         e = ITEM_EFFECTS["3053"]
-        self.assertAlmostEqual(e.bonus_ad_pct_base_ad, 0.45, places=4)
+        self.assertAlmostEqual(e.bonus_ad_pct_base_ad, 0.5, places=4)
 
     def test_promoted_not_defensive_only(self) -> None:
         # The Claws piece IS DPS-positive - defensive_only would mask it.
@@ -2884,9 +2892,9 @@ class SteraksEngineWireInTests(unittest.TestCase):
     def test_sterak_raises_total_ad(self) -> None:
         # Sterak's stat block carries +400 HP only (no AD flat in DDragon)
         # - all the AD comes from the Claws passive (Phase 4 batch 20):
-        # 0.45 * leveled_base_ad. For Aatrox at lvl 11, leveled base AD
+        # 0.5 * leveled_base_ad. For Aatrox at lvl 11, leveled base AD
         # ~ 60 + 17*(105-60)/17 * (10/17) ... measured at runtime via
-        # base_stats["ad"]; expect delta ~ 0.45 * that, which clears
+        # base_stats["ad"]; expect delta ~ 0.5 * that, which clears
         # 25 AD comfortably and stays under 60 (so a flat-50 stat block
         # creep would surface here too).
         from agents.daemon_slayer.engine import build_champion
@@ -2896,11 +2904,11 @@ class SteraksEngineWireInTests(unittest.TestCase):
         )
         delta = with_st.stats["ad"] - bare.stats["ad"]
         leveled_base = bare.base_stats["ad"]
-        expected = 0.45 * leveled_base
+        expected = 0.5 * leveled_base
         # +/-0.5 AD float-noise tolerance.
         self.assertAlmostEqual(delta, expected, delta=0.5,
             msg=f"Sterak's AD delta {delta:.2f} != expected {expected:.2f} "
-                f"(0.45 * leveled_base_ad={leveled_base:.2f})")
+                f"(0.5 * leveled_base_ad={leveled_base:.2f})")
 
     def test_sterak_passive_proportional_to_base_ad(self) -> None:
         # Champion with bigger leveled base AD sees a bigger Sterak's
@@ -2913,9 +2921,9 @@ class SteraksEngineWireInTests(unittest.TestCase):
             )
             leveled_base = bare.base_stats["ad"]
             # Sterak's stat block is HP-only (no AD flat). The full
-            # delta is the Phase 4 batch 20 passive: 0.45 * leveled_base.
+            # delta is the Phase 4 batch 20 passive: 0.5 * leveled_base.
             delta = with_st.stats["ad"] - bare.stats["ad"]
-            expected = 0.45 * leveled_base
+            expected = 0.5 * leveled_base
             self.assertAlmostEqual(delta, expected, delta=0.5,
                 msg=f"{cid}: AD delta {delta:.2f} vs expected {expected:.2f}")
 
@@ -4257,7 +4265,7 @@ class RabadonsApAmpTests(unittest.TestCase):
 
 
 class DuskAndDawnSpellbladeTests(unittest.TestCase):
-    """Dusk and Dawn (2510) Spellblade 75% base AD + 10% AP magical, 1.5s, dedup."""
+    """Dusk and Dawn (2510) Spellblade 75% base AD + 10% AP magical, dedup."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -4270,7 +4278,7 @@ class DuskAndDawnSpellbladeTests(unittest.TestCase):
         self.assertEqual(len(eff.periodics), 1)
         proc = eff.periodics[0]
         self.assertEqual(proc.damage_type, "magical")
-        self.assertAlmostEqual(proc.every_n_seconds, 1.5, places=3)
+        self.assertAlmostEqual(proc.every_n_seconds, 3.0, places=3)
         self.assertEqual(eff.unique_passive_key, "spellblade")
 
     def test_proc_damage_formula(self) -> None:
@@ -4694,10 +4702,10 @@ class Batch35LethMissedAndDualPenTests(unittest.TestCase):
         self.assertIsNotNone(eff)
         self.assertFalse(eff.defensive_only)
         self.assertAlmostEqual(eff.lethality, 12.0, places=2)
-        # Char proc promoted: 15s CD hp_diff burn
+        # Char proc promoted: 8s CD hp_diff burn
         self.assertEqual(len(eff.periodics), 1)
         self.assertEqual(eff.periodics[0].name, "Char")
-        self.assertAlmostEqual(eff.periodics[0].every_n_seconds, 15.0, places=1)
+        self.assertAlmostEqual(eff.periodics[0].every_n_seconds, 8.0, places=1)
 
 
 class DivineSundererSpellbladeTests(unittest.TestCase):
@@ -5025,7 +5033,7 @@ class Batch37TrueDamageTests(unittest.TestCase):
     def test_fulmination_magical_type(self) -> None:
         proc = ITEM_EFFECTS["443055"].periodics[0]
         self.assertEqual(proc.damage_type, "magical")
-        self.assertEqual(proc.every_n_attacks, 100)
+        self.assertEqual(proc.every_n_attacks, 0)
 
     def test_fulmination_dynamo_formula(self) -> None:
         from agents.daemon_slayer.effects import CallContext
@@ -5064,7 +5072,7 @@ class Batch37TrueDamageTests(unittest.TestCase):
         from agents.daemon_slayer.effects import CallContext
         proc = ITEM_EFFECTS["443090"].periodics[0]
         ctx = CallContext(base_ad=0.0, bonus_ad=0.0, level=11, target_max_hp=4000.0)
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 0.007 * 4000.0, places=4)
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 0.005 * 4000.0, places=4)  # ranged; melee 0.7%
 
     def test_reapers_toll_dps_lift_with_target_hp(self) -> None:
         from agents.daemon_slayer.dps import compute_dps
@@ -5155,23 +5163,23 @@ class Batch38GiantSlayerSchemaTests(unittest.TestCase):
     def test_giant_slayer_partial_1000_hp_diff(self) -> None:
         from agents.daemon_slayer.effects import total_giant_slayer_multiplier
         eff = [ITEM_EFFECTS["4015"]]
-        # 1000 HP diff: 1000/100 * 0.006 = 0.06 -> 6% amp -> factor 1.06
+        # 1000 HP diff: 1000/100 * 0.005 = 0.05 -> 5% amp -> factor 1.05
         result = total_giant_slayer_multiplier(eff, target_max_hp=3500.0, caster_max_hp=2500.0)
-        self.assertAlmostEqual(result, 1.06, places=4)
+        self.assertAlmostEqual(result, 1.05, places=4)
 
     def test_giant_slayer_capped_at_max(self) -> None:
         from agents.daemon_slayer.effects import total_giant_slayer_multiplier
         eff = [ITEM_EFFECTS["4015"]]
-        # 3000 HP diff: 3000/100 * 0.006 = 0.18 but cap = 0.15 -> 1.15
+        # 3000 HP diff: 3000/100 * 0.005 = 0.15 = cap -> 1.15
         result = total_giant_slayer_multiplier(eff, target_max_hp=6000.0, caster_max_hp=3000.0)
         self.assertAlmostEqual(result, 1.15, places=4)
 
-    def test_giant_slayer_at_cap_boundary(self) -> None:
+    def test_giant_slayer_below_the_cap(self) -> None:
         from agents.daemon_slayer.effects import total_giant_slayer_multiplier
         eff = [ITEM_EFFECTS["4015"]]
-        # 2500 HP diff: exactly at cap = 15%
+        # 2500 HP diff: 12.5%
         result = total_giant_slayer_multiplier(eff, target_max_hp=5000.0, caster_max_hp=2500.0)
-        self.assertAlmostEqual(result, 1.15, places=4)
+        self.assertAlmostEqual(result, 1.125, places=4)
 
     def test_giant_slayer_no_items(self) -> None:
         from agents.daemon_slayer.effects import total_giant_slayer_multiplier
@@ -5183,7 +5191,7 @@ class Batch38GiantSlayerSchemaTests(unittest.TestCase):
     def test_perplexity_has_giant_slayer_fields(self) -> None:
         eff = ITEM_EFFECTS.get("4015")
         self.assertIsNotNone(eff)
-        self.assertAlmostEqual(eff.giant_slayer_pct_per_100hp, 0.006, places=6)
+        self.assertAlmostEqual(eff.giant_slayer_pct_per_100hp, 0.005, places=6)
         self.assertAlmostEqual(eff.giant_slayer_max_pct, 0.15, places=4)
 
     def test_perplexity_still_has_pen_fields(self) -> None:
@@ -5405,8 +5413,8 @@ class Batch39MRReductionSchemaTests(unittest.TestCase):
         from agents.daemon_slayer.effects import CallContext
         proc = ITEM_EFFECTS["446632"].periodics[0]
         ctx = CallContext(base_ad=100.0, bonus_ad=50.0, level=11, target_max_hp=3000.0)
-        # 1.80 * 100 + 0.02 * 3000 = 180 + 60 = 240
-        self.assertAlmostEqual(proc.resolve_damage(ctx), 240.0, places=4)
+        # 1.80 * 100 + 0.04 * 3000 = 180 + 120 = 300 (ranged; melee 6%)
+        self.assertAlmostEqual(proc.resolve_damage(ctx), 300.0, places=4)
 
     def test_divine_sunderer_arena_spellblade_key(self) -> None:
         self.assertEqual(ITEM_EFFECTS["446632"].unique_passive_key, "spellblade")
@@ -5449,16 +5457,16 @@ class Batch39MRReductionSchemaTests(unittest.TestCase):
 
     # -- Hextech Gunblade Arena (663146) --
 
-    def test_hextech_gunblade_663146_same_formula(self) -> None:
+    def test_hextech_gunblade_663146_adds_bonus_ad(self) -> None:
         from agents.daemon_slayer.effects import CallContext
         proc663 = ITEM_EFFECTS["663146"].periodics[0]
         proc3 = ITEM_EFFECTS["3146"].periodics[0]
         ctx = CallContext(base_ad=100.0, bonus_ad=50.0, level=11, ap=200.0)
-        self.assertAlmostEqual(proc663.resolve_damage(ctx), proc3.resolve_damage(ctx), places=4)
+        self.assertAlmostEqual(proc663.resolve_damage(ctx), proc3.resolve_damage(ctx) + 0.30 * 50.0, places=4)
 
-    def test_hextech_gunblade_663146_40s_cooldown(self) -> None:
+    def test_hextech_gunblade_663146_20s_cooldown(self) -> None:
         proc = ITEM_EFFECTS["663146"].periodics[0]
-        self.assertAlmostEqual(proc.every_n_seconds, 40.0, places=3)
+        self.assertAlmostEqual(proc.every_n_seconds, 20.0, places=3)
 
     # -- Defensive_only sweep --
 
@@ -5842,12 +5850,12 @@ class Batch42ArenaMirror222x224x32xTests(unittest.TestCase):
 
     # -- proc formula matches SR counterpart -------------------------------
 
-    def test_222502_proc_matches_sr_2502(self) -> None:
+    def test_222502_proc_adds_a_flat_part_to_sr_2502(self) -> None:
         from agents.daemon_slayer.effects import CallContext
         ctx = CallContext(base_ad=100.0, bonus_ad=50.0, level=12, caster_bonus_hp=1000.0)
         sr_p = ITEM_EFFECTS["2502"].periodics[0]
         arena_p = ITEM_EFFECTS["222502"].periodics[0]
-        self.assertAlmostEqual(sr_p.resolve_damage(ctx), arena_p.resolve_damage(ctx))
+        self.assertAlmostEqual(sr_p.resolve_damage(ctx) + 15.0 + 110.0 / 17.0, arena_p.resolve_damage(ctx))
 
     # -- DPS lifts ----------------------------------------------------------
 
@@ -5925,7 +5933,7 @@ class Batch43Arena223MirrorTests(unittest.TestCase):
         e = ITEM_EFFECTS.get("223053")
         self.assertIsNotNone(e, "223053 missing")
         self.assertEqual(e.unique_passive_key, "lifeline")
-        self.assertAlmostEqual(e.bonus_ad_pct_base_ad, 0.45)
+        self.assertAlmostEqual(e.bonus_ad_pct_base_ad, 0.5)
 
     def test_223156_maw_lifeline_key(self) -> None:
         e = ITEM_EFFECTS.get("223156")
@@ -5933,13 +5941,13 @@ class Batch43Arena223MirrorTests(unittest.TestCase):
         self.assertTrue(e.defensive_only)
         self.assertEqual(e.unique_passive_key, "lifeline")
 
-    def test_223036_ldr_armor_pen_and_giant_slayer(self) -> None:
+    def test_223036_ldr_armor_pen_without_giant_slayer(self) -> None:
         # Doctrine B (R161): Arena feed states 40 percent armor pen,
         # SR 3036 states 35 percent and is unchanged.
         e = ITEM_EFFECTS.get("223036")
         self.assertIsNotNone(e, "223036 missing")
         self.assertAlmostEqual(e.armor_pen_pct, 0.40)
-        self.assertAlmostEqual(e.target_bonus_hp_amp_max_pct, 0.15)
+        self.assertAlmostEqual(e.target_bonus_hp_amp_max_pct, 0.0)
 
     def test_223039_atmas_crit_ramp(self) -> None:
         e = ITEM_EFFECTS.get("223039")
@@ -5989,12 +5997,13 @@ class Batch43Arena223MirrorTests(unittest.TestCase):
         arena_p = ITEM_EFFECTS["223078"].periodics[0]
         self.assertAlmostEqual(sr_p.resolve_damage(ctx), arena_p.resolve_damage(ctx))
 
-    def test_223100_lich_bane_matches_sr_3100(self) -> None:
+    def test_223100_lich_bane_ap_share(self) -> None:
         from agents.daemon_slayer.effects import CallContext
         ctx = CallContext(base_ad=100.0, bonus_ad=0.0, level=11, ap=300.0)
         sr_p = ITEM_EFFECTS["3100"].periodics[0]
         arena_p = ITEM_EFFECTS["223100"].periodics[0]
-        self.assertAlmostEqual(sr_p.resolve_damage(ctx), arena_p.resolve_damage(ctx))
+        self.assertAlmostEqual(sr_p.resolve_damage(ctx), 75.0 + 0.45 * 300.0)
+        self.assertAlmostEqual(arena_p.resolve_damage(ctx), 75.0 + 0.70 * 300.0)
 
     def test_223748_cleave_primary_matches_sr_3748(self) -> None:
         from agents.daemon_slayer.effects import CallContext
@@ -6087,7 +6096,7 @@ class Batch44DPSComponentsAndFullItemsTests(unittest.TestCase):
         self.assertAlmostEqual(dmg, 0.0, places=6)
 
     def test_3077_tiamat_cleave_scales_multi_target(self) -> None:
-        ctx_multi = CallContext(base_ad=70.0, bonus_ad=50.0, level=10, targets_in_rotation=3.0)
+        ctx_multi = CallContext(base_ad=70.0, bonus_ad=50.0, level=10, targets_in_rotation=3.0, is_melee=True)
         dmg = ITEM_EFFECTS["3077"].periodics[0].resolve_damage(ctx_multi)
         # R193: 40% total AD, matching the rest of the hydra_cleave family
         # and Meraki 16.14.1 (was a stale-patch 50%).
@@ -6368,18 +6377,18 @@ class Batch47Arena22xAnd32xRemainingTests(unittest.TestCase):
 
     def test_223040_serapis_fields(self) -> None:
         e = ITEM_EFFECTS["223040"]
-        self.assertAlmostEqual(e.bonus_ap_pct_bonus_mp, 0.02, places=4)
+        self.assertAlmostEqual(e.bonus_ap_pct_bonus_mp, 0.04, places=4)
         self.assertEqual(e.unique_passive_key, "lifeline")
 
-    def test_223040_matches_sr_3040(self) -> None:
+    def test_223040_doubles_the_awe_of_sr_3040(self) -> None:
         e_arena = ITEM_EFFECTS["223040"]
         e_sr = ITEM_EFFECTS["3040"]
-        self.assertAlmostEqual(e_arena.bonus_ap_pct_bonus_mp, e_sr.bonus_ap_pct_bonus_mp, places=4)
+        self.assertAlmostEqual(e_arena.bonus_ap_pct_bonus_mp, 2.0 * e_sr.bonus_ap_pct_bonus_mp, places=4)
         self.assertEqual(e_arena.unique_passive_key, e_sr.unique_passive_key)
 
     def test_223042_muramana_fields(self) -> None:
         e = ITEM_EFFECTS["223042"]
-        self.assertAlmostEqual(e.bonus_ad_pct_max_mp, 0.02, places=4)
+        self.assertAlmostEqual(e.bonus_ad_pct_max_mp, 0.03, places=4)
         self.assertEqual(len(e.periodics), 1)
         self.assertEqual(e.periodics[0].name, "Shock")
 
@@ -6409,9 +6418,9 @@ class Batch47Arena22xAnd32xRemainingTests(unittest.TestCase):
         self.assertAlmostEqual(e.lethality, 11.0, places=2)
         self.assertFalse(e.defensive_only)
 
-    def test_323040_serapis_matches_arena_223040(self) -> None:
+    def test_323040_seraph_matches_sr_3040(self) -> None:
         e1 = ITEM_EFFECTS["323040"]
-        e2 = ITEM_EFFECTS["223040"]
+        e2 = ITEM_EFFECTS["3040"]
         self.assertAlmostEqual(e1.bonus_ap_pct_bonus_mp, e2.bonus_ap_pct_bonus_mp, places=4)
         self.assertEqual(e1.unique_passive_key, e2.unique_passive_key)
 
@@ -6732,40 +6741,39 @@ class Batch52AbilityProcTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.snap = DataSnapshot.load()
 
-    def _check_soulrend(self, iid: str) -> None:
+    def _check_soulrend(self, iid: str, cooldown: float, damage: float) -> None:
         e = ITEM_EFFECTS[iid]
         self.assertFalse(e.defensive_only)
         self.assertEqual(len(e.periodics), 1)
         p = e.periodics[0]
         self.assertEqual(p.name, "Soulrend")
         self.assertEqual(p.damage_type, MAGICAL)
-        self.assertAlmostEqual(p.every_n_seconds, 10.0)
-        # AP-scaling: at 100 AP, damage = 125 + 0.15*100 = 140
+        self.assertAlmostEqual(p.every_n_seconds, cooldown)
         ctx = CallContext(base_ad=60, bonus_ad=0, level=11, ap=100.0)
-        self.assertAlmostEqual(p.resolve_damage(ctx), 140.0)
+        self.assertAlmostEqual(p.resolve_damage(ctx), damage)
 
     def test_night_harvester_sr_soulrend(self) -> None:
-        self._check_soulrend("4636")
+        self._check_soulrend("4636", 10.0, 125.0 + 0.15 * 100.0)
 
     def test_night_harvester_arena_soulrend(self) -> None:
-        self._check_soulrend("444636")
+        self._check_soulrend("444636", 8.0, 160.0 + 0.40 * 100.0)
 
-    def _check_echo(self, iid: str) -> None:
+    def _check_echo(self, iid: str, cooldown: float, damage: float) -> None:
         e = ITEM_EFFECTS[iid]
         self.assertFalse(e.defensive_only)
         self.assertEqual(len(e.periodics), 1)
         p = e.periodics[0]
         self.assertEqual(p.name, "Echo")
         self.assertEqual(p.damage_type, MAGICAL)
-        self.assertAlmostEqual(p.every_n_seconds, 12.0)
+        self.assertAlmostEqual(p.every_n_seconds, cooldown)
         ctx = CallContext(base_ad=60, bonus_ad=0, level=11, ap=200.0)
-        self.assertAlmostEqual(p.resolve_damage(ctx), 85.0)  # 75 + 0.05*200
+        self.assertAlmostEqual(p.resolve_damage(ctx), damage)
 
     def test_ludens_echo_sr_echo(self) -> None:
-        self._check_echo("6655")
+        self._check_echo("6655", 12.0, 2.0 * (75.0 + 0.05 * 200.0))
 
     def test_ludens_echo_arena_echo(self) -> None:
-        self._check_echo("226655")
+        self._check_echo("226655", 6.0, 2.75 * (80.0 + 0.05 * 200.0))
 
     def test_bloodletters_curse_sr_mr_reduction(self) -> None:
         e = ITEM_EFFECTS["8010"]
@@ -6844,7 +6852,7 @@ class Batch53CritBleedAndSquallTests(unittest.TestCase):
 
     # -- Stormsurge (4646 SR + 224646 Arena) --------------------------------
 
-    def _check_squall(self, iid: str) -> None:
+    def _check_squall(self, iid: str, damage: float) -> None:
         e = ITEM_EFFECTS[iid]
         self.assertFalse(e.defensive_only)
         self.assertAlmostEqual(e.magic_pen_flat, 15.0, places=2)
@@ -6853,15 +6861,14 @@ class Batch53CritBleedAndSquallTests(unittest.TestCase):
         self.assertEqual(p.name, "Squall")
         self.assertEqual(p.damage_type, MAGICAL)
         self.assertAlmostEqual(p.every_n_seconds, 30.0)
-        # AP-scaling: 100 AP -> 125 + 10 = 135
         ctx = CallContext(base_ad=60, bonus_ad=0, level=11, ap=100.0)
-        self.assertAlmostEqual(p.resolve_damage(ctx), 135.0)
+        self.assertAlmostEqual(p.resolve_damage(ctx), damage)
 
     def test_stormsurge_sr_squall(self) -> None:
-        self._check_squall("4646")
+        self._check_squall("4646", 135.0)
 
     def test_stormsurge_arena_squall(self) -> None:
-        self._check_squall("224646")
+        self._check_squall("224646", 210.0)
 
     def test_stormsurge_squall_raises_dps_with_ap(self) -> None:
         # Pair with Rabadon's (3089) for meaningful AP -> Squall fires.
@@ -7085,10 +7092,10 @@ class Batch55DDragonCoverageTests(unittest.TestCase):
 
 
 class Batch56CasterHpApAmpTests(unittest.TestCase):
-    """Demonic Embrace (444637 Arena) Sinister Pact HP-scaled AP amp (batch 56).
+    """Demonic Embrace (444637 Arena) Sinister Pact AP amp (batch 56).
 
-    +1.5% AP per 100 current HP, capped at 45% at 3000 HP. Modeled with caster
-    max HP. Applied multiplicatively after Rabadon's ap_amp_pct.
+    +1.5% AP per 100 MISSING HP, capped at 45%, only behind assume_caster_lowhp
+    (S144-R-178). Applied multiplicatively after Rabadon's ap_amp_pct.
     """
 
     @classmethod
@@ -7102,12 +7109,11 @@ class Batch56CasterHpApAmpTests(unittest.TestCase):
 
     def test_444637_schema_values(self) -> None:
         eff = ITEM_EFFECTS["444637"]
-        self.assertAlmostEqual(eff.ap_amp_pct_per_100_caster_hp, 0.015)
-        self.assertAlmostEqual(eff.ap_amp_pct_per_100_caster_hp_cap, 0.45)
+        self.assertAlmostEqual(eff.ap_amp_pct_per_100_missing_hp, 0.015)
+        self.assertAlmostEqual(eff.ap_amp_pct_per_100_missing_hp_cap, 0.45)
 
     def test_444637_raises_dps_vs_naked(self) -> None:
-        # Lux with Nashor's Tooth (AP-scaling proc) + Demonic Embrace: at typical
-        # HP (1200+), the amp is 18%+ -> meaningful proc DPS gain.
+        # Lux with Nashor's Tooth (AP-scaling proc) + the item's own flat AP.
         bare = compute_dps(self.snap, "Lux", level=11, item_ids=["3115"])
         with_dem = compute_dps(
             self.snap, "Lux", level=11, item_ids=["3115", "444637"]
@@ -7115,7 +7121,10 @@ class Batch56CasterHpApAmpTests(unittest.TestCase):
         self.assertGreater(with_dem.weighted_dps, bare.weighted_dps)
 
     def test_444637_note_surfaces(self) -> None:
-        r = compute_dps(self.snap, "Lux", level=11, item_ids=["444637", "3115"])
+        r = compute_dps(
+            self.snap, "Lux", level=11, item_ids=["444637", "3115"],
+            assume_caster_lowhp=True,
+        )
         self.assertTrue(any("HP-scaled AP amp" in n for n in r.notes))
 
     def test_caster_hp_amp_stacks_with_rabadons(self) -> None:
@@ -7147,25 +7156,25 @@ class Batch57VoidImmolationGoldenSpatulaTests(unittest.TestCase):
         self.assertIsNotNone(eff)
         self.assertFalse(eff.defensive_only)
 
-    def test_223069_schema_true_damage(self) -> None:
+    def test_223069_schema_magic_damage(self) -> None:
         eff = ITEM_EFFECTS["223069"]
         procs = eff.periodics
         self.assertEqual(len(procs), 1)
         self.assertEqual(procs[0].name, "Immolate")
-        self.assertEqual(procs[0].damage_type, "true")
+        self.assertEqual(procs[0].damage_type, "magical")
         self.assertAlmostEqual(procs[0].every_n_seconds, 1.0)
 
     def test_223069_immolate_key(self) -> None:
         eff = ITEM_EFFECTS["223069"]
         self.assertEqual(eff.unique_passive_key, "immolate")
 
-    def test_223069_formula_at_3000_hp(self) -> None:
+    def test_223069_formula_at_3000_bonus_hp(self) -> None:
         from agents.daemon_slayer.effects import CallContext
-        ctx = CallContext(base_ad=100.0, bonus_ad=0.0, level=11, caster_max_hp=3000.0, targets_in_rotation=1.0)
+        ctx = CallContext(base_ad=100.0, bonus_ad=0.0, level=11, caster_bonus_hp=3000.0, targets_in_rotation=1.0)
         eff = ITEM_EFFECTS["223069"]
         dmg = eff.periodics[0].bonus_damage(ctx)
-        # 20 + 0.015 * 3000 = 20 + 45 = 65.0
-        self.assertAlmostEqual(dmg, 65.0, places=1)
+        # 20 + 0.10 * 3000 = 320 (S144-R-179)
+        self.assertAlmostEqual(dmg, 320.0, places=1)
 
     def test_223069_raises_dps_vs_naked(self) -> None:
         with_vi = compute_dps(self.snap, "Malphite", level=11, item_ids=["223069"])
@@ -7294,26 +7303,26 @@ class Batch59BastionbreakerLethScalingTests(unittest.TestCase):
         self.assertEqual(len(procs), 1)
         self.assertEqual(procs[0].name, "Shaped Charge")
         self.assertEqual(procs[0].damage_type, "true")
-        self.assertAlmostEqual(procs[0].every_n_seconds, 45.0)
+        self.assertAlmostEqual(procs[0].every_n_seconds, 20.0)
 
     def test_2520_formula_at_its_own_lethality(self) -> None:
         # Re-derived at 16.21.1 (RM-766): the item's DDragon <stats> line reads
-        # 18 Lethality (16.20.1: 22), and the Meraki Shaped Charge formula is
-        # 15 + 0.75 x lethality, so a lone Bastionbreaker's proc is
-        # 15 + 0.75 * 18 = 15 + 13.5 = 28.5 (was 31.5 at 22).
+        # 18 Lethality (16.20.1: 22), and Shaped Charge is 40 + 1.5 x lethality,
+        # half of it for ranged (S144-R-177), so a lone Bastionbreaker's proc is
+        # 0.5 * (40 + 27) = 33.5 for a ranged champion.
         from agents.daemon_slayer.effects import CallContext
         ctx = CallContext(base_ad=100.0, bonus_ad=0.0, level=11, caster_lethality=18.0)
         eff = ITEM_EFFECTS["2520"]
         self.assertAlmostEqual(eff.lethality, 18.0)
         dmg = eff.periodics[0].bonus_damage(ctx)
-        self.assertAlmostEqual(dmg, 28.5, places=2)
+        self.assertAlmostEqual(dmg, 33.5, places=2)
 
     def test_2520_formula_at_zero_lethality(self) -> None:
         from agents.daemon_slayer.effects import CallContext
         ctx = CallContext(base_ad=100.0, bonus_ad=0.0, level=11, caster_lethality=0.0)
         eff = ITEM_EFFECTS["2520"]
         dmg = eff.periodics[0].bonus_damage(ctx)
-        self.assertAlmostEqual(dmg, 15.0, places=2)
+        self.assertAlmostEqual(dmg, 20.0, places=2)
 
     def test_2520_raises_dps(self) -> None:
         bare = compute_dps(self.snap, "Jayce", level=11, item_ids=["3179"])
@@ -7439,7 +7448,7 @@ class Batch61ZazzakBloodsongTests(unittest.TestCase):
         p = eff.periodics[0]
         self.assertEqual(p.name, "Spellblade")
         self.assertEqual(p.damage_type, "physical")
-        self.assertAlmostEqual(p.every_n_seconds, 1.5)
+        self.assertAlmostEqual(p.every_n_seconds, 3.0)
 
     def test_3877_spellblade_is_100pct_base_ad(self) -> None:
         from agents.daemon_slayer.effects import CallContext
@@ -7449,8 +7458,10 @@ class Batch61ZazzakBloodsongTests(unittest.TestCase):
         self.assertAlmostEqual(dmg, 80.0, places=2)
 
     def test_3877_expose_weakness_damage_amp(self) -> None:
+        # S144-R-176: the table holds the melee value; ranged owners get 5%
+        # through _item_variants.
         eff = ITEM_EFFECTS["3877"]
-        self.assertAlmostEqual(eff.damage_amp_pct, 0.05, places=4)
+        self.assertAlmostEqual(eff.damage_amp_pct, 0.08, places=4)
 
     def test_3877_unique_passive_key(self) -> None:
         self.assertEqual(ITEM_EFFECTS["3877"].unique_passive_key, "spellblade")
@@ -7501,11 +7512,11 @@ class Batch62CrueltyWatchThemFallTests(unittest.TestCase):
 
     def test_formula_baseline_level1(self) -> None:
         from agents.daemon_slayer.effects import CallContext
-        # level=1, ap=0, caster_max_hp=0 -> 50 + 0 + 0 + 0 = 50
+        # level=1, ap=0, caster_max_hp=0 -> the base alone
         ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=1, ap=0.0, caster_max_hp=0.0)
-        for iid in ["447109", "667109"]:
+        for iid, base in (("447109", 50.0), ("667109", 40.0)):
             dmg = ITEM_EFFECTS[iid].periodics[0].bonus_damage(ctx)
-            self.assertAlmostEqual(dmg, 50.0, places=2, msg=f"item {iid}")
+            self.assertAlmostEqual(dmg, base, places=2, msg=f"item {iid}")
 
     def test_formula_level_scaling(self) -> None:
         from agents.daemon_slayer.effects import CallContext
@@ -7535,12 +7546,12 @@ class Batch62CrueltyWatchThemFallTests(unittest.TestCase):
         self.assertAlmostEqual(eff.periodics[0].bonus_damage(ctx3),
                                3.0 * eff.periodics[0].bonus_damage(ctx1), places=2)
 
-    def test_both_versions_same_formula(self) -> None:
+    def test_both_versions_differ_only_in_the_base(self) -> None:
         from agents.daemon_slayer.effects import CallContext
         ctx = CallContext(base_ad=60.0, bonus_ad=0.0, level=11, ap=150.0, caster_max_hp=2500.0)
         d447 = ITEM_EFFECTS["447109"].periodics[0].bonus_damage(ctx)
         d667 = ITEM_EFFECTS["667109"].periodics[0].bonus_damage(ctx)
-        self.assertAlmostEqual(d447, d667, places=4)
+        self.assertAlmostEqual(d447 - d667, 10.0 * 7.0 / 17.0, places=4)
 
     def test_447109_raises_dps(self) -> None:
         bare = compute_dps(self.snap, "Lissandra", level=11, item_ids=[])
@@ -7561,7 +7572,7 @@ class Batch63BlockedItemPromotionsTests(unittest.TestCase):
 
     * Hellfire Hatchet (4017): Char 15s CD - hp_diff + lethality scaling
     * Fiendhunter Bolts (2512): Opening Barrage 45s CD - 3xcrit-bonus attacks
-    * Innervating Locket (447104): Fill the Soul bonus_ap_stacked midpoint
+    * Innervating Locket (447104): Fill the Soul bonus_ap_stacked, half a round
     """
 
     snap: DataSnapshot
@@ -7580,25 +7591,25 @@ class Batch63BlockedItemPromotionsTests(unittest.TestCase):
         self.assertEqual(len(eff.periodics), 1)
         self.assertEqual(eff.periodics[0].name, "Char")
         self.assertEqual(eff.periodics[0].damage_type, PHYSICAL)
-        self.assertAlmostEqual(eff.periodics[0].every_n_seconds, 15.0, places=1)
+        self.assertAlmostEqual(eff.periodics[0].every_n_seconds, 8.0, places=1)
         self.assertEqual(eff.unique_passive_key, "hellfire_char")
 
     def test_hellfire_char_formula_zero_hpdiff(self) -> None:
-        # Caster and target same HP -> hp_diff=0 -> base 5% target_max_hp
+        # Caster and target same HP -> 7% of the target HP
         ctx = CallContext(base_ad=80.0, bonus_ad=20.0, level=12, ap=0.0,
                           caster_max_hp=2000.0, target_max_hp=2000.0,
                           caster_lethality=0.0)
         dmg = ITEM_EFFECTS["4017"].periodics[0].bonus_damage(ctx)
-        self.assertAlmostEqual(dmg, 2000.0 * 0.05, places=2)
+        self.assertAlmostEqual(dmg, 2000.0 * 0.07, places=2)
 
-    def test_hellfire_char_formula_max_hpdiff(self) -> None:
-        # hp_diff=2000 -> 10% target_max_hp + lethality bonus
+    def test_hellfire_char_formula_max_hpdiff_and_lethality(self) -> None:
+        # target has 3000 more max HP -> three times 7% + 0.05% per lethality
         leth = 30.0
         ctx = CallContext(base_ad=80.0, bonus_ad=20.0, level=12, ap=0.0,
-                          caster_max_hp=4000.0, target_max_hp=2000.0,
+                          caster_max_hp=1000.0, target_max_hp=4000.0,
                           caster_lethality=leth)
         dmg = ITEM_EFFECTS["4017"].periodics[0].bonus_damage(ctx)
-        expected = 2000.0 * (0.10 + leth * 0.004)
+        expected = 4000.0 * 3.0 * (0.07 + leth * 0.0005)
         self.assertAlmostEqual(dmg, expected, places=2)
 
     def test_hellfire_char_hpdiff_clamped(self) -> None:
@@ -7649,7 +7660,7 @@ class Batch63BlockedItemPromotionsTests(unittest.TestCase):
         eff = ITEM_EFFECTS.get("447104")
         self.assertIsNotNone(eff)
         self.assertFalse(eff.defensive_only)
-        self.assertAlmostEqual(eff.bonus_ap_stacked, 175.0, places=1)
+        self.assertAlmostEqual(eff.bonus_ap_stacked, 85.75, places=2)
         self.assertEqual(eff.unique_passive_key, "innervating_fill")
         self.assertEqual(len(eff.periodics), 0)
 
@@ -7988,7 +7999,7 @@ class Batch63BlockedItemPromotionsTests(unittest.TestCase):
         #          3 flagship seeds (Zoe E / Evelynn Q / Kindred E)
         #          are no-op conversions of shipped unconditional
         #          entries.
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 class Batch64MalignanceTests(unittest.TestCase):
@@ -8049,7 +8060,7 @@ class Batch64MalignanceTests(unittest.TestCase):
 
     def test_batch64_version(self) -> None:
         from agents.daemon_slayer import ENGINE_VERSION
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

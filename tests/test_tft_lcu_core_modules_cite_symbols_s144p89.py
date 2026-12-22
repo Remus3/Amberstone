@@ -99,7 +99,6 @@ def test_every_symbol_the_modules_cite_still_exists(rel, needle):
         ("core/build_planner/situational.py", "`score_build`"),
         ("core/build_planner/replan.py", "scoring.score_build"),
         ("coaches/tft_coach.py", "`_try_read_api_key` in app/_game_lifecycle.py"),
-        ("coach_integration/enemy_stats.py", "_FALLBACK_PRESETS"),
     ],
 )
 def test_prose_still_names_the_symbol(rel, name):

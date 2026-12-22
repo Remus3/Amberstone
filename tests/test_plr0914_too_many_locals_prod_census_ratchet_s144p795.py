@@ -363,9 +363,12 @@ _CENSUS = {
 # tools/ main() lost one local each (ladder_role_scout, timeline_ingest, build_rank_baselines).
 # S144-P-1380: core/hz_build_shadow.py log_precomputed_build 19 -> 18 (no separate encoded line).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
+# S144-R-191: coach_integration/enemy_stats.py compute_enemy_stats 21 -> 16 (the curve line moved to _curve_line).
+# S144-R-190: core/enemy_aware_stats.py compute_target_stats_from_items 20 -> 19 (no separate level-growth health).
+# s204 RM-2271 squash landing: re-measured on the merged tree (main's 30 / 31 / 35 / 36 buckets stand).
 _SIZES = {
-    26: 12, 17: 33, 20: 28, 16: 59, 53: 2, 19: 29, 28: 9, 81: 1, 56: 1, 31: 7, 128: 1, 40: 1, 29: 7, 22: 15, 114: 1,
-    110: 1, 57: 1, 34: 7, 54: 1, 18: 30, 37: 3, 27: 12, 23: 19, 58: 2, 35: 3, 25: 12, 21: 15, 41: 2, 33: 6, 52: 1,
+    26: 12, 17: 33, 20: 27, 16: 60, 53: 2, 19: 30, 28: 9, 81: 1, 56: 1, 31: 7, 128: 1, 40: 1, 29: 7, 22: 15, 114: 1,
+    110: 1, 57: 1, 34: 7, 54: 1, 18: 30, 37: 3, 27: 12, 23: 19, 58: 2, 35: 3, 25: 12, 21: 14, 41: 2, 33: 6, 52: 1,
     55: 1, 43: 3, 30: 3, 49: 2, 38: 2, 32: 5, 36: 3, 39: 3, 24: 12, 44: 1, 50: 2, 48: 3, 90: 1, 78: 1, 45: 1, 64: 1,
     73: 1,
 }
@@ -483,7 +486,7 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128
-    assert sum(n for s, n in sizes.items() if s <= 17) == 92
+    assert sum(n for s, n in sizes.items() if s <= 17) == 93
     assert sum(n for s, n in sizes.items() if s >= 50) == 19
     assert mains == 40
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 8

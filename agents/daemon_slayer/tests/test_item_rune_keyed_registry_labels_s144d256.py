@@ -368,6 +368,7 @@ def test_inline_item_comments_name_the_live_item(live_items):
         "_item_spell_shield_overrides.py",
         "_item_survival_window.py",
         "_item_tenacity.py",
+        "_item_variants.py",
         "_passive_reflect_overrides.py",
     }
     assert comment_problems(rows, live_items) == []

@@ -43,6 +43,8 @@ from dataclasses import dataclass
 from typing import Callable, Iterable, Union
 
 from ._effects_data import ITEM_EFFECTS
+from ._melee_ranged import attackrange_is_ranged
+from ._item_variants import item_variant
 from ._effects_types import (
     CallContext,
     DamageFn,
@@ -211,8 +213,12 @@ def dedupe_context(
       well after collection. Safe because it is an EXACTLY uniform multiplier
       across every ``immolate`` member, so it cannot move the argmax - pinned by
       ``ImmolateTargetsUniformityTests``.
-    * ``ult_casts_per_sec`` / ``is_melee`` stay at their defaults. Neither is
-      dedupe-dependent; no contested family member reads either.
+    * ``ult_casts_per_sec`` stays at its default. It is not dedupe-dependent,
+      and no contested family member reads it.
+
+    ``is_melee`` (from the champion's ``attackrange``) is carried since S144-R-176.
+    ``collect_effects`` reads it and ``mode``, which the caller sets on the result,
+    to resolve ``item_variant``.
 
     The exclusion list is not left to this docstring: ``ExclusionGuardTests``
     walks the live registry, computes which ``CallContext`` fields each
@@ -240,11 +246,28 @@ def dedupe_context(
             0.0, float(stats.get("armor", 0.0)) - float(base.get("armor", 0.0))
         ),
         target_current_hp_pct=target_current_hp_pct,
+        is_melee=not attackrange_is_ranged(base.get("attackrange", 0.0)),
+    )
+
+
+def effect_of(item: str | int | ItemEffect) -> ItemEffect | None:
+    """Return the table row of an item id; a row that is already resolved passes through."""
+    return item if isinstance(item, ItemEffect) else ITEM_EFFECTS.get(str(item))
+
+
+def _owner_variant(eff: ItemEffect, caster_ctx: CallContext | None) -> ItemEffect:
+    """Return ``eff`` for the mode, attack range and level of the context (S144-R-176)."""
+    # A context without a mode is not an engine call; it keeps the table row, because
+    # its ``is_melee`` is only the default.
+    if caster_ctx is None or not caster_ctx.mode:
+        return eff
+    return item_variant(
+        eff, caster_ctx.mode, is_melee=caster_ctx.is_melee, level=caster_ctx.level,
     )
 
 
 def collect_effects(
-    item_ids: Iterable[str | int],
+    item_ids: Iterable[str | int | ItemEffect],
     caster_ctx: CallContext | None = None,
 ) -> list[ItemEffect]:
     """Return the ItemEffect entries that match the build's items, in order.
@@ -300,10 +323,10 @@ def collect_effects(
     """
     ordered: list[ItemEffect] = []
     for iid in item_ids:
-        eff = ITEM_EFFECTS.get(str(iid))
+        eff = effect_of(iid)
         if eff is None:
             continue
-        ordered.append(eff)
+        ordered.append(_owner_variant(eff, caster_ctx))
 
     if caster_ctx is None:
         out: list[ItemEffect] = []
@@ -519,28 +542,37 @@ def total_giant_slayer_multiplier(
     return factor
 
 
+# Share of maximum health the caster is taken to miss when a scorer is asked for
+# the low-health state (``assume_caster_lowhp``). There is no live health feed here;
+# 0.35 is half of the 70% where Overlord's Bloodmail stops growing (R111).
+ASSUMED_CASTER_MISSING_HP = 0.35
+
+
 def total_caster_hp_scaled_ap_amp(
     effects: Iterable[ItemEffect],
     caster_max_hp: float,
+    *,
+    assume_caster_lowhp: bool = False,
 ) -> float:
-    """Caster max-HP-scaled multiplicative AP amplifier (batch 56).
+    """Multiplicative AP amplifier that grows with the caster's MISSING health.
 
-    Demonic Embrace (444637 Arena) Sinister Pact: +1.5% AP per 100 current HP,
-    capped at 45% (3000 HP threshold). Modeled with caster max HP as a sustained
-    approximation. Applied multiplicatively and stacks with Rabadon's ap_amp_pct.
-
-    Returns 1.0 when caster_max_hp <= 0 or no item carries the field (pre-batch-56
-    builds pass through unchanged). ``cap <= 0`` items are skipped defensively.
+    Demonic Embrace (444637 Arena) Sinister Pact: +1.5% AP per 100 missing HP,
+    capped at 45% (S144-R-178; it was read as maximum HP). It multiplies with
+    Rabadon's ap_amp_pct. A caster at full health gets nothing, so the answer is
+    1.0 unless ``assume_caster_lowhp`` is set, and then the caster is taken to
+    miss ``ASSUMED_CASTER_MISSING_HP`` of ``caster_max_hp``. ``cap <= 0`` items
+    are skipped.
     """
-    if caster_max_hp <= 0:
+    if not assume_caster_lowhp or caster_max_hp <= 0:
         return 1.0
+    missing_hp = ASSUMED_CASTER_MISSING_HP * caster_max_hp
     factor = 1.0
     for e in effects:
-        rate = e.ap_amp_pct_per_100_caster_hp
-        cap = e.ap_amp_pct_per_100_caster_hp_cap
+        rate = e.ap_amp_pct_per_100_missing_hp
+        cap = e.ap_amp_pct_per_100_missing_hp_cap
         if rate <= 0 or cap <= 0:
             continue
-        amp = min(cap, caster_max_hp / 100.0 * rate)
+        amp = min(cap, missing_hp / 100.0 * rate)
         factor *= (1.0 + amp)
     return factor
 

@@ -97,8 +97,8 @@ _HYDRA_SR_BUILD = ["3047", _RAVENOUS_SR]  # Plated Steelcaps + Ravenous
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_bumped(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 class SchemaDefaults(unittest.TestCase):
@@ -210,11 +210,12 @@ class RegistryPins(unittest.TestCase):
             ITEM_EFFECTS[_TIAMAT].physical_burst_total_ad_ratio, 0.75
         )
 
-    def test_hydra_80_pins(self) -> None:
+    def test_hydra_pins(self) -> None:
         for iid in _HYDRA_08_IDS:
             self.assertAlmostEqual(
                 ITEM_EFFECTS[iid].physical_burst_total_ad_ratio,
-                0.80,
+                # Arena Ravenous 130%, Arena Stridebreaker 175% (S144-R-179).
+                {"223074": 1.30, "226631": 1.75}.get(iid, 0.80),
                 msg=iid,
             )
 
@@ -353,7 +354,8 @@ class ComputeBurstSeam(unittest.TestCase):
     def test_mode_sensitive(self) -> None:
         # PHYSICAL burst MUST scale with mode_mult (unlike the DSV9 shield
         # cut). Darius aramDamageDealt=1.05 -> the ARAM delta is the SR
-        # delta x that multiplier (same total AD, same armor factor).
+        # delta x that multiplier (same total AD, same armor factor), and the
+        # active deals 100% AD there against 80% on the Rift (S144-R-176).
         rec = self.snap.champion(_MELEE_CHAMP)
         aram = (rec.get("lolmath") or {}).get("aram_modifiers") or {}
         aram_mult = float(aram.get("aramDamageDealt", 1.0))
@@ -361,7 +363,7 @@ class ComputeBurstSeam(unittest.TestCase):
         d_sr = self._delta(mode="SR", armor=0.0)
         d_aram = self._delta(mode="ARAM", armor=0.0)
         self.assertNotAlmostEqual(d_sr, d_aram)
-        self.assertAlmostEqual(d_aram, d_sr * aram_mult, places=2)
+        self.assertAlmostEqual(d_aram, d_sr * aram_mult * 1.0 / 0.8, places=2)
 
     def test_cross_seam_isolation(self) -> None:
         # The physical delta is unchanged when unrelated burst seams are ON

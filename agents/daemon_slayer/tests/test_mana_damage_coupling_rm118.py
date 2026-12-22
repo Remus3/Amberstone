@@ -137,11 +137,12 @@ _STRENGTH = 8.0
 # by construction be present in a pre-change capture. Its OFF value is pinned
 # separately at 0.0 for every row, so nothing is hidden by the exclusion - what
 # the digest proves is that no VALUE and no ORDERING moved.
+# S144-R-184 re-pinned these with the flags off: item numbers moved, not the coupling.
 _PRE_CHANGE_DIGESTS = {
-    "Blitzcrank": "2e1037ccc940055d7c79698e4b37d8403fef32044b34ae165e40e5b499de3245",
-    "Malphite": "2fc0667eebdf2e695772ab522827e9447f3b7ca2943dd8f771c96483252af5fd",
-    "Kassadin": "02804a83208d7ffaf980c3466a5b6ba1d65733d97a325b8120aaef2285641acd",
-    "Ryze": "836afaf8f544fb1046c010483d507da925ac06502356d0a5bdbd83ea4013bd8d",
+    "Blitzcrank": "5d3b572401d53823dbb277d8b6b312a3f971ffb43f249f054ef4ebf19ebbd1a1",
+    "Malphite": "88e95dbfae2cf1e553c5679d0078b6bb53795bd8388f927e5c4218998302c89c",
+    "Kassadin": "daf57b27a2d2cb4f4dc3aa434e46e41f42e9d19059f2c47a357f2ad2b5ee3a11",
+    "Ryze": "3a08945cd47155f3ed8142ea3e357d3c80ad71e9a78e1eb4d7d40cec864b348a",
 }
 
 

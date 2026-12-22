@@ -90,7 +90,7 @@ _CENSUS = {
     'agents/daemon_slayer/_champion_spell_shield_overrides.py': 3,
     'agents/daemon_slayer/_crit_chance_overrides.py': 7,
     'agents/daemon_slayer/_crit_conversion_overrides.py': 4,
-    'agents/daemon_slayer/_effects_data.py': 3,
+    'agents/daemon_slayer/_effects_data.py': 1,
     'agents/daemon_slayer/_effects_types.py': 8,
     'agents/daemon_slayer/_extra_shot_overrides.py': 4,
     'agents/daemon_slayer/_health_damage_coupling.py': 4,
@@ -110,6 +110,7 @@ _CENSUS = {
     'agents/daemon_slayer/_item_spell_shield_overrides.py': 2,
     'agents/daemon_slayer/_item_survival_window.py': 2,
     'agents/daemon_slayer/_item_tenacity.py': 2,
+    'agents/daemon_slayer/_item_variants.py': 1,
     'agents/daemon_slayer/_kit_penetration.py': 6,
     'agents/daemon_slayer/_lifeline_target_shield.py': 5,
     'agents/daemon_slayer/_log_names.py': 1,
@@ -318,7 +319,7 @@ _CENSUS = {
     'core/draft_score.py': 11,
     'core/ds_antitank_hint.py': 2,
     'core/ds_archetype_hp_pct.py': 2,
-    'core/ds_burst_target.py': 3,
+    'core/ds_burst_target.py': 2,
     'core/ds_calibration.py': 9,
     'core/ds_calibration_agreement.py': 6,
     'core/ds_capability_gap.py': 10,
@@ -385,6 +386,7 @@ _CENSUS = {
     'core/math_core.py': 10,
     'core/mayhem_augment_source.py': 9,
     'core/mayhem_detect.py': 3,
+    'core/measured_enemy_stats.py': 1,
     'core/meta_crawl.py': 9,
     'core/metric_streamer.py': 5,
     'core/metrics_cache.py': 11,
@@ -1114,13 +1116,15 @@ _FROZEN_ROWS = {
 # S144-R-236: +2 core/ranked_seasons.py (module, season_window).
 # S144-R-247: +1 core/riot_api.py (get_match documents want_puuid).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_OWNERS = {'Module': 942, 'FunctionDef': 6559, 'ClassDef': 337, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7773, 'r"""': 88}
+# S144-R-176 / S144-R-192: +2 modules (two new files), -3 functions at column 4.
+# s204 RM-2271 squash landing: re-measured on the merged tree.
+_OWNERS = {'Module': 944, 'FunctionDef': 6556, 'ClassDef': 337, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7772, 'r"""': 88}
 # s144 S144-T-2703: +1 (tools/perf/process_inventory.py parse_ports, a plain
 # FunctionDef docstring at column 4).
 # S144-T-2899: +1 (tools/build_installer_license.py main gained a second
 # paragraph, a plain FunctionDef docstring at column 4).
-_COLUMNS = {0: 942, 4: 6469, 8: 450}
+_COLUMNS = {0: 944, 4: 6466, 8: 450}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1270,14 +1274,17 @@ def test_census_totals():
     # S144-P-1380: -5, the five core/*_shadow.py _append_line copies gave way to core/jsonl_append.py.
     # S144-P-1392: -1, scripts/data_pipeline.py cmd_all has a one-line docstring now.
     # S144-P-1395: +1, scripts/rewind_catchup.py window_start_ms.
-    assert sum(_CENSUS.values()) == 7861
-    assert len(_CENSUS) == 1041
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 144
+    # S144-R-176 / S144-R-192: +2, the module docstrings of two new files (agents/daemon_slayer/_item_variants.py,
+    # core/measured_enemy_stats.py; repo style D212), and -3 in _effects_data.py and core/ds_burst_target.py.
+    # s204 RM-2271 squash landing: re-measured on the merged tree.
+    assert sum(_CENSUS.values()) == 7860
+    assert len(_CENSUS) == 1043
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 147
     assert max(_CENSUS.values()) == 522
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 275
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2126
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 257
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 258
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2161
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -1334,7 +1341,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7861
+    assert total == 7860
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

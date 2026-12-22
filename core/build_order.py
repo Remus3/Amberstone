@@ -210,8 +210,8 @@ _BOOTS_ARENA_MIRROR: dict[str, str] = {
 }
 # Mode strings treated as Arena (map 30) for the boots mirror remap.
 _ARENA_MODES: frozenset = frozenset({"ARENA", "CHERRY"})
-# Archetype/scorer -> default tier-2 boots family (fallback when enemy
-# AD/AP split is balanced); every mode keeps this tier-2 boot (the SR
+# Archetype/scorer -> default tier-2 boots family; every mode keeps this
+# tier-2 boot (the SR
 # tier-3 upgrade was removed 2026-07-08, see _BOOTS_SR_UPGRADE; S144-Q-257).
 # Carry/dps/marksman -> Berserker's; mage/burst -> Sorcerer's;
 # tank/ehp/bruiser -> Steelcaps; assassin/enchanter/hps/ability -> Ionian.
@@ -233,6 +233,10 @@ _DEFAULT_BOOTS_BY_ARCHETYPE: dict[str, str] = {
     "hps":       "3158",
     "ability":   "3158",
 }
+# The two defensive pairs, and the enemy magic damage share from which the magic
+# one is better (0.5, 0.55 and 0.6 fit real players equally well, S144-R-193).
+_DEFENSIVE_BOOTS: frozenset = frozenset({"3047", "3111"})
+_MERCS_MIN_ENEMY_AP_SHARE = 0.55
 # Champions that traditionally skip boots (operator-flagged exception
 # set). Yuumi has no movement-affected kit (attached to ally); Cassiopeia
 # has Aspect of the Serpent giving her boots equivalent. Add to this set
@@ -244,7 +248,7 @@ _BOOTSLESS_CHAMPS: frozenset = frozenset({
 
 
 # Per-champion boots override, consulted ONLY in the archetype-default branch of
-# boot selection (the situational Mercury/Steelcaps picks still win). Keyed by
+# boot selection. Keyed by
 # canonical champion name. Jhin -> Boots of Swiftness (3009): his Whisper passive
 # locks attack speed (Berserker's is wasted) and his kit is an immobile backline
 # carry that leans on the movement speed. Add entries sparingly - only when a
@@ -318,15 +322,17 @@ def _select_boots(
     enemy AD/AP comp signal. Returns ``(item_id, item_name)``.
 
     Decision order (resolves a tier-2 family; no tier-3 upgrade):
-      1. Strong AP/CC pressure (``target_mr >= 60``) -> Mercury's Treads
-         (MR + tenacity). Exception: dps/carry/marksman archetypes keep
-         Berserker's even vs heavy AP since the AS loss hurts more than
-         MR-pen helps for marksmen.
-      2. Strong AD pressure (``target_armor >= 100``) -> Plated Steelcaps
-         (armor). Exception: mage/burst/enchanter/hps keep their default
-         since CDR/penetration outweighs armor against caster threats.
-      3. Default: archetype map (carry -> Berserker, mage -> Sorcerer,
-         tank -> Steelcaps, assassin/enchanter -> Ionian).
+      1. The champion override, else the archetype map (carry -> Berserker,
+         mage -> Sorcerer, bruiser/tank -> Steelcaps, assassin/enchanter ->
+         Ionian).
+      2. If that is a defensive pair (Steelcaps or Mercury's Treads), the
+         enemy's DAMAGE picks between the two: Mercury's Treads from
+         ``enemy_ap_share`` >= :data:`_MERCS_MIN_ENEMY_AP_SHARE` on.
+
+    ``target_armor`` / ``target_mr`` do not enter: an enemy's resists say
+    nothing about the damage it deals. The former limits (mr 60, armor 100)
+    named the pair real players finish with in 14% of cases, this rule in 43%
+    (S144-R-193).
 
     The SR tier-3 boots upgrade that previously applied here was REMOVED
     (operator 2026-07-08): the tier-3 boots are role-quest rewards, not
@@ -343,6 +349,7 @@ def _select_boots(
     per-champion lockdown signal. It is inert on the OFF path and inert when
     None, so every pre-A-39 caller is byte-identical.
     """
+    _ = (target_armor, target_mr)  # kept for the positional callers
     arch = (archetype or "carry").strip().lower() or "carry"
     if assume_boot_utility:
         iid = _select_boots_utility(
@@ -351,14 +358,9 @@ def _select_boots(
             enemy_champions=enemy_champions,
         )
     else:
-        is_dps_axis = arch in ("dps", "carry", "marksman", "adc")
-        is_caster_axis = arch in ("mage", "burst", "enchanter", "hps", "ability", "support")
-        if target_mr >= 60.0 and not is_dps_axis:
-            iid = "3111"
-        elif target_armor >= 100.0 and not is_caster_axis:
-            iid = "3047"
-        else:
-            iid = _BOOTS_OVERRIDE_BY_CHAMP.get(champion) or _DEFAULT_BOOTS_BY_ARCHETYPE.get(arch, "3006")
+        iid = _BOOTS_OVERRIDE_BY_CHAMP.get(champion) or _DEFAULT_BOOTS_BY_ARCHETYPE.get(arch, "3006")
+        if iid in _DEFENSIVE_BOOTS:
+            iid = "3111" if float(enemy_ap_share) >= _MERCS_MIN_ENEMY_AP_SHARE else "3047"
     mode_up = str(mode).strip().upper()
     # TIER-3 SR UPGRADE REMOVED (2026-07-08): T3 boots are quest rewards,
     # not directly purchasable. The _BOOTS_SR_UPGRADE dict is now an empty

@@ -244,15 +244,13 @@ class DeadMansPlateEncodingTests(unittest.TestCase):
         self.assertEqual(proc.every_n_attacks, 1)
         self.assertAlmostEqual(proc.stack_ramp_seconds, 3.57, places=4)
 
-    def test_arena_223742_discharge_matches_sr(self) -> None:
+    def test_arena_223742_discharge_is_stronger(self) -> None:
         sr_proc = ITEM_EFFECTS["3742"].periodics[0]
         ar_proc = ITEM_EFFECTS["223742"].periodics[0]
         ctx = CallContext(base_ad=125.0, bonus_ad=0.0, level=14)
-        self.assertAlmostEqual(
-            sr_proc.resolve_damage(ctx),
-            ar_proc.resolve_damage(ctx),
-            places=4,
-        )
+        self.assertAlmostEqual(sr_proc.resolve_damage(ctx), 40.0 + 125.0, places=4)
+        # 80 + 120% base AD (S144-R-179).
+        self.assertAlmostEqual(ar_proc.resolve_damage(ctx), 80.0 + 1.20 * 125.0, places=4)
 
 
 class DeadMansPlateLiveContributionTests(unittest.TestCase):

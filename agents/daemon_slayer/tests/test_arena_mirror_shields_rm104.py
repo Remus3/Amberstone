@@ -100,11 +100,10 @@ class MirrorShieldFieldTests(unittest.TestCase):
 
 
 class MirrorInheritsBaseCoefficientTests(unittest.TestCase):
-    """INHERITED-UNSOURCED: each mirror's shield coefficients equal its base's.
+    """Kaenic and Maw: each mirror's shield coefficients equal its base's.
 
-    No feed states the mirror magnitudes (see module docstring), so equality with
-    the base is the deliberate, documented choice. These assertions pin that
-    choice so a future divergence is a conscious edit rather than drift.
+    Shieldbow and Sterak's have their own Arena numbers (S144-R-179, CommunityDragon
+    16.24). These assertions pin both, so a divergence is an edit rather than drift.
     """
 
     def _assert_same_shape(self, mirror: str, base: str) -> None:
@@ -126,8 +125,15 @@ class MirrorInheritsBaseCoefficientTests(unittest.TestCase):
         self._assert_same_shape(_KAENIC_ARENA, _KAENIC_SR)
 
     def test_lifeline_mirrors_match_bases(self) -> None:
-        for mirror, base in _LIFELINE_MIRRORS:
-            self._assert_same_shape(mirror, base)
+        self._assert_same_shape("223156", "3156")
+
+    def test_shieldbow_and_sterak_mirrors_have_arena_numbers(self) -> None:
+        bow = ITEM_EFFECTS["226673"].shield
+        self.assertEqual(
+            (bow.flat, bow.level_lerp_low, bow.level_lerp_high, bow.level_lerp_high_value),
+            (400.0, 1, 18, 1000.0),
+        )
+        self.assertEqual(ITEM_EFFECTS["223053"].shield.bonus_hp_scaling, 0.70)
 
 
 class KaenicMirrorArmingTests(unittest.TestCase):
@@ -272,7 +278,7 @@ class MirrorRegressionTests(unittest.TestCase):
         # 223053 carries a DPS-positive stat layer alongside the lifeline; the
         # shield addition must not disturb it.
         self.assertAlmostEqual(
-            ITEM_EFFECTS["223053"].bonus_ad_pct_base_ad, 0.45, places=6,
+            ITEM_EFFECTS["223053"].bonus_ad_pct_base_ad, 0.5, places=6,
         )
 
     def test_shieldless_item_stays_zero(self) -> None:

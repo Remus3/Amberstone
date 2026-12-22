@@ -136,8 +136,9 @@ class NoOverhealShieldGuardTests(unittest.TestCase):
             with self.subTest(item_id=item_id):
                 heal = ITEM_EFFECTS[item_id].heal
                 self.assertIsNotNone(heal)
-                self.assertEqual(heal.base_ad_scaling, 1.0)
-                self.assertEqual(heal.missing_hp_pct, 0.06)
+                # S144-R-177: 90% + 4%; Arena 226610 150% + 6% (S144-R-179).
+                want = (1.5, 0.06) if item_id == "226610" else (0.9, 0.04)
+                self.assertEqual((heal.base_ad_scaling, heal.missing_hp_pct), want)
                 self.assertEqual(heal.ranged_modifier, 0.5)
                 self.assertFalse(heal.takedown_gated)
 
@@ -154,11 +155,11 @@ class NoOverhealShieldGuardTests(unittest.TestCase):
             is_ranged=False,
             missing_hp=10.0,
         )
-        # missing_hp of only 10 means 120 + 0.6 = 120.6 of heal against a
-        # 10 HP hole - 110.6 of it is overheal, and the engine credits
+        # missing_hp of only 10 means 108 + 0.4 = 108.4 of heal against a
+        # 10 HP hole - 98.4 of it is overheal, and the engine credits
         # every point of it regardless.
-        self.assertAlmostEqual(total, 120.6)
-        self.assertEqual(sources, (("6610", 120.6),))
+        self.assertAlmostEqual(total, 108.4)
+        self.assertEqual(sources, (("6610", 108.4),))
 
 
 class OverhealIsInertUnderShippedConventionTests(unittest.TestCase):

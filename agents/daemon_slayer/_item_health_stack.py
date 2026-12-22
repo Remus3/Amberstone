@@ -53,7 +53,7 @@ not realistically completed earlier, and it lands at 8 procs at level 13 - above
 the ~5.2 that RM-99 measured as passing Warmog's, well below the ~16.5 that would
 take #1 on a tank.
 
-CADENCE - the SR halves now AGREE; the mirror's still do not. When this lane
+CADENCE - both halves now AGREE, on the Rift and in Arena. When this lane
 shipped, the damage half in ``_effects_data`` carried ``every_n_seconds=3.5``,
 which is neither the 3-second charge nor the 30-second per-target cooldown; on a
 single-target rotation it implies ~8.57x the real proc count. This curve is
@@ -61,11 +61,8 @@ derived from the REAL 30s cadence, so the two halves disagreed about firing rate
 Correcting it was a DEFAULT-ON change to already-shipped damage scoring, so it was
 deliberately NOT bundled into this default-OFF numerator add but filed as its own
 operator-gated slice, which shipped as RM-99b / A-04 (operator flip 2026-07-24):
-3084 now carries ``every_n_seconds=30.0``. The mirror 223084 still carries 3.5,
-because 30s is unsourced on its own feed; ``HEARTSTEEL_CADENCE_FIX_IDS`` and the
-DEFAULT-OFF ``apply_heartsteel_per_target_cadence`` flag hold that correction, so
-the mirror's two halves still disagree by the same 30/3.5 (S144-D-375). Matching a
-known-wrong cadence to look self-consistent would make this lane wrong on purpose.
+3084 now carries ``every_n_seconds=30.0``, and since S144-R-178 so does the Arena
+row 223084: the CommunityDragon item file states the 30 seconds on it.
 
 NO SELF-FEEDBACK: the proc damage scales with the caster's max HP, and the credit
 IS max HP, so a naive implementation would feed its own output back into its input.
@@ -103,15 +100,10 @@ _ITEM_HEALTH_STACK_PCT: dict[str, float] = {
     # at 8% - see the SOURCING note above).
     "3084": 0.10,
     # Heartsteel (mirror; live on maps 12 and 30, but the resolver hands it out
-    # under mode arena only - ARAM resolves to 3084). PROVENANCE: INHERITED,
-    # UNSOURCED. No feed states a
-    # coefficient for 223084 - it is absent from Meraki entirely (which carries no
-    # Arena mirrors) and its DDragon description omits the percentage. Riot
-    # demonstrably retuned this mirror on other axes (700 Health vs 900, 2500g vs
-    # 3000g), so if they also retuned the conversion, no available data can detect
-    # it. Carries the base nominal per the _item_mana_health / _item_bonus_hp_amp
-    # Arena-mirror convention; re-source before any map-30 default-ON flip.
-    "223084": 0.10,
+    # under mode arena only - ARAM resolves to 3084). 12% is its own number
+    # (CommunityDragon 16.24 DamageToMaxHealthRatio, S144-R-178); it held the
+    # Rift 10% while no source was known.
+    "223084": 0.12,
 }
 
 # Assumed CUMULATIVE proc count by champion level (index 0 = level 1). Deliberately

@@ -171,15 +171,15 @@ class CollectHealsTests(unittest.TestCase):
         total, sources = _collect_heals(
             ["6610"], base_ad=120, bonus_hp=0, bonus_ad=0, is_ranged=False
         )
-        # 1.0 * 120 = 120
-        self.assertEqual(total, 120.0)
-        self.assertEqual(sources, (("6610", 120.0),))
+        # 0.9 * 120 = 108
+        self.assertEqual(total, 108.0)
+        self.assertEqual(sources, (("6610", 108.0),))
 
     def test_sundered_sky_ranged_halved(self) -> None:
         total, sources = _collect_heals(
             ["6610"], base_ad=120, bonus_hp=0, bonus_ad=0, is_ranged=True
         )
-        self.assertEqual(total, 60.0)
+        self.assertEqual(total, 54.0)
 
 
 # ---------------- _total_heal_amp ----------------
@@ -200,8 +200,8 @@ class TotalHealAmpTests(unittest.TestCase):
         self.assertEqual(_total_heal_amp(["999999"]), 1.0)
 
     def test_arena_mirror_amp(self) -> None:
-        # Arena 223065 same 0.25
-        self.assertEqual(_total_heal_amp(["223065"]), 1.25)
+        # Arena 223065 is 0.30 (S144-R-179)
+        self.assertEqual(_total_heal_amp(["223065"]), 1.3)
 
     def test_two_amp_items_multiplicative(self) -> None:
         # Hypothetical 2 SVs (or SV + future amp item): 1.25 * 1.25 = 1.5625
@@ -324,26 +324,26 @@ class SunderedSkyHealTests(unittest.TestCase):
     def test_sundered_sky_has_heal_field(self) -> None:
         ss = ITEM_EFFECTS["6610"]
         self.assertIsNotNone(ss.heal)
-        self.assertEqual(ss.heal.base_ad_scaling, 1.0)
+        self.assertEqual(ss.heal.base_ad_scaling, 0.9)
         self.assertEqual(ss.heal.ranged_modifier, 0.5)
 
-    def test_sundered_sky_arena_mirror_same_heal(self) -> None:
+    def test_sundered_sky_arena_mirror_heal(self) -> None:
         ss = ITEM_EFFECTS["226610"]
         self.assertIsNotNone(ss.heal)
-        self.assertEqual(ss.heal.base_ad_scaling, 1.0)
+        self.assertEqual(ss.heal.base_ad_scaling, 1.5)
         self.assertEqual(ss.heal.ranged_modifier, 0.5)
 
     def test_aatrox_l11_sundered_sky_melee_heal(self) -> None:
         # Aatrox L11 base AD = 103.875, total HP = 2050.35.
         # Phase 6.5 (ENGINE 1.29.0, 2026-05-21): missing-HP additive
-        # piece (6%) wired with _MISSING_HP_SHARE_FOR_HEALS=0.5 ->
-        # missing_hp = 1025.175 -> additive piece = 0.06 * 1025.175 =
-        # 61.51. Total heal_item_total ~ 103.875 + 61.51 = 165.39 melee.
+        # piece (4%) wired with _MISSING_HP_SHARE_FOR_HEALS=0.5 ->
+        # missing_hp = 1025.175 -> additive piece = 0.04 * 1025.175 =
+        # 41.0. Total heal_item_total ~ 0.9 * 103.875 + 41.0 = 134.49 melee.
         r = compute_ehp(
             self.snap, "Aatrox", 11, item_ids=["6610"], mode="SR"
         )
-        self.assertGreater(r.heal_item_total, 160)
-        self.assertLess(r.heal_item_total, 170)
+        self.assertGreater(r.heal_item_total, 130)
+        self.assertLess(r.heal_item_total, 140)
 
     def test_caitlyn_l11_sundered_sky_ranged_heal_halved(self) -> None:
         # Caitlyn is ranged, gets 0.5x base AD heal.
@@ -379,7 +379,7 @@ class SpiritVisageAmpTests(unittest.TestCase):
 
     def test_spirit_visage_arena_mirror_carries_amp(self) -> None:
         sv = ITEM_EFFECTS["223065"]
-        self.assertEqual(sv.heal_amp_pct, 0.25)
+        self.assertEqual(sv.heal_amp_pct, 0.3)
 
     def test_spirit_visage_alone_no_heal_pool(self) -> None:
         # Spirit Visage alone has no heal contribution and no lifesteal
@@ -410,11 +410,11 @@ class SpiritVisageAmpTests(unittest.TestCase):
         )
         # And the amped build's heal_total exceeds the pure amp of the
         # alone-build by exactly the missing-HP-from-SV-HP delta * 1.25.
-        # SV adds 400 HP -> +200 missing_hp -> +0.06 * 200 = 12 heal
-        # (pre-amp) -> 12 * 1.25 = 15 heal (post-amp) more than
+        # SV adds 400 HP -> +200 missing_hp -> +0.04 * 200 = 8 heal
+        # (pre-amp) -> 8 * 1.25 = 10 heal (post-amp) more than
         # heal_alone * 1.25.
         delta = r_amped.heal_total - (r_alone.heal_total * 1.25)
-        self.assertAlmostEqual(delta, 15.0, places=1)
+        self.assertAlmostEqual(delta, 10.0, places=1)
 
     def test_spirit_visage_amps_phase15_shields_at_125(self) -> None:
         # Phase 6.5 (ENGINE 1.29.0) closes the Phase 6 deliberate
@@ -593,7 +593,7 @@ class BTPlusLifelineStacksTests(unittest.TestCase):
 
 class EngineVersionCurrentTests(unittest.TestCase):
     def test_engine_version_at_1_31_0(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 # ---------------- Phase 6.5: missing-HP additive on item heals ----------------
@@ -664,7 +664,7 @@ class MissingHpAdditiveTests(unittest.TestCase):
 
 
 class SunderedSkyMissingHpTests(unittest.TestCase):
-    """Phase 6.5 wire of Sundered Sky's 6% missing-HP additive heal piece.
+    """Phase 6.5 wire of Sundered Sky's 4% (Arena 6%) missing-HP additive heal piece.
 
     Closes the Phase 6 deliberate-omission (4) on Sundered Sky.
     """
@@ -672,9 +672,9 @@ class SunderedSkyMissingHpTests(unittest.TestCase):
     def setUp(self) -> None:
         self.snap = DataSnapshot.load()
 
-    def test_sundered_sky_now_carries_missing_hp_pct_006(self) -> None:
+    def test_sundered_sky_now_carries_missing_hp_pct_004(self) -> None:
         ss = ITEM_EFFECTS["6610"]
-        self.assertEqual(ss.heal.missing_hp_pct, 0.06)
+        self.assertEqual(ss.heal.missing_hp_pct, 0.04)
 
     def test_arena_226610_mirror_carries_missing_hp_pct_006(self) -> None:
         ss = ITEM_EFFECTS["226610"]
@@ -682,50 +682,50 @@ class SunderedSkyMissingHpTests(unittest.TestCase):
 
     def test_sundered_sky_heal_at_full_hp_unchanged(self) -> None:
         # When missing_hp=0 (full HP), the heal piece is identical to
-        # the pre-Phase-6.5 base AD contribution: 100% base AD melee.
+        # the pre-Phase-6.5 base AD contribution: 90% base AD melee.
         # Aatrox L11 base AD = 103.875.
         ss = ITEM_EFFECTS["6610"]
         heal = ss.heal.resolve_magnitude(
             base_ad=103.875, missing_hp=0.0, is_ranged=False
         )
-        self.assertAlmostEqual(heal, 103.875, places=3)
+        self.assertAlmostEqual(heal, 93.4875, places=3)
 
     def test_sundered_sky_heal_at_mid_fight_50pct_includes_additive(self) -> None:
         # Aatrox L11: hp = 2050.35, base_ad = 103.875. Mid-fight
         # missing_hp = 0.5 * 2050.35 = 1025.175. Missing-HP piece =
-        # 0.06 * 1025.175 = 61.5105. Total heal = 103.875 + 61.5105 =
-        # 165.3855.
+        # 0.04 * 1025.175 = 41.007. Total heal = 93.4875 + 41.007 =
+        # 134.4945.
         r = compute_ehp(
             self.snap, "Aatrox", 11, item_ids=["6610"], mode="SR"
         )
-        expected_total = 103.875 + 0.06 * (r.hp * 0.5)
+        expected_total = 0.9 * 103.875 + 0.04 * (r.hp * 0.5)
         self.assertAlmostEqual(r.heal_item_total, expected_total, places=3)
-        self.assertAlmostEqual(r.heal_item_total, 165.3855, places=3)
+        self.assertAlmostEqual(r.heal_item_total, 134.4945, places=3)
 
     def test_sundered_sky_ranged_user_halves_missing_hp_piece_too(self) -> None:
-        # Caitlyn L11 ranged: heal = 0.5 * (base_ad + 0.06 * missing_hp).
+        # Caitlyn L11 ranged: heal = 0.5 * (0.9 * base_ad + 0.04 * missing_hp).
         # Caitlyn L11 base_ad = 95.345, hp = 1918.925, missing_hp =
-        # 959.463 -> pre-ranged = 95.345 + 57.568 = 152.913 -> ranged
-        # = 76.456.
+        # 959.463 -> pre-ranged = 85.811 + 38.379 = 124.189 -> ranged
+        # = 62.095.
         r = compute_ehp(
             self.snap, "Caitlyn", 11, item_ids=["6610"], mode="SR"
         )
-        expected = 0.5 * (95.345 + 0.06 * (r.hp * 0.5))
+        expected = 0.5 * (0.9 * 95.345 + 0.04 * (r.hp * 0.5))
         self.assertAlmostEqual(r.heal_item_total, expected, places=2)
-        self.assertAlmostEqual(r.heal_item_total, 76.456, places=2)
+        self.assertAlmostEqual(r.heal_item_total, 62.0945, places=2)
 
     def test_sundered_sky_ehp_lift_at_full_hp_vs_mid_fight(self) -> None:
-        # At full HP (missing_hp=0): heal = 103.875.
-        # At mid-fight (missing_hp = 0.5*hp): heal = 103.875 + 0.06 *
+        # At full HP (missing_hp=0): heal = 93.4875.
+        # At mid-fight (missing_hp = 0.5*hp): heal = 93.4875 + 0.04 *
         # (0.5*hp). The lift over the full-HP baseline is exactly
-        # 0.06 * 0.5 * hp.
+        # 0.04 * 0.5 * hp.
         r = compute_ehp(
             self.snap, "Aatrox", 11, item_ids=["6610"], mode="SR"
         )
         # Phase 6.5 mid-fight: heal_item_total reflects the additive.
-        expected_lift_over_base_only = 0.06 * (r.hp * 0.5)
-        # heal_item_total - base_only_heal (103.875)
-        actual_lift = r.heal_item_total - 103.875
+        expected_lift_over_base_only = 0.04 * (r.hp * 0.5)
+        # heal_item_total - base_only_heal (93.4875)
+        actual_lift = r.heal_item_total - 93.4875
         self.assertAlmostEqual(
             actual_lift, expected_lift_over_base_only, places=3
         )

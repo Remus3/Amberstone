@@ -42,6 +42,7 @@ STEELCAPS = "3047"
 STEELCAPS_ARENA = "223047"
 RANDUINS = "3143"
 AA_DR = 0.10
+AA_DR_ARENA = 0.14  # S144-R-179
 
 
 class ItemAaDrFieldTests(unittest.TestCase):
@@ -59,7 +60,7 @@ class ItemAaDrFieldTests(unittest.TestCase):
 
     def test_steelcaps_arena_mirror_field_pinned(self):
         self.assertAlmostEqual(
-            ITEM_EFFECTS[STEELCAPS_ARENA].basic_attack_damage_reduction, AA_DR
+            ITEM_EFFECTS[STEELCAPS_ARENA].basic_attack_damage_reduction, AA_DR_ARENA
         )
 
     def test_steelcaps_still_defensive_only(self):
@@ -92,9 +93,10 @@ class ItemAaDrMultiplierTests(unittest.TestCase):
         )
         self.assertLess(item_aa_dr_multiplier((STEELCAPS,), True), 1.0)
 
-    def test_arena_mirror_same_multiplier(self):
+    def test_arena_mirror_multiplier(self):
         self.assertAlmostEqual(
-            item_aa_dr_multiplier((STEELCAPS_ARENA,), True), self._expected()
+            item_aa_dr_multiplier((STEELCAPS_ARENA,), True),
+            1.0 - AA_DR_ARENA * _ASSUMED_INCOMING_AA_SHARE,
         )
 
     def test_on_without_steelcaps_is_identity(self):
@@ -161,7 +163,7 @@ class ComputeEhpAaDrTests(unittest.TestCase):
 
 class EngineVersionTests(unittest.TestCase):
     def test_engine_version_bumped(self):
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

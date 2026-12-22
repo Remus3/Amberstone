@@ -19,8 +19,9 @@ number and the note is the best available authority. The mirrors ARE
 genuinely re-tuned on base stats (223118 is 70 AP / 20 haste vs SR 3118's
 90 / 15; 224646 has 4% MS vs 6%; 226655 is 85 AP / 25 haste vs 100 / 10),
 which is exactly why the SR twin cannot be assumed - but each mirror
-note's proc magnitude was MEASURED to equal its twin's, so base-equality
-here is a consequence, not a premise.
+note's proc magnitude was MEASURED to equal its twin's at the time. Since
+S144-R-179 the notes carry the Arena numbers of CommunityDragon 16.24, which are
+higher than the twins'.
 
 The expected values below are written as LITERALS taken from the notes,
 never read off the SR row: a test that derives its expectation from the
@@ -45,17 +46,17 @@ from agents.daemon_slayer.effects import (
 
 # (mirror id, SR twin id, note-derived base, note-derived AP ratio)
 _MIRROR_PAIRS = (
-    ("223118", "3118", 180.0, 0.15),   # Malignance Hatefog (180 + 15% AP)
-    ("224646", "4646", 125.0, 0.10),   # Stormsurge Squall (125 + 10% AP)
-    ("226655", "6655", 75.0, 0.05),    # Luden's Echo (75 + 5% AP)
+    ("223118", "3118", 345.0, 0.15),   # Malignance Hatefog (345 + 15% AP)
+    ("224646", "4646", 180.0, 0.30),   # Stormsurge Squall (180 + 30% AP)
+    ("226655", "6655", 220.0, 0.1375),  # Luden's Echo (2.75 x (80 + 5% AP))
 )
 
 # Note-derived totals at the two probe AP values, written as literals.
-# 180 + 0.15*400 = 240 / 125 + 0.10*400 = 165 / 75 + 0.05*400 = 95.
+# 345 + 0.15*400 = 405 / 180 + 0.30*400 = 300 / 220 + 0.1375*400 = 275.
 _EXPECTED_TOTALS = {
-    "223118": {0.0: 180.0, 400.0: 240.0},
-    "224646": {0.0: 125.0, 400.0: 165.0},
-    "226655": {0.0: 75.0, 400.0: 95.0},
+    "223118": {0.0: 345.0, 400.0: 405.0},
+    "224646": {0.0: 180.0, 400.0: 300.0},
+    "226655": {0.0: 220.0, 400.0: 275.0},
 }
 
 # Arena mirrors that legitimately credit NOTHING on this seam, so a future
@@ -81,9 +82,7 @@ class MirrorMagicBurstMagnitude(unittest.TestCase):
                     )
                     self.assertAlmostEqual(got, expected, places=4)
 
-    def test_mirror_matches_sr_twin(self) -> None:
-        # A measured CONSEQUENCE of the note magnitudes, not the premise -
-        # the assertion above pins the literals independently.
+    def test_mirror_is_stronger_than_its_sr_twin(self) -> None:
         for mirror_id, sr_id, _base, _ratio in _MIRROR_PAIRS:
             for caster_ap in (0.0, 400.0):
                 with self.subTest(item=mirror_id, ap=caster_ap):
@@ -93,7 +92,7 @@ class MirrorMagicBurstMagnitude(unittest.TestCase):
                     base = total_magic_burst_damage(
                         collect_effects([sr_id]), caster_ap
                     )
-                    self.assertAlmostEqual(mirror, base, places=4)
+                    self.assertGreater(mirror, base)
 
     def test_registry_fields_pinned(self) -> None:
         for mirror_id, _sr_id, base, ratio in _MIRROR_PAIRS:

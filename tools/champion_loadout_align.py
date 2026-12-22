@@ -17,9 +17,9 @@ clashes in ALL curated variants.
      coach uses, so the two paths share components.
 
 Per-mode policy (operator-decided):
-  * SR    : regenerate items via plan_build_order(target_armor=80,
-            target_mr=60, target_max_hp=2000, target_bonus_hp=600,
-            level=14, inject_boots=True). Archetype derived from the
+  * SR    : regenerate items via plan_build_order(level=14,
+            inject_boots=True) against the average Rift enemy team at
+            level 14 (core.measured_enemy_stats). Archetype derived from the
             variant key prefix (sr-<arch>), the _archetype field, or
             the keystone reverse-map. Boots integral.
   * ARAM  : dedupe unique-family duplicates in-place (preserve role-
@@ -57,6 +57,7 @@ from core.build_order import (  # noqa: E402
     _DEFAULT_BOOTS_BY_ARCHETYPE,
     plan_build_order,
 )
+from core.measured_enemy_stats import RIFT_ALL_AT_14
 
 # Keystone -> archetype reverse-map. Mirrors
 # tools/champion_loadout_autogen.ARCH_RUNES exactly. Used when a legacy
@@ -117,14 +118,12 @@ _LEGACY_TOKEN_TO_ARCH: list[tuple[str, str]] = [
     ("jg",         "bruiser"),
 ]
 
-# Typical mid-game enemy comp for the SR regen call. Matches the
-# operator's "average enemy" baseline so the regenerated curated items
-# are a sensible neutral pivot point against which the live
-# DS-vs-enemy-comp build is the per-match adjustment.
-_SR_TARGET_ARMOR    = 80.0
-_SR_TARGET_MR       = 60.0
-_SR_TARGET_MAX_HP   = 2000.0
-_SR_TARGET_BONUS_HP = 600.0
+# The enemy of the SR regen call: the average team measured in real games, so
+# the regenerated curated items are a neutral pivot point against which the
+# live DS-vs-enemy-comp build is the per-match adjustment. It was 80 / 60 /
+# 2000 / 600: at level 14 a champion has 1874 base health, so 2000 with 600
+# bonus could not both hold (S144-R-190, S144-R-192).
+_SR_TARGET_ARMOR, _SR_TARGET_MR, _SR_TARGET_MAX_HP, _SR_TARGET_BONUS_HP = RIFT_ALL_AT_14
 _SR_LEVEL           = 14
 # Item s8 (2026-06-10): SR builds are 7 entries (6 legendaries + boots;
 # plan_build_order's slots count INCLUDES the injected boots). ARAM /

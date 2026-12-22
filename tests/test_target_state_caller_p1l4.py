@@ -129,16 +129,17 @@ class TestCoachFeedsFixedCurveNotEnemyBuild:
         the documented behaviour rather than 'fix' a heuristic."""
         from coach_integration.enemy_stats import compute_enemy_stats, _MODE_ANCHORS
 
-        ab, apl, mb, mpl, hb, hpl = _MODE_ANCHORS["sr"]
+        # ARAM: the Rift and Arena curves are measured per level (S144-R-191).
+        ab, apl, mb, mpl, hb, hpl = _MODE_ANCHORS["aram"]
         for lv in (1, 6, 11):
-            es = compute_enemy_stats(mode="sr", level=lv)
+            es = compute_enemy_stats(mode="aram", level=lv)
             assert es.armor == pytest.approx(round(ab + apl * lv, 1))
             assert es.mr == pytest.approx(round(mb + mpl * lv, 1))
             assert es.max_hp == pytest.approx(round(hb + hpl * lv, 1))
         # Linear delta between consecutive levels is exactly per_level.
         assert (
-            compute_enemy_stats(mode="sr", level=11).armor
-            - compute_enemy_stats(mode="sr", level=10).armor
+            compute_enemy_stats(mode="aram", level=11).armor
+            - compute_enemy_stats(mode="aram", level=10).armor
         ) == pytest.approx(apl)
 
     def test_sr_coach_passes_curve_not_live_items(self):
@@ -278,12 +279,12 @@ class TestLiveItemsPathOmitsChampionBase:
         assert out["target_armor"] == pytest.approx(round(ba + ia, 1), abs=0.2)
         assert out["target_mr"] == pytest.approx(round(bm + im, 1), abs=0.2)
         assert out["target_max_hp"] == pytest.approx(round(bh + ih, 1), abs=0.2)
-        # bonus_hp excludes champion BASE hp (item + per-level growth only)
-        # because bonus-HP-scaling items (Giant Slayer / BotRK) key off
-        # bonus HP, not max HP.
-        s = _champ_stats()[champ]["stats"]
-        grown_hp = s["hpperlevel"] * _riot_growth_multiplier(level)
-        assert out["target_bonus_hp"] == pytest.approx(round(grown_hp + ih, 1), abs=0.2)
+        # S144-R-190: bonus_hp is the items' health alone. This pinned
+        # "item + per-level growth" from a wrong definition: health from levels
+        # is base health. Malphite grows 104 * 8.775 = 912.6 by level 11, so
+        # one Thornmail (150) read 1062.6 bonus health and is 150.
+        assert out["target_bonus_hp"] == pytest.approx(round(ih, 1), abs=0.2)
+        assert out["target_max_hp"] - out["target_bonus_hp"] == pytest.approx(bh, abs=0.2)
 
     def test_multi_enemy_average_includes_each_base(self):
         """Aggregator 'avg' must average base+items per enemy, not just

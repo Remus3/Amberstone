@@ -411,19 +411,20 @@ def _generator_cell_kwargs(comp_class: str, mode_key: str) -> dict:
 
     Mirrors the ``call_kwargs`` that ``plan_build_order`` in
     core/build_order.py builds for engine call 1 (at ``item_ids=[]``), fed
-    with the generator's module constants (``_COMP_SHARES``, ``_TARGET_*``,
+    with the generator's module constants (``_COMP_SHARES``, ``_TARGETS``,
     ``_LEVEL``, ``_TIMEOUT``) and its ``build_order_for_class`` call site in
     tools/daemon_slayer_build_orders_generate.py.
     """
     ad_share, ap_share = gen._COMP_SHARES[comp_class]
+    armor, mr, max_hp, bonus_hp = gen._TARGETS[mode_key]
     return dict(
         level=gen._LEVEL,
         item_ids=[],
         mode=gen.DS_MODE_BY_KEY[mode_key],
-        target_armor=gen._TARGET_ARMOR,
-        target_mr=gen._TARGET_MR,
-        target_max_hp=gen._TARGET_MAX_HP,
-        target_bonus_hp=gen._TARGET_BONUS_HP,
+        target_armor=armor,
+        target_mr=mr,
+        target_max_hp=max_hp,
+        target_bonus_hp=bonus_hp,
         sort_by="delta",
         filter_shared_uniques=True,
         enemy_ad_share=ad_share,

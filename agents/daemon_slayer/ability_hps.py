@@ -805,12 +805,12 @@ def compute_ability_hps(
     # blocks scale on caster stats, never on target resists or HP - EXCEPT
     # target_max_hp, which the caller may supply and which the spellblade family
     # (Divine Sunderer) genuinely ranks on. See ``effects.dedupe_context``.
-    dedupe_ctx = dedupe_context(
+    dedupe_ctx = replace(dedupe_context(
         resolved.stats,
         resolved.base_stats,
         level,
         target_max_hp=target_max_hp,
-    )
+    ), mode=mode)
     item_effects = collect_effects(resolved.item_ids, dedupe_ctx)
     ap_from_hp = total_bonus_ap_from_hp(item_effects, ctx.caster_bonus_hp)
     stacked_ap = total_stacked_ap(item_effects)

@@ -36,18 +36,14 @@ the at-max-stacks Light total is 18 / 21 / 24. The tuple encodes those EXPLICIT 
 breakpoints directly rather than an even-thirds ``_step_per_level`` interpolation,
 whose boundaries (levels 1 / 7 / 13) would disagree with the feed's 1 / 11 / 14.
 
-ARENA MIRROR 223302 IS DELIBERATELY UNREGISTERED (doctrine B, R161). Its only
-on-disk text (``items.json`` DDragon 16.14.1) is "Light Attacks grant Armor and
-Magic Resist for 5s" - the grant is NAMED but carries NO magnitude, and
-``items_meraki.json`` holds ZERO ``*3302`` mirror rows (only ``3302``). No feed on
-disk carries an Arena Light value, so the only way to produce one would be to scale
-the SR 18/21/24 by the Dark pen ratio (Arena 8%/stack vs SR 10%/stack) - inheritance
-by arithmetic, exactly what doctrine B forbids. The id is enumerated in
-``_ITEM_RESIST_UNSOURCED_MIRRORS`` so the R144 coverage guard can tell a knowing
-exclusion from the silent-0.0 defect class. Sibling suffix sweep (re-read at
+ARENA MIRROR 223302 has its own number (S144-R-189): 5 per stack, +1 at level 11
+and +1 at level 14, three stacks, so 15 / 18 / 21. Source: the CommunityDragon 16.24
+item file, ``ARMRPerHitScaling`` and ``ARMRMaxScaling``. DDragon names the grant
+without a number and ``items_meraki.json`` holds no ``223302`` row, so the id stood
+in ``_ITEM_RESIST_UNSOURCED_MIRRORS`` until then. Sibling suffix sweep (re-read at
 16.22.1): only ``3302`` (maps 11 / 12 / 453) and ``223302`` (map 30) exist, so the
 ONE base row covers SR, ARAM and the throwback map 453 (added at 16.15.1; maps
-21 / 35 dropped at 16.18.1). The 223302 text above is unchanged at 16.22.1.
+21 / 35 dropped at 16.18.1). The 223302 text is unchanged at 16.22.1.
 
 Mechanic: two current-patch (16.13.1 Meraki) item COMBAT passives grant bonus
 resists that RAMP to max stacks in combat and are ABSENT from the resolved stat
@@ -167,16 +163,8 @@ _ITEM_RESIST_STACK_PROB: float = 0.5
 # missing the mirror ``name_to_id`` actually returns). Membership here is a
 # documented DECISION, not a magnitude: every id below contributes 0.0 exactly as an
 # unregistered id would. Mirrors ``_item_general_dr._GENERAL_DR_UNSOURCED_MIRRORS``.
-#
-#   * 223302 - Terminus (Arena, maps.30). Juxtaposition LIGHT. Its DDragon text
-#     names the grant ("Light Attacks grant Armor and Magic Resist for 5s") but
-#     states NO number, and Meraki carries no ``*3302`` mirror row, so NO on-disk
-#     feed holds an Arena Light magnitude. Scaling the SR 18/21/24 by the Dark pen
-#     ratio (Arena 8%/stack vs SR 10%/stack) would be inheritance by arithmetic,
-#     which doctrine B (R161) forbids. Its DARK half IS credited, in
-#     ``_effects_data`` 223302 (``armor_pen_pct=0.24``), from the Arena feed's own
-#     8%/stack - that half has a number on disk; this one does not.
-_ITEM_RESIST_UNSOURCED_MIRRORS: frozenset[str] = frozenset({"223302"})
+# Empty since S144-R-189 found the number of its only member, Arena Terminus 223302.
+_ITEM_RESIST_UNSOURCED_MIRRORS: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -319,8 +307,17 @@ _ITEM_RESIST_GRANTS: dict[str, ItemResistEntry] = {
         note="Juxtaposition Light: 6 to 8 bonus armor AND bonus MR per stack"
              " (Meraki 16.14.1 pp 1;11;14), cap 3 stacks -> 18 / 21 / 24 at max"
              " stacks; full-stack steady state (prob 1.0) to match the already"
-             " credited Dark half of the same clause; Arena mirror 223302"
-             " deliberately absent (no on-disk Light magnitude, doctrine B)",
+             " credited Dark half of the same clause",
+    ),
+    "223302": ItemResistEntry(
+        armor=(15.0,) * 10 + (18.0,) * 3 + (21.0,) * 5,
+        mr=(15.0,) * 10 + (18.0,) * 3 + (21.0,) * 5,
+        conditional_probability=1.0,
+        family="terminus",
+        level_scaled=True,
+        note="Juxtaposition Light (Arena): 5 to 7 bonus armor AND bonus MR per"
+             " stack, cap 3 stacks -> 15 / 18 / 21 (CommunityDragon 16.24,"
+             " S144-R-189); full-stack steady state like the base row",
     ),
 }
 

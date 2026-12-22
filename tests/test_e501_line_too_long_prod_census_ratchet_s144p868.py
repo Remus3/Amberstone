@@ -64,7 +64,7 @@ _CENSUS = {
     "agents/daemon_slayer/_ability_wiki_damage_registry.py": 1,
     "agents/daemon_slayer/_champion_cc_mitigation_overrides.py": 3,
     "agents/daemon_slayer/_champion_spell_shield_overrides.py": 4,
-    "agents/daemon_slayer/_effects_data.py": 67,
+    "agents/daemon_slayer/_effects_data.py": 60,
     "agents/daemon_slayer/_health_damage_coupling.py": 11,
     "agents/daemon_slayer/_item_ability_haste.py": 2,
     "agents/daemon_slayer/_mana_damage_coupling.py": 1,
@@ -186,7 +186,7 @@ _FROZEN_ROWS = {"app/__init__.py", "app/_state_authority.py", "ops/rc_supervisor
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _DIR_TOTALS = {
-    "agents": 219, "app": 2, "coach_integration": 6, "coaches": 20, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
+    "agents": 212, "app": 2, "coach_integration": 6, "coaches": 20, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
     "ops": 67, ".": 5, "scripts": 19, "tft": 31, "tools": 88,
 }
 
@@ -247,14 +247,14 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 483
+    assert sum(_CENSUS.values()) == 476
     assert len(_CENSUS) == 120
     dirs = Counter()
     for rel, n in _CENSUS.items():
         dirs[rel.split("/")[0] if "/" in rel else "."] += n
     assert dict(dirs) == _DIR_TOTALS
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 219
-    assert _CENSUS["agents/daemon_slayer/_effects_data.py"] == 67
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 212
+    assert _CENSUS["agents/daemon_slayer/_effects_data.py"] == 60
     assert {rel for rel in _CENSUS if rel in _FROZEN_ROWS or rel.startswith("app/")} == _FROZEN_ROWS
     assert _CENSUS["ops/rc_supervisor.py"] == 25
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
@@ -273,7 +273,7 @@ def test_every_site_is_an_overlong_ascii_line():
         assert line.isascii(), f"{rel}:{row} is not ASCII, so len() is not ruff's width"
         assert len(line) > _LIMIT, f"{rel}:{row} is {len(line)} characters, not over {_LIMIT}"
         kinds[_line_kind(source, row)] += 1
-    assert dict(kinds) == {"string": 384, "comment": 61, "code": 37, "trailing": 1}
+    assert dict(kinds) == {"string": 377, "comment": 61, "code": 37, "trailing": 1}
 
 
 def test_rule_is_ignored_in_ruff_toml():

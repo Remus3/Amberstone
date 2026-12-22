@@ -93,12 +93,9 @@ class ItemHealthStackRegistryTests(unittest.TestCase):
             set(_ITEM_HEALTH_STACK_PCT), {_HEARTSTEEL, _HEARTSTEEL_ARENA}
         )
 
-    def test_arena_mirror_carries_the_base_nominal(self) -> None:
-        self.assertAlmostEqual(
-            _ITEM_HEALTH_STACK_PCT[_HEARTSTEEL_ARENA],
-            _ITEM_HEALTH_STACK_PCT[_HEARTSTEEL],
-            places=9,
-        )
+    def test_arena_mirror_grants_12_percent(self) -> None:
+        # S144-R-178, CommunityDragon 16.24.
+        self.assertAlmostEqual(_ITEM_HEALTH_STACK_PCT[_HEARTSTEEL_ARENA], 0.12, places=9)
 
     def test_pct_is_a_credible_fraction(self) -> None:
         # Guards a units slip (8 instead of 0.08) without pinning the coefficient,
@@ -122,7 +119,7 @@ class ItemHealthStackRegistryTests(unittest.TestCase):
         # mutually exclusive in any real build, so a synthetic double-equip must
         # not double-count (the R107 MAX convention).
         both = item_health_stack_hp([_HEARTSTEEL, _HEARTSTEEL_ARENA], 3000.0, 13)
-        one = item_health_stack_hp([_HEARTSTEEL], 3000.0, 13)
+        one = item_health_stack_hp([_HEARTSTEEL_ARENA], 3000.0, 13)
         self.assertAlmostEqual(both, one, places=9)
 
     def test_credit_is_pct_times_procs_times_proc_damage(self) -> None:

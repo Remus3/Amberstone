@@ -278,7 +278,7 @@ class ShieldbowShieldTests(unittest.TestCase):
         r = compute_ehp(
             self.snap, "Caitlyn", level=9, item_ids=["6673"], mode="SR"
         )
-        self.assertAlmostEqual(r.shield_any, 320.0, places=1)
+        self.assertAlmostEqual(r.shield_any, 344.0, places=1)
 
     def test_l18_ramp_peak(self) -> None:
         # L18 = 700 melee, * 0.80 ranged = 560.
@@ -495,7 +495,7 @@ class EngineVersionCurrentTests(unittest.TestCase):
         import agents.daemon_slayer as ds
         # 1.27.0 closes the Phase 1.5 shield-throughput omission;
         # confirmed by the live tests above.
-        self.assertEqual(ds.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ds.ENGINE_VERSION, "1.294.0")
 
 
 if __name__ == "__main__":

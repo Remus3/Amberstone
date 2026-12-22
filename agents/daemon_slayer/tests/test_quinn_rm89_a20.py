@@ -174,35 +174,60 @@ class Slice1KitConversionTests(QuinnHarness):
         # a class-wide statement, not Quinn kit signal.
         self.assertEqual(kit_conversion("Quinn").off_axis_stat, 1.0)
 
-    def test_botrk_leaves_top1_on_the_carry_route(self):
-        self.assertEqual(self._carry()[0], BOTRK)
+    def test_botrk_leaves_the_top_on_the_carry_route(self):
+        # Blade of The Ruined King led here on the MELEE share, 9%; the item gives a
+        # ranged champion 6% (CommunityDragon 16.24, S144-R-176), and at
+        # 6% it is second. Its lead was the defect, not a fact about Quinn: she bought
+        # it in 0 of 12 recorded Rift and 31 of 174 ARAM games, The Collector in 4 and
+        # 132.
+        self.assertLessEqual(self._rank_of(self._carry(), BOTRK), 2)
         after = self._carry(kit_conversion_strength=1.0)
-        self.assertNotEqual(after[0], BOTRK)
         self.assertGreater(self._rank_of(after, BOTRK), 20)
 
     def test_the_on_hit_head_leaves_the_top_ten(self):
         before = self._carry()
         after = self._carry(kit_conversion_strength=1.0)
-        for item in (BOTRK, RUNAANS, KRAKEN):
+        for item in (BOTRK, KRAKEN):
             with self.subTest(item=item):
-                self.assertLessEqual(self._rank_of(before, item), 3)
+                # Top three until S144-R-176: Kraken Slayer is rank 8 now, behind
+                # the crit items she does buy (2 of 12 Rift and 23 of 174 ARAM games
+                # had Kraken, 2 and 102 Infinity Edge).
+                self.assertLessEqual(self._rank_of(before, item), 8)
                 self.assertGreater(self._rank_of(after, item), 10)
+        # Runaan's left the head before the conversion (RM-2271: her rotations are
+        # one-target, so its bolts land on nobody, rank 33); it stays out after.
+        self.assertGreater(self._rank_of(before, RUNAANS), 10)
+        self.assertGreater(self._rank_of(after, RUNAANS), 10)
 
     def test_lethality_core_rises(self):
         before = self._carry()
         after = self._carry(kit_conversion_strength=1.0)
-        for item in (COLLECTOR, VOLTAIC, EDGE_OF_NIGHT, SERYLDAS, HUBRIS):
+        core = (COLLECTOR, VOLTAIC, EDGE_OF_NIGHT, SERYLDAS, HUBRIS)
+        for item in core:
             with self.subTest(item=item):
+                self.assertLessEqual(
+                    self._rank_of(after, item), self._rank_of(before, item)
+                )
+        # As a set it rises. The Collector holds rank 11 since RM-2271: Runaan's no
+        # longer sits ahead of it before the conversion, and Voltaic Cyclosword and
+        # Serylda's Grudge pass it after.
+        self.assertLess(
+            sum(self._rank_of(after, item) for item in core),
+            sum(self._rank_of(before, item) for item in core),
+        )
+        for item in (VOLTAIC, EDGE_OF_NIGHT, SERYLDAS, HUBRIS):
+            with self.subTest(item=item, strict=True):
                 self.assertLess(
                     self._rank_of(after, item), self._rank_of(before, item)
                 )
 
-    def test_botrk_leaves_top1_on_the_assassin_route(self):
+    def test_botrk_leaves_the_top_on_the_assassin_route(self):
         # The tracker records that no reroute rescues her - assassin, onhit and
-        # bruiser all still lead BotRK. The seed must fix the champion, not one
-        # route.
-        self.assertEqual(self._assassin()[0], BOTRK)
-        self.assertNotEqual(self._assassin(kit_conversion_strength=1.0)[0], BOTRK)
+        # bruiser all led BotRK then, on the melee share and with every attack of the
+        # combo at full health. The seed must fix the champion, not one route.
+        self.assertLessEqual(self._rank_of(self._assassin(), BOTRK), 5)
+        after = self._assassin(kit_conversion_strength=1.0)
+        self.assertGreater(self._rank_of(after, BOTRK), 20)
 
     def test_gate_never_improves_a_penalised_item(self):
         ranks = [

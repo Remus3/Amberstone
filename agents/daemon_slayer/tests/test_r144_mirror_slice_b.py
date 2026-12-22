@@ -326,9 +326,6 @@ class ResistGrantsMirrorCoverageTests(unittest.TestCase):
     """R133 proved the magnitudes; this only guards that no pair loses a half."""
 
     def test_every_family_keeps_both_of_its_ids(self) -> None:
-        # "terminus" is deliberately a ONE-id family: the Arena mirror 223302 has
-        # no on-disk Light magnitude in any feed, so doctrine B (R161) forbids a
-        # row for it. It lives in _ITEM_RESIST_UNSOURCED_MIRRORS instead.
         families: dict[str, set[str]] = {}
         for item_id, entry in _ITEM_RESIST_GRANTS.items():
             families.setdefault(entry.family, set()).add(item_id)
@@ -339,7 +336,7 @@ class ResistGrantsMirrorCoverageTests(unittest.TestCase):
                 "jaksho": ["226665", "6665"],
                 "molten_stone": ["443058", "663058"],
                 "starry_night": ["443059", "663059"],
-                "terminus": ["3302"],
+                "terminus": ["223302", "3302"],
             },
         )
 

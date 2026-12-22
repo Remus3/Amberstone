@@ -178,9 +178,12 @@ class SiblingLaneGateTests(unittest.TestCase):
             self._ids(rank_items_by_hybrid(self.snap, "Irelia", 11, mode="SR", top_n=50)),
             "Runaan leaked into /rank-bruiser for melee Irelia",
         )
+        # The whole pool (top_n=500): this pins purchasability, not rank. Since
+        # RM-2271 Caitlyn's one-target rotations land no bolt, so Runaan's ranks
+        # below 60 on its stats alone.
         self.assertIn(
             _RUNAAN,
-            self._ids(rank_items_by_hybrid(self.snap, "Caitlyn", 11, mode="SR", top_n=60)),
+            self._ids(rank_items_by_hybrid(self.snap, "Caitlyn", 11, mode="SR", top_n=500)),
             "Runaan wrongly dropped from /rank-bruiser for ranged Caitlyn",
         )
 
@@ -192,9 +195,10 @@ class SiblingLaneGateTests(unittest.TestCase):
             self._ids(rank_items_by_burst(self.snap, "Camille", 11, mode="SR", top_n=50)),
             "Runaan leaked into /burst for melee Camille",
         )
+        # The whole pool, as in the bruiser lane above (RM-2271).
         self.assertIn(
             _RUNAAN,
-            self._ids(rank_items_by_burst(self.snap, "Caitlyn", 11, mode="SR", top_n=60)),
+            self._ids(rank_items_by_burst(self.snap, "Caitlyn", 11, mode="SR", top_n=500)),
             "Runaan wrongly dropped from /burst for ranged Caitlyn",
         )
 

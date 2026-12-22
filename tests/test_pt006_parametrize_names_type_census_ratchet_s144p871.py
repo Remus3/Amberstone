@@ -203,7 +203,6 @@ _CENSUS = {
     "tests/test_discover_champion_codes_hardening_s144t1075.py": 1,
     "tests/test_disk_guard.py": 1,
     "tests/test_drain_waves_2_3_worktree_setup.py": 1,
-    "tests/test_ds_burst_target_audit_s144t981.py": 5,
     "tests/test_ds_capability_gap_true_audit_s144t147.py": 1,
     "tests/test_ds_champion_fight_length_hardening.py": 1,
     "tests/test_ds_client_onhit_tags_s144d27.py": 1,
@@ -587,8 +586,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 874
-    assert len(_CENSUS) == 490
+    assert sum(_CENSUS.values()) == 869
+    assert len(_CENSUS) == 489
 
 
 def _is_parametrize(func: ast.expr) -> bool:

@@ -31,6 +31,9 @@ import os
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
+from core.enemy_aware_stats import roster_base_hp
+from core.measured_enemy_stats import ARENA_BY_LEVEL, RIFT_BY_LEVEL, StatLine, at_level
+
 logger = logging.getLogger(__name__)
 
 
@@ -72,37 +75,31 @@ class EnemyStats:
     tanky_count: int = 0
 
 
-# Per-mode anchors. Each tuple is (armor_base, armor_per_level,
-# mr_base, mr_per_level, hp_base, hp_per_level). Values calibrated to
-# League's typical aggregate enemy stat lines at the mode's typical
-# pace, NOT theoretical maximums - DS uses these as "good enough"
-# rerank targets, not as a damage-prediction ground truth.
-#
-# SR: classic 5v5, gradual scaling. Armor anchors at lvl 11 -> 95
-# (matches the prior ``target_armor=80`` ballpark and the SR draft
-# preset table `_FALLBACK_PRESETS` in coaches/sr_draft_profile.py).
+# The Rift and Arena curves are measured in real games (S144-R-191): one stat
+# line per level, on a straight line in between.
+_MEASURED_CURVES: dict[str, dict[int, StatLine]] = {
+    "sr":    RIFT_BY_LEVEL,
+    "arena": ARENA_BY_LEVEL,
+}
+
+# ARAM and Brawl are NOT measured (no timeline in the match cache). Each tuple
+# is (armor_base, armor_per_level, mr_base, mr_per_level, hp_base,
+# hp_per_level), an estimate that DS uses as a "good enough" rerank target.
 # ARAM: faster gold + healing reduction. Items come ~30% faster.
-# Arena: 2v2v2v2, rounds compress build time. Higher armor at peak.
-# Brawl: similar to SR but compressed teamfights.
+# Brawl: the former Rift estimate, compressed teamfights.
 _MODE_ANCHORS: dict[str, tuple[float, float, float, float, float, float]] = {
-    "sr":    (40.0, 5.0,  30.0, 3.0,  1000.0, 110.0),
     "aram":  (50.0, 6.0,  35.0, 4.0,  1100.0, 120.0),
-    "arena": (40.0, 8.0,  30.0, 6.0,  1100.0, 150.0),
     "brawl": (45.0, 5.0,  30.0, 3.5,  1100.0, 110.0),
 }
 
 # Caps prevent the heuristic from running away at very high levels or
-# very long games. Drawn from real late-game enemy stat lines.
+# very long games. Above every measured line: the highest is Arena level 18,
+# 195 / 139 / 5549 / 3196 (S144-R-191; a 4500 health cap cut Arena from 16 on).
 _ARMOR_CAP   = 220.0
 _MR_CAP      = 160.0
-_MAX_HP_CAP  = 4500.0
+_MAX_HP_CAP  = 7500.0
 _BONUS_HP_FLOOR = 0.0
 _BONUS_HP_CAP   = 3500.0
-
-# Champion base HP averages ~600 (varies 540 Karthus -> 690 Mundo).
-# ``bonus_hp = max_hp - base_hp`` is the engine-relevant signal because
-# items like Giant Slayer / Bork scale by bonus HP, not max.
-_CHAMP_BASE_HP_AVG = 600.0
 
 # DSV5 comp-conditioned max-HP seam (default-OFF). The flat curve above is an
 # AVERAGE comp; a tank-heavy comp's median EHP is higher (-> DoT/%max-HP items
@@ -354,11 +351,30 @@ def _enemy_level_list(enemy_levels: object) -> list[float]:
     return out
 
 
+# Health from levels is BASE health, so the base to subtract grows with the
+# level (S144-R-190: a flat 600 called level growth bonus health and gave Giant
+# Slayer its full 15% from level 10 on). The curve is an average enemy, so the
+# base is the roster average, not the named comp's: subtracting a squishy comp's
+# low base from the average maximum would RAISE its bonus health. No champion
+# data reads as "no signal" (0), which the engine scores as no Giant Slayer.
+# The measured curves carry their own bonus health and need no base.
+def _curve_line(mode_key: str, level: float) -> StatLine:
+    """Return the mode's (armor, mr, max_hp, bonus_hp) at ``level``, before the caps."""
+    measured = _MEASURED_CURVES.get(mode_key)
+    if measured is not None:
+        return at_level(measured, level)
+    armor, armor_step, mr, mr_step, hp, hp_step = _MODE_ANCHORS[mode_key]
+    max_hp = hp + hp_step * level
+    base_hp = roster_base_hp(level)
+    bonus_hp = 0.0 if base_hp is None else max_hp - base_hp
+    return armor + armor_step * level, mr + mr_step * level, max_hp, bonus_hp
+
+
 def _normalize_mode(mode: object) -> str:
     if not isinstance(mode, str):
         return "sr"
     m = mode.lower().strip()
-    if m in _MODE_ANCHORS:
+    if m in _MEASURED_CURVES or m in _MODE_ANCHORS:
         return m
     # Common aliases. The DS server accepts "SR" / "ARAM" / etc.
     # uppercased; the resolver and these anchors are lowercased.
@@ -396,7 +412,9 @@ def compute_enemy_stats(
             bonus_hp. Coaches' existing `_estimate_target_bonus_hp`
             (item-aware, walks enemy item displayNames) is more accurate
             when enemy items are visible - pass that result through here.
-            Zero, negative or junk falls back to the heuristic.
+            Zero, negative or junk falls back to the curve: the measured
+            bonus health (Rift, Arena), or max_hp minus the roster's
+            average base health at the level (ARAM, Brawl).
         enemy_levels: Per-enemy levels when known (e.g. parsed from
             Live Client `enemy_details`). When supplied, averaged into
             the effective level used for the curve. Overrides ``level``.
@@ -416,9 +434,6 @@ def compute_enemy_stats(
 
     """
     mode_key = _normalize_mode(mode)
-    armor_base, armor_per_lv, mr_base, mr_per_lv, hp_base, hp_per_lv = (
-        _MODE_ANCHORS[mode_key]
-    )
 
     levels_list = _enemy_level_list(enemy_levels)
     if levels_list:
@@ -434,9 +449,7 @@ def compute_enemy_stats(
     avg_level = max(avg_level, 1.0)
     avg_level = min(avg_level, 18.0)
 
-    armor   = armor_base + armor_per_lv * avg_level
-    mr      = mr_base + mr_per_lv * avg_level
-    max_hp  = hp_base + hp_per_lv * avg_level
+    armor, mr, curve_hp, bonus_hp = _curve_line(mode_key, avg_level)
 
     # The comp is materialized once and the DDragon factors computed once,
     # so the tank count, the no-info guard and the AD/AP split agree.
@@ -449,7 +462,7 @@ def compute_enemy_stats(
     hp_scale, tanky_count = _comp_hp_scale(
         names, _resolved_count(factors), comp_hp_lean,
     )
-    max_hp *= hp_scale
+    max_hp = curve_hp * hp_scale
 
     # Apply caps.
     armor = min(armor, _ARMOR_CAP)
@@ -460,7 +473,8 @@ def compute_enemy_stats(
     if override is not None and override > 0:
         bonus_hp = override
     else:
-        bonus_hp = max_hp - _CHAMP_BASE_HP_AVG
+        # What the comp scale adds is item health; the base does not move.
+        bonus_hp += max_hp - curve_hp
     bonus_hp = max(bonus_hp, _BONUS_HP_FLOOR)
     bonus_hp = min(bonus_hp, _BONUS_HP_CAP)
 

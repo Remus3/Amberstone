@@ -47,6 +47,7 @@ _ARENA_AD_CLEAVERS = ("223074", "226631", "226698")
 def _multi_target_ctx() -> CallContext:
     return CallContext(
         base_ad=100.0, bonus_ad=50.0, level=11, targets_in_rotation=3.0,
+        is_melee=True,
     )
 
 
@@ -134,12 +135,14 @@ class HydraCleaveFamilyParityR193Tests(unittest.TestCase):
             )
         self.assertEqual(len({round(v, 6) for v in magnitudes.values()}), 1)
 
-    def test_arena_mirrors_match_their_sr_twins(self) -> None:
+    def test_arena_mirrors_match_their_sr_twins_except_profane(self) -> None:
         ctx = _multi_target_ctx()
         for sr_id, arena_id in zip(_SR_AD_CLEAVERS, _ARENA_AD_CLEAVERS):
             self.assertAlmostEqual(
                 ITEM_EFFECTS[arena_id].periodics[0].resolve_damage(ctx),
-                ITEM_EFFECTS[sr_id].periodics[0].resolve_damage(ctx),
+                ITEM_EFFECTS[sr_id].periodics[0].resolve_damage(ctx)
+                # Arena Profane Hydra splashes 60% total AD, not 40% (S144-R-179).
+                * (1.5 if arena_id == "226698" else 1.0),
                 places=3,
                 msg=f"Arena {arena_id} desynced from SR {sr_id}",
             )

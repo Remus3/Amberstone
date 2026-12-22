@@ -81,8 +81,8 @@ _GOREDRINKER_BUILD = ["3047", _GOREDRINKER_ARENA]
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_bumped(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 class SchemaDefaults(unittest.TestCase):
@@ -271,8 +271,8 @@ class PhysicalBurstHelper(unittest.TestCase):
         self.assertAlmostEqual(
             total_physical_burst_damage(effs, 100.0), 175.0
         )
-        # Magic: only Luden's contributes (75 + 0.05 * 200).
-        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 85.0)
+        # Magic: only Luden's contributes (150 + 0.10 * 200).
+        self.assertAlmostEqual(total_magic_burst_damage(effs, 200.0), 170.0)
 
 
 class ComputeBurstSeam(unittest.TestCase):

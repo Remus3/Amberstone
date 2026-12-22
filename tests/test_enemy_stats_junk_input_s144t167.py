@@ -27,7 +27,7 @@ import pytest
 import coach_integration.enemy_stats as es_mod
 from coach_integration.enemy_stats import EnemyStats, compute_enemy_stats
 
-_SR_L11 = compute_enemy_stats("sr", level=11)  # armor 95, mr 63, max_hp 2210
+_SR_L11 = compute_enemy_stats("sr", level=11)  # armor 84, mr 54, max_hp 2017
 _TANKS = ["Malphite", "Ornn", "Sion", "Zac", "Garen"]
 
 
@@ -45,29 +45,29 @@ def test_nan_level_falls_back_to_clock_not_nan():
     s = compute_enemy_stats("sr", game_seconds=900, level=float("nan"))
     assert _all_finite(s)
     # 900 s -> level 11 on the clock curve -> armor 95.
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 def test_inf_level_is_junk_not_level_18():
     s = compute_enemy_stats("sr", game_seconds=900, level=float("inf"))
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 def test_nan_game_seconds_reads_as_level_one():
     s = compute_enemy_stats("sr", game_seconds=float("nan"))
     assert _all_finite(s)
-    assert s.armor == 45.0  # SR level 1
+    assert s.armor == 30.0  # SR level 1
 
 
 def test_nan_enemy_level_entry_is_dropped():
     s = compute_enemy_stats("sr", level=1, enemy_levels=[11, float("nan"), 11])
     assert _all_finite(s)
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 def test_all_nan_enemy_levels_fall_back_to_level():
     s = compute_enemy_stats("sr", level=11, enemy_levels=[float("nan")])
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 # ---- junk never raises ----------------------------------------------------
@@ -75,34 +75,34 @@ def test_all_nan_enemy_levels_fall_back_to_level():
 @pytest.mark.parametrize("junk", ["abc", {"lvl": 3}, [11], object()])
 def test_junk_level_never_raises(junk):
     s = compute_enemy_stats("sr", game_seconds=900, level=junk)
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 def test_numeric_string_level_still_accepted():
     # Pre-hardening float("11") worked; keep that.
-    assert compute_enemy_stats("sr", level="11").armor == 95.0
+    assert compute_enemy_stats("sr", level="11").armor == 84.0
 
 
 @pytest.mark.parametrize("junk", [None, "abc", {"t": 1}])
 def test_junk_game_seconds_never_raises(junk):
     s = compute_enemy_stats("sr", game_seconds=junk)
-    assert s.armor == 45.0
+    assert s.armor == 30.0
 
 
 def test_junk_enemy_level_entries_are_dropped():
     s = compute_enemy_stats(
         "sr", level=1, enemy_levels=[11, "abc", {"x": 1}, None, True, 11],
     )
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 def test_non_iterable_enemy_levels_falls_back_to_level():
-    assert compute_enemy_stats("sr", level=11, enemy_levels=7).armor == 95.0
+    assert compute_enemy_stats("sr", level=11, enemy_levels=7).armor == 84.0
 
 
 def test_string_enemy_levels_is_not_read_as_digits():
     # Pre-hardening "11" iterated as ["1", "1"] -> two level-1 enemies.
-    assert compute_enemy_stats("sr", level=11, enemy_levels="11").armor == 95.0
+    assert compute_enemy_stats("sr", level=11, enemy_levels="11").armor == 84.0
 
 
 def test_huge_int_enemy_level_never_raises():
@@ -112,7 +112,7 @@ def test_huge_int_enemy_level_never_raises():
 
 def test_negative_enemy_level_does_not_drag_average():
     s = compute_enemy_stats("sr", level=1, enemy_levels=[11, -40, 11])
-    assert s.armor == 95.0
+    assert s.armor == 84.0
 
 
 @pytest.mark.parametrize("junk", [7, 3.5, b"aram", ["aram"]])

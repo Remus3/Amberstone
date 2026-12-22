@@ -44,7 +44,7 @@ _CENSUS = {
     "agents/_supervisor_http.py": 1,
     "agents/daemon_slayer/_ability_amp_overrides.py": 2,
     "agents/daemon_slayer/_ability_wiki_damage_registry.py": 14,
-    "agents/daemon_slayer/_effects_data.py": 3,
+    "agents/daemon_slayer/_effects_data.py": 2,
     "agents/daemon_slayer/_per_spell_cc.py": 2,
     "agents/daemon_slayer/ability_dps.py": 1,
     "agents/daemon_slayer/ability_hps.py": 2,
@@ -136,7 +136,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 93
+    assert sum(_CENSUS.values()) == 92
     assert len(_CENSUS) == 52
 
 
@@ -148,7 +148,7 @@ def test_every_site_is_a_full_line_comment():
         lines = cache.setdefault(rel, (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines())
         assert lines[row - 1].lstrip().startswith("#"), f"{rel}:{row} is not a full-line comment"
         checked += 1
-    assert checked == 93
+    assert checked == 92
 
 
 def test_probe_is_live():

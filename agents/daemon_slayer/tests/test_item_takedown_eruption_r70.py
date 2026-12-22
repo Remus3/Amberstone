@@ -82,8 +82,8 @@ def _eruption_helper():
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_bumped(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 class MerakiTruth(unittest.TestCase):
@@ -146,8 +146,10 @@ class MerakiTruth(unittest.TestCase):
             self.assertAlmostEqual(
                 eff.takedown_eruption_base, exp_base, msg=iid
             )
+            # Arena Immolate is 5% bonus HP (S144-R-179), so its eruption is 20%.
             self.assertAlmostEqual(
-                eff.takedown_eruption_bonus_hp_ratio, exp_ratio, msg=iid
+                eff.takedown_eruption_bonus_hp_ratio,
+                0.20 if iid == _HR_ARENA else exp_ratio, msg=iid,
             )
 
 
@@ -160,7 +162,7 @@ class RegistryPins(unittest.TestCase):
         self.assertAlmostEqual(eff.takedown_eruption_base, 60.0)
         self.assertAlmostEqual(eff.takedown_eruption_bonus_hp_ratio, 0.04)
 
-    def test_arena_mirror_matches_sr_exactly(self) -> None:
+    def test_arena_mirror_has_five_times_the_health_share(self) -> None:
         base = ITEM_EFFECTS[_HR]
         mirror = ITEM_EFFECTS[_HR_ARENA]
         self.assertAlmostEqual(
@@ -168,13 +170,12 @@ class RegistryPins(unittest.TestCase):
         )
         self.assertAlmostEqual(
             mirror.takedown_eruption_bonus_hp_ratio,
-            base.takedown_eruption_bonus_hp_ratio,
+            5.0 * base.takedown_eruption_bonus_hp_ratio,
         )
 
     def test_immolate_periodic_unchanged(self) -> None:
-        # The sustained Immolate proc must stay byte-identical: 15 + 1%
-        # bonus HP magic per second per target (Iter 8 pin). At 1000 bonus
-        # HP and 1 target: 15 + 0.01 * 1000 = 25.0 per tick.
+        # The sustained Immolate proc: 15 + 1% (Arena 5%) bonus HP magic per
+        # second per target. At 1000 bonus HP and 1 target: 25 and 65 per tick.
         ctx = SimpleNamespace(targets_in_rotation=1, caster_bonus_hp=1000.0)
         for iid in (_HR, _HR_ARENA):
             eff = ITEM_EFFECTS[iid]
@@ -183,7 +184,7 @@ class RegistryPins(unittest.TestCase):
             self.assertEqual(proc.name, "Immolate", msg=iid)
             self.assertEqual(proc.damage_type, "magical", msg=iid)
             self.assertEqual(proc.every_n_seconds, 1.0, msg=iid)
-            self.assertAlmostEqual(proc.bonus_damage(ctx), 25.0, msg=iid)
+            self.assertAlmostEqual(proc.bonus_damage(ctx), 65.0 if iid == _HR_ARENA else 25.0, msg=iid)
             self.assertEqual(eff.unique_passive_key, "immolate", msg=iid)
 
     def test_notes_document_scope(self) -> None:
@@ -191,7 +192,7 @@ class RegistryPins(unittest.TestCase):
             note = ITEM_EFFECTS[iid].note or ""
             self.assertIn("Desolate", note, msg=iid)
             self.assertIn("assume_takedown", note, msg=iid)
-            self.assertIn("non-champion", note, msg=iid)
+        self.assertIn("non-champion", ITEM_EFFECTS[_HR].note or "")
 
 
 class VariantSweep(unittest.TestCase):
@@ -236,7 +237,7 @@ class EruptionHelper(unittest.TestCase):
     def test_arena_single(self) -> None:
         helper = _eruption_helper()
         effs = collect_effects([_HR_ARENA])
-        self.assertAlmostEqual(helper(effs, 1000.0), 100.0)
+        self.assertAlmostEqual(helper(effs, 1000.0), 260.0)
 
     def test_zero_bonus_hp_base_only(self) -> None:
         helper = _eruption_helper()

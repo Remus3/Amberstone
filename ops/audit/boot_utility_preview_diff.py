@@ -9,7 +9,7 @@ Run: python ops/audit/boot_utility_preview_diff.py
 from __future__ import annotations
 
 from core.build_order import _select_boots
-from core.build_order_precompute import COMP_BIAS
+from core.build_order_precompute import COMP_ARCHETYPES, bias_for
 
 ARCHES = ["marksman", "mage", "assassin", "tank", "enchanter", "bruiser"]
 MODES = ["SR", "ARAM", "CHERRY"]
@@ -19,7 +19,8 @@ def main() -> None:
     changes = 0
     total = 0
     for arch in ARCHES:
-        for comp, bias in COMP_BIAS.items():
+        for comp in COMP_ARCHETYPES:
+            bias = bias_for(comp)
             ad = float(bias.get("enemy_ad_share", 0.5))
             ap = float(bias.get("enemy_ap_share", 0.5))
             armor = float(bias.get("target_armor", 0.0))

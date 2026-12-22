@@ -16,7 +16,7 @@ THE AXIS - enemy COMP ARCHETYPE (distinct from the damage-profile table)
     265/266, ``tools/daemon_slayer_build_orders_generate.py``) keys on a
     DAMAGE-PROFILE axis: ``ad_heavy`` / ``balanced`` / ``ap_heavy`` is purely the
     enemy AD/AP *share* (the armor-vs-MR lean) over a CONSTANT typical-enemy stat
-    block (armor 80 / mr 60 / hp 2000). That answers "armor or MR first".
+    block (the average enemy team). That answers "armor or MR first".
 
     HZ-B1's axis is different + complementary: the enemy COMP ARCHETYPE - the
     SHAPE of the enemy team (a wall of frontline vs a pile of squishy burst vs a
@@ -141,6 +141,12 @@ from core.build_order import (
 )
 from core import archetype_picks
 from core.ds_patch_resolver import fallback_patch, is_patch_name
+from core.measured_enemy_stats import (
+    ARAM_CLASSES_AT_11,
+    ARENA_CLASSES_AT_11,
+    RIFT_CLASSES_AT_11,
+    StatLine,
+)
 from core.polled_json import atomic_write_text
 from agents.daemon_slayer.mode_variants import canonical_champions
 
@@ -191,58 +197,32 @@ COMP_ARCHETYPES: tuple[str, ...] = (
     "frontline_heavy", "burst_heavy", "poke", "mixed",
 )
 
-# Each comp archetype -> the enemy-context itemization BIAS threaded into the
-# shipped plan_build_order. ONLY these levers change per class; the engine does
-# the reranking + reordering. The numbers are the typical enemy SHAPE per comp,
-# benchmarked off the item-265/266 mixed baseline (armor 80 / mr 60 / hp 2000 /
-# bonus_hp 600), scaled up for a frontline wall and down for a squishy burst
-# comp. ``target_current_hp_pct`` stays 1.0 (full-HP target) - the durability is
-# carried by the resist + HP block, not a synthetic low-HP assumption.
+# Each comp archetype -> the enemy AD / AP share it leans to. The enemy's stat line
+# comes from CLASS_ENEMY below; both are threaded into the shipped plan_build_order,
+# which does the reranking + reordering.
 #
-#   * frontline_heavy: a durable comp (high armor + mr + a real HP wall) ->
-#     engine values %max-HP + penetration + bruiser-shred; AD-leaning frontline.
-#   * burst_heavy: a squishy assassin / glass comp (low resists, low HP) ->
-#     engine values raw early power; the lack of an HP wall demotes %max-HP.
-#   * poke: ranged casters at moderate durability, AP-leaning -> resists +
-#     sustain-relevant power.
-#   * mixed: the neutral 2-2-1 baseline (the item-265/266 stat block, even split).
-COMP_BIAS: dict[str, dict[str, float]] = {
-    "frontline_heavy": {
-        "target_armor": 110.0,
-        "target_mr": 80.0,
-        "target_max_hp": 3200.0,
-        "target_bonus_hp": 1800.0,
-        "enemy_ad_share": 0.6,
-        "enemy_ap_share": 0.4,
-        "target_current_hp_pct": 1.0,
-    },
-    "burst_heavy": {
-        "target_armor": 50.0,
-        "target_mr": 40.0,
-        "target_max_hp": 1900.0,
-        "target_bonus_hp": 500.0,
-        "enemy_ad_share": 0.5,
-        "enemy_ap_share": 0.5,
-        "target_current_hp_pct": 1.0,
-    },
-    "poke": {
-        "target_armor": 60.0,
-        "target_mr": 70.0,
-        "target_max_hp": 2100.0,
-        "target_bonus_hp": 650.0,
-        "enemy_ad_share": 0.4,
-        "enemy_ap_share": 0.6,
-        "target_current_hp_pct": 1.0,
-    },
-    "mixed": {
-        "target_armor": 80.0,
-        "target_mr": 60.0,
-        "target_max_hp": 2400.0,
-        "target_bonus_hp": 1000.0,
-        "enemy_ad_share": 0.5,
-        "enemy_ap_share": 0.5,
-        "target_current_hp_pct": 1.0,
-    },
+#   * frontline_heavy: tanks and bruisers, AD-leaning -> engine values %max-HP +
+#     penetration + bruiser-shred.
+#   * burst_heavy: marksmen, assassins and mages, low resists and health -> engine
+#     values raw early power.
+#   * poke: ranged mages, AP-leaning -> resists + sustain-relevant power.
+#   * mixed: the average enemy team, even split.
+_COMP_SHARES: dict[str, tuple[float, float]] = {
+    "frontline_heavy": (0.6, 0.4),
+    "burst_heavy": (0.5, 0.5),
+    "poke": (0.4, 0.6),
+    "mixed": (0.5, 0.5),
+}
+
+# Lowercase mode -> comp archetype -> the enemy's stat line at level 11, the level
+# the tables are planned for. Rift and Arena are measured in real games
+# (S144-R-192), ARAM is rebuilt from its inventories (S144-R-176). One set of round
+# numbers served every mode before, with a 3200 health frontline that no level 11
+# team has.
+CLASS_ENEMY: dict[str, dict[str, StatLine]] = {
+    "sr": RIFT_CLASSES_AT_11,
+    "aram": ARAM_CLASSES_AT_11,
+    "arena": ARENA_CLASSES_AT_11,
 }
 
 # Archetype-diverse laner SAMPLE for the committed seed table. NOT a tier list -
@@ -264,14 +244,29 @@ _CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 # --------------------------------------------------------------------------- #
 # Pure taxonomy helpers (no engine, no snapshot)
 # --------------------------------------------------------------------------- #
-def bias_for(comp_archetype: str) -> dict[str, float]:
-    """Return the itemization bias dict for a comp archetype.
+def bias_for(comp_archetype: str, mode: str = "SR") -> dict[str, float]:
+    """Return the itemization bias dict for a comp archetype in ``mode``.
+
+    ``target_current_hp_pct`` stays 1.0 (a full-health target): the durability is
+    the resist + HP block, not a synthetic low-HP assumption. A mode without its
+    own enemy reads the Rift's.
 
     Raises ``KeyError`` on an unknown class - comp archetypes are a closed set
     the caller controls (mirrors ``laning_scenario_precompute.level_for_band``).
-    A defensive copy so callers cannot mutate the module-level table.
+    A fresh dict per call, so a caller cannot mutate the tables.
     """
-    return dict(COMP_BIAS[comp_archetype])
+    enemy = CLASS_ENEMY.get(str(mode).lower(), CLASS_ENEMY["sr"])
+    armor, mr, max_hp, bonus_hp = enemy[comp_archetype]
+    ad_share, ap_share = _COMP_SHARES[comp_archetype]
+    return {
+        "target_armor": armor,
+        "target_mr": mr,
+        "target_max_hp": max_hp,
+        "target_bonus_hp": bonus_hp,
+        "enemy_ad_share": ad_share,
+        "enemy_ap_share": ap_share,
+        "target_current_hp_pct": 1.0,
+    }
 
 
 # The plan_build_order signature accepts the enemy stat block (target_armor /
@@ -544,12 +539,12 @@ def compute_cell(
     dispatcher stand-in); production leaves it None so the engine resolves it.
 
     ``score_by`` (default ``"blended"``, A-21 / RM-90 S1) is the EHP objective
-    the TANK-routed cells rank on. It is NOT part of ``COMP_BIAS`` on purpose:
+    the TANK-routed cells rank on. It is NOT part of ``bias_for`` on purpose:
     the comp axis describes the ENEMY, while ``score_by`` picks which objective
     the scorer optimizes, so it is a sweep-wide knob rather than a per-class
     bias. Forwarded ONLY when non-default so a default regen is byte-identical.
     """
-    bias = bias_for(comp_archetype)
+    bias = bias_for(comp_archetype, mode)
     direct, rank_kwargs = split_bias(bias)
     arch = archetype if archetype is not None else archetype_for(champion)
     ds_mode = DS_MODE_BY_KEY.get(str(mode).lower(), str(mode))

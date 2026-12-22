@@ -54,6 +54,7 @@ BAMIS = "6660"              # Immolate flat 15, component tier
 
 # spellblade family - comparable, but the winner moves with the CONTEXT
 # (base AD / AP / target max HP), see TargetDependenceTests.
+TRINITY_FORCE = "3078"      # 200% base AD
 SHEEN = "3057"              # 100% base AD / 1.5s
 LICH_BANE = "3100"          # 75% base AD + AP ratio / 1.5s
 # Trinity Force (3078, 200% base AD / 3.0s) ties Sheen at 66.67/s; no test
@@ -173,6 +174,7 @@ class ExclusionGuardTests(unittest.TestCase):
         "base_ad", "bonus_ad", "level", "caster_max_hp", "caster_bonus_hp",
         "caster_bonus_armor", "caster_max_mp", "target_max_hp",
         "target_bonus_hp", "target_current_hp_pct", "target_armor", "target_mr",
+        "is_melee", "mode",
     })
     # Fields the dedup context carries as a documented APPROXIMATION (raw
     # stat-block value, effect-derived augmentation excluded).
@@ -196,6 +198,7 @@ class ExclusionGuardTests(unittest.TestCase):
             target_bonus_hp=1100.0, caster_max_mp=1500.0,
             caster_bonus_armor=90.0, caster_lethality=18.0,
             ult_casts_per_sec=0.02, target_current_hp_pct=1.0, is_melee=True,
+            spellblade_hits=2.0, energized_stacks=100.0,
         )
 
     def _sensitivity(self, iid: str) -> set[str]:
@@ -210,6 +213,8 @@ class ExclusionGuardTests(unittest.TestCase):
                 cur = getattr(base, name)
                 if isinstance(cur, bool):
                     nxt = not cur
+                elif isinstance(cur, str):
+                    nxt = "ARAM"
                 elif isinstance(cur, int):
                     nxt = cur + 3
                 else:
@@ -591,11 +596,11 @@ class TargetDependenceTests(unittest.TestCase):
             target_max_hp=target_max_hp,
         )
 
-    BUILD = [SHEEN, DIVINE_SUNDERER]
+    BUILD = [TRINITY_FORCE, DIVINE_SUNDERER]
 
-    def test_zero_target_hp_picks_sheen(self) -> None:
+    def test_zero_target_hp_picks_trinity_force(self) -> None:
         got = [e.item_id for e in collect_effects(self.BUILD, self._ctx(0.0))]
-        self.assertEqual(got, [SHEEN])
+        self.assertEqual(got, [TRINITY_FORCE])
 
     def test_beefy_target_picks_divine_sunderer(self) -> None:
         got = [e.item_id for e in collect_effects(self.BUILD, self._ctx(3000.0))]

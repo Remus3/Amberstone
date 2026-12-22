@@ -167,13 +167,14 @@ def _stat(stats: dict, key: str) -> float:
     return v if v is not None else 0.0
 
 
-def _riot_growth_multiplier(level: int) -> float:
+def _riot_growth_multiplier(level: float) -> float:
     """Canonical Riot per-level stat-growth coefficient.
 
     Equals ``agents.daemon_slayer.stats.growth_multiplier``; zero at
-    level 1, exactly 17.0 at level 18, strictly sub-linear between.
+    level 1, exactly 17.0 at level 18, strictly sub-linear between. A
+    fractional level (an average over several enemies) is used as it is.
     """
-    lv = max(1, min(18, int(level)))
+    lv = max(1, min(18, level))
     return (lv - 1) * (0.7025 + 0.0175 * (lv - 1))
 
 
@@ -240,28 +241,39 @@ def _load_champ_index() -> dict[str, dict]:
     return out
 
 
-def _champ_base_by_level(champ: str, level: int) -> tuple[float, float, float, float]:
-    """(base_armor, base_mr, max_hp_from_base, bonus_hp_from_growth).
+def _champ_base_by_level(champ: str, level: int) -> tuple[float, float, float]:
+    """(base_armor, base_mr, base_hp) of ``champ`` at ``level``, no items.
 
-    ``max_hp_from_base`` is base hp + per-level growth (the champion's
-    own HP, no items). ``bonus_hp_from_growth`` is JUST the per-level
-    growth portion - bonus-HP-scaling items (Giant Slayer, BotRK) key
-    off bonus HP, so champion BASE hp is excluded from that field
-    (mirrors the engine's bonus-vs-max distinction). Unknown champ -> 0s.
+    ``base_hp`` includes the per-level growth: health from levels is BASE
+    health, never bonus health (S144-R-190; the engine's own rule, see the
+    Tyranny walk in ``agents.daemon_slayer.engine``). Unknown champ -> 0s.
     ``champ`` may be the DDragon id or the display name.
     """
     idx = _load_champ_index()
     if not isinstance(champ, str) or not champ:
-        return 0.0, 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0
     s = idx.get(champ) or idx.get(_champ_key(champ))
     if not s:
-        return 0.0, 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0
     g = _riot_growth_multiplier(level)
     base_armor = s["armor"] + s["armorperlevel"] * g
     base_mr = s["mr"] + s["mrperlevel"] * g
-    grown_hp = s["hpperlevel"] * g
-    max_hp = s["hp"] + grown_hp
-    return base_armor, base_mr, max_hp, grown_hp
+    base_hp = s["hp"] + s["hpperlevel"] * g
+    return base_armor, base_mr, base_hp
+
+
+# The base health to subtract from an assumed maximum that names no champion
+# (coach_integration.enemy_stats). The index holds one row under several names,
+# so rows are counted by identity; a row with no health is a malformed one.
+# DDragon stats only: Arena's own growth changes stay out, as they do in the
+# engine unless apply_mode_modifiers is on, and ARAM's change damage, not health.
+def roster_base_hp(level: float) -> float | None:
+    """Return the roster's average base health at ``level``, None without champion data."""
+    rows = {id(row): row for row in _load_champ_index().values() if row["hp"] > 0}
+    if not rows:
+        return None
+    g = _riot_growth_multiplier(level)
+    return sum(row["hp"] + row["hpperlevel"] * g for row in rows.values()) / len(rows)
 
 # Module-level cache of id -> stats dict. Loaded lazily on first call.
 _STAT_INDEX: dict[str, dict] | None = None
@@ -354,12 +366,11 @@ def compute_target_stats_from_items(enemy_items_by_player: list[list],
         not solvable by target_hp tuning alone (it needs an incoming-
         damage / defensive-build heuristic, deferred follow-up).
 
-    ``target_max_hp`` = champion max HP (base + per-level growth) + item
-    flat HP. ``target_bonus_hp`` = per-level growth HP + item flat HP -
-    champion BASE hp is excluded because bonus-HP-scaling items (Giant
-    Slayer / BotRK) key off bonus HP, mirroring the engine's bonus-vs-max
-    distinction. Without the base layer the catalog can't split base from
-    bonus on items, so the two stay equal (item HP only).
+    ``target_max_hp`` = champion base HP at ``level`` + item flat HP.
+    ``target_bonus_hp`` = item flat HP only, with or without the base layer:
+    health from levels is base health, and Giant Slayer scales on bonus
+    health (S144-R-190). Health the Live Client does not report for an enemy
+    (Feast or Soul Furnace stacks, Mega Gnar, runes) is in neither number.
 
     s144 true-audit: the base layer needs ``enemy_champions`` as a list or
     tuple and ``level`` as a finite number (int, float or numeric string,
@@ -383,8 +394,8 @@ def compute_target_stats_from_items(enemy_items_by_player: list[list],
                   if isinstance(enemy_champions, (list, tuple)) else [])
     use_base = bool(champ_list) and lvl is not None
 
-    # 4-tuple per enemy: (armor, mr, max_hp, bonus_hp). Without the base
-    # layer max_hp == bonus_hp == item HP (legacy parity).
+    # 4-tuple per enemy: (armor, mr, max_hp, bonus_hp). bonus_hp is item HP;
+    # without the base layer max_hp is too (legacy parity).
     per_enemy: list[tuple[float, float, float, float]] = []
     for enemy_i, items in enumerate(enemy_items_by_player):
         # A junk row is no enemy, but it keeps its slot in enemy_champions.
@@ -401,11 +412,10 @@ def compute_target_stats_from_items(enemy_items_by_player: list[list],
             hp += stat["hp"]
         if use_base:
             champ = champ_list[enemy_i] if enemy_i < len(champ_list) else ""
-            b_armor, b_mr, b_maxhp, b_growhp = _champ_base_by_level(
+            b_armor, b_mr, b_hp = _champ_base_by_level(
                 champ if isinstance(champ, str) else "", int(lvl)
             )
-            per_enemy.append((a + b_armor, m + b_mr,
-                              hp + b_maxhp, hp + b_growhp))
+            per_enemy.append((a + b_armor, m + b_mr, hp + b_hp, hp))
         else:
             per_enemy.append((a, m, hp, hp))
 

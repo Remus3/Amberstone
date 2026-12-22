@@ -178,12 +178,11 @@ def test_every_resist_curve_copy_matches_golden(case):
 
 
 def _growth_impls():
-    from core import ds_burst_target, enemy_aware_stats
+    from core import enemy_aware_stats
 
     _dps, _ehp, _ph, _eff, stats, _ie = _ds()
     return {
         "stats.growth_multiplier": stats.growth_multiplier,
-        "ds_burst_target._growth": ds_burst_target._growth,
         "enemy_aware_stats._riot_growth_multiplier": enemy_aware_stats._riot_growth_multiplier,
         "math_core.growth_multiplier": math_core.growth_multiplier,
     }

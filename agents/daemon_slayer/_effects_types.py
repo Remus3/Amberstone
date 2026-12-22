@@ -10,7 +10,7 @@ existing `from .effects import ...` callers stay unchanged.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Union
 
 
@@ -26,6 +26,10 @@ _DAMAGE_TYPES = frozenset({PHYSICAL, MAGICAL, TRUE})
 # always has a real type; "any" only applies to shield absorption).
 ANY = "any"
 _SHIELD_TYPES = frozenset({PHYSICAL, MAGICAL, TRUE, ANY})
+
+# The canonical mode string whose item numbers differ from the Rift row
+# (``CallContext.pick``, ``_item_variants``). Arena items have their own ids.
+MODE_ARAM = "ARAM"
 
 
 @dataclass(frozen=True)
@@ -146,6 +150,32 @@ class CallContext:
     # False, so every existing caller is byte-identical. Appended at the END per
     # the repo dataclass convention.
     is_melee: bool = False
+    # S144-R-176: the canonical mode, for the items whose ARAM numbers differ.
+    # "" means "caller didn't say" and reads the Rift value.
+    mode: str = ""
+    # S144-R-180: Spellblade hits the champion lands in this rotation (the ``sheen``
+    # count of the scenario). A Spellblade needs an ability cast, so its pace belongs
+    # to the champion. None keeps the item's own ``every_n_seconds``.
+    spellblade_hits: float | None = None
+    # S144-R-181: Energized stacks gathered in this rotation; every 100 release one
+    # proc, at most one per attack. None keeps the item's own ``every_n_seconds``.
+    energized_stacks: float | None = None
+
+    def pick(
+        self,
+        melee: float,
+        ranged: float | None = None,
+        *,
+        aram: float | None = None,
+        aram_ranged: float | None = None,
+    ) -> float:
+        """Return the value for this owner and mode (S144-R-176)."""
+        # ``ranged`` defaults to ``melee``. In ARAM ``aram`` / ``aram_ranged``
+        # replace the pair; ``aram_ranged`` defaults to ``aram``, and without
+        # ``aram`` the Rift pair holds there too.
+        if aram is not None and self.mode == MODE_ARAM:
+            melee, ranged = aram, aram_ranged
+        return melee if self.is_melee or ranged is None else ranged
 
 
 # Scaling-damage callable type. Float still works as a constant.
@@ -237,6 +267,19 @@ class PeriodicProc:
     # is melee (``CallContext.is_melee``). Default False -> the proc applies
     # unconditionally (byte-identical to pre-B1 for every existing proc).
     ranged_only: bool = False
+    # S144-R-177: ``stack_ramp_seconds`` is a cooldown, not a stack build-up, so
+    # the first proc of a fight is there at once (Eclipse, 6s per target). The
+    # burst path then counts the proc instead of skipping it as a ramp.
+    ready_at_start: bool = False
+    # S144-R-181: this proc is released by an Energized attack (100 stacks from
+    # attacking and walking). 1.0 is the normal charge, 2.0 charges twice as fast,
+    # 0.0 is no Energized proc. The attack scorer counts the stacks of the
+    # rotation; ``every_n_seconds`` is only the pace for a caller without one.
+    energized_rate: float = 0.0
+    # S144-R-182: an on-hit effect with a fixed damage per hit. Guinsoo's Rageblade
+    # applies these a second time. Kraken Slayer is not marked: no source says what
+    # a second application does to its count of three.
+    on_hit: bool = False
 
     def __post_init__(self) -> None:
         if self.damage_type not in _DAMAGE_TYPES:
@@ -454,9 +497,9 @@ class ItemHeal:
     Magnitude resolves as ``flat + base_ad_scaling * base_ad +
     bonus_hp_scaling * bonus_hp + bonus_ad_scaling * bonus_ad +
     missing_hp_pct * missing_hp`` then multiplied by ``ranged_modifier``
-    when the wielder is ranged. NO level lerp (Phase 6 heal items in
-    scope are all stat-scaled directly; the level-scaling magnitudes
-    today belong to the shield pipeline).
+    when the wielder is ranged. Protoplasm Harness adds a flat part that
+    grows with level and shares of bonus armor and bonus magic resist
+    (S144-R-184).
 
     The fight-window assumption (6.0s default) gates lifesteal
     accumulation only; item-passive heals use the one-trigger-per-fight
@@ -481,6 +524,11 @@ class ItemHeal:
     # 6333 / Arena 226333 Defy is the first consumer.
     takedown_gated: bool = False
     note: str = ""
+    # S144-R-184. ``flat`` is the value at level 1, this one the value at level 18,
+    # linear between; 0.0 means ``flat`` does not grow.
+    flat_at_18: float = 0.0
+    bonus_armor_scaling: float = 0.0
+    bonus_mr_scaling: float = 0.0
 
     def __post_init__(self) -> None:
         if self.ranged_modifier < 0:
@@ -493,6 +541,19 @@ class ItemHeal:
                 f"ItemHeal.missing_hp_pct must be >= 0, got "
                 f"{self.missing_hp_pct!r}"
             )
+
+    def for_owner(self, level: int, bonus_armor: float, bonus_mr: float) -> ItemHeal:
+        """Return the heal with its level and resist parts in ``flat`` (S144-R-184)."""
+        if not (self.flat_at_18 or self.bonus_armor_scaling or self.bonus_mr_scaling):
+            return self
+        flat = self.flat
+        if self.flat_at_18 > 0:
+            flat += (self.flat_at_18 - flat) * (min(max(level, 1), 18) - 1) / 17.0
+        flat += self.bonus_armor_scaling * max(0.0, bonus_armor)
+        flat += self.bonus_mr_scaling * max(0.0, bonus_mr)
+        return replace(
+            self, flat=flat, flat_at_18=0.0, bonus_armor_scaling=0.0, bonus_mr_scaling=0.0,
+        )
 
     def resolve_magnitude(
         self,
@@ -716,15 +777,18 @@ class ItemEffect:
     # (League makes armor-strip DPS a hard floor, not a bonus multiplier).
     armor_reduction_flat: float = 0.0   # Flesheater Hack the Meat: 30 at full stacks
     mr_reduction_flat: float = 0.0      # Flesheater Hack the Meat: 30 at full stacks
-    # Phase 4 batch 56 (2026-05-04): caster max-HP-scaled multiplicative AP amplifier.
-    # Demonic Embrace (444637 Arena) "Sinister Pact": +1.5% AP per 100 current HP,
-    # capped at 45% (reaches cap at 3000 HP). Modeled using caster max HP as a
-    # sustained-combat approximation (same convention as BotRK current-HP procs).
-    # Applied as a multiplicative amp AFTER ap_per_bonus_hp_pct and ap_amp_pct:
-    # Rabadon's boosts everything first, then this HP-scaling amp stacks on top.
-    # Default 0.0 -> no contribution.
-    ap_amp_pct_per_100_caster_hp: float = 0.0     # 0.015 for 444637 (1.5% per 100 HP)
-    ap_amp_pct_per_100_caster_hp_cap: float = 0.0 # 0.45 for 444637 (45% cap at 3000 HP)
+    # Multiplicative AP amplifier per 100 MISSING health of the caster. Demonic
+    # Embrace (444637 Arena) "Sinister Pact": +1.5%, capped at 45% (S144-R-178).
+    # Credited only behind ``assume_caster_lowhp``; it multiplies AFTER
+    # ap_per_bonus_hp_pct and ap_amp_pct. Default 0.0 -> no contribution.
+    ap_amp_pct_per_100_missing_hp: float = 0.0
+    ap_amp_pct_per_100_missing_hp_cap: float = 0.0
+    # Extra Energized stacks this item adds to every attack (Statikk Shiv 9, on
+    # top of the 6 of any attack; S144-R-181).
+    energized_bonus_stacks: float = 0.0
+    # Guinsoo's Rageblade: at full stacks every third attack applies all on-hit
+    # effects twice (S144-R-182).
+    phantom_hit: bool = False
     # Phase 4 batch 54 (2026-05-04): kill-stacking AP not captured in DDragon.
     # Mejai's Soulstealer "Glory" grants 5 AP per stack (cap 25 stacks);
     # DDragon's FlatMagicDamageMod only carries the base 20 AP. Added to

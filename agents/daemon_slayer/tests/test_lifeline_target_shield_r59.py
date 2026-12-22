@@ -41,7 +41,7 @@ _ITEMS = ["3153", "3006"]  # Blade of the Ruined King + Berserker's - clean ADC.
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_bumped(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 class HelperGroundTruth(unittest.TestCase):
@@ -53,9 +53,10 @@ class HelperGroundTruth(unittest.TestCase):
     def test_lifeline_family_ids(self) -> None:
         self.assertEqual(set(LIFELINE_ITEM_IDS), {"6673", "3053", "3156"})
 
-    def test_shieldbow_flat_below_lerp(self) -> None:
-        # <= L9 clamps to flat 400.
-        self.assertAlmostEqual(target_lifeline_shield(level=9), 400.0)
+    def test_shieldbow_flat_to_level_8(self) -> None:
+        # <= L8 clamps to flat 400 (S144-R-177).
+        self.assertAlmostEqual(target_lifeline_shield(level=8), 400.0)
+        self.assertAlmostEqual(target_lifeline_shield(level=9), 430.0)
         self.assertAlmostEqual(target_lifeline_shield(level=1), 400.0)
 
     def test_shieldbow_flat_at_lerp_high(self) -> None:
@@ -63,8 +64,8 @@ class HelperGroundTruth(unittest.TestCase):
         self.assertAlmostEqual(target_lifeline_shield(level=18), 700.0)
 
     def test_shieldbow_lerp_midpoint(self) -> None:
-        # L11: 400 + (700-400) * (11-9)/(18-9) = 400 + 300 * 2/9 = 466.666...
-        self.assertAlmostEqual(target_lifeline_shield(level=11), 400.0 + 300.0 * 2 / 9)
+        # L11: 400 + (700-400) * (11-8)/(18-8) = 490.
+        self.assertAlmostEqual(target_lifeline_shield(level=11), 490.0)
 
     def test_shieldbow_ranged_modifier(self) -> None:
         self.assertAlmostEqual(

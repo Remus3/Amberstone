@@ -36,9 +36,9 @@ What it produces (per mode, atomic write)
 Per enemy-comp-class enemy stat profile
 ---------------------------------------
 The class only swaps the enemy AD/AP *share* (which way the build leans);
-the resolved typical-enemy stat block at level 11 is shared and reuses the
-SR typical-enemy baseline already proven in ``tools/champion_loadout_align.py``
-(armor ~80, mr ~60, max_hp ~2000, bonus_hp ~600). The share rides
+the resolved typical-enemy stat block at level 11 is shared by the classes of a
+mode: the average enemy team measured in Rift and Arena games, an estimate for
+ARAM (``core.measured_enemy_stats``, S144-R-192). The share rides
 ``plan_build_order``'s ``rank_kwargs`` (the ``enemy_ad_share`` extra the
 engine already documents) so the engine reranks anti-armor vs anti-MR items.
 
@@ -114,6 +114,12 @@ from core.build_order_precompute import (
     RosterUnavailableError,
 )
 from core.ds_patch_resolver import fallback_patch, is_patch_name
+from core.measured_enemy_stats import (
+    ARAM_FLAT_AT_11,
+    ARENA_CLASSES_AT_11,
+    RIFT_CLASSES_AT_11,
+    StatLine,
+)
 
 _DATA_DIR = _ROOT / "data"
 _DS_DIR = _DATA_DIR / "daemon_slayer"
@@ -134,14 +140,13 @@ _COMP_SHARES: dict[str, tuple[float, float]] = {
     "ap_heavy": (0.3, 0.7),
 }
 
-# Typical-enemy stat block at level 11. REUSED from the SR baseline proven
-# in tools/champion_loadout_align.py (armor 80 / mr 60 / max_hp 2000 /
-# bonus_hp 600) - NOT invented here. Level pinned to 11 per the table spec.
-_TARGET_ARMOR    = 80.0
-_TARGET_MR       = 60.0
-_TARGET_MAX_HP   = 2000.0
-_TARGET_BONUS_HP = 600.0
-_LEVEL           = 11
+# Typical enemy per mode at level 11: (armor, mr, max_hp, bonus_hp).
+_TARGETS: dict[str, StatLine] = {
+    "sr":    RIFT_CLASSES_AT_11["mixed"],
+    "aram":  ARAM_FLAT_AT_11,
+    "arena": ARENA_CLASSES_AT_11["mixed"],
+}
+_LEVEL = 11
 
 # Full build = 6 item slots (incl. boots) in every mode.
 _SLOTS = 6
@@ -260,6 +265,7 @@ def build_order_for_class(
     """
     ad_share, ap_share = _COMP_SHARES[comp_class]
     ds_mode = DS_MODE_BY_KEY.get(mode, "SR")
+    armor, mr, max_hp, bonus_hp = _TARGETS.get(mode, _TARGETS["sr"])
     # A-21 / RM-90 S1 tail: the EHP metric the ranker sorts by. The default is
     # never inserted into the call, so a run that does not ask for the seam is
     # byte-identical to the pre-seam generator (plan_build_order's
@@ -275,10 +281,10 @@ def build_order_for_class(
             level=_LEVEL,
             owned_item_ids=[],
             mode=ds_mode,
-            target_armor=_TARGET_ARMOR,
-            target_mr=_TARGET_MR,
-            target_max_hp=_TARGET_MAX_HP,
-            target_bonus_hp=_TARGET_BONUS_HP,
+            target_armor=armor,
+            target_mr=mr,
+            target_max_hp=max_hp,
+            target_bonus_hp=bonus_hp,
             slots=_SLOTS,
             # Both shares must ride together: the engine rejects ad+ap > 1.0,
             # so passing ad alone leaves ap at its 0.5 default and an ad_heavy

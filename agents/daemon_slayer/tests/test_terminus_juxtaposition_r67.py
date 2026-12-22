@@ -33,6 +33,7 @@ from pathlib import Path
 
 from agents import daemon_slayer
 from agents.daemon_slayer import ENGINE_VERSION
+from agents.daemon_slayer._effects_types import CallContext
 from agents.daemon_slayer._effects_data import ITEM_EFFECTS
 from agents.daemon_slayer.dps import _armor_factor
 from agents.daemon_slayer.effects import (
@@ -51,8 +52,8 @@ _MERAKI_PATH = (
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_pinned(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 class JuxtapositionRegistryPins(unittest.TestCase):
@@ -227,13 +228,15 @@ class SiblingGuards(unittest.TestCase):
             ITEM_EFFECTS["3036"].armor_pen_pct, 0.35, places=6
         )
 
-    def test_terminus_shadow_periodic_unchanged(self) -> None:
+    def test_terminus_shadow_periodic(self) -> None:
         for item_id in ("3302", "223302"):
             periodics = ITEM_EFFECTS[item_id].periodics
             self.assertEqual(len(periodics), 1)
             shadow = periodics[0]
             self.assertEqual(shadow.name, "Shadow")
-            self.assertEqual(shadow.bonus_damage, 30.0)
+            self.assertEqual(
+                shadow.resolve_damage(CallContext(base_ad=60.0, bonus_ad=0.0, level=10)), 30.0
+            )
             self.assertEqual(shadow.damage_type, MAGICAL)
             self.assertEqual(shadow.every_n_attacks, 1)
 

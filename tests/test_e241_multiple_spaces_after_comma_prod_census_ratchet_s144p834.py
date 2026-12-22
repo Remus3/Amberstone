@@ -52,7 +52,7 @@ _CENSUS = {
     "agents/daemon_slayer/stats.py": 37,
     "app/_health_monitor.py": 1,
     "coach_integration/_profiles.py": 5,
-    "coach_integration/enemy_stats.py": 8,
+    "coach_integration/enemy_stats.py": 4,
     "coaches/adaptation_hint_temporal.py": 4,
     "coaches/aram_coach.py": 21,
     "coaches/arena_coach.py": 20,
@@ -108,8 +108,8 @@ _FROZEN_ROWS = {"app/_health_monitor.py": 1, "lcu/lcu_client.py": 21, "main.py":
 
 # Class of the character right after the run of spaces.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_AFTER = {"quote": 350, "name": 132, "digit": 97, "open": 7}
-_SITE_LINES = 496
+_AFTER = {"quote": 350, "name": 132, "digit": 93, "open": 7}
+_SITE_LINES = 494
 
 
 def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> list[dict]:
@@ -175,9 +175,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 586
+    assert sum(_CENSUS.values()) == 582
     assert len(_CENSUS) == 53
-    assert sum(_AFTER.values()) == 586
+    assert sum(_AFTER.values()) == 582
     assert max(_CENSUS.values()) == _CENSUS["core/match_metrics.py"] == 100
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 13

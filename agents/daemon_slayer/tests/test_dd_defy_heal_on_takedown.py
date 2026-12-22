@@ -177,27 +177,26 @@ class CollectHealsTakedownGatedTests(unittest.TestCase):
         )
         self.assertEqual(total, 0.0)
 
-    def test_arena_dd_mirrors_sr(self) -> None:
-        # Arena 226333 should produce the same heal magnitude as SR
-        # 6333 at the same bonus_AD (the schema is mode-mirror).
+    def test_arena_dd_heals_two_thirds_of_sr(self) -> None:
+        # Arena 226333 heals 50% of bonus AD, SR 6333 75% (S144-R-179).
         total_sr, _ = _collect_heals(
             ["6333"], base_ad=100, bonus_hp=0, bonus_ad=120, is_ranged=False
         )
         total_arena, _ = _collect_heals(
             ["226333"], base_ad=100, bonus_hp=0, bonus_ad=120, is_ranged=False
         )
-        self.assertAlmostEqual(total_sr, total_arena)
+        self.assertAlmostEqual(total_sr * 0.50 / 0.75, total_arena)
 
     def test_dd_plus_sundered_sky_compose(self) -> None:
         # Sundered Sky is always-on (not takedown-gated); DD is gated.
         # Total should be both contributions summed.
-        # Sundered Sky melee: 1.0 * base_ad = 80 (at base_ad=80).
+        # Sundered Sky melee: 0.9 * base_ad = 72 (at base_ad=80).
         # DD: 0.75 * 120 * 0.5 = 45 (at bonus_ad=120).
         total, sources = _collect_heals(
             ["6333", "6610"],
             base_ad=80, bonus_hp=0, bonus_ad=120, is_ranged=False,
         )
-        self.assertAlmostEqual(total, 80.0 + 45.0)
+        self.assertAlmostEqual(total, 72.0 + 45.0)
         # 6333 first (preserves equipped order).
         self.assertEqual(sources[0][0], "6333")
         self.assertEqual(sources[1][0], "6610")
@@ -255,13 +254,14 @@ class DDSchemaTests(unittest.TestCase):
         dd = ITEM_EFFECTS["6333"]
         self.assertEqual(dd.heal_amp_pct, 0.0)
 
-    def test_arena_226333_mirrors_sr(self) -> None:
+    def test_arena_226333_has_its_own_share(self) -> None:
         sr = ITEM_EFFECTS["6333"]
         arena = ITEM_EFFECTS["226333"]
         self.assertFalse(arena.defensive_only)
         self.assertIsNotNone(arena.heal)
         self.assertTrue(arena.heal.takedown_gated)
-        self.assertAlmostEqual(arena.heal.bonus_ad_scaling, sr.heal.bonus_ad_scaling)
+        self.assertAlmostEqual(sr.heal.bonus_ad_scaling, 0.75)
+        self.assertAlmostEqual(arena.heal.bonus_ad_scaling, 0.50)
 
     def test_dd_has_no_periodic_dps_proc(self) -> None:
         # DD still has no DPS proc - the Ignore Pain piece is a
@@ -327,21 +327,21 @@ class DDSchemaAdditiveTests(unittest.TestCase):
     consumer-side magnitude as before ENGINE 1.57.0.
     """
 
-    def test_sundered_sky_unchanged(self) -> None:
+    def test_sundered_sky_always_on(self) -> None:
         # Sundered Sky has takedown_gated=False (default); its
-        # _collect_heals output must match the ENGINE 1.29.0 behavior.
+        # _collect_heals output is 90% of base AD (S144-R-177).
         total, sources = _collect_heals(
             ["6610"], base_ad=120, bonus_hp=0, bonus_ad=0, is_ranged=False
         )
-        self.assertAlmostEqual(total, 120.0)
-        self.assertEqual(sources, (("6610", 120.0),))
+        self.assertAlmostEqual(total, 108.0)
+        self.assertEqual(sources, (("6610", 108.0),))
 
-    def test_arena_sundered_sky_unchanged(self) -> None:
-        # Arena Sundered Sky 226610 - same shape as SR.
+    def test_arena_sundered_sky_always_on(self) -> None:
+        # Arena Sundered Sky 226610 - 150% of base AD (S144-R-179).
         total, sources = _collect_heals(
             ["226610"], base_ad=120, bonus_hp=0, bonus_ad=0, is_ranged=False
         )
-        self.assertAlmostEqual(total, 120.0)
+        self.assertAlmostEqual(total, 180.0)
 
     def test_no_heal_items_unchanged(self) -> None:
         # Items without a heal field (Infinity Edge 3031, etc.) still
@@ -498,7 +498,7 @@ class EngineVersionPinTests(unittest.TestCase):
     """Pin ENGINE_VERSION at 1.57.0 for this test file's invariants."""
 
     def test_engine_version_at_1_57_0(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
 
 
 # ---------------- ASCII hygiene ----------------

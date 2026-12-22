@@ -86,6 +86,7 @@ from .data_loader import DataSnapshot, canonical_mode
 from .dps import (
     _ASSUMED_ABILITY_AMP_STACKS,
     _ASSUMED_TAKEDOWN_STACKS,
+    DpsResult,
     _refuse_non_finite_targets,
     compute_dps,
     total_missing_hp_bonus_ad,
@@ -507,6 +508,19 @@ class BurstResult:
 # --- top-level compute -------------------------------------------------------
 
 
+def _lost_current_hp_on_hit(
+    probe: DpsResult, dealt: Iterable[ComboCast], start_hp: float,
+) -> float:
+    """Return the on-hit damage an attack loses to the health the combo already took."""
+    # ``probe`` reads the target at ``start_hp``. A share of current health (Blade
+    # of The Ruined King) falls in step with the health that is gone, down to
+    # nothing on a dead target; every other on-hit is unchanged.
+    if start_hp <= 0.0 or not probe.on_hit_current_hp_damage:
+        return 0.0
+    gone = sum(cast.final_damage for cast in dealt) / start_hp
+    return probe.on_hit_current_hp_damage * min(1.0, gone)
+
+
 def compute_burst_damage(
     snapshot: DataSnapshot,
     champion_id: str,
@@ -720,6 +734,7 @@ def compute_burst_damage(
         item_ids=resolved.item_ids, mode=mode,
         target_armor=target_armor, target_mr=target_mr,
         target_max_hp=target_max_hp, target_bonus_hp=target_bonus_hp,
+        target_current_hp_pct=target_current_hp_pct,
         augments=augments,
         # DSV2: the AA per-hit (avg_attack_dmg) picks up Hubris Eminence's
         # bonus AD when the kill-state seam is ON. Byte-identical when OFF.
@@ -736,7 +751,6 @@ def compute_burst_damage(
     # Amortized per-AA from compute_dps so the burst scorer doesn't need
     # to re-derive call_ctx / item_effects.
     aa_on_hit_per_hit = max(0.0, float(aa_probe.per_attack_on_hit_damage))
-    aa_per_hit = aa_base_per_hit + aa_on_hit_per_hit
     # Phase 5.7 (s189, 2026-05-13): Spellblade per-proc damage. Spellblade
     # is the canonical "next basic after spell cast" mechanic shared by
     # eight items (Trinity Force / Lich Bane / Essence Reaver / Iceborn
@@ -776,7 +790,7 @@ def compute_burst_damage(
     # AbilityContext ``ctx`` above, whose AP is about to be amplified by
     # Rabadon's / Mejai's / Riftmaker using the very list being collected here.
     # See ``effects.dedupe_context`` for the full exclusion list.
-    dedupe_ctx = dedupe_context(
+    dedupe_ctx = replace(dedupe_context(
         resolved.stats,
         resolved.base_stats,
         level,
@@ -785,7 +799,7 @@ def compute_burst_damage(
         target_max_hp=target_max_hp,
         target_bonus_hp=target_bonus_hp,
         target_current_hp_pct=target_current_hp_pct,
-    )
+    ), mode=mode)
     item_effects = collect_effects(resolved.item_ids, dedupe_ctx)
     ap_from_hp = total_bonus_ap_from_hp(item_effects, ctx.caster_bonus_hp)
     stacked_ap = total_stacked_ap(item_effects)
@@ -793,7 +807,9 @@ def compute_burst_damage(
     ap_amp = total_ap_amp_multiplier(item_effects)
     if ap_amp != 1.0:
         ap_total *= ap_amp
-    hp_ap_amp = total_caster_hp_scaled_ap_amp(item_effects, ctx.caster_max_hp)
+    hp_ap_amp = total_caster_hp_scaled_ap_amp(
+        item_effects, ctx.caster_max_hp, assume_caster_lowhp=assume_caster_lowhp,
+    )
     if hp_ap_amp != 1.0:
         ap_total *= hp_ap_amp
     ctx = replace(ctx, ap=ap_total)
@@ -924,10 +940,15 @@ def compute_burst_damage(
                 lightshield_armed = False
                 lightshield_procs_fired += 1
                 lightshield_damage_total += aa_lightshield_added
-            aa_total_damage = aa_per_hit + aa_spellblade_added + aa_lightshield_added
+            aa_on_hit = aa_on_hit_per_hit - _lost_current_hp_on_hit(
+                aa_probe, per_cast, target_max_hp * target_current_hp_pct,
+            )
+            aa_total_damage = (
+                aa_base_per_hit + aa_on_hit + aa_spellblade_added + aa_lightshield_added
+            )
             note_parts: list[str] = [
                 f"auto-attack: base {aa_base_per_hit:.1f} + on-hit "
-                f"{aa_on_hit_per_hit:.1f}"
+                f"{aa_on_hit:.1f}"
             ]
             if aa_spellblade_added > 0:
                 note_parts.append(
@@ -1474,7 +1495,7 @@ def compute_burst_damage(
         )
         notes.append(
             f"auto-attack contribution {aa_total:.1f} from "
-            f"{combo_norm.count('AA')} AA x {aa_per_hit:.1f}/hit{breakdown}"
+            f"{combo_norm.count('AA')} AA x {aa_base_per_hit + aa_on_hit_per_hit:.1f}/hit{breakdown}"
         )
     if spellblade_procs_fired > 0:
         notes.append(

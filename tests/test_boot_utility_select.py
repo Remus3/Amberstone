@@ -19,10 +19,10 @@ def test_off_parity_grid_unchanged():
         (("mage", 0.0, 0.0, "SR"), "3020"),
         (("tank", 0.0, 0.0, "SR"), "3047"),
         (("assassin", 0.0, 0.0, "SR"), "3158"),
-        (("carry", 0.0, 70.0, "SR"), "3006"),    # carry IS dps-axis -> Mercury's rule skipped
-        (("bruiser", 0.0, 70.0, "SR"), "3111"),   # not dps-axis + mr>=60 -> Mercury's
-        (("mage", 120.0, 0.0, "SR"), "3020"),     # caster exempt from Steelcaps
-        (("tank", 120.0, 0.0, "SR"), "3047"),     # not caster + armor>=100 -> Steelcaps
+        (("carry", 0.0, 70.0, "SR"), "3006"),
+        (("bruiser", 0.0, 70.0, "SR"), "3047"),   # enemy resists do not enter (S144-R-193)
+        (("mage", 120.0, 0.0, "SR"), "3020"),
+        (("tank", 120.0, 0.0, "SR"), "3047"),
     ]
     for (arch, armor, mr, mode), expected in cases:
         iid, _ = _select_boots(arch, armor, mr, mode=mode, assume_boot_utility=False)

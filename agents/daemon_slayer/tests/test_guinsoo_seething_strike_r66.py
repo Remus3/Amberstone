@@ -14,7 +14,7 @@ The fold itself is the R42 base_as-scaled fold (dps.py cond_as block:
 cond_as is a bonus-AS FRACTION folded as ``innate_base_as * cond_as``
 onto final AS, re-clamped at the 2.5 League hard cap), so the DPS
 characterization here mirrors test_conditional_as_base_fold_r42.py:
-Guinsoo's two periodics (Wrath flat 30 magic on-hit, Phantom Hit every
+Guinsoo's Wrath (flat 30 magic on-hit) and its Phantom Hit repeat (every
 3rd attack) are per-attack, so ``weighted_dps`` stays exactly affine in
 rotation AS and Dagger (1042, pure +AS) calibrates the AS-to-DPS slope.
 """
@@ -42,8 +42,8 @@ _MERAKI_PATH = (
 
 class EngineVersion(unittest.TestCase):
     def test_engine_version_pinned(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.293.0")
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.293.0")
+        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
 
 
 class SeethingStrikeRegistryPins(unittest.TestCase):
@@ -63,7 +63,8 @@ class SeethingStrikeRegistryPins(unittest.TestCase):
         # Wrath + Phantom Hit predate R66 and must survive the field add.
         for item_id in ("3124", "223124"):
             names = {p.name for p in ITEM_EFFECTS[item_id].periodics}
-            self.assertEqual(names, {"Wrath", "Phantom Hit"})
+            self.assertEqual(names, {"Wrath"})
+            self.assertTrue(ITEM_EFFECTS[item_id].phantom_hit)
 
 
 class SeethingStrikeMerakiTruth(unittest.TestCase):

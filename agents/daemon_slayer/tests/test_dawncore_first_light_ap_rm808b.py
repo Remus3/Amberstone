@@ -134,7 +134,7 @@ class DataTests(unittest.TestCase):
             with self.subTest(item_id=iid):
                 self.assertEqual(ITEM_EFFECTS[iid].bonus_ap_stacked, 0.0)
         self.assertEqual(ITEM_EFFECTS["3041"].bonus_ap_stacked, 25.0)
-        self.assertEqual(ITEM_EFFECTS["447104"].bonus_ap_stacked, 175.0)
+        self.assertEqual(ITEM_EFFECTS["447104"].bonus_ap_stacked, 85.75)
 
     def test_hsp_half_is_unchanged(self) -> None:
         # The R197 HSP lane did not move (2% / 3% / 2% per step).

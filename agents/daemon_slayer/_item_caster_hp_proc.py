@@ -53,30 +53,19 @@ Three things fall out of that choice, all of them wanted:
      Bloodmail 2501's is 447111 (both map 30 only; ARAM buys the base ids) - so a
      by-name or by-suffix table would have been wrong. A machine sweep of
      ``ITEM_EFFECTS`` sidesteps the question.
-  3. It catches a divergence a by-name table would have flattened: Heartsteel's
-     cadence is NOT mirrored. SR 3084 procs every 30 seconds, Arena 223084 every
-     3.5 (the documented HEARTSTEEL_CADENCE_FIX_IDS split), so the Arena mirror
-     pays ~8.6x as often for the same 6 percent.
+  3. It catches a divergence a by-name table would have flattened: Heartsteel
+     reads 6 percent of MAX health on the Rift (3084) and 12 percent of BONUS
+     health in Arena (223084).
 
 *** THE MISCLASSIFICATION TRAP ***
 A finite-difference probe reports a slope for any proc whose damage MENTIONS the
 caster's health, including procs where the caster's health is not the damage
 SOURCE. ``4017`` Hellfire Hatchet is the live instance: its Char burn reads
-``min(2000, max(0, caster_max_hp - target_max_hp))``, a tankiness COMPARISON
-that amplifies damage when the wielder out-tanks the target. The probe happily
-reports a 6 percent slope and crediting it would be a category error - the
-wielder is not spending health, it is being rewarded for having more than the
-target. It is therefore DENIED BY ID in ``_DENIED_ITEM_IDS``, and the test suite
-pins that the deny is non-vacuous (the probe really would credit it).
-
-That lambda is what ``ITEM_EFFECTS["4017"]`` computes, and the live text points
-the OTHER way: DDragon 16.24.1 says the burn grows "based on how much more max
-Health they have than you", with the bonus maximum "reached at 3000 health
-difference" (the engine caps at 2000). Filed as S144-D-377 (Tier-2 item-effect),
-not changed here. The deny holds under either reading - the wielder's health is
-a comparison term, never the damage source, and under the live reading more
-caster health LOWERS the burn - but a Tier-2 fix flips the probe's slope
-negative, so the non-vacuous deny test moves with it.
+``target_max_hp - caster_max_hp``, a COMPARISON: DDragon 16.24.1 says the burn
+grows "based on how much more max Health they have than you", with the bonus
+maximum "reached at 3000 health difference". More caster health LOWERS it. It is
+therefore DENIED BY ID in ``_DENIED_ITEM_IDS``. The engine read it the other way
+round until S144-R-179 (filed as S144-D-377).
 
 ``4015`` Perplexity needs no deny entry: its ``caster_max_hp`` lives in a note
 string and in the ``giant_slayer_*`` fields, and this derivation only ever reads
@@ -137,19 +126,19 @@ _REFERENCE_FIGHT_SECONDS = 10.0
 # on-hit procs (Titanic, Reverberation) rather than overstating it.
 _ASSUMED_ATTACKS_PER_SECOND = 1.0
 # Defensive ceiling on the converted fraction. NON-BINDING at 16.24.1: the census
-# ceiling fires_per_fight * (max_hp_pct + bonus_hp_pct) / 100 tops out at
-# Reverberation 447114 (2% bonus health x 10 fires = 0.20), ahead of Arena
-# Heartsteel 223084 (6% x 10/3.5 fires, ~0.171) and Void Immolation 223069 (0.15);
-# Sunfire / Titanic sit at 0.10. Present only so a future sub-second proc period
-# cannot manufacture an unbounded sort key.
+# ceiling fires_per_fight * (max_hp_pct + bonus_hp_pct) / 100 tops out at Void
+# Immolation 223069 (10% bonus health x 10 fires = 1.0, exactly the cap), ahead of
+# the Arena Sunfire and Hollow Radiance (0.50) and Reverberation 447114 (0.20).
+# Present only so a future sub-second proc period cannot manufacture an unbounded
+# sort key.
 _MAX_CONVERTED_FRACTION = 1.0
 
 # Items whose proc damage RESPONDS to caster health without the caster's health
 # being the damage SOURCE. See THE MISCLASSIFICATION TRAP above. Matched by ID,
 # never by name (feedback_deny_sweep_by_id_suffix_not_name) - and enumerated
 # explicitly rather than by suffix, because mirror prefixes are irregular.
-#   * 4017 Hellfire Hatchet - Char reads (caster_max_hp - target_max_hp), a
-#     tankiness comparison (live text reads it the other way; S144-D-377). It is
+#   * 4017 Hellfire Hatchet - Char reads (target_max_hp - caster_max_hp), a
+#     health comparison. It is
 #     itself Arena-only (map 30) and has no other id at 16.24.1.
 _DENIED_ITEM_IDS = frozenset({"4017"})
 
@@ -178,6 +167,8 @@ def _probe_ctx(*, max_hp: float, bonus_hp: float) -> CallContext:
         caster_bonus_hp=bonus_hp,
         targets_in_rotation=1.0,
         target_max_hp=_PROBE_TARGET_MAX_HP,
+        # S144-R-176: the entry carries no owner, so it holds the melee value.
+        is_melee=True,
     )
 
 
