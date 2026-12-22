@@ -98,6 +98,30 @@ def test_each_file_is_logged_and_the_outcome_is_unchanged(tree, workers):
     assert spike["rss_mb"][2] - spike["rss_mb"][0] < 40
 
 
+_CHILD_PEAK = (
+    "import psutil\n"
+    "from tests._suite_memory import _lifetime_peak_rss\n"
+    "peak = _lifetime_peak_rss(psutil.Process().memory_info())\n"
+    "print('none' if peak is None else peak // (1024 * 1024))\n")
+_BIG_PARENT = (
+    "import subprocess, sys\n"
+    "HOLD = b'y' * (400 * 1024 * 1024)\n"
+    "sys.exit(subprocess.run([sys.executable, '-c', sys.argv[1]]).returncode)\n")
+
+
+def test_the_lifetime_peak_is_this_processes_not_its_parents():
+    """RM-2288: Linux's ru_maxrss survives fork and exec, so a child started
+    by a big pytest worker read the worker's peak as its own and no spike of
+    its own could rise above it (hosted CI: `(120.7 - 120.7) > 100`)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    env["PYTHONPATH"] = str(_REPO)
+    done = subprocess.run([sys.executable, "-c", _BIG_PARENT, _CHILD_PEAK], cwd=_REPO, env=env,
+                          capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    peak = done.stdout.strip()
+    assert peak == "none" or int(peak) < 300, peak
+
+
 def test_without_the_option_nothing_is_registered_or_written(tree):
     before = sorted(p.name for p in tree.iterdir())
     done = _run(tree, "-p", "no:xdist")

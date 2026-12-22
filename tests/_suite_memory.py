@@ -74,11 +74,22 @@ def _mb(value) -> float | None:
     return None if value is None else round(value / _MB, 1)
 
 
+def _linux_hwm(status: Path = Path("/proc/self/status")) -> int | None:
+    """VmHWM: the peak resident memory of this process's own address space.
+
+    Not ru_maxrss (RM-2288): Linux keeps that across fork and exec, so a child
+    of a big pytest worker starts at the worker's peak and its own spikes never
+    rise above it."""
+    for line in status.read_text(encoding="ascii", errors="replace").splitlines():
+        if line.startswith("VmHWM:"):
+            return int(line.split()[1]) * 1024
+    return None
+
+
 def _lifetime_peak_rss(info) -> int | None:
     peak = getattr(info, "peak_wset", None)
     if peak is None and sys.platform == "linux":
-        import resource
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+        peak = _linux_hwm()
     return peak
 
 
