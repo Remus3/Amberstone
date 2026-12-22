@@ -10294,6 +10294,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       const above = ar.top - OFFSET - h;
       return above >= MARGIN ? above : null;
     }
+    // RM-2279: where the browser scrolls a Tab stop to depends on the page
+    // above it (a wider face makes the page longer), so whether a tip had
+    // room was luck: at 320x256 one Settings tip was left out on Linux and
+    // shown on Windows. Once per focus, when neither side has room but the
+    // control and the tip fit in the window together, scroll the page the
+    // least that gives one side room. Later scrolls never nudge, so a tip
+    // the user scrolls out of room is still left out.
+    let nudge = false;
+    function nudgeFor(ar, h) {
+      const vh = window.innerHeight;
+      if (ar.bottom - ar.top + OFFSET + h + 2 * MARGIN > vh) return false;
+      const down = ar.bottom + OFFSET + h - (vh - MARGIN);  // room below
+      const up = ar.top - OFFSET - h - MARGIN;              // room above (< 0)
+      const before = window.scrollY;
+      window.scrollBy({ top: Math.abs(up) < down ? up : down, behavior: "instant" });
+      return window.scrollY !== before;
+    }
     // Placement (2026-04-24 rewrite): tooltip always sits immediately
     // below-right of the cursor, with viewport-edge clamping that pulls
     // it back inside if the natural position would clip. Previous build
@@ -10322,6 +10339,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           tr = tip.getBoundingClientRect();
           clear = clearTop(ar, tr.height);
         }
+        if (clear === null && nudge && nudgeFor(ar, tr.height)) {
+          ar = anchorBox(activeEl);
+          clear = clearTop(ar, tr.height);
+        }
+        nudge = false;
       }
       tip.style.visibility = byFocus && clear === null ? "hidden" : "";
       const trW = tr.width;
@@ -10361,6 +10383,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (!html && !text) return false;
       activeEl = el;
       byFocus = !!focus;
+      nudge = byFocus;
       watchTitle(el);  // S144-U-856: a new title re-reads the shown tip
       if (html) {
         plainWords = null;

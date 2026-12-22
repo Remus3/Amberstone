@@ -432,11 +432,15 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-stage { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; align-items: start; }",
   // the Final (late) board is the target: the stage label stays small, the unit
   // names it carries are 13px. S144-U-1017: no line clamp here or on the traits -
-  // _fitLines drops whole names and counts them ("+N"), it never cuts one
+  // _fitLines drops whole names and counts them ("+N"), it never cuts one.
+  // RM-2278: the names take no letter-spacing (the widget lends them 0.27 px a
+  // letter). On the hosted Linux face, about 9.5 percent wider, that spacing
+  // put an 8-unit Final on 6 lines, so Start lost 3 names to "+3"; without it
+  // Start takes 2 lines and Final 5 in the same 140 px column and height.
   P + ".ovc-stage-lab { margin: 0; color: rgba(var(--ovx-gold), 0.85); font-size: var(--fs-ov-head);",
   "  font-weight: 700; line-height: 1.3; }",
   P + ".ovc-stage-names { margin: 0; color: rgba(var(--ovx-text), 0.92); font-size: var(--fs-ov-chip);",
-  "  line-height: 1.22; overflow-wrap: anywhere; }",
+  "  line-height: 1.22; overflow-wrap: anywhere; letter-spacing: 0; }",
   P + ".ovc-traits { color: rgba(var(--ovx-cyan), 0.92); font-size: var(--fs-ov-chip);",
   "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
   P + ".ovc-cut { color: rgba(var(--ovx-text), 0.80); font-weight: 700; white-space: nowrap; }",
