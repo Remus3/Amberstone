@@ -32,3 +32,16 @@ another full run.
   Every later rewrite still needs a MAIN ORDER or the operator's word.
 - Reverses if: never for the landed range once it is pushed; the next case is
   a new question.
+
+## Addendum (s203 /done, 2026-12-21)
+
+- Push: `49b40ca423..5646b7ecdf`, a normal fast-forward through the hooks.
+  GitHub printed: "Bypassed rule violations for refs/heads/main: Required
+  status check "fleet-identity-guard" is expected." (the push went in before
+  the check had run). The fleet-identity-guard run on `5646b7ecdf` then ended
+  green (run 50949393007, 01:57:35Z to 01:58:44Z UTC).
+- Read back at /done: `docs/SHA_CITATION_MAP.md` holds the section "S203
+  partial squash" with all 67 rows, and `6cce6a3907`'s message lists the same
+  67 hashes. Every s203 hash after `6804d30d21` cited in LEDGER 2148, BACKLOG
+  or the hand-off resolves only through that map (or
+  `refs/backup/s203/pre-rewrite-main` in RC's clone).

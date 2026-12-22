@@ -1,5 +1,16 @@
 # Riot Commander - Roadmap History (archived shipped/closed entries)
 
+## 2026-12-21 - size-budget relocation (session 203 /done), 6 lines
+
+`ROADMAP.md` read 91 percent of its budget (drift_guard warn line); the closed [x] rows moved VERBATIM.
+
+- **[x] RM-2190 SHIPPED 2026-12-18 (`d01d32ea6e`; closed s203 after a check against the code): the augment reco block names the rarity in words, prints every score with three decimals, and its slot grows with the text.** Test: `tests/snapshot_panels/test_augment_reco_large_text_rm2190.py`.
+- **[x] RM-2220 SHIPPED 2026-12-18 (`d79e98a934`; closed s203 after a check against the code): the launcher menu repaints once a slider drag ends, and a blur ends only its own slider's drag.** Tests for both in `tests/snapshot_panels/test_overlay_launcher_menu_names_s144u738.py`.
+- **[x] RM-2222 SHIPPED 2026-12-18 (`f1aafcf9b6`; closed s203 after a check against the code): the loop executor logs a warning when its CLI is not the pinned one.** The executor, the pin test and `tools/repin_subagent_cli.py` read one pin, in `ops/loop/subagent_cli.py`. Test: `tests/test_loop_executor_cli_pin_rm2222.py`.
+- **[x] RM-2234 FIXED s202 (`ea322d288f`; frozen file `ops/rc_supervisor.py`, operator approved the edit in chat 2026-12-20): the phase 3 stale-code check killed `agents.supervisor` while its own agent2 task was editing.** On 2026-12-20 the kill left a half-edit, an import crash loop and a stuck queue row. The kill now waits while this process has a task in progress, at most 1800 s from the first wait; a hung process is still killed at once. Tests: `tests/test_rc_supervisor_phase3_deferral_s202c9.py`. Independently verified. Follow-ups: RM-2246, RM-2248, RM-2249.
+- **[x] RM-2235 FIXED s202 (`ea322d288f`; same frozen file and approval): the same watcher kept trying to start a service the launcher owns.** It ran `schtasks /Run RC-Phase3-Supervisor`, which always failed, and logged an incident about every 30 s. It now starts nothing: the launcher restarts phase 3, and the watcher reports `awaiting_launcher` or `launcher_gave_up` once per change and then hourly. Follow-up: RM-2247.
+- **[x] RM-2246..RM-2249 FIXED s203 (bodies and hashes `BACKLOG.md` "S202 supervisor filings"; the frozen edits are under `docs/rulings/2026-12-20-frozen-file-grants-s203.md`).** The phase 3 watcher checks that new code starts, checks whose process it ends, and asks the launcher first. Left open: RM-2255.
+
 ## 2026-12-19 - size-budget relocation (session 200 /done), 7 lines
 
 `ROADMAP.md` read 97 percent of its budget (drift_guard warn line); the closed [x] rows moved VERBATIM.
