@@ -79,6 +79,16 @@ def _render(pw_browser, mock_server, unmatched: bool) -> dict:
             " return (!!s && !s.hidden) || (!!w && !w.hidden); })()",
             timeout=10_000,
         )
+        if not unmatched:
+            # The chip and the grid are asked for on their own.
+            page.wait_for_function(
+                "(() => { const g = document.querySelector("
+                "'#am-sugg-capability-gap');"
+                " return !!g && !g.hidden"
+                " && !!document.querySelector("
+                "'#csv-sugg-ds-matchup .dsm-grid-champ'); })()",
+                timeout=10_000,
+            )
         page.wait_for_timeout(400)
         out = page.evaluate(
             """() => {

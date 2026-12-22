@@ -80,6 +80,7 @@ this test never does).
 from __future__ import annotations
 
 import copy
+import difflib
 import inspect
 import math
 import sys
@@ -288,6 +289,34 @@ _LEVELS = {
 }
 
 
+def _clip(text: str, at: int) -> str:
+    """``text`` around index ``at``, short enough to read in a report."""
+    start = max(0, at - 80)
+    return text[start:at + 120]
+
+
+def _first_difference(got: list, want: list):
+    """None when the lists are equal, else a short text naming where not."""
+    if got == want:
+        return None
+    if len(got) != len(want):
+        return f"{len(got)} calls, want {len(want)}"
+    # As list equality compares: the same object is equal, NaN included.
+    index = next(
+        i for i, (a, b) in enumerate(zip(got, want))
+        if not (a is b or a == b)
+    )
+    a, b = repr(got[index]), repr(want[index])
+    at = next(
+        (i for i, (x, y) in enumerate(zip(a, b)) if x != y),
+        min(len(a), len(b)),
+    )
+    return (
+        f"call {index} of {len(got)}, at character {at}:"
+        f" got ...{_clip(a, at)}..., want ...{_clip(b, at)}..."
+    )
+
+
 def _check(module, metric, monkeypatch, variant=_BASE) -> None:
     """Sweep the variant's levels through ``module``; assert the contract.
 
@@ -356,9 +385,12 @@ def _check(module, metric, monkeypatch, variant=_BASE) -> None:
             sequence=ref_arg["sequence"],
             runes=ref_arg["runes"],
         )
-        assert rests == [rest for _, _, rest in ref], (
+        # S144-R-217: compare first. Asserted directly, pytest diffs the two
+        # whole lists when CI is set, 20 to 45 s a mutant on Python 3.12.
+        difference = _first_difference(rests, [rest for _, _, rest in ref])
+        assert difference is None, (
             f"{metric}: a scorer argument other than level differs from the"
-            " real module's"
+            f" real module's: {difference}"
         )
     assert len(cells) == n_cells
     assert all(type(c.level) is int for c in cells), f"{metric}: cell level"
@@ -683,6 +715,44 @@ def test_check_rejects_each_live_mutant(name, metric, monkeypatch):
     mod = _load(mutated, monkeypatch)
     with pytest.raises(AssertionError):
         _check_all(mod, metric, monkeypatch)
+
+
+def test_a_rejected_mutant_builds_no_large_text_diff(monkeypatch):
+    """S144-R-217: with CI set, pytest diffs two compared lists in full."""
+    sizes = []
+    real = difflib.ndiff
+
+    def spy(a, b, *args, **kwargs):
+        sizes.append(len(a) * len(b))
+        return real(a[:1], b[:1], *args, **kwargs)
+
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setattr(difflib, "ndiff", spy)
+    mod = _load(
+        MUTATIONS["item_ids_list_subclass_attr"](_src()), monkeypatch,
+    )
+    with pytest.raises(AssertionError) as caught:
+        _check_all(mod, "rune_burst", monkeypatch)
+    assert max(sizes, default=0) <= 100_000
+    message = str(caught.value)
+    assert "differs from the real module's: call " in message
+    assert len(message) < 2000
+
+
+def test_the_first_difference_is_found_and_named():
+    same = [("a", 1), ("b", 2), ("c", 3)]
+    assert _first_difference(list(same), list(same)) is None
+    planted = [same[0], ("b", 99), same[2]]
+    text = _first_difference(planted, same)
+    assert text.startswith("call 1 of 3, at character ")
+    assert "99" in text
+    assert "('b', 2)" in text
+    assert _first_difference(same[:2], same) == "2 calls, want 3"
+    # A difference far into a long value is shown, and the text stays short.
+    long = _first_difference(["x" * 50_000 + "1"], ["x" * 50_000 + "2"])
+    assert "x1" in long
+    assert "x2" in long
+    assert len(long) < 600
 
 
 def _gated(cond: str):

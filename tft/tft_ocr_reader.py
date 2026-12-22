@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Optional
 
 from modes import shared_vision
+from tft.cv.ocr_memory import OcrMemory
 
 logger = logging.getLogger("rc.tft.ocr")
 
@@ -55,7 +56,7 @@ def _exc_name(exc: BaseException) -> str:
 
 # _Streak: log a failure at WARNING once per streak; repeats go to debug. A
 # streak is a run of failures of one exception type; ok() ends it. The OCR
-# thread polls every 2 s, so a WARNING per failure flooded the log while a
+# thread polls about every second, so a WARNING per failure flooded the log while a
 # debug-only failure left a dead reader invisible (S144-T-2310). The WARNING
 # names the exception type only; its text goes to debug.
 class _Streak:
@@ -107,8 +108,8 @@ _SCALE = 4
 _THRESHOLD = 140
 
 # Fields the live OCR thread reads every tick through tft.cv.ocr_fields (cheap:
-# about four Tesseract calls; shop / scoreboard / traits belong to the TFT-07
-# capture bursts, not the 2 s poll).
+# a Tesseract call only for a field whose picture changed, tft/cv/ocr_memory.py;
+# shop / scoreboard / traits belong to the TFT-07 capture bursts, not this poll).
 _LIVE_FIELDS = ("stage", "level", "gold", "own_hp")
 
 # Seconds between looks at the client's settings file for a changed resolution
@@ -119,7 +120,14 @@ _PROFILE_RECHECK_S = 30.0
 _GOLD_MAX_DIGITS = 3
 
 # How often to try OCR (seconds). Vision already runs every round; OCR runs faster.
-_OCR_INTERVAL = 2.0
+# Never above the pause of TftStateReader._ocr_loop: a longer one makes that loop
+# get its last answer back instead of a new look at the screen.
+_OCR_INTERVAL = 1.0
+
+# Own HP is looked at every other read or so. Its box lies over the moving scene,
+# so its picture rarely repeats and it is most of the OCR that is left, while the
+# number changes once a round.
+_HP_INTERVAL = 2.0
 
 # Hard cap (seconds) on a single tesseract child. Without it a stuck/zombie
 # tesseract.exe blocks the background OCR thread (tft_state_reader._ocr_loop)
@@ -351,6 +359,7 @@ class TftOcrReader:
         # pytesseract while this reader was ready, and re-pointed the
         # process-wide pytesseract binary on every construction.
         self._last_read = None  # time.monotonic() of the last read, None before one
+        self._last_hp = None  # time.monotonic() of the last look at own HP
         self._read_streak = _Streak()
         self._cache: dict = {}
         # epoch capture time of the frame behind the last read, None before one
@@ -368,6 +377,8 @@ class TftOcrReader:
                 self._engine = TesseractEngine()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("TftOcrReader: OCR engine unavailable: %s", exc)
+        self._memory = OcrMemory(self._engine)  # one reader is one game
+        self._memory_for = (None, None)  # the profile and frame size it holds for
         check = getattr(self._engine, "available", None)
         self._available = self._engine is not None and (check() if callable(check) else True)
         if self._available:
@@ -437,21 +448,41 @@ class TftOcrReader:
         if full_img is None or prof is None:
             return {}
         from tft.cv.ocr_fields import read_frame
-        fr = read_frame(full_img, profile=prof, engine=self._engine, fields=fields)
-        result = {}
-        for src, dst in (("label", "stage_round"), ("level", "level"), ("gold", "gold"),
-                         ("own_hp", "hp")):
-            fv = fr.fields.get(src)
-            if fv is not None and fv.present:
-                result[dst] = fv.value
-                self.conf[dst] = fv.conf
+        memory = self._memory_on(prof, full_img.size)
+        result, good = {}, set()
+        try:
+            fr = read_frame(full_img, profile=prof, engine=memory, fields=fields)
+            for field, src, dst in (("stage", "label", "stage_round"), ("level", "level", "level"),
+                                    ("gold", "gold", "gold"), ("own_hp", "own_hp", "hp")):
+                fv = fr.fields.get(src)
+                if fv is not None and fv.present:
+                    result[dst] = fv.value
+                    self.conf[dst] = fv.conf
+                    good.add(field)
+        finally:
+            memory.settle(good)
         return result
+
+    def _fields_due(self, now: float, force: object) -> tuple:
+        """Return the fields to read at ``now``: own HP only every _HP_INTERVAL."""
+        if not force and self._last_hp is not None and now - self._last_hp < _HP_INTERVAL:
+            return tuple(field for field in _LIVE_FIELDS if field != "own_hp")
+        self._last_hp = now
+        return _LIVE_FIELDS
+
+    def _memory_on(self, prof: object, size: tuple) -> OcrMemory:
+        """Return the OCR memory, emptied when the regions or the frame size changed."""
+        if self._memory_for[0] is not prof or self._memory_for[1] != size:
+            self._memory.clear()
+            self._memory_for = (prof, size)
+        return self._memory
 
     def read(self, force: bool = False) -> dict:
         """
         Read all OCR fields. Returns dict with keys:
           stage_round, level, gold, hp
-        Missing/failed fields are omitted from the dict.
+        Missing/failed fields are omitted from the dict, and so is hp on a read
+        within _HP_INTERVAL of the last look at it (unless force=True).
         Cached for _OCR_INTERVAL seconds unless force=True, on the monotonic
         clock: on the wall clock a step back froze the reads for as long as
         the step (S144-T-2308).
@@ -473,7 +504,7 @@ class TftOcrReader:
             self._last_read = now
             return result
         try:
-            result = self.read_frame_fields(full_img)
+            result = self.read_frame_fields(full_img, self._fields_due(now, force))
         except Exception as e:  # noqa: BLE001
             self._read_streak.fail("read", e)
             result = {}

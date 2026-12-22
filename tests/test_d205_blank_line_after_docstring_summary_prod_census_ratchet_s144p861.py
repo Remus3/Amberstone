@@ -52,7 +52,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -60,7 +61,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULE = "D205"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
@@ -310,7 +310,7 @@ _CENSUS = {
     'core/summoner_spell_wpa.py': 7,
     'core/synergy_external_source.py': 9,
     'core/tft_stage_gate.py': 5,
-    'core/tft_worker.py': 7,
+    'core/tft_worker.py': 6,
     'core/theme.py': 1,
     'core/version.py': 2,
     'core/vision_profiles.py': 17,
@@ -500,7 +500,7 @@ _CENSUS = {
     'tft/local_player.py': 8,
     'tft/placement_aggregator.py': 5,
     'tft/rounds/accuracy.py': 5,
-    'tft/rounds/ground_truth.py': 13,
+    'tft/rounds/ground_truth.py': 12,
     'tft/rounds/store.py': 21,
     'tft/sources/__init__.py': 1,
     'tft/sources/eog_file.py': 9,
@@ -662,7 +662,7 @@ _CENSUS = {
 # S144-P-1380: -5, the five core/*_shadow.py _append_line copies gave way to core/jsonl_append.py.
 # S144-P-1392: -1, scripts/data_pipeline.py cmd_all has a one-line docstring now.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 3072
+_TOTAL = 3070
 _FILES = 593
 _TOP_DIRS = {
     '<root>': 26,
@@ -670,7 +670,7 @@ _TOP_DIRS = {
     'app': 15,
     'coach_integration': 2,
     'coaches': 111,
-    'core': 849,
+    'core': 848,
     'dashboard': 393,
     'docs': 1,
     'game_reader': 15,
@@ -682,13 +682,13 @@ _TOP_DIRS = {
     'ops': 300,
     'oss': 4,
     'scripts': 80,
-    'tft': 223,
+    'tft': 222,
     'tools': 799,
     'vision_server': 25,
 }
 _SPLITS = {
-    "docstring_node": 3072, "module": 138, "class": 123, "function": 2792, "async_function": 19,
-    "opens_on_own_line": 142, "raw_prefix": 26,
+    "docstring_node": 3070, "module": 137, "class": 123, "function": 2791, "async_function": 19,
+    "opens_on_own_line": 141, "raw_prefix": 26,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.
@@ -724,23 +724,12 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_diagnostics() -> list[tuple[str, dict]]:
     """(file, raw ruff diagnostic) of every production finding, sorted by file and position."""
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d))
     return sorted(out, key=lambda t: (t[0], t[1]["location"]["row"], t[1]["location"]["column"]))

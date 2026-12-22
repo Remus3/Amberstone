@@ -150,7 +150,6 @@ def _run_champ_pool(td: Path) -> float:
     db = td / "rewind_history.db"
     _make_rewind(db)
     with mock.patch.object(M, "_REWIND_DB", db), \
-            mock.patch.object(M, "_user_puuid", None), \
             mock.patch.object(M, "_name_to_id", {MY_CHAMP.lower(): MY_CHAMP_ID}), \
             mock.patch.object(M, "_id_to_name", {MY_CHAMP_ID: MY_CHAMP}), \
             mock.patch.object(M, "_kda_for", lambda *a: (0, 0, 0, 0)):

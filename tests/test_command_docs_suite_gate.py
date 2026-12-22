@@ -318,6 +318,35 @@ def test_command_docs_point_at_the_one_table():
         assert "TIER TABLE" in _text(name), name
 
 
+# C25 ruling (h), session 203: slices that chose guards by file name missed four reds
+# that then reached local main; the selector names every one of them. The rule stands
+# where an agent reads its tier. docs/OPERATIONS.md repeats the CLAUDE.md line.
+_SELECTOR = "`python tools/census_pins_for.py --base HEAD`"
+
+
+def _the_line(text: str, start: str) -> str:
+    found = [line for line in text.split("\n") if line.startswith(start)]
+    assert len(found) == 1, (start, len(found))
+    return found[0]
+
+
+@pytest.mark.parametrize(("doc", "start"), [
+    ("tools/done.md", "> | Tier-1 |"),
+    ("CLAUDE.md", "- **Guard choice:**"),
+    ("docs/OPERATIONS.md", "- **Tiers:**"),
+])
+def test_the_guard_choice_rule_is_where_a_tier_is_read(doc, start):
+    assert (ROOT / "tools" / "census_pins_for.py").is_file()
+    line = _the_line((ROOT / doc).read_bytes().decode("utf-8"), start)
+    for needle in (_SELECTOR, "BEFORE the commit", "`--base <merge-base>`", "new files",
+                   "the minimum: add any guard", "by file name alone", "whole ratchet family in a slice",
+                   "merged tree with `--base origin/main`"):
+        assert needle in line, f"{doc}: {needle}"
+    # The Tier line of CLAUDE.md sends the reader to the rule.
+    assert "the guards the selector names" in _the_line(
+        (ROOT / "CLAUDE.md").read_bytes().decode("utf-8"), "- **Tiers:**")
+
+
 def test_a_single_ampersand_ends_the_gated_command(tmp_path, monkeypatch):
     # RM-1104 (a): cmd.exe's `a & b` chains, so the gate before `&` does not
     # cover the pytest after it; PowerShell's leading `&` call operator does

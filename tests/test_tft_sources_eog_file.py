@@ -58,6 +58,12 @@ def _rewrites():
     return out
 
 
+# Rewrites 01, 02 and 05 open a combat (at 45, 92 and 157 s); 03 and 04 are two
+# eliminations in the second combat and 06 the last ones in the third.
+ROUND_OF = [1, 2, 2, 2, 3, 3]
+OPENS = (0, 1, 4)
+
+
 def _players(doc):
     return doc["statsBlock"]["players"]
 
@@ -446,7 +452,7 @@ def test_replay_writes_every_round_for_all_8_players(eog_path, store):
     ing = ef.EogIngest(store, salt=SALT, source=ef.EogFileSource(
         salt=SALT, clock=clock, local_player_id=LOCAL_PLAYER_ID))
     results = _replay(eog_path, ing, clock)
-    assert [r.round_seq for r in results] == [1, 2, 3, 4, 5, 6]
+    assert [r.round_seq for r in results] == ROUND_OF
     mid = results[0].match_id
     assert {r.match_id for r in results} == {mid} and mid == ef.match_id_for(GAME_ID, SALT)
     assert store.flush()
@@ -469,47 +475,54 @@ def test_replay_writes_every_round_for_all_8_players(eog_path, store):
         assert players[k]["final_standing"] == final[k]
         assert players[k]["final_standing_src"] == "eog_file"
     elim = {k: p["eliminated_round_seq"] for k, p in players.items()}
-    assert elim[keys[7]] == 3 and elim[keys[6]] == 4 and elim[keys[2]] is None
-    assert all(elim[keys[i]] == 6 for i in (0, 1, 3, 4, 5))
+    assert elim[keys[7]] == 2 and elim[keys[6]] == 2 and elim[keys[2]] is None
+    assert all(elim[keys[i]] == 3 for i in (0, 1, 3, 4, 5))
+    # nobody is left to fight: the match is closed with the local player first
+    assert (m["ended_at"], m["placement"], m["placement_src"]) == (
+        _rewrites()[5][1], 1, "eog_file")
 
     rounds = doc["rounds"]
-    assert [r["round_seq"] for r in rounds] == [1, 2, 3, 4, 5, 6]
-    for r, rp in zip(rounds, raw):
+    assert [r["round_seq"] for r in rounds] == [1, 2, 3]
+    last_of = {seq: i for i, seq in enumerate(ROUND_OF)}
+    for r, i in zip(rounds, OPENS):
+        rp, end = raw[i], raw[last_of[r["round_seq"]]]
+        assert r["combat_ts"] == _rewrites()[i][1]
         assert r["hp_start"] == rp[2]["health"]
         assert (r["hp_start_conf"], r["hp_start_src"]) == (1.0, "eog_file")
         assert len(r["players"]) == 8
         by_key = {p["player_key"]: p for p in r["players"]}
-        for k, p in zip(keys, rp):
+        for k, p, q in zip(keys, rp, end):
             got = by_key[k]
-            assert got["hp"] == max(p["health"], 0)
-            assert got["alive"] == int(p["health"] > 0)
-            assert got["standing"] == (p["ffaStanding"] or None)
+            out = q["health"] <= 0  # out in this round: 0 HP; else HP as it began
+            assert got["hp"] == (0 if out else p["health"])
+            assert got["alive"] == int(not out)
+            assert got["standing"] == ((q if out else p)["ffaStanding"] or None)
             assert (got["conf"], got["src"]) == (1.0, "eog_file")
         units = r["units"]
-        assert all(u["phase"] == "planning_start" and u["zone"] == "board"
+        assert all(u["phase"] == "planning_end" and u["zone"] == "board"
                    and u["src"] == "eog_file" and u["conf"] == 1.0 for u in units)
         for k, p in zip(keys, rp):
             mine = [(u["champion_api"], u["star"], u["items"], u["cost"])
                     for u in units if u["player_key"] == k]
             assert mine == [(b["championName"], b["starLevel"], b["itemNames"], b["price"])
                             for b in p["boardPieces"]]
-        obs = [o for o in r["obs"] if o["field"] == ef.OBS_PLAYER]
-        assert len(obs) == 8 and all(o["src"] == "eog_file" and o["phase"] == "planning_start"
-                                     for o in obs)
+        obs = [o for o in r["obs"] if o["field"] == ef.OBS_PLAYER and o["phase"] == "planning_end"]
+        assert len(obs) == 8 and all(o["src"] == "eog_file" for o in obs)
         assert {o["value"]["player_key"] for o in obs} == set(keys)
         hp_raw = {o["value"]["player_key"]: o["value"]["hp"] for o in obs}
         assert hp_raw == {k: p["health"] for k, p in zip(keys, rp)}  # obs keep the overkill
-    for r, (d, mtime) in zip(rounds, _rewrites()):
-        ev = [e for e in r["events"] if e["kind"] == "eog_rewrite"]
-        assert len(ev) == 1 and ev[0]["src"] == "eog_file" and ev[0]["ts"] == mtime
-        assert ev[0]["payload"] == {"rewrite_index": r["round_seq"],
-                                    "game_length_s": d["statsBlock"]["gameLengthSeconds"]}
-        meta = [o["value"] for o in r["obs"] if o["field"] == ef.OBS_ROUND]
-        assert meta == [{"rewrite_index": r["round_seq"],
-                         "game_length_s": d["statsBlock"]["gameLengthSeconds"],
-                         "players": 8,
-                         "players_alive": sum(p["health"] > 0 for p in _players(d)),
-                         "local_known": True}]
+    events = [e for r in rounds for e in r["events"] if e["kind"] == "eog_rewrite"]
+    meta = [o["value"] for r in rounds for o in r["obs"] if o["field"] == ef.OBS_ROUND]
+    assert len(events) == len(meta) == 6
+    for i, (d, mtime) in enumerate(_rewrites()):
+        length = d["statsBlock"]["gameLengthSeconds"]
+        want = {"rewrite_index": ROUND_OF[i], "game_length_s": length}
+        if i not in OPENS:
+            want["at"] = "elimination"
+        assert (events[i]["src"], events[i]["ts"], events[i]["payload"]) == ("eog_file", mtime, want)
+        assert meta[i] == {"rewrite_index": ROUND_OF[i], "game_length_s": length, "players": 8,
+                           "players_alive": sum(p["health"] > 0 for p in _players(d)),
+                           "local_known": True}
 
 
 def test_without_the_id_the_store_records_the_local_player_as_unknown(eog_path, store):
@@ -524,8 +537,8 @@ def test_without_the_id_the_store_records_the_local_player_as_unknown(eog_path, 
         assert (r["hp_start"], r["hp_start_src"]) == (None, "absent")
         assert len(r["players"]) == 8  # all 8 players are still recorded
         ob = [o["value"] for o in r["obs"] if o["field"] == ef.OBS_PLAYER]
-        assert len(ob) == 8 and all(v["is_local"] is None for v in ob)
-        assert [o["value"]["local_known"] for o in r["obs"] if o["field"] == ef.OBS_ROUND] == [False]
+        assert len(ob) in (8, 16, 24) and all(v["is_local"] is None for v in ob)
+        assert not any(o["value"]["local_known"] for o in r["obs"] if o["field"] == ef.OBS_ROUND)
 
 
 def test_restart_resumes_the_same_match_without_duplicating_rounds(eog_path, store):
@@ -538,17 +551,17 @@ def test_restart_resumes_the_same_match_without_duplicating_rounds(eog_path, sto
     b = ef.EogIngest(store, salt=SALT, source=ef.EogFileSource(salt=SALT, clock=clock2))
     # the restarted process first sees rewrite 03 again, then 04..06
     again = _replay(eog_path, b, clock2, rw[2:])
-    assert [r.round_seq for r in again] == [3, 4, 5, 6]
+    assert [r.round_seq for r in again] == [2, 2, 3, 3]
     assert {r.match_id for r in first + again} == {first[0].match_id}
     assert store.flush()
     doc = store.get_match(first[0].match_id)
-    assert [r["round_seq"] for r in doc["rounds"]] == [1, 2, 3, 4, 5, 6]
+    assert [r["round_seq"] for r in doc["rounds"]] == [1, 2, 3]
     assert sum(1 for r in doc["rounds"] for e in r["events"] if e["kind"] == "eog_rewrite") == 6
     # the re-seen rewrite 03 refreshes typed rows only: no duplicate raw evidence
-    assert [len(r["obs"]) for r in doc["rounds"]] == [9] * 6
+    assert [len(r["obs"]) for r in doc["rounds"]] == [9, 27, 18]
     keys = [_expected_key(p) for p in _players(rw[0][0])]
     elim = {p["player_key"]: p["eliminated_round_seq"] for p in doc["players"]}
-    assert elim[keys[7]] == 3  # set before the restart, never moved to a later round
+    assert elim[keys[7]] == 2  # set before the restart, never moved to a later round
     assert len(store.list_matches()) == 1
 
 
@@ -562,7 +575,9 @@ def test_locate_maps_a_timestamp_to_its_round(eog_path, store):
     assert ing.locate(rw[0][1] - 20) == (mid, None)  # carousel before the first rewrite
     assert ing.locate(rw[0][1]) == (mid, 1)
     assert ing.locate(rw[1][1] - 0.5) == (mid, 1)
-    assert ing.locate(rw[5][1] + 30) == (mid, 6)
+    assert ing.locate(rw[1][1] - 0.2) == (mid, 2)  # the log stamps it just before the file
+    assert ing.locate(rw[3][1]) == (mid, 2)  # an elimination opens no round
+    assert ing.locate(rw[5][1] + 30) == (mid, 3)
     assert ing.locate(rw[5][1] + ef.ROUND_GAP_MAX_S + 1) is None  # long after: not this match
     assert ing.locate(rw[0][1] - 45 - ef.MATCH_START_SLACK_S - 1) is None  # before it began
 

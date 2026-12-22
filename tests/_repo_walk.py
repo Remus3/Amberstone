@@ -61,16 +61,39 @@ enumerated at all), and the git-absent path is an ``os.walk`` that prunes
 ``EXCLUDED_DIRS`` at directory level. ``tests/test_repo_walk.py`` records
 ``os.scandir`` during both walks to prove neither enters a scratch tree, and
 checks the tracked path equals ``{index and on disk and not excluded}``.
+
+Answers remembered inside one run, and when they are thrown away
+---------------------------------------------------------------
+``Path.resolve`` opens the file, so it costs about 0.3 ms on Windows, and the
+census guards ask for the same few thousand files about six million times in one
+whole run. ``relative_posix`` and ``repo_files`` therefore remember answers, for
+this checkout only: the root is compared as exact text with ``REPO_ROOT``, so a
+temporary root, another worktree or a relative path is always worked out afresh.
+
+- Only short strings and the file list are kept, never the text or the syntax
+  tree of a file.
+- ``relative_posix`` remembers a path only when resolving it gave back the same
+  text, so a link, another letter case, a short 8.3 name or a ``..`` is never
+  remembered.
+- Each answer is stored with a stamp (identity and change time) of every
+  directory from the root down to the file, and the stamps are read again on
+  every call. Creating, deleting, renaming or relinking an entry changes the
+  stamp of the directory that holds it, so the old answer is dropped. The change
+  time is a clock with a coarse tick, so nothing is remembered while a directory
+  changed less than ``_SETTLE_NS`` ago.
+- Not seen: a change after which somebody sets the directory's time back.
 """
 
 from __future__ import annotations
 
 import fnmatch
 import os
+import stat
 import subprocess
+import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterable, Iterator, Optional
+from typing import Iterable, Iterator, NamedTuple, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -221,13 +244,124 @@ def repo_files(
     patterns: Iterable[str] = ("*.py",),
     tracked_only: bool = True,
 ) -> list[Path]:
-    """``iter_repo_files`` as a sorted list."""
-    return sorted(iter_repo_files(root, patterns, tracked_only))
+    """``iter_repo_files`` as a sorted list (a new list on every call)."""
+    patterns = tuple(patterns)
+    if not tracked_only or str(root) != _ROOT_TEXT:
+        return sorted(iter_repo_files(root, patterns, tracked_only))
+    # The index is read once per run by `tracked_relpaths` itself; keeping the
+    # object here means a cleared or replaced index drops the list too.
+    tracked = tracked_relpaths(_ROOT_TEXT)
+    known = _LISTINGS.get(patterns)
+    if (known is not None and known.tracked is tracked
+            and known.excluded is EXCLUDED_DIRS
+            and _stamps(known.dirs) == known.stamps):
+        return list(known.files)
+    _LISTINGS.pop(patterns, None)
+    if tracked is None:
+        return sorted(iter_repo_files(root, patterns, tracked_only))
+    dirs = _dirs_of(rel for rel in tracked if not is_excluded(rel) and any(
+        _name_matches(rel.rsplit("/", 1)[-1], pattern) for pattern in patterns))
+    now = time.time_ns()
+    stamps = _stamps(dirs)
+    files = sorted(iter_repo_files(root, patterns, tracked_only))
+    # A link can lose its target without its own directory changing.
+    if _settled(stamps, now) and not any(p.is_symlink() for p in files):
+        _LISTINGS[patterns] = _Listing(
+            tracked, EXCLUDED_DIRS, dirs, stamps, tuple(files))
+    return files
 
 
-def relative_posix(path: Path, root: Path | str = REPO_ROOT) -> str:
-    """Forward-slash repo-relative path, for offender messages."""
+def relative_posix(path: Path | str, root: Path | str = REPO_ROOT) -> str:
+    """Forward-slash repo-relative path, for offender messages.
+
+    Raises ``ValueError`` when the resolved path is outside the resolved root.
+    """
+    text = str(path)
+    if str(root) != _ROOT_TEXT or not text.startswith(_ROOT_PREFIX):
+        return _resolve_relative(path, root)
+    folder, _, name = text.rpartition(os.sep)
+    known = _FOLDERS.get(folder)
+    if known is not None:
+        if _stamps(known.dirs) == known.stamps:
+            answer = known.answers.get(name)
+            if answer is not None:
+                return answer
+        else:
+            del _FOLDERS[folder]
+            known = None
+    if known is None:
+        dirs = _dirs_of([text[len(_ROOT_PREFIX):].replace(os.sep, "/")])
+        now = time.time_ns()
+        stamps = _stamps(dirs)
+        known = _Folder(dirs, stamps, {})
+        if None not in stamps and _settled(stamps, now):
+            _FOLDERS[folder] = known
+    answer = _resolve_relative(path, root)
+    if _ROOT_PREFIX + answer.replace("/", os.sep) == text:
+        known.answers[name] = answer
+    return answer
+
+
+def _resolve_relative(path: Path | str, root: Path | str) -> str:
     return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+
+
+# --- answers remembered for REPO_ROOT (rules: module docstring) ---------------
+
+_ROOT_TEXT = str(REPO_ROOT)
+_ROOT_PREFIX = _ROOT_TEXT.rstrip(os.sep) + os.sep
+# Longer than the coarsest directory clock in use (FAT: 2 s).
+_SETTLE_NS = 3_000_000_000
+
+# (device, inode, change time, metadata time); None when it is not a directory.
+_Stamp = Optional[tuple[int, int, int, int]]
+
+
+class _Listing(NamedTuple):
+    tracked: frozenset[str]
+    excluded: frozenset[str]
+    dirs: tuple[Path, ...]
+    stamps: tuple[_Stamp, ...]
+    files: tuple[Path, ...]
+
+
+class _Folder(NamedTuple):
+    dirs: tuple[Path, ...]
+    stamps: tuple[_Stamp, ...]
+    answers: dict[str, str]
+
+
+_LISTINGS: dict[tuple[str, ...], _Listing] = {}
+_FOLDERS: dict[str, _Folder] = {}
+
+
+def _stamp(folder: Path) -> _Stamp:
+    try:
+        st = folder.stat()
+    except OSError:
+        return None
+    if not stat.S_ISDIR(st.st_mode):
+        return None
+    return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _stamps(dirs: Iterable[Path]) -> tuple[_Stamp, ...]:
+    return tuple([_stamp(d) for d in dirs])
+
+
+def _settled(stamps: Iterable[_Stamp], now: int) -> bool:
+    return all(st is None or max(st[2], st[3]) < now - _SETTLE_NS for st in stamps)
+
+
+def _dirs_of(rels: Iterable[str]) -> tuple[Path, ...]:
+    """The root and every directory on the way to each repo-relative path."""
+    found = {""}
+    for rel in rels:
+        folder = rel.rpartition("/")[0]
+        while folder not in found:
+            found.add(folder)
+            folder = folder.rpartition("/")[0]
+    return tuple(Path(_ROOT_PREFIX + folder) for folder in sorted(found))
 
 
 # Files every healthy checkout carries, used to prove the walker is not vacuous.

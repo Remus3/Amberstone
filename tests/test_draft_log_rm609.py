@@ -22,6 +22,7 @@ import sqlite3
 import pytest
 
 from lcu import draft_log as dl
+from tests._tracked_db import tracked_db
 
 
 GAME_ID = 4100000001
@@ -127,7 +128,7 @@ def test_is_finalized_gate():
 
 def _rewind_db(tmp_path):
     from scripts.rewind_scraper import SCHEMA
-    conn = sqlite3.connect(str(tmp_path / "rewind_history.db"))
+    conn = tracked_db(str(tmp_path / "rewind_history.db"))
     conn.executescript(SCHEMA)
     conn.execute("INSERT INTO matches (match_id, queue_id, tracked_team_id) "
                  "VALUES (?, 420, 100)", (MATCH_ID,))
@@ -187,7 +188,7 @@ def test_no_capture_is_draft_source_none_and_never_fabricated(tmp_path):
 
 
 def test_no_capture_on_db_without_table_and_bad_match_id(tmp_path):
-    conn = sqlite3.connect(str(tmp_path / "bare.db"))
+    conn = tracked_db(str(tmp_path / "bare.db"))
     assert dl.attach_draft_log(conn, MATCH_ID)["draft_source"] == "none"
     assert dl.attach_draft_log(conn, "garbage")["draft_source"] == "none"
     assert dl.game_id_from_match_id("NA1_123") == 123
@@ -260,7 +261,7 @@ def test_sqlite_sink_writes_to_given_path(tmp_path):
     db = tmp_path / "rewind_history.db"
     sink = dl.sqlite_sink(db)
     sink(GAME_ID, dl.parse_draft(_session()), 420)
-    conn = sqlite3.connect(str(db))
+    conn = tracked_db(str(db))
     out = dl.attach_draft_log(conn, MATCH_ID)
     assert out["draft_source"] == "lcu" and len(out["actions"]) == 20
     assert out["lane_opponent"] is None     # no Match-V5 rows yet

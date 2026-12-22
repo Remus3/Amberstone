@@ -124,13 +124,11 @@ _SITES = {
     ("ops/loop/queue_loop.py", "str:taskkill", "run_cycle"):
         "log text naming the budget-overrun kill; executes nothing",
     ("ops/rc_supervisor.py", "call:TerminateProcess", "_kill_pid"):
-        "frozen supervisor: ends one stale pid it recorded (ASKS 24, never touched from a lane)",
+        "frozen supervisor: ends the app pid it adopted, or the identified Phase 3 pid (ASKS 24, never touched from a lane)",
     ("ops/rc_supervisor.py", "call:kill", "Supervisor.stop_app"):
         "frozen supervisor: kills the app Popen it owns after terminate times out",
     ("ops/rc_supervisor.py", "call:terminate", "Supervisor.stop_app"):
         "frozen supervisor: terminates the app Popen it owns",
-    ("ops/rc_supervisor.py", "str:taskkill", "_Phase3Watcher._default_restarter"):
-        "frozen supervisor: taskkill /F /PID of the stale Phase 3 pid it recorded",
     ("tools/build_portable.py", "str:register-scheduledtask", "module"):
         "a regex PATTERN the portable-build scanner uses to REFUSE a payload carrying a task; executes nothing",
     ("tools/build_portable.py", "str:schtasks", "module"):

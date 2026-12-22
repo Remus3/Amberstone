@@ -49,8 +49,13 @@ import json
 import subprocess
 import sys
 import tomllib
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from functools import lru_cache
+from itertools import groupby
+from operator import attrgetter
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -305,7 +310,7 @@ _CENSUS = {
     "tft/rounds/accuracy.py": 1,
     "tft/rounds/schema.py": 3,
     "tft/rounds/store.py": 70,
-    "tft/sources/eog_file.py": 3,
+    "tft/sources/eog_file.py": 2,
     "tft/sources/tft_log.py": 3,
     "tft/tft_coach_engine.py": 10,
     "tft/tft_data.py": 1,
@@ -415,9 +420,9 @@ _CENSUS = {
 
 # Exact shape splits over the 1543 sites.
 _ASYNC = 3
-_METHODS = 179
+_METHODS = 178
 _NESTED = 169
-_PRIVATE_NAME = 1357
+_PRIVATE_NAME = 1356
 _PUBLIC_NAME = 172
 _PUBLIC_MODULE_LEVEL_PRIVATE = 18
 _RETURNS_VALUE = 1307
@@ -438,14 +443,14 @@ _BYTE_PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 _LAUNCHER_ROWS = {"ops/launcher/service_host.py": 2, "ops/launcher/updater.py": 2}
 
 
-def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
+def _ruff(args: list[str], stdin: str | None = None, root: Path | None = None) -> list[dict]:
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     cmd = [sys.executable, "-m", "ruff", "check", "--isolated", "--target-version", "py39", "--no-fix",
            "--no-cache", "--output-format", "json", "--select", _RULE, *args]
     proc = subprocess.run(
-        cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
+        cmd, cwd=root or REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
     )
     # ruff exits 1 when it reports anything; 2 is a real failure.
     assert proc.returncode in (0, 1), proc.stderr[-400:]
@@ -456,22 +461,42 @@ def _is_prod(rel: str) -> bool:
     return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
+@lru_cache(maxsize=1)
+def _held(root: Path) -> frozenset[str]:
+    """Tracked production files under ``root``, listed once and shared by this file's tests (S144-R-219)."""
+    tracked = {relative_posix(p, root) for p in repo_files(root, ("*.py",))}
+    held = frozenset(t for t in tracked if _is_prod(t))
     assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
     return held
 
 
-def _prod_diagnostics() -> list[tuple[str, dict]]:
-    """(file, raw ruff diagnostic) of every production finding, sorted by file and position."""
-    held = _held()
-    out = []
-    for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
-        if rel in held:
-            out.append((rel, d))
-    return sorted(out, key=lambda t: (t[0], t[1]["location"]["row"], t[1]["location"]["column"]))
+class _Finding(NamedTuple):
+    """The span of one ruff finding: 1-based rows and columns, as ruff reports them."""
+
+    rel: str
+    row: int
+    col: int
+    end_row: int
+    end_col: int
+
+
+@lru_cache(maxsize=1)
+def _prod_findings(root: Path) -> tuple[_Finding, ...]:
+    """Every production finding under ``root``, sorted by file and position.
+
+    One ruff run serves every test of this file (S144-R-219). The result is immutable and holds positions only, and
+    ``root`` is the cache key, so a scan of another tree never reads this tree's findings.
+    """
+    held = _held(root)
+    found = _ruff(["."], root=root)
+    rel_of = {name: relative_posix(Path(name), root) for name in {d["filename"] for d in found}}
+    return tuple(sorted(
+        _Finding(
+            rel_of[d["filename"]], d["location"]["row"], d["location"]["column"],
+            d["end_location"]["row"], d["end_location"]["column"],
+        )
+        for d in found if rel_of[d["filename"]] in held
+    ))
 
 
 def _own_nodes(fn: ast.AST):
@@ -483,16 +508,6 @@ def _own_nodes(fn: ast.AST):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
             continue
         stack.extend(ast.iter_child_nodes(node))
-
-
-def _inside_function(fn: ast.AST) -> bool:
-    """True when any ancestor of ``fn`` is a function (so ruff counts it private), not only its direct parent."""
-    node = getattr(fn, "_rc_parent", None)
-    while node is not None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return True
-        node = getattr(node, "_rc_parent", None)
-    return False
 
 
 def _is_unexported(tree: ast.Module, name: str) -> bool:
@@ -508,8 +523,28 @@ def _is_unexported(tree: ast.Module, name: str) -> bool:
     return False
 
 
+def _functions(tree: ast.Module) -> Iterator[tuple[ast.FunctionDef | ast.AsyncFunctionDef, bool, bool]]:
+    """Every function of a file in one pass, with (its direct parent is a class, some ancestor is a function)."""
+    stack: list[tuple[ast.AST, bool, bool]] = [(tree, False, False)]
+    while stack:
+        node, in_class, nested = stack.pop()
+        is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if is_function:
+            yield node, in_class, nested
+        below_class = isinstance(node, ast.ClassDef)
+        stack.extend((child, below_class, nested or is_function) for child in ast.iter_child_nodes(node))
+
+
+def _defs_by_line(tree: ast.Module) -> dict[int, list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, bool, bool]]]:
+    """``def`` line -> the functions on it, as ``_functions`` yields them: one pass over the file."""
+    out: dict[int, list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, bool, bool]]] = defaultdict(list)
+    for entry in _functions(tree):
+        out[entry[0].lineno].append(entry)
+    return out
+
+
 def test_production_census_matches_exactly():
-    actual = Counter(rel for rel, _ in _prod_diagnostics())
+    actual = Counter(f.rel for f in _prod_findings(REPO_ROOT))
     assert dict(actual) == _CENSUS, (
         "production census of unannotated private functions moved: a new finding is a new private function with no "
         f"return annotation (annotate it, or add a row here on purpose); a missing one means the row is stale. "
@@ -518,7 +553,7 @@ def test_production_census_matches_exactly():
 
 
 def test_census_files_are_tracked():
-    held = _held()
+    held = _held(REPO_ROOT)
     missing = sorted(rel for rel in _CENSUS if rel not in held)
     assert not missing, f"census rows name files that are not tracked production code: {missing}"
 
@@ -526,7 +561,7 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert sum(_CENSUS.values()) == 1529
+    assert sum(_CENSUS.values()) == 1528
     assert len(_CENSUS) == 345
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -541,49 +576,40 @@ def test_frozen_launcher_and_byte_pinned_rows():
 
 def test_every_site_is_the_pinned_def_shape():
     """Each finding is the name token of an unannotated private ``def`` on its own line; the shape splits are exact."""
-    trees: dict[str, tuple[ast.Module, list[str]]] = {}
     n_async = n_method = n_nested = n_private = n_public = n_pub_mod = n_returns = n_gen = n_deco = 0
     total = 0
-    for rel, d in _prod_diagnostics():
-        total += 1
-        start, end = d["location"], d["end_location"]
-        assert start["row"] == end["row"], f"{rel}:{start['row']} the finding spans lines"
-        if rel not in trees:
-            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            tree = ast.parse(text)
-            for parent in ast.walk(tree):
-                for child in ast.iter_child_nodes(parent):
-                    child._rc_parent = parent
-            trees[rel] = (tree, text.splitlines())
-        tree, lines = trees[rel]
-        span = lines[start["row"] - 1][start["column"] - 1:end["column"] - 1]
-        fns = [
-            n for n in ast.walk(tree)
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.lineno == start["row"]
-        ]
-        assert len(fns) == 1, f"{rel}:{start['row']} expected exactly one def on the finding line"
-        fn = fns[0]
-        assert span == fn.name, f"{rel}:{start['row']} the span {span!r} is not the function name {fn.name!r}"
-        assert fn.returns is None, f"{rel}:{start['row']} {fn.name} already carries a return annotation"
-        nested = _inside_function(fn)
-        is_private_name = fn.name.startswith("_")
-        private_module = any(part.startswith("_") for part in rel.split("/"))
-        in_class = isinstance(fn._rc_parent, ast.ClassDef)
-        unexported = _is_unexported(tree, fn.name)
-        assert is_private_name or nested or in_class or private_module or unexported, (
-            f"{rel}:{start['row']} {fn.name} is a public module-level function (ANN201, not ANN202)"
-        )
-        n_pub_mod += not (is_private_name or nested or in_class)
-        n_nested += nested
-        n_private += is_private_name
-        n_public += not is_private_name
-        n_async += isinstance(fn, ast.AsyncFunctionDef)
-        n_method += isinstance(fn._rc_parent, ast.ClassDef)
-        n_deco += bool(fn.decorator_list)
-        own = list(_own_nodes(fn))
-        n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
-        n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 1529
+    for rel, findings in groupby(_prod_findings(REPO_ROOT), key=attrgetter("rel")):
+        # One parse and one index per file; both go out of use with the file (S144-R-219).
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        lines = text.splitlines()
+        tree = ast.parse(text)
+        defs = _defs_by_line(tree)
+        for f in findings:
+            total += 1
+            assert f.row == f.end_row, f"{rel}:{f.row} the finding spans lines"
+            span = lines[f.row - 1][f.col - 1:f.end_col - 1]
+            fns = defs.get(f.row, [])
+            assert len(fns) == 1, f"{rel}:{f.row} expected exactly one def on the finding line"
+            fn, in_class, nested = fns[0]
+            assert span == fn.name, f"{rel}:{f.row} the span {span!r} is not the function name {fn.name!r}"
+            assert fn.returns is None, f"{rel}:{f.row} {fn.name} already carries a return annotation"
+            is_private_name = fn.name.startswith("_")
+            private_module = any(part.startswith("_") for part in rel.split("/"))
+            unexported = _is_unexported(tree, fn.name)
+            assert is_private_name or nested or in_class or private_module or unexported, (
+                f"{rel}:{f.row} {fn.name} is a public module-level function (ANN201, not ANN202)"
+            )
+            n_pub_mod += not (is_private_name or nested or in_class)
+            n_nested += nested
+            n_private += is_private_name
+            n_public += not is_private_name
+            n_async += isinstance(fn, ast.AsyncFunctionDef)
+            n_method += in_class
+            n_deco += bool(fn.decorator_list)
+            own = list(_own_nodes(fn))
+            n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
+            n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
+    assert total == 1528
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_nested == _NESTED
@@ -607,7 +633,7 @@ def test_the_ann202_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 1529
+    assert len(found) == 1528
 
 
 def test_probe_flags_the_unannotated_private_def_but_not_the_near_misses():

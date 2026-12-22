@@ -44,14 +44,13 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
     reason="ruff is not importable by this interpreter",
 )
-
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
@@ -137,23 +136,12 @@ def _ruff(args: list[str], stdin: str | None = None, *, isolated: bool = True) -
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int]]:
     """(file, 1-based row, 0-based column) of the start of every production finding."""
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1))
     return sorted(out)
@@ -229,7 +217,7 @@ def test_project_config_run_is_clean_on_the_census_files():
     """With ruff.toml in force the same files report nothing: the census is the only thing watching them."""
     held = _held()
     under_config = [d for d in _ruff(sorted(_CENSUS), isolated=False)
-                    if relative_posix(Path(d["filename"]).resolve()) in held]
+                    if relative_posix(Path(d["filename"])) in held]
     assert under_config == []
 
 

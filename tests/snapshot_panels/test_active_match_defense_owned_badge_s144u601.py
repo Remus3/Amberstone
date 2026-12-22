@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_build_grown_fit import (
     _BUILD_PLAN,
@@ -125,6 +126,7 @@ def _measure(mock_server, pw_browser, case):
         ignore_https_errors=True, viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    clock = RepaintClock(page)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     # String-glob matchers, one call each (RM-1506).
@@ -135,7 +137,7 @@ def _measure(mock_server, pw_browser, case):
     try:
         page.goto(mock_server.url + query, wait_until="domcontentloaded",
                   timeout=15_000)
-        page.wait_for_function(
+        clock.wait(
             """() => [...document.querySelectorAll('#am-build-body > *')]
                  .some((k) => (k.textContent || '').trim()
                    .startsWith('DEFENSE'))""", timeout=20_000)

@@ -84,6 +84,7 @@ EXTRACTOR_VERSION = "tft02-log/1"
 PHASE_CONF = 1.0
 HINT_CONF = 0.6  # VO cues are partial (interrupt channels block some)
 MAX_BYTES_PER_POLL = 1 << 20
+ABSENT, BEHIND, CURRENT = "absent", "behind", "current"  # TftLogTail.state
 MAX_LINE_BYTES = 8192  # the longest allowlisted line is ~230 bytes
 HEADER_BYTES = 64  # rotation fingerprint: "Log file open, <local time>" + the next line
 BUFFER_MAX = 512
@@ -237,6 +238,7 @@ class TftLogTail:
         self._skipping = False  # inside an overlong line: drop up to its newline
         self._at_start = True  # the next bytes begin the file: a BOM may lead them
         self._failing = False  # inside a failure streak (see _log_failure)
+        self.state = ABSENT  # after a poll: is there a log, and was all of it read
         self.stats = {"polls": 0, "bytes": 0, "last_read": 0, "max_read": 0, "lines": 0,
                       "events": 0, "dropped_long": 0, "rotations": 0, "errors": 0,
                       "unreadable": 0}
@@ -250,6 +252,7 @@ class TftLogTail:
         (at most max_bytes_per_poll of them). Never raises."""
         self.stats["polls"] += 1
         self.stats["last_read"] = 0
+        self.state = ABSENT
         try:
             events = self._poll()
         except FileNotFoundError:  # no log yet: quiet by design
@@ -257,10 +260,12 @@ class TftLogTail:
                 self._start = "begin"  # a log created from here on has no history to skip
             return []
         except OSError as exc:  # there, but locked / refused / a directory
+            self.state = ABSENT
             self.stats["unreadable"] += 1
             _log_failure(self, "open", exc)
             return []
         except Exception as exc:  # noqa: BLE001 - fail-soft: never into the poll loop
+            self.state = ABSENT
             self.stats["errors"] += 1
             _log_failure(self, "poll", exc)
             return []
@@ -289,6 +294,7 @@ class TftLogTail:
                     self._reset(head)
                 elif len(head) > len(self._header):
                     self._header = head
+            self.state = CURRENT if size <= self.offset + self.max_bytes_per_poll else BEHIND
             if size <= self.offset:
                 return []
             fh.seek(self.offset)
@@ -370,6 +376,8 @@ class LogIngest:
         self.store = store
         self.tail = tail
         self.locate = locate
+        # a caller's hook: sees every event as it is read, before any is placed
+        self.on_event: Callable[[LogEvent], None] = lambda _ev: None
         self.clock = clock
         self.settle_s = _seconds(settle_s, "settle_s")
         self.buffer_max = max(1, int(buffer_max))
@@ -387,8 +395,17 @@ class LogIngest:
     def poll(self) -> int:
         """Read new events and write every placeable one; returns how many
         were written (enqueued). Never raises."""
+        self.read()
+        return self.place()
+
+    def read(self) -> None:
+        """Take new events off the log into the buffer."""
         self._pass_failed = False
-        written = self._guarded("ingest", self._poll)
+        self._guarded("ingest", self._read)
+
+    def place(self) -> int:
+        """Write every buffered event that has a place; return how many were written."""
+        written = self._guarded("ingest", self._place)
         if not self._pass_failed:
             self._failing = False
         return written or 0
@@ -449,16 +466,20 @@ class LogIngest:
         else:
             keep.append(ev)
 
-    def _poll(self) -> int:
+    def _read(self) -> None:
         now = self.clock()
         for ev in self.tail.poll():
             self.stats["read"] += 1
             if ev.ts > now + MAX_FUTURE_S:
                 self.stats["dropped_future"] += 1
                 continue
+            self.on_event(ev)
             self._pending.append(ev)
             if self._newest is None or ev.ts > self._newest:
                 self._newest = ev.ts
+
+    def _place(self) -> int:
+        now = self.clock()
         keep, written, unknown = collections.deque(), 0, set()
         for ev in self._pending:
             if now < ev.ts + self.settle_s:

@@ -101,6 +101,11 @@ pushed refs/tags/* whose object is an annotated tag (`git cat-file -t`): the
 tagger must be the operator (classes ai-or-bot-tagger / non-operator-tagger)
 and the tag message is checked like a commit message. A tag that cannot be
 read refuses the push (fail closed). Lightweight tags carry no tagger.
+v40 (AL FIX 2026-12-20-1034): an AI or bot NAME is refused before the
+operator address is asked (tagger, author, committer), so an AI name on the
+operator's address no longer passes; a nested tag is followed to its end and
+every tagger and message is checked; an unreadable link refuses. A human
+co-author trailer is still never a violation (ruling 2026-10-09 item 1).
 Pure stdlib. No machine path, account id, address or repo name in this file.
 """
 
@@ -276,6 +281,11 @@ def violations(rows, idents):
     for r in rows:
         short = r["sha"][:10]
         for role, n, a in (("author", r["an"], r["ae"]), ("committer", r["cn"], r["ce"])):
+            # v40 (AL FIX 2026-12-20-1034 item 3): the NAME is asked before the
+            # operator address, so an AI or bot name on the operator's address fails.
+            if is_ai_or_bot(n):
+                out.append((short, "ai-or-bot-" + role))
+                continue
             if is_operator(n, a, idents):
                 continue
             if role == "committer" and is_web_merge(n, a):
@@ -476,36 +486,76 @@ def pushed_tags(stdin_text):
     return out
 
 
+TAG_DEPTH_MAX = 16  # v40: a deeper chain of nested tags refuses (fail closed)
+
+
+def _tag_body(cwd, sha):
+    """{sha, tn, te, msg, obj, otype} for one annotated tag object, None when
+    git cannot read it."""
+    body = _git(cwd, "cat-file", "tag", sha)
+    if body is None:
+        return None
+    head, _, msg = body.partition("\n\n")
+    tn = te = obj = otype = ""
+    for ln in head.split("\n"):
+        m = _TAGGER.match(ln)
+        if m:
+            tn, te = m.group(1), m.group(2)
+        elif ln.startswith("object "):
+            obj = ln[7:].strip()
+        elif ln.startswith("type "):
+            otype = ln[5:].strip()
+    return {"sha": sha, "tn": tn, "te": te, "msg": msg, "obj": obj, "otype": otype}
+
+
 def read_tag(cwd, sha):
     """v39: {sha, tn, te, msg} for an annotated tag object, {} for a
-    lightweight tag (a commit or other object), None when git cannot tell."""
+    lightweight tag (a commit or other object), None when git cannot tell.
+    v40 (AL FIX 2026-12-20-1034 item 2): a tag that points at another tag is
+    followed ("object" while "type" is tag); every inner tag goes in "inner"
+    and is checked like the outer one. Any unreadable link, or a chain deeper
+    than TAG_DEPTH_MAX, returns None (the push refuses)."""
     kind = _git(cwd, "cat-file", "-t", sha)
     if kind is None:
         return None
     if kind.strip() != "tag":
         return {}
-    body = _git(cwd, "cat-file", "tag", sha)
-    if body is None:
+    tag = _tag_body(cwd, sha)
+    if tag is None:
         return None
-    head, _, msg = body.partition("\n\n")
-    tn = te = ""
-    for ln in head.split("\n"):
-        m = _TAGGER.match(ln)
-        if m:
-            tn, te = m.group(1), m.group(2)
-    return {"sha": sha, "tn": tn, "te": te, "msg": msg}
+    inner, cur = [], tag
+    while cur["otype"] == "tag":
+        if len(inner) >= TAG_DEPTH_MAX or not cur["obj"]:
+            return None
+        nxt = _tag_body(cwd, cur["obj"])
+        if nxt is None:
+            return None
+        inner.append({k: nxt[k] for k in ("sha", "tn", "te", "msg")})
+        cur = nxt
+    out = {k: tag[k] for k in ("sha", "tn", "te", "msg")}
+    out["inner"] = inner
+    return out
+
+
+def _one_tag_violations(tag, idents):
+    out = []
+    short = str(tag.get("sha") or "")[:10]
+    n, a = tag.get("tn"), tag.get("te")
+    # v40 (AL FIX 2026-12-20-1034 item 1): the name before the operator address.
+    if is_ai_or_bot(n):
+        out.append((short, "ai-or-bot-tagger"))
+    elif not is_operator(n, a, idents):
+        out.append((short, "ai-or-bot-tagger" if is_ai_or_bot(a) else "non-operator-tagger"))
+    out += [(short, c) for c in message_violations(tag.get("msg") or "")]
+    return out
 
 
 def tag_violations(tag, idents):
     """v39: [(short sha, class)] for one annotated tag; a tag with no tagger
-    line reads as non-operator-tagger."""
-    out = []
-    short = tag["sha"][:10]
-    n, a = tag.get("tn"), tag.get("te")
-    if not is_operator(n, a, idents):
-        out.append((short, "ai-or-bot-tagger" if is_ai_or_bot(n) or is_ai_or_bot(a)
-                    else "non-operator-tagger"))
-    out += [(short, c) for c in message_violations(tag.get("msg") or "")]
+    line reads as non-operator-tagger. v40: every nested tag in "inner" too."""
+    out = _one_tag_violations(tag, idents)
+    for t in tag.get("inner") or ():
+        out += _one_tag_violations(t, idents)
     return out
 
 

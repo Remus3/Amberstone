@@ -78,9 +78,9 @@ no rate, never a guessed one.
 
 WINDOW CONSTANTS are sized on the read cadence: the worker polls every
 1.5 s (core/tft_worker.py `POLL_INTERVAL_S`) and the reader's OCR cache refreshes
-about every 2 s (tft/tft_state_reader.py `_ocr_loop`), so two polls can see one OCR
-refresh; WINDOW_READS = 7 polls (about 10.5 s) span about five refreshes and
-SWITCH_MIN_READS = 4 needs a majority of them. SWITCH_MARGIN = 2 is the
+every 1 to 2 s (tft/tft_state_reader.py `_ocr_loop`: a 1 s pause plus the read), so
+two polls seldom see one OCR refresh; WINDOW_READS = 7 polls (about 10.5 s) span at
+least five refreshes and SWITCH_MIN_READS = 4 needs a majority of them. SWITCH_MARGIN = 2 is the
 hysteresis that keeps a 50/50 flicker from flipping the gate (a margin of 1
 flips it every few polls); FAST_PATH_MAX_DISSENT = 1 lets a genuine round
 change through at once after one stray read. Measured on a seeded misread
@@ -89,7 +89,10 @@ per setting, 5 / 10 / 20 percent of frames misread; s134): versus
 pre-RM-615, wrong-round polls fall 43-53 percent for -1 misreads and 16-31
 percent for mixed ones, and change -3 to +14 percent for +1-only misreads
 (the filter's latency when a misread of round N is round N+1); planning
-scans fall 46-70 percent and false new games from 16-113 to 0. The cost: the
+scans fall 46-70 percent and false new games from 16-113 to 0. Re-run at the 1 s
+refresh of RM-2244 (8 games, 5 percent) with the constants unchanged, wrong-round
+polls fell again: 384 to 145 for -1 misreads, 537 to 418 for -1 / +1, 516 to 373
+for +-2 and 707 to 619 for +1 only. The cost: the
 longest wrong run grows (7-24 polls against 4-9) because a burst of
 misreads can win a window. A stream misread HALF the time has no majority:
 the gate then holds the round it has instead of flipping per frame.

@@ -73,7 +73,7 @@ def test_tree_has_no_redundant_collection_call():
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     found = []
     for d in _ruff(["--select", _RULES, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked:
             found.append(f"{rel}:{d['location']['row']} {d['code']}")
     assert not found, f"ruff {_RULES}: {found}"

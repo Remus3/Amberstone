@@ -273,7 +273,10 @@ the `_conf` / `_src` sibling columns of section 1.1.
 
 ## 2. Storage
 
-- **Path:** `data/tft/tft_rounds.db` (already gitignored by `**/*.db`, `.gitignore:32`).
+- **Path:** `data/tft/tft_rounds.db` (already gitignored by `**/*.db`, `.gitignore:32`),
+  under the state root (`core/runtime_paths.py`): the checkout in dev, the per-user
+  folder in the packaged app. `tft/rounds/location.py` is the one place that names it, the
+  salt and `exports/`; it also copies a store an earlier build left in the install folder.
   Sibling dirs `data/tft/frames/`, `data/tft/icon_cache/`, `data/tft/exports/`,
   `data/tft/exemplars/` are NOT ignored today (`git check-ignore` measured) - TFT-01 adds
   `data/tft/` to `.gitignore` (no tracked file lives there). Note `data/icons/` is
@@ -845,9 +848,11 @@ and gold now leave it after step 2: the OCR thread publishes to `tft/hud/publish
    (`vision_server/_frame.py` `_SELF_GRAB_STALE_S`, read in `get_latest_frame`). It is then
    downscaled to 1280 wide (`_SELF_GRAB_MAX_WIDTH`), JPEG-encoded at quality 85
    (`_SELF_GRAB_JPEG_QUALITY`), sent as base64 over `:8889`, and decoded.
-2. **OCR thread.** The thread sleeps 2.0 s between reads (`TftStateReader._ocr_loop`,
-   `tft/tft_state_reader.py:282`).
-   Each Tesseract call costs about 137 ms.
+2. **OCR thread.** The thread sleeps 1.0 s between reads (`TftStateReader._ocr_loop`,
+   `tft/tft_state_reader.py:282`); it slept twice as long until RM-2244. The pause matches
+   step 1: a shorter one would read the same grab again.
+   Each Tesseract call costs about 137 ms. A field whose prepared picture was already
+   answered in this game costs no call (`tft/cv/ocr_memory.py`).
 3. **Worker poll.** `core/tft_worker.py:44` polls every 1.5 s.
 4. **The bottleneck.** The HUD scalars reach `/api/state` ONLY through the coach file
    (`dashboard/_state_builder.py:709-710`). That file is written only after a Haiku coach

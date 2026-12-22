@@ -81,7 +81,7 @@ def private_names() -> dict[str, set[str]]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     found: dict[str, set[str]] = collections.defaultdict(set)
     for d in _ruff(["--select", _RULE, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel not in tracked or rel.startswith(_OUT_OF_SCOPE) or _is_test_tree(rel):
             continue
         m = _NAME.search(d["message"])

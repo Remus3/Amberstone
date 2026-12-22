@@ -63,28 +63,22 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, NamedTuple, Optional, Sequence
 
 from core.polled_json import atomic_write_bytes
+from tft.rounds import capture as cap
 from tft.rounds import schema as rs
+from tft.rounds.location import (
+    default_db_path,
+    default_exports_dir,
+    default_salt_path,
+    must_wait,
+)
 
 _log = logging.getLogger(__name__)
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 WRITER_THREAD_NAME = "tft-rounds-writer"
 QUEUE_MAX = 4096
 BATCH_MAX = 512
 BUSY_TIMEOUT_MS = 5000
 FIXTURE_GAME_ID = 1  # the stable game_id placeholder of every exported fixture
-
-
-def default_db_path() -> Path:
-    return REPO_ROOT / "data" / "tft" / "tft_rounds.db"
-
-
-def default_salt_path() -> Path:
-    return REPO_ROOT / "data" / "tft" / ".salt"
-
-
-def default_exports_dir() -> Path:
-    return REPO_ROOT / "data" / "tft" / "exports"
 
 
 class Env(NamedTuple):
@@ -722,19 +716,26 @@ class RoundStore:
             return False
         return b.event.wait(timeout)
 
-    def close(self, timeout: float = 10.0) -> None:
-        if self._closed:
-            return
-        self._closed = True
+    def close(self, timeout: float = 10.0) -> bool:
+        """Stop the writer once everything accepted is written; return whether it has stopped."""
+        # False = still busy after `timeout`: it then stops by itself as soon as
+        # its queue is empty, and a later call reports that.
+        self._closed = True  # first: the writer reads it after each batch
         t = self._thread
-        if t is not None and t.is_alive():
-            with contextlib.suppress(queue.Full):
-                self._q.put(_STOP, timeout=timeout)
-            t.join(timeout)
+        if t is None:
+            return True
+        # wakes an idle writer; a full queue needs no wake-up (S144-R-82)
+        with contextlib.suppress(queue.Full):
+            self._q.put_nowait(_STOP)
+        t.join(timeout)
+        return not t.is_alive()
 
     # -- writer thread
 
     def _connect_rw(self):
+        if must_wait(self.path):
+            msg = "the store in the install folder is not copied yet"
+            raise sqlite3.OperationalError(msg)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.path), timeout=BUSY_TIMEOUT_MS / 1000.0,
                                isolation_level=None)
@@ -786,6 +787,7 @@ class RoundStore:
                     except queue.Empty:
                         break
                 self._apply(conn, batch)
+                stop = stop or (self._closed and self._q.empty())
         finally:
             with contextlib.suppress(sqlite3.Error):
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -1372,7 +1374,8 @@ class RoundStore:
 
     def get_match(self, match_id, *, rounds: bool = True, strict: bool = False) -> Optional[dict]:
         """One whole match: {match, players, events (match-level), gt_board,
-        gt_player, accuracy, rounds (bundles, see iter_rounds)}; None if absent.
+        gt_player, accuracy, rounds (bundles, see iter_rounds), capture (how
+        much of the match was recorded, tft/rounds/capture.py)}; None if absent.
         A failed read is None too or, with strict, StoreReadError."""
         def fn(conn):
             m = conn.execute("SELECT * FROM match WHERE match_id = ?", (match_id,)).fetchone()
@@ -1396,6 +1399,7 @@ class RoundStore:
             }
             if rounds:
                 doc["rounds"] = self._bundles(conn, match_id)
+                doc["capture"] = cap.match_capture(doc)
             return doc
 
         return self._read(fn, None, strict=strict)
@@ -1403,7 +1407,8 @@ class RoundStore:
     def iter_rounds(self, match_id) -> Iterator[dict]:
         """Every round of a match, in order, as a bundle: the round row's
         columns plus units, shop (refreshes, each with offers), odds, traits,
-        augments, players (all-8 player_round), events, frames and obs."""
+        augments, players (all-8 player_round), events, frames, obs and capture
+        (complete / partial / open, tft/rounds/capture.py)."""
         return iter(self._read(lambda conn: self._bundles(conn, match_id), []))
 
     def live_round(self) -> Optional[dict]:
@@ -1465,6 +1470,13 @@ class RoundStore:
             parent = refreshes.get((d["round_seq"], d["refresh_idx"]))
             if parent is not None:
                 parent["offers"].append(d)
+        ended = conn.execute("SELECT ended_at FROM match WHERE match_id = ?",
+                             (match_id,)).fetchone()
+        local = conn.execute(
+            "SELECT player_key FROM player WHERE match_id = ? AND is_local = 1",
+            (match_id,)).fetchall()
+        cap.mark_rounds(rounds, ended=ended is not None and ended[0] is not None,
+                        local_key=local[0][0] if len(local) == 1 else None)
         return rounds
 
     # -- exports (section 2)

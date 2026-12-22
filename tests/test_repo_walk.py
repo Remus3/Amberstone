@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -318,3 +321,264 @@ def test_non_basename_pattern_is_rejected_loudly(pattern):
     """
     with pytest.raises(ValueError, match="basename globs only"):
         list(rw.iter_repo_files(rw.REPO_ROOT, (pattern,)))
+
+
+# ---------------------------------------------------------------------------
+# Remembered answers (S144-R-219 ruling, session 203): `relative_posix` and
+# `repo_files` keep short strings for this checkout. A stale answer would make a
+# census look at the wrong file, so each test here changes the disk after the
+# answer was remembered and compares with a fresh resolve.
+# ---------------------------------------------------------------------------
+
+
+def _fresh(path, root) -> str:
+    """What the walker computed before it remembered anything."""
+    return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+
+
+@pytest.fixture
+def checkout(tmp_path, monkeypatch):
+    """A temporary git checkout that the walker takes for its own REPO_ROOT.
+
+    The settle time is off, because the folders were all made just now; each
+    test calls `_tick` before it changes the disk instead.
+    """
+    root = tmp_path.resolve() / "a check out"
+    for rel in ("top.py", "core/a.py", "core/deep/b.py", "tests/c.py", "notes.md"):
+        _touch(root / rel)
+    for args in (["init", "-q"], ["add", "-A"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, timeout=60)
+    monkeypatch.setattr(rw, "_ROOT_TEXT", str(root))
+    monkeypatch.setattr(rw, "_ROOT_PREFIX", str(root) + os.sep)
+    monkeypatch.setattr(rw, "_SETTLE_NS", 0)
+    monkeypatch.setattr(rw, "_LISTINGS", {})
+    monkeypatch.setattr(rw, "_FOLDERS", {})
+    _tick()
+    return root
+
+
+def _tick() -> None:
+    """Let the directory clock move on (NTFS ticks every 16 ms, ext4 every 4)."""
+    time.sleep(0.05)
+
+
+def _link_dir(link: Path, target: Path) -> None:
+    """A junction on Windows (needs no privilege), a symlink elsewhere."""
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def _count_resolves(monkeypatch) -> list[str]:
+    seen: list[str] = []
+    real = rw._resolve_relative
+
+    def spy(path, root):
+        seen.append(str(path))
+        return real(path, root)
+
+    monkeypatch.setattr(rw, "_resolve_relative", spy)
+    return seen
+
+
+def test_remembered_paths_equal_a_fresh_resolve_for_every_tracked_file():
+    files = rw.repo_files()
+    want = [_fresh(p, rw.REPO_ROOT) for p in files]
+    for _ in range(2):
+        assert [rw.relative_posix(p) for p in files] == want
+        assert [rw.relative_posix(str(p)) for p in files] == want
+
+
+def test_repeated_calls_do_not_resolve_again(checkout, monkeypatch):
+    seen = _count_resolves(monkeypatch)
+    path = checkout / "core" / "a.py"
+    assert [rw.relative_posix(path, checkout) for _ in range(5)] == ["core/a.py"] * 5
+    assert len(seen) == 1, seen
+
+
+def test_nothing_is_remembered_while_the_folder_is_still_changing(checkout, monkeypatch):
+    monkeypatch.setattr(rw, "_SETTLE_NS", 3_600_000_000_000)
+    seen = _count_resolves(monkeypatch)
+    for _ in range(3):
+        assert rw.relative_posix(checkout / "top.py", checkout) == "top.py"
+    rw.repo_files(checkout)
+    assert len(seen) == 3
+    assert not rw._FOLDERS
+    assert not rw._LISTINGS
+
+
+def test_odd_spellings_resolve_afresh_every_time(checkout, monkeypatch):
+    dotted = checkout / "core" / ".." / "tests" / "c.py"
+    missing = checkout / "core" / "nowhere.py"
+    for _ in range(2):
+        assert rw.relative_posix(dotted, checkout) == "tests/c.py"
+        assert rw.relative_posix(missing, checkout) == "core/nowhere.py"
+    seen = _count_resolves(monkeypatch)
+    rw.relative_posix(dotted, checkout)
+    assert seen == [str(dotted)]
+
+
+def test_letter_case_follows_the_disk(checkout):
+    """Windows answers with the spelling on disk, POSIX with the one asked for."""
+    shouted = checkout / "CORE" / "A.py"
+    want = _fresh(shouted, checkout)
+    assert want == ("core/a.py" if sys.platform == "win32" else "CORE/A.py")
+    assert [rw.relative_posix(shouted, checkout) for _ in range(2)] == [want] * 2
+    path = checkout / "core" / "a.py"
+    assert rw.relative_posix(path, checkout) == "core/a.py"
+    _tick()
+    path.rename(checkout / "core" / "A.py")
+    assert rw.relative_posix(path, checkout) == _fresh(path, checkout)
+    if sys.platform == "win32":
+        assert rw.relative_posix(path, checkout) == "core/A.py"
+
+
+def test_missing_file_made_later_under_another_case(checkout):
+    asked = checkout / "core" / "new.py"
+    assert rw.relative_posix(asked, checkout) == "core/new.py"
+    _tick()
+    _touch(checkout / "core" / "NEW.py")
+    assert rw.relative_posix(asked, checkout) == _fresh(asked, checkout)
+
+
+@pytest.mark.parametrize("level", ["core", "core/deep"])
+def test_folder_replaced_by_a_link_is_seen(checkout, level):
+    path = checkout / "core" / "deep" / "b.py"
+    assert rw.relative_posix(path, checkout) == "core/deep/b.py"
+    _tick()
+    (checkout / level).rename(checkout / "moved")
+    _link_dir(checkout / level, checkout / "moved")
+    want = "moved/deep/b.py" if level == "core" else "moved/b.py"
+    assert _fresh(path, checkout) == want
+    assert [rw.relative_posix(path, checkout) for _ in range(2)] == [want] * 2
+    # Pointed somewhere else, then turned back into a plain folder.
+    _tick()
+    _unlink_dir(checkout / level)
+    _touch(checkout / "other" / "deep" / "b.py")
+    _touch(checkout / "other" / "b.py")
+    _link_dir(checkout / level, checkout / "other")
+    assert rw.relative_posix(path, checkout) == want.replace("moved", "other")
+    _tick()
+    _unlink_dir(checkout / level)
+    (checkout / "moved").rename(checkout / level)
+    assert rw.relative_posix(path, checkout) == "core/deep/b.py"
+
+
+def _unlink_dir(link: Path) -> None:
+    if sys.platform == "win32":
+        link.rmdir()  # removes the junction, not its target
+    else:
+        link.unlink()
+
+
+def test_folder_linked_out_of_the_checkout_raises_like_a_fresh_resolve(checkout, tmp_path):
+    path = checkout / "core" / "a.py"
+    assert rw.relative_posix(path, checkout) == "core/a.py"
+    _tick()
+    outside = tmp_path / "outside"
+    (checkout / "core").rename(outside)
+    _link_dir(checkout / "core", outside)
+    for _ in range(2):
+        with pytest.raises(ValueError, match="is not in the subpath"):
+            rw.relative_posix(path, checkout)
+
+
+def test_file_replaced_by_a_symlink_is_seen(checkout):
+    path = checkout / "core" / "a.py"
+    assert rw.relative_posix(path, checkout) == "core/a.py"
+    assert path in rw.repo_files(checkout)
+    _tick()
+    path.unlink()
+    try:
+        path.symlink_to(checkout / "tests" / "c.py")
+    except OSError:
+        # No symlink privilege on this Windows account: a plain file is enough
+        # to show that the answer is worked out again.
+        _touch(path)
+    assert rw.relative_posix(path, checkout) == _fresh(path, checkout)
+    if path.is_symlink():
+        # A link's target can vanish without the link's folder changing.
+        assert path in rw.repo_files(checkout)
+        (checkout / "tests" / "c.py").unlink()
+        assert path not in rw.repo_files(checkout)
+
+
+def test_relative_paths_follow_the_working_directory(checkout, monkeypatch):
+    for folder, want in (("core", "core/a.py"), ("tests", "tests/a.py")):
+        monkeypatch.chdir(checkout / folder)
+        assert rw.relative_posix(Path("a.py"), checkout) == want
+    with pytest.raises(ValueError, match="is not in the subpath"):
+        rw.relative_posix(Path("a.py"))
+
+
+def test_another_root_never_gets_this_checkouts_answers(checkout, tmp_path):
+    path = checkout / "core" / "a.py"
+    assert rw.relative_posix(path, checkout) == "core/a.py"
+    assert rw.relative_posix(path, checkout / "core") == "a.py"
+    assert rw.relative_posix(path, tmp_path) == "a check out/core/a.py"
+    # A folder whose name only starts like the checkout.
+    twin = tmp_path.resolve() / "a check out 2"
+    _touch(twin / "core" / "a.py")
+    for _ in range(2):
+        with pytest.raises(ValueError, match="is not in the subpath"):
+            rw.relative_posix(twin / "core" / "a.py", checkout)
+    assert rw.relative_posix(twin / "core" / "a.py", twin) == "core/a.py"
+    real = {rw.relative_posix(p, rw.REPO_ROOT) for p in rw.repo_files(rw.REPO_ROOT)}
+    mine = {rw.relative_posix(p, checkout) for p in rw.repo_files(checkout)}
+    assert mine == {"top.py", "core/a.py", "core/deep/b.py", "tests/c.py"}
+    assert len(real) > 1000
+
+
+def test_listing_is_reused_but_never_shared(checkout, monkeypatch):
+    first = rw.repo_files(checkout)
+    walks: list[int] = []
+    real = rw.iter_repo_files
+
+    def spy(*args):
+        walks.append(1)
+        return real(*args)
+
+    monkeypatch.setattr(rw, "iter_repo_files", spy)
+    second = rw.repo_files(checkout)
+    assert not walks
+    second.clear()
+    assert rw.repo_files(checkout) == first
+    assert [p.name for p in rw.repo_files(checkout, ("*.md",))] == ["notes.md"]
+    assert len(walks) == 1
+
+
+def test_listing_sees_deleted_restored_and_untracked_files(checkout):
+    def names() -> set[str]:
+        return {p.relative_to(checkout).as_posix() for p in rw.repo_files(checkout)}
+
+    everything = {"top.py", "core/a.py", "core/deep/b.py", "tests/c.py"}
+    assert names() == everything
+    _tick()
+    (checkout / "core" / "deep" / "b.py").unlink()
+    assert names() == everything - {"core/deep/b.py"}
+    _tick()
+    (checkout / "core" / "deep").rmdir()
+    assert names() == everything - {"core/deep/b.py"}
+    _tick()
+    _touch(checkout / "core" / "deep" / "b.py")
+    assert names() == everything
+    _tick()
+    _touch(checkout / "core" / "stray.py")
+    assert names() == everything
+    assert checkout / "core" / "stray.py" in rw.repo_files(checkout, tracked_only=False)
+
+
+def test_listing_follows_the_index_and_the_excluded_set(checkout, monkeypatch):
+    assert len(rw.repo_files(checkout)) == 4
+    monkeypatch.setattr(rw, "EXCLUDED_DIRS", rw.EXCLUDED_DIRS | {"core"})
+    assert {p.name for p in rw.repo_files(checkout)} == {"top.py", "c.py"}
+    monkeypatch.setattr(rw, "tracked_relpaths", lambda root="": frozenset({"top.py"}))
+    assert [p.name for p in rw.repo_files(checkout)] == ["top.py"]
+
+
+def test_listing_still_rejects_a_pattern_with_a_folder(checkout):
+    for _ in range(2):
+        with pytest.raises(ValueError, match="basename globs only"):
+            rw.repo_files(checkout, ("core/*.py",))

@@ -75,7 +75,7 @@ def _suite_files() -> list[str]:
 def _counts() -> dict[str, dict[str, int]]:
     counts: dict[str, dict[str, int]] = {}
     for d in _ruff(_suite_files()):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         row = counts.setdefault(rel, {})
         row[d["code"]] = row.get(d["code"], 0) + 1
     return counts

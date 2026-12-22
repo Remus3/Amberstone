@@ -52,7 +52,7 @@ def test_no_tracked_py_has_a_mutable_or_call_built_default():
     hits = []
     for d in found:
         try:
-            rel = relative_posix(Path(d["filename"]).resolve())
+            rel = relative_posix(Path(d["filename"]))
         except ValueError:
             continue
         if rel in tracked:

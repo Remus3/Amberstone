@@ -51,7 +51,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -59,7 +60,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULES = "PLR0914"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _RESERVED = ("ops/launcher/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/", "lcu/lcu_client.py",
              "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py")
 
@@ -364,9 +364,9 @@ _CENSUS = {
 # S144-P-1380: core/hz_build_shadow.py log_precomputed_build 19 -> 18 (no separate encoded line).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 _SIZES = {
-    26: 12, 17: 33, 20: 28, 16: 59, 53: 2, 19: 29, 28: 9, 81: 1, 56: 1, 31: 6, 128: 1, 40: 1, 29: 7, 22: 15, 114: 1,
-    110: 1, 57: 1, 34: 7, 54: 1, 18: 30, 37: 3, 27: 12, 23: 19, 58: 2, 35: 4, 25: 12, 21: 15, 41: 2, 33: 6, 52: 1,
-    55: 1, 43: 3, 30: 4, 49: 2, 38: 2, 32: 5, 36: 2, 39: 3, 24: 12, 44: 1, 50: 2, 48: 3, 90: 1, 78: 1, 45: 1, 64: 1,
+    26: 12, 17: 33, 20: 28, 16: 59, 53: 2, 19: 29, 28: 9, 81: 1, 56: 1, 31: 7, 128: 1, 40: 1, 29: 7, 22: 15, 114: 1,
+    110: 1, 57: 1, 34: 7, 54: 1, 18: 30, 37: 3, 27: 12, 23: 19, 58: 2, 35: 3, 25: 12, 21: 15, 41: 2, 33: 6, 52: 1,
+    55: 1, 43: 3, 30: 3, 49: 2, 38: 2, 32: 5, 36: 3, 39: 3, 24: 12, 44: 1, 50: 2, 48: 3, 90: 1, 78: 1, 45: 1, 64: 1,
     73: 1,
 }
 
@@ -388,22 +388,11 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int, str]]:
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1, d["message"]))
     return sorted(out)

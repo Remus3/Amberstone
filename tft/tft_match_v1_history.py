@@ -12,8 +12,9 @@
 #
 # ADR-006: post-game only. Nothing is asked while a game is running, and nothing
 # runs this by itself. The TFT key is read by core/riot_api.py (tft_key_scope).
-# The outcome is kept in data/tft/match_v1_status.json, so the review of a game
-# still missing these values can say that Riot refused the key.
+# The outcome is kept in data/tft/match_v1_status.json under the state root
+# (core/runtime_paths.py), so the review of a game still missing these values
+# can say that Riot refused the key.
 from __future__ import annotations
 
 import json
@@ -25,6 +26,7 @@ from types import ModuleType
 
 import performance_tracker
 from core import live_game_gate, operator_identity, polled_json, riot_api
+from core.runtime_paths import state_path
 from tft import setdata_infer, tft_placement
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,8 +37,8 @@ STATUSES = frozenset({"ok", "refused", "error", "no_key", "no_identity", "no_acc
 
 
 def status_path(root: str | Path | None = None) -> Path:
-    """Return the file that keeps the outcome of the last run."""
-    return Path(root if root is not None else ROOT).joinpath(*STATUS_FILE)
+    """Return the file that keeps the outcome of the last run, under the state root."""
+    return state_path(*STATUS_FILE) if root is None else Path(root).joinpath(*STATUS_FILE)
 
 
 def _last_run(root: str | Path | None) -> dict:
@@ -176,7 +178,7 @@ def fill(*, root: str | Path | None = None, riot: ModuleType | None = None,
             out["status"] = "no_identity"
         else:
             out["status"], lookups = _fill_all(games, seen, riot, identity, store)
-    path = status_path(base)
+    path = status_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Which lookup was refused, and what the others answered, decide the fix
     # (last_refusal). Fixed words, no key text, no player and no game id.

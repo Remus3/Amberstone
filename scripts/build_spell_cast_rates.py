@@ -45,6 +45,7 @@ Run::
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import sqlite3
@@ -130,30 +131,31 @@ def main() -> int:
         print(f"FATAL: rewind DB missing at {DB_PATH}", file=sys.stderr)
         return 2
 
-    conn = sqlite3.connect(str(DB_PATH))
-    cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM matches")
-    n_matches = cur.fetchone()[0]
-    print(f"rewind DB: {n_matches} matches", file=sys.stderr)
+    with contextlib.closing(sqlite3.connect(str(DB_PATH))) as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM matches")
+        n_matches = cur.fetchone()[0]
+        print(f"rewind DB: {n_matches} matches", file=sys.stderr)
 
-    # Pull per-participant rows joined to match metadata. Filter game_duration_s>0
-    # to avoid div-by-zero on aborted games.
-    cur.execute(
-        """
-        SELECT p.champion_name, p.spell1_casts, p.spell2_casts, p.spell3_casts,
-               p.spell4_casts, m.game_duration_s, m.queue_id
-          FROM participants p
-          JOIN matches m ON p.match_id = m.match_id
-         WHERE p.champion_name IS NOT NULL
-           AND m.game_duration_s > 60
-        """
-    )
+        # Pull per-participant rows joined to match metadata. Filter game_duration_s>0
+        # to avoid div-by-zero on aborted games.
+        cur.execute(
+            """
+            SELECT p.champion_name, p.spell1_casts, p.spell2_casts, p.spell3_casts,
+                   p.spell4_casts, m.game_duration_s, m.queue_id
+              FROM participants p
+              JOIN matches m ON p.match_id = m.match_id
+             WHERE p.champion_name IS NOT NULL
+               AND m.game_duration_s > 60
+            """
+        )
+        rows = cur.fetchall()
 
     # by_champ_mode[champion][mode]["Q"|...] = list of casts/sec floats
     by_champ_mode: dict[str, dict[str, dict[str, list[float]]]] = {}
     ids_by_casefold = _ddragon_ids_by_casefold(DDRAGON_CHAMPIONS)
 
-    for raw_champ, q_casts, w_casts, e_casts, r_casts, dur, queue_id in cur.fetchall():
+    for raw_champ, q_casts, w_casts, e_casts, r_casts, dur, queue_id in rows:
         if dur is None or dur <= 0:
             continue
         # Canonicalise BEFORE aggregating so both spellings pool into one row.

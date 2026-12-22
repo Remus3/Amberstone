@@ -19,17 +19,9 @@ from unittest.mock import MagicMock
 _PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-import pytest  # noqa: E402
-
 from ops import rc_supervisor as rc_sup  # noqa: E402
 from ops.rc_supervisor import _Phase3Watcher  # noqa: E402
-from tests._module_view import bind_subprocess  # noqa: E402
-
-
-def _scoped_run(mp, side_effect):
-    """rc_sup's own subprocess.run only (RM-801, tests/_module_view.py): the
-    real taskkill / schtasks never runs, and no other thread is faked."""
-    bind_subprocess(mp, rc_sup, run=MagicMock(side_effect=side_effect))
+from tests.test_rc_supervisor_phase3_deferral_s202c9 import FakeGuard  # noqa: E402
 
 
 def _iso_utc(dt: datetime) -> str:
@@ -96,16 +88,18 @@ def _build_watcher(tmp_dir: Path, *, restarter=None, pid_alive=None, clock=None)
         pid_alive_fn=pid_alive_mock,
         clock=clk,
     )
+    watcher._guard = FakeGuard()
     return watcher, lockfile, restarter_mock, clk, log_calls
 
 
 class LockfileReadingTests(unittest.TestCase):
-    def test_missing_lockfile_waits_for_the_launcher(self) -> None:
+    def test_missing_lockfile_is_left_to_the_launcher(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             w, _lf, restarter, _clk, _logs = _build_watcher(Path(td))
             r = w.check()
-        # No lockfile -> no pid -> nothing to kill; the launcher starts it.
-        self.assertEqual(r["state"], "awaiting_launcher")
+        # No lockfile -> no pid -> nothing to kill. No launcher status either
+        # (RM-2249 e), so nobody is known to start it.
+        self.assertEqual(r["state"], "launcher_silent")
         self.assertEqual(r["trigger"], "missing_lockfile")
         self.assertFalse(r["acted"])
         restarter.assert_not_called()
@@ -116,12 +110,14 @@ class LockfileReadingTests(unittest.TestCase):
             lf.write_text("not-json{", encoding="utf-8")
             r = w.check()
         self.assertEqual(r["trigger"], "missing_lockfile")
-        self.assertEqual(r["state"], "awaiting_launcher")
+        self.assertEqual(r["state"], "launcher_silent")
 
     def test_lockfile_without_heartbeat_field_treated_as_missing(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            w, lf, restarter, _clk, _logs = _build_watcher(Path(td))
+            w, lf, restarter, clk, _logs = _build_watcher(Path(td))
             lf.write_text(json.dumps({"pid": 1234, "host": "X"}), encoding="utf-8")
+            self.assertEqual(w.check()["state"], "phase3_starting")
+            clk.advance(w._START_LIMIT_S)
             r = w.check()
         self.assertEqual(r["trigger"], "missing_lockfile")
         self.assertTrue(r["acted"])
@@ -160,7 +156,7 @@ class UnhealthyTriggerTests(unittest.TestCase):
             )
             _write_lockfile(lf, 9999, datetime.now(timezone.utc))
             r = w.check()
-        self.assertEqual(r["state"], "awaiting_launcher")
+        self.assertEqual(r["state"], "launcher_silent")
         self.assertEqual(r["trigger"], "dead_pid")
         self.assertFalse(r["acted"])
         restarter.assert_not_called()
@@ -499,12 +495,17 @@ class DefaultRestarterTests(unittest.TestCase):
     restarter, so this and test_rc_supervisor_phase3_deferral_s202c9.py are
     the only coverage of the real kill path."""
 
-    def test_taskkill_that_cannot_run_returns_false(self) -> None:
-        with pytest.MonkeyPatch.context() as mp, \
-             mock.patch.object(rc_sup, "_pid_alive", lambda _p: True):
-            _scoped_run(mp, OSError("no taskkill"))
-            ok = _Phase3Watcher._default_restarter(4242)
+    def test_a_kill_that_fails_returns_false(self) -> None:
+        clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 1.0, 9.0]))
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(rc_sup, "_pid_alive", lambda _p: True), \
+             mock.patch.object(rc_sup, "_kill_pid", return_value=False) as kill, \
+             mock.patch.object(rc_sup, "time", clock):
+            w, lf, _r, _clk, _logs = _build_watcher(Path(td), clock=_FakeClock())
+            _write_lockfile(lf, 4242, datetime.now(timezone.utc))
+            ok = w._default_restarter(4242)
         self.assertFalse(ok)
+        kill.assert_called_once_with(4242)
 
 
 if __name__ == "__main__":

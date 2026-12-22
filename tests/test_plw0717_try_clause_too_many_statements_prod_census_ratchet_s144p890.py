@@ -51,7 +51,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -60,7 +61,6 @@ pytestmark = pytest.mark.skipif(
 
 _RULES = "PLW0717"
 _MESSAGE_RE = re.compile(r"^Try clause contains too many statements \((\d+) > 5\)$")
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _RESERVED = ("ops/launcher/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/", "lcu/lcu_client.py",
              "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py",
              "ops/loop/slots.py", "ops/loop/winmutex.py")
@@ -437,23 +437,12 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int, int, int, str]]:
     """(file, row, col, end_row, end_col, message), columns 0-based character offsets, sorted."""
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1, d["end_location"]["row"],
                         d["end_location"]["column"] - 1, d["message"]))

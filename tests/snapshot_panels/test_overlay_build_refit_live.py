@@ -36,6 +36,7 @@ import json
 import pytest
 
 from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_build_grown_fit import (
     _BUILD_PLAN,
@@ -80,6 +81,7 @@ def _run(mock_server, pw_browser, mode, vp, query, grown, act):
         ignore_https_errors=True, viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    clock = RepaintClock(page)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     if grown:
@@ -97,7 +99,7 @@ def _run(mock_server, pw_browser, mode, vp, query, grown, act):
             " && document.body.classList.contains('ovx-ready')",
             timeout=10_000)
         wait_for_mode(page, mode)
-        page.wait_for_function(
+        clock.wait(
             """([wsel, want]) => {
               const b = document.querySelector(wsel + ' #am-build-body');
               if (!b) return false;

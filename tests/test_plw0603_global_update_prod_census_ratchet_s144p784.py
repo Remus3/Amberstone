@@ -50,7 +50,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -58,7 +59,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULE = "PLW0603"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
@@ -76,7 +76,7 @@ _CENSUS = {
     "app/_loop.py": 1,
     "coaches/_arena_item_advisor.py": 3,
     "coaches/arena_coach.py": 1,
-    "coaches/champ_pool_recommender.py": 5,
+    "coaches/champ_pool_recommender.py": 4,
     "coaches/loadout_resolver.py": 5,
     "coaches/rune_pages.py": 2,
     "coaches/sr_draft_profile.py": 8,
@@ -226,23 +226,12 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int, str]]:
     """(file, 1-based row, 0-based column, message) of every production finding."""
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1, d["message"]))
     return sorted(out)
@@ -277,7 +266,7 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert sum(_CENSUS.values()) == 553
+    assert sum(_CENSUS.values()) == 552
     assert len(_CENSUS) == 147
 
 
@@ -297,9 +286,9 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 550, "method": 3}
-    assert len(positions) == 505
-    assert len(statements) == 321
+    assert scope == {"function": 549, "method": 3}
+    assert len(positions) == 504
+    assert len(statements) == 320
 
 
 def test_probe_is_live():

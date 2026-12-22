@@ -108,6 +108,12 @@ _GAP = {"applies": True, "top_gap": "anti_tank", "verdict": _GAP_VERDICT}
 # BUILD dragged out of w-call's column: no floor over it, so the chip has room
 # in every mode (test_overlay_capgap_yields_bottom_anchored_build.py).
 _GAP_LAYOUT = {"w-build": {"x": 700, "y": 800}}
+# An items index that never answers: the BUILD pane keeps its waiting line.
+_NO_ITEMS_INDEX = """(() => {
+  const real = window.fetch;
+  window.fetch = (...a) => String((a[0] && a[0].url) || a[0]).includes('items_index.json')
+    ? new Promise(() => {}) : real(...a);
+})();"""
 
 # One synchronous read per idle state: every visible widget, every visible
 # element holding a text node (SVG text by its fill and fill-opacity).
@@ -162,12 +168,15 @@ def measured():
     return {}
 
 
-def _measure(mock_server, pw_browser, theme, mode, serve_gap=False):
+def _measure(mock_server, pw_browser, theme, mode, serve_gap=False,
+             items_index=True):
     mock_server._store["data"] = mode_state(mode)
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if not items_index:
+        page.add_init_script(_NO_ITEMS_INDEX)
     if serve_gap:
         body = json.dumps({**_fixture(mode), "capability_gap": _GAP})
         page.route(f"**/data/ui_mock/{_FIXTURE[mode]}*",
@@ -304,6 +313,22 @@ def test_the_gap_chip_reaches_aa_in_the_modes_whose_fixture_has_none(
         assert verdict == [_GAP_VERDICT[:28]], (state, verdict)
     low = _lines_under_floor(got, True)
     assert not low, f"{theme} {mode}: {low}"
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_the_build_waiting_line_is_overlay_sized_and_reaches_aa(
+        theme, mock_server, pw_browser):
+    # s203: before the items index lands (or with no live data) the pane says
+    # "waiting for live data...". It painted at the dashboard's 22px, and the
+    # sweep above went red whenever a loaded run read the page that early.
+    got = _measure(mock_server, pw_browser, theme, "brawl", serve_gap=True,
+                   items_index=False)
+    for state in ("live", "idle"):
+        sizes = {ln["size"] for ln in got[state]["w-build"]
+                 if ln["text"] == "waiting for live data..."}
+        assert sizes == {16}, (state, sizes)
+    low = _lines_under_floor(got, True)
+    assert not low, f"{theme}: {low}"
 
 
 def test_a_mode_with_the_gap_chip_is_swept():

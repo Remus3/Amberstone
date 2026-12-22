@@ -144,6 +144,12 @@ _MEASUREMENTS_HEADING = "## Measurements executed by the responder"
 _HELD_HEADING = "## Proposed and held"
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# The same yes or no as _EMAIL_RE in linear time (S144-R-218): it starts only
+# where a run of local-part characters starts, and an address that starts later
+# in a run also matches from the run's start. For `search` only, never to
+# replace: a second address inside a consumed span can start mid-run, so the
+# scrub keeps _EMAIL_RE.
+_HAS_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])" + _EMAIL_RE.pattern)
 # RM-876 (b). The forward-slash spellings of a profile (the WSL mount
 # `/mnt/<x>/Users/`, the POSIX-shell drive `/<x>/Users/`, a forward-slash WSL
 # UNC path) all carry `/Users/` or `/home/`; the BACKSLASH WSL UNC spelling
@@ -622,7 +628,7 @@ def filter_body(
         hits.append("traceback")
     if _HOME_RE.search(assembled):
         hits.append("home-path")
-    if _EMAIL_RE.search(assembled):
+    if _HAS_EMAIL_RE.search(assembled):
         hits.append("email")
     if _SECRET_RE.search(assembled):
         hits.append("secret")

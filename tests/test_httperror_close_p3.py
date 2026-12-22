@@ -23,6 +23,9 @@ def test_tracker_closes_unclosed_httperror_without_warning():
     finally:
         tracker.uninstall()
     tracker.close_all()
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        gc.collect()  # garbage of earlier tests is not this test's subject
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         del err

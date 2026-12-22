@@ -93,7 +93,7 @@ def _measured() -> dict[str, Counter]:
     held = _held()
     out: dict[str, Counter] = {rule: Counter() for rule in _RULES}
     for d in _ruff(["."], ",".join(_RULES)):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out[d["code"]][rel] += 1
     return out

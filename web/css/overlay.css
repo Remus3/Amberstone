@@ -1496,3 +1496,8 @@ body[data-shell="overlay"] .ovx-statspanel .sp-sr {
   white-space: nowrap;
   border: 0;
 }
+
+/* BUILD's status line: its rows' 16px, not _line's 22px (s203). */
+body[data-shell="overlay"] #am-build-body > div[data-call-line="build"] > span:last-child {
+  font-size: var(--fs-xs);
+}

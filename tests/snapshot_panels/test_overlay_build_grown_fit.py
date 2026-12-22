@@ -36,6 +36,7 @@ import json
 import pytest
 
 from tests.snapshot_panels._mock_mode import mode_state, wait_for_mode
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _W = '.ovx-widget[data-ovx-id="w-build"]'
@@ -162,6 +163,7 @@ def _measure(mock_server, pw_browser, mode, vp, query):
         ignore_https_errors=True, viewport={"width": vp[0], "height": vp[1]})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    clock = RepaintClock(page)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     # String-glob matchers, one call each (RM-1506: a name the guard cannot
@@ -178,7 +180,7 @@ def _measure(mock_server, pw_browser, mode, vp, query):
             timeout=10_000)
         wait_for_mode(page, mode)
         # All three data sections are in the DOM (shown or dropped).
-        page.wait_for_function(
+        clock.wait(
             """(wsel) => {
               const b = document.querySelector(wsel + ' #am-build-body');
               if (!b) return false;

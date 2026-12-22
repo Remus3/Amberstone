@@ -33,11 +33,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
-V36_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"  # v39 manifest (kit now v39)
+V36_MANIFEST_SHA256 = "d373ba4e1ae2aa755dfef7629f7d436a90d71b5555cdd8105659dcbabd8cf49b"  # v40 manifest (kit now v40)
 V36_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 # Section 1 of the ORDER: the files v36 changed since v35, then those v35 changed since v34.
 V36_FILE_SHA256 = {
-    "fleet_headless.py": "7703878346b4f962db058b30dd90448ab13cfe92c2bb58d7ea3cbfac6e93e265",
+    "fleet_headless.py": "fb11d56be2328af08f415157317630e8a7366407a2f9e4e6842437d2829aa206",
     "fleet_lanes.py": "aa8386b7666ed81d472c47a4fbea9dfe0477fd27be70bb96debcb7a2c678d66b",
     "fleet_statusline.js": "cbedb5f3f9770372360fd73c6105db031b3e410482c5b786f66d70e1d3da5723",
     "tokens.json": "1ac2fe47166112385afa477f95538461dacb3d9acd4545205e13f3eee20e9e1f",
@@ -56,14 +56,14 @@ def _load(name):
     return mod
 
 
-def test_the_vendored_kit_still_carries_the_v36_files_at_v39_bytes_and_conforms():
+def test_the_vendored_kit_still_carries_the_v36_files_at_v40_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V36_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 39 and len(man["files"]) == 25
+    assert man["version"] == 40 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V36_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (39, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (40, 0)
     for name, want in V36_FILE_SHA256.items():
         assert man["files"][name] == want, name
     checked = 0

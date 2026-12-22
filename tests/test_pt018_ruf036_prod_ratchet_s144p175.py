@@ -66,7 +66,7 @@ def tree_findings() -> list[str]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     out = []
     for d in _ruff(["--select", ",".join(_RULES), "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_OUT_OF_SCOPE) and "/tests/" not in rel:
             out.append(f"{rel}:{d['location']['row']} {d['code']}")
     return sorted(out)

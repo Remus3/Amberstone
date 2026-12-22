@@ -110,9 +110,9 @@ def tracked() -> set[str]:
 
 def test_no_scoped_module_has_a_concatenation_finding(tracked):
     found = sorted(
-        f"{relative_posix(Path(d['filename']).resolve())}:{d['location']['row']}"
+        f"{relative_posix(Path(d['filename']))}:{d['location']['row']}"
         for d in _ruff(["."])
-        if _in_scope(relative_posix(Path(d["filename"]).resolve()))
+        if _in_scope(relative_posix(Path(d["filename"])))
     )
     assert not found, f"RUF005 findings under {_SCOPE}: {found}"
 

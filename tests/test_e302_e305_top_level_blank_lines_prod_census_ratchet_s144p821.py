@@ -39,7 +39,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -47,13 +48,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULES = "E302,E305"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 # rule -> repo-relative file -> exact production finding count.
 _CENSUS = {
     "E302": {'agents/agent7_context/ui_feedback.py': 1, 'agents/daemon_slayer/_per_spell_cc.py': 1, 'core/build_planner/scoring.py': 1, 'dashboard/routes_loop_monitor.py': 1, 'lcu/lcu_client.py': 1, 'lcu/lcu_postgame_collector.py': 7, 'main.py': 3, 'modules/cache_engine.py': 4, 'ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py': 7, 'ops/audit/lolmath_ds_sweep/gen_md.py': 8, 'ops/loop/claude_stub.py': 2, 'ops/loop/done_sentinel.py': 2, 'ops/loop/executor.py': 1, 'ops/loop/lanes.py': 1, 'ops/loop/loop_controller.py': 32, 'performance_tracker.py': 14, 'scripts/rewind_scraper.py': 1, 'tft/tft_live_analysis.py': 7, 'tft/tft_state_reader.py': 2, 'tools/bootstrap_env_check.py': 1, 'tools/dev_cli.py': 2, 'tools/lcu_agent.py': 1, 'tools/run_phase2_perf.py': 13, 'tools/run_phase2_smoke.py': 1, 'tools/screen_agent.py': 1},
-    "E305": {'agents/daemon_slayer/antitank.py': 1, 'agents/daemon_slayer/burst.py': 1, 'coaches/aram_coach.py': 1, 'core/ds_calibration.py': 1, 'core/enemy_aware_stats.py': 1, 'core/enemy_cc_threat_context.py': 1, 'core/feature_policy.py': 1, 'core/hz_choice_shadow.py': 1, 'core/item_wpa.py': 1, 'core/match_db.py': 1, 'core/moon_proxy.py': 1, 'core/opening_tendency.py': 1, 'core/operator_notify.py': 1, 'core/prompt_sanitize.py': 2, 'core/replay_roster.py': 1, 'core/rune_wpa.py': 1, 'core/summoner_spell_wpa.py': 1, 'dashboard/_champ_select_deterministic.py': 1, 'dashboard/_deterministic_coaching.py': 2, 'dashboard/_handler.py': 1, 'dashboard/routes_dictionary.py': 1, 'dashboard/routes_pickban.py': 2, 'dashboard/routes_vision_calibrator.py': 1, 'dashboard/view_router_state.py': 1, 'lcu/lcu_postgame_collector.py': 2, 'main.py': 2, 'modules/cache_engine.py': 1, 'ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py': 4, 'ops/audit/lolmath_ds_sweep/g7_comp_harness.py': 1, 'ops/audit/lolmath_ds_sweep/gen_md.py': 4, 'ops/loop/adjudicator.py': 1, 'ops/loop/claude_stub.py': 1, 'ops/loop/done_sentinel.py': 1, 'ops/loop/interrupt.py': 1, 'ops/loop/loop_controller.py': 8, 'performance_tracker.py': 4, 'tft/sources/eog_file.py': 1, 'tft/tft_live_analysis.py': 2, 'tft/tft_state_reader.py': 1, 'tools/champion_loadout_autogen.py': 1, 'tools/ci_watchdog.py': 1, 'tools/compare_101qq_vs_ddragon.py': 1, 'tools/ddragon_mirror_refresh.py': 1, 'tools/ds_feed_watch.py': 1, 'tools/gated_live_probe.py': 1, 'tools/lcu_agent.py': 3, 'tools/moon_sync_poller.py': 1, 'tools/probe_101qq_hero_rank_double.py': 1, 'tools/rc_facts.py': 2, 'tools/run_phase2_perf.py': 1, 'tools/run_phase2_smoke.py': 1, 'tools/screen_agent.py': 1, 'tools/stop_claim_gate.py': 3},
+    "E305": {'agents/daemon_slayer/antitank.py': 1, 'agents/daemon_slayer/burst.py': 1, 'coaches/aram_coach.py': 1, 'core/ds_calibration.py': 1, 'core/enemy_aware_stats.py': 1, 'core/enemy_cc_threat_context.py': 1, 'core/feature_policy.py': 1, 'core/hz_choice_shadow.py': 1, 'core/item_wpa.py': 1, 'core/moon_proxy.py': 1, 'core/opening_tendency.py': 1, 'core/operator_notify.py': 1, 'core/prompt_sanitize.py': 2, 'core/replay_roster.py': 1, 'core/rune_wpa.py': 1, 'core/summoner_spell_wpa.py': 1, 'dashboard/_champ_select_deterministic.py': 1, 'dashboard/_deterministic_coaching.py': 2, 'dashboard/_handler.py': 1, 'dashboard/routes_dictionary.py': 1, 'dashboard/routes_pickban.py': 2, 'dashboard/routes_vision_calibrator.py': 1, 'dashboard/view_router_state.py': 1, 'lcu/lcu_postgame_collector.py': 2, 'main.py': 2, 'modules/cache_engine.py': 1, 'ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py': 4, 'ops/audit/lolmath_ds_sweep/g7_comp_harness.py': 1, 'ops/audit/lolmath_ds_sweep/gen_md.py': 4, 'ops/loop/adjudicator.py': 1, 'ops/loop/claude_stub.py': 1, 'ops/loop/done_sentinel.py': 1, 'ops/loop/interrupt.py': 1, 'ops/loop/loop_controller.py': 8, 'performance_tracker.py': 4, 'tft/sources/eog_file.py': 1, 'tft/tft_live_analysis.py': 2, 'tft/tft_state_reader.py': 1, 'tools/champion_loadout_autogen.py': 1, 'tools/ci_watchdog.py': 1, 'tools/compare_101qq_vs_ddragon.py': 1, 'tools/ddragon_mirror_refresh.py': 1, 'tools/ds_feed_watch.py': 1, 'tools/gated_live_probe.py': 1, 'tools/lcu_agent.py': 3, 'tools/moon_sync_poller.py': 1, 'tools/probe_101qq_hero_rank_double.py': 1, 'tools/rc_facts.py': 2, 'tools/run_phase2_perf.py': 1, 'tools/run_phase2_smoke.py': 1, 'tools/screen_agent.py': 1, 'tools/stop_claim_gate.py': 3},
 }
 
 # Census rows that sit in a frozen file (CLAUDE.md frozen list): counted, never edited from a lane.
@@ -81,23 +81,12 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, str, int]]:
     """(rule, file, 1-based row) of every production finding."""
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((d["code"], rel, d["location"]["row"]))
     return sorted(out)
@@ -127,8 +116,8 @@ def test_census_totals():
     # S144-P-1264: -1 E302 ops/loop/loop_controller.py (def _price now has two blank lines above it).
     # S144-P-1270: -1 E302 ops/loop/loop_controller.py (def _rev_parse now has two blank lines above it).
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [115, 80]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [25, 53]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [115, 79]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [25, 52]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():
@@ -199,7 +188,7 @@ def test_every_site_has_its_rules_own_shape():
             else:
                 kinds[(rule, kind)] += 1
     assert not bad, f"sites that do not have their rule's shape: {bad}"
-    assert kinds == Counter({('E302', 'def'): 105, ('E302', 'class'): 10, ('E305', '1'): 64, ('E305', '0'): 16})
+    assert kinds == Counter({('E302', 'def'): 105, ('E302', 'class'): 10, ('E305', '1'): 63, ('E305', '0'): 16})
 
 
 def test_rules_are_preview_only():

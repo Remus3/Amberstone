@@ -65,7 +65,7 @@ def _hits(findings: list[dict]) -> list[str]:
     for d in findings:
         rel = d["filename"]
         try:
-            rel = relative_posix(Path(rel).resolve())
+            rel = relative_posix(Path(rel))
         except ValueError:
             pass
         out.append(f"{rel}:{d['location']['row']} {d['code']}")
@@ -86,7 +86,7 @@ def pie790() -> list[dict]:
     tracked = set(_tracked(("",)))
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     found = _ruff(["--select", "PIE790", "."])
-    return [d for d in found if relative_posix(Path(d["filename"]).resolve()) in tracked]
+    return [d for d in found if relative_posix(Path(d["filename"])) in tracked]
 
 
 def test_ops_and_scripts_carry_no_bugbear_finding(ops_scripts_bugbear):

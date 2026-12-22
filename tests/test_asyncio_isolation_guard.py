@@ -11,7 +11,10 @@ from __future__ import annotations
 import ast
 import asyncio
 import threading
+from fnmatch import fnmatch
+from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -91,8 +94,8 @@ def _banned_async_test_bases(tree: ast.AST) -> list[tuple[int, str]]:
     return hits
 
 
-def _guarded_paths() -> list[Path]:
-    """Every test module pytest imports from the _SCAN_ROOTS trees, minus the
+def _guarded_paths(roots: tuple[Path, ...]) -> list[Path]:
+    """Every test module pytest imports from the ROOTS trees, minus the
     sanctioned runner.
 
     Nested conftests are scanned too: tests/snapshot_panels/conftest.py is the
@@ -102,7 +105,7 @@ def _guarded_paths() -> list[Path]:
     the one that cleared the marker (RM-1974c).
     """
     paths = []
-    for root in _SCAN_ROOTS:
+    for root in roots:
         paths += list(root.rglob("test_*.py")) + list(root.rglob("conftest.py"))
     return sorted(p for p in paths if p.name != _SANCTIONED_LOOP_MODULE)
 
@@ -170,6 +173,54 @@ def _banned_loop_calls(tree: ast.AST) -> list[tuple[int, str]]:
     return hits
 
 
+def _local_runner_defs(tree: ast.AST) -> list[tuple[int, str]]:
+    """Locate every definition that reuses a banned local runner's name."""
+    # An `async def _run_coro` is the same copy and slipped past a
+    # FunctionDef-only check.
+    return [
+        (node.lineno, node.name)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name in _BANNED_LOCAL_RUNNERS
+    ]
+
+
+class _FileFindings(NamedTuple):
+    """What each scan reports for one file, as (line, rendering) pairs."""
+
+    path: Path
+    async_bases: tuple[tuple[int, str], ...]
+    loop_calls: tuple[tuple[int, str], ...]
+    marker_writes: tuple[tuple[int, str], ...]
+    local_runners: tuple[tuple[int, str], ...]
+
+
+@lru_cache(maxsize=1)
+def _findings(roots: tuple[Path, ...]) -> tuple[_FileFindings, ...]:
+    """The findings of every guarded file under ROOTS that has any, in path order.
+
+    One parse of each file serves the four tree tests below (S144-R-219). Only
+    findings are kept, never a tree; the result is immutable, and ROOTS is the
+    cache key, so a scan of another tree never reads this tree's findings.
+    """
+    out = []
+    for path in _guarded_paths(roots):
+        # utf-8-sig, not utf-8: a BOM-prefixed file on this Windows repo would
+        # otherwise reach ast.parse as a stray U+FEFF and crash the guard with a
+        # SyntaxError instead of reporting whatever it was meant to catch.
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+        found = _FileFindings(
+            path,
+            tuple(_banned_async_test_bases(tree)),
+            tuple(_banned_loop_calls(tree)),
+            tuple(_marker_writes(tree)),
+            tuple(_local_runner_defs(tree)),
+        )
+        if any(found[1:]):
+            out.append(found)
+    return tuple(out)
+
+
 def test_no_isolated_asyncio_testcase_under_tests():
     """The blind spot that let seven real failures through a green guard.
 
@@ -181,10 +232,9 @@ def test_no_isolated_asyncio_testcase_under_tests():
     coroutines through run_coro, with assertions unchanged.
     """
     offenders = []
-    for path in _guarded_paths():
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-        for lineno, what in _banned_async_test_bases(tree):
-            offenders.append(f"{_rel(path)}:{lineno} {what}")
+    for found in _findings(_SCAN_ROOTS):
+        for lineno, what in found.async_bases:
+            offenders.append(f"{_rel(found.path)}:{lineno} {what}")
     assert not offenders, (
         "IsolatedAsyncioTestCase found in a scanned test tree - it enters the event loop "
         "on the MAIN thread and dies under the snapshot_panels running-loop "
@@ -242,13 +292,9 @@ def test_no_bare_asyncio_loop_entry_points_under_tests():
     suite's bare asyncio.run() calls are why its conftest cleared the marker.
     """
     offenders = []
-    for path in _guarded_paths():
-        # utf-8-sig, not utf-8: a BOM-prefixed file on this Windows repo would
-        # otherwise reach ast.parse as a stray U+FEFF and crash the guard with a
-        # SyntaxError instead of reporting whatever it was meant to catch.
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-        for lineno, what in _banned_loop_calls(tree):
-            offenders.append(f"{_rel(path)}:{lineno} {what}")
+    for found in _findings(_SCAN_ROOTS):
+        for lineno, what in found.loop_calls:
+            offenders.append(f"{_rel(found.path)}:{lineno} {what}")
     assert not offenders, (
         "bare asyncio loop entry points found in a scanned test tree - use "
         "run_coro from tests._asyncio_isolation, which drives the coroutine on "
@@ -277,14 +323,13 @@ def test_no_test_tree_writes_the_running_loop_marker():
     run_coro, which needs no marker change.
     """
     offenders = []
-    for path in _guarded_paths():
-        if path.name == Path(__file__).name:
+    for found in _findings(_SCAN_ROOTS):
+        if found.path.name == Path(__file__).name:
             continue  # this guard names the setter it bans
-        if _rel(path) == _SANCTIONED_MARKER_RESTORE:
+        if _rel(found.path) == _SANCTIONED_MARKER_RESTORE:
             continue  # pinned by its own test below
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-        for lineno, what in _marker_writes(tree):
-            offenders.append(f"{_rel(path)}:{lineno} {what}")
+        for lineno, what in found.marker_writes:
+            offenders.append(f"{_rel(found.path)}:{lineno} {what}")
     assert not offenders, (
         "a test tree writes asyncio's running-loop marker; while the "
         "snapshot_panels session browser is alive in the same worker that hangs "
@@ -337,7 +382,7 @@ def test_the_scan_reaches_every_tree_that_shares_a_worker():
     Each root contributes files, and the two conftests at the centre of
     RM-1974c are in the list.
     """
-    paths = _guarded_paths()
+    paths = _guarded_paths(_SCAN_ROOTS)
     for root in _SCAN_ROOTS:
         assert any(root in p.parents for p in paths), root
     rels = {_rel(p) for p in paths}
@@ -353,19 +398,12 @@ def test_no_local_coroutine_runner_copies_remain():
     a sixth copy.
     """
     offenders = []
-    for path in sorted(_TESTS_DIR.rglob("test_*.py")):
-        # utf-8-sig, not utf-8: a BOM-prefixed file on this Windows repo would
-        # otherwise reach ast.parse as a stray U+FEFF and crash the guard with a
-        # SyntaxError instead of reporting whatever it was meant to catch.
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-        for node in ast.walk(tree):
-            # An `async def _run_coro` is the same copy and slipped past a
-            # FunctionDef-only check.
-            if (
-                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and node.name in _BANNED_LOCAL_RUNNERS
-            ):
-                offenders.append(f"{path.relative_to(_TESTS_DIR)}:{node.lineno} {node.name}")
+    for found in _findings(_SCAN_ROOTS):
+        # Test modules under tests/ only: not a conftest, not the agent suites.
+        if _TESTS_DIR not in found.path.parents or not fnmatch(found.path.name, "test_*.py"):
+            continue
+        for lineno, name in found.local_runners:
+            offenders.append(f"{found.path.relative_to(_TESTS_DIR)}:{lineno} {name}")
     assert not offenders, (
         "local coroutine-runner copies found - import run_coro from "
         "tests._asyncio_isolation instead:\n  " + "\n  ".join(offenders)

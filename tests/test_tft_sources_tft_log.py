@@ -49,9 +49,10 @@ EXPECTED = [
     ("victory_vo", 189.0, {"unit": "DA_Karma18", "conf": 0.6}),
     ("phase", 190.0, {"phase": "CombatDeparture", "conf": 1.0}),
 ]
-# round each event lands on, from the EoG rewrite mtimes (T0 + 50, 97, 110, 131,
-# 162, 200): the last rewrite at or before the event; None = before the first
-EXPECTED_ROUND = [None, None, None, 1, 1, 1, 1, 3, 3, 3, 4, 4, 5, 5]
+# round each event lands on, from the combat starts (T0 + 50, 97, 162) and the
+# log's own combat ends (61, 126, 190): what follows a combat's end is the
+# planning of the next round; None = before the first
+EXPECTED_ROUND = [None, None, None, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3]
 
 STAMP = "[2026.10.25-12.00.19:000][259]"
 PHASE_BODY = ("TFT: [Client] TFTPerformanceSubsystem_2147482162: Scheduled phase garbage "
@@ -346,6 +347,7 @@ def test_log_events_land_on_their_rounds(tmp_path, monkeypatch, store, log_path)
     _write(log_path, _excerpt_bytes())
     clock = Clock(T0 + 3600)
     li = tl.LogIngest(store, tl.TftLogTail(log_path), ing.locate, clock=clock)
+    li.on_event = ing.note_event
     assert li.poll() == len(EXPECTED)
     assert li.poll() == 0
     assert store.flush()

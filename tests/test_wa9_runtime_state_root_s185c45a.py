@@ -17,7 +17,8 @@
 4. The routed service writers (agent logs, hotkey signal files, vision token,
    vision and DS logs) resolve under the state root.
 5. Census ratchet: runtime write sites in the packaged closure that are not
-   yet routed may only go down (inventory: docs/PACKAGING_PLAN.md WA9).
+   yet routed may only go down (inventory: docs/PACKAGING_PLAN.md WA9), and so
+   may the calls that hand an install folder to a writer in another module.
 6. dash_token.txt: never written in the packaged profile (the gate token
    comes from the shell); dev keeps writing it.
 """
@@ -29,6 +30,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -36,6 +38,7 @@ import pytest
 from core import runtime_paths as rp
 from ops.launcher import first_run
 from ops.launcher import service_host as sh
+from tests._wa9_passed_folders import PassedFolders
 
 ROOT = Path(__file__).resolve().parent.parent
 SHELL_TOKEN = "Zm9vYmFyYmF6cXV4c2hlbGx0b2tlbjAxMjM0NTY3ODk"
@@ -471,7 +474,9 @@ def test_host_and_resolver_name_the_same_switch():
 # S144-P-1378: 586 / 188 -> 578 / 189 (several core modules and tools append through
 # core/jsonl_append.py; its open_log_sink() creates the folder and opens the log
 # at the path its caller gives, so that one shared file joins the census).
-CENSUS_SITES_PIN = 578
+# s203 C16b: 578 -> 574 (the TFT round store asks core/runtime_paths.py for its
+# folder through tft/rounds/location.py).
+CENSUS_SITES_PIN = 574
 CENSUS_FILES_PIN = 189
 
 _WRITE_RE = re.compile(r"\.write_text\(|\.write_bytes\(|\bopen\([^)]*['\"][wax]b?\+?['\"]|"
@@ -483,18 +488,25 @@ _SERVICE_TOOLS = {"tools/lcu_agent.py", "tools/hotkey_listener.py",
                   "tools/liveclient_relay.py", "tools/start_daemon_slayer.py"}
 
 
-def _census():
+def _closure():
+    """Every module of the packaged closure, as {path: source}."""
     files = subprocess.run(["git", "ls-files", "*.py"], cwd=str(ROOT), capture_output=True,
                            text=True, check=True).stdout.split()
-    sites, per_file = 0, {}
+    out = {}
     for rel in files:
         if "/tests/" in rel or rel.rsplit("/", 1)[-1].startswith("test_") or \
                 (rel.startswith(_EXCLUDED_PREFIXES) and rel not in _SERVICE_TOOLS):
             continue
         try:
-            text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+            out[rel] = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+    return out
+
+
+def _census():
+    sites, per_file = 0, {}
+    for rel, text in _closure().items():
         if "runtime_paths" in text:
             continue
         n = sum(1 for line in text.splitlines()
@@ -512,6 +524,83 @@ def test_census_ratchet():
         "through core.runtime_paths")
     assert len(per_file) <= CENSUS_FILES_PIN
     assert sites > 0, "an empty census would pass vacuously; the scan is broken"
+
+
+# The line census cannot see a writer that is GIVEN its folder: a class that
+# writes in the `data_dir` its caller passes has no install path of its own.
+# tests/_wa9_passed_folders.py follows install folders through calls between
+# modules, and these are the calls left, per file. A count may only go down: let
+# the writer ask core.runtime_paths itself and drop the argument.
+PASSED_FOLDER_PINS = {
+    "agents/_supervisor_common.py": 1,
+    "agents/supervisor.py": 1,
+    "app/_game_lifecycle.py": 6,
+    "coaches/_base_coach.py": 1,
+    "coaches/sr_user_builds.py": 1,
+    "core/anvil_shadow.py": 1,
+    "core/aram_coach_shadow.py": 1,
+    "core/arena_coach_shadow.py": 1,
+    "core/augment_shadow.py": 1,
+    "core/champ_select_shadow.py": 1,
+    "core/coach_trace.py": 1,
+    "core/death_recap.py": 1,
+    "core/det_coach_shadow.py": 1,
+    "core/ds_calibration.py": 1,
+    "core/ds_coach_shadow.py": 1,
+    "core/hz_choice_shadow.py": 1,
+    "core/live_benchmark_band_shadow.py": 1,
+    "core/replay_narrative_shadow.py": 1,
+    "core/tft_worker.py": 2,
+    "lcu/lcu_postgame_collector.py": 1,
+    "main.py": 1,
+    "ops/phase3_file_audit.py": 2,
+    "performance_tracker.py": 1,
+    "tools/lcu_agent.py": 1,
+    "web_dashboard.py": 1,
+}
+
+
+def test_passed_folder_census():
+    sites = PassedFolders(_closure()).sites()
+    left = Counter(site.rel for site in sites)
+    assert left, "an empty census would pass vacuously; the walk is broken"
+    over = [f"{s.rel}:{s.line} {s.callee}" for s in sites
+            if left[s.rel] > PASSED_FOLDER_PINS.get(s.rel, 0)]
+    assert not over, f"an install folder is handed to a writer: {over}"
+    assert left == PASSED_FOLDER_PINS, "a site is gone: lower its pin"
+
+
+_PASSING = {
+    "app/life.py": "from pathlib import Path\nfrom core import worker\n"
+                   "ROOT = Path(__file__).parent.parent\n\n"
+                   "def go():\n    worker.Worker(1, data_dir=ROOT / 'data')\n",
+    "core/worker.py": "from src.rec import Recorder\n\nclass Worker:\n"
+                      "    def __init__(self, n, data_dir=None):\n        self._dir = data_dir\n\n"
+                      "    def go(self):\n        Recorder(self._dir)\n",
+    "src/rec.py": "from src.db import Db\n\nclass Recorder:\n"
+                  "    def __init__(self, folder):\n        self._at = folder / 'tft'\n\n"
+                  "    def go(self):\n        Db.open(self._at / 'a.db')\n",
+    "src/db.py": "import sqlite3\n\nclass Db:\n    def __init__(self, path):\n"
+                 "        self.path = path\n\n    @classmethod\n    def open(cls, path):\n"
+                 "        return cls(path)\n\n"
+                 "    def go(self):\n        sqlite3.connect(str(self.path))\n",
+}
+
+
+def test_passed_folder_census_follows_a_folder_through_every_hop():
+    """Control: the shape of the round recorder before s203 C16b, three calls deep."""
+    got = [(s.rel, s.callee) for s in PassedFolders(_PASSING).sites()]
+    assert got == [("app/life.py", "worker.Worker"), ("core/worker.py", "Recorder"),
+                   ("src/rec.py", "Db.open")]
+
+
+@pytest.mark.parametrize(("rel", "old", "new"), [
+    ("src/db.py", "sqlite3.connect(str(self.path))", "open(self.path)"),  # only read
+    ("app/life.py", "Path(__file__).parent.parent", "state_root()"),  # already routed
+])
+def test_passed_folder_census_ignores_readers_and_routed_folders(rel, old, new):
+    assert old in _PASSING[rel]
+    assert not PassedFolders({**_PASSING, rel: _PASSING[rel].replace(old, new)}).sites()
 
 
 # ------------------------------------------------------------ 6. dash token file

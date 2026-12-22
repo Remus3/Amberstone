@@ -86,7 +86,7 @@ def test_fixed_files_have_no_tc003_finding():
     found = _ruff(list(_FIXED))
     by_file: dict[str, int] = {}
     for d in found:
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         by_file[rel] = by_file.get(rel, 0) + 1
     assert not by_file, f"ruff {_RULES} findings, file: count: {by_file}"
 

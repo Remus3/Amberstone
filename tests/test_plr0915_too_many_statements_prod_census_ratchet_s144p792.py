@@ -50,7 +50,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -58,7 +59,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULES = "PLR0915"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _RESERVED = ("ops/launcher/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/", "lcu/lcu_client.py",
              "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py")
 
@@ -299,7 +299,7 @@ _CENSUS = {
 # RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle left the list (56), under the limit (its steps moved out);
 #   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 82 -> 80 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    51: 15, 52: 8, 53: 15, 54: 10, 55: 9, 56: 8, 57: 9, 58: 12, 59: 8, 60: 6, 61: 5, 62: 7, 63: 10, 64: 10, 65: 5,
+    51: 15, 52: 8, 53: 15, 54: 10, 55: 9, 56: 8, 57: 9, 58: 12, 59: 8, 60: 6, 61: 5, 62: 7, 63: 10, 64: 9, 65: 6,
     66: 5, 67: 3, 68: 6, 69: 4, 70: 5, 71: 4, 72: 1, 73: 8, 74: 1, 75: 1, 76: 2, 77: 2, 78: 2, 79: 2, 80: 4, 81: 3,
     82: 2, 83: 3, 85: 1, 87: 5, 89: 2, 92: 2, 93: 3, 94: 1, 95: 2, 96: 1, 97: 4, 98: 2, 99: 3, 100: 2, 102: 2, 103: 2,
     107: 3, 110: 2, 111: 1, 116: 2, 120: 1, 123: 1, 126: 1, 127: 1, 129: 2, 131: 2, 133: 2, 135: 3, 139: 1, 155: 1,
@@ -324,22 +324,11 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int, str]]:
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1, d["message"]))
     return sorted(out)

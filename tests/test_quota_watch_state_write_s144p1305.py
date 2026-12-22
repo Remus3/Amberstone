@@ -10,7 +10,9 @@ main() recorded the alerted reset with a bare mkdir plus Path.write_text:
   raised out of main();
 - json.dumps of the state raised RecursionError when the state file held a
   record nested deep enough to load but not to dump. Measured on CPython 3.14:
-  10000 nested objects load and do not dump (asserted below as a precondition).
+  10000 nested objects load and do not dump. On 3.12, which CI runs, no such
+  depth was found (2500 does both, 3000 does neither), so the test below hands
+  main() the loaded state instead of reading it from the file.
 The write now goes through core.polled_json.atomic_write_text (bytes, so LF),
 and OSError / ValueError / RecursionError on it reads as "not recorded": the
 toast already fired, and the next run toasts again, as an unreadable state
@@ -29,7 +31,7 @@ from tools import claude_quota_watch as cqw
 
 ACCT = "acct-a-synthetic"
 RESET = "2026-12-20T00:00:00Z"
-DEPTH = 10000
+DEPTH = 100_000
 
 
 @pytest.fixture
@@ -50,10 +52,6 @@ def watch(tmp_path, monkeypatch):
     monkeypatch.setattr(cqw.operator_notify, "notify",
                         lambda *a, **k: toasts.append((a, k)))
     return SimpleNamespace(state=state, toasts=toasts, tmp=tmp_path)
-
-
-def _deep_object(depth: int) -> str:
-    return '{"a":' * depth + "1" + "}" * depth
 
 
 # --- positive control: the healthy path records the reset as LF bytes --------
@@ -113,13 +111,15 @@ def test_a_replace_fault_leaves_the_old_state_intact(watch, monkeypatch):
     assert sorted(p.name for p in watch.state.parent.iterdir()) == ["state.json"]
 
 
-def test_a_state_too_deep_to_dump_does_not_raise(watch):
-    deep = _deep_object(DEPTH)
-    json.loads(deep)  # precondition: it loads ...
-    with pytest.raises(RecursionError):  # ... and does not dump
-        json.dumps(json.loads(deep))
+def test_a_state_too_deep_to_dump_does_not_raise(watch, monkeypatch):
+    deep: object = 1
+    for _ in range(DEPTH):
+        deep = {"a": deep}
+    with pytest.raises(RecursionError):  # precondition: it does not dump
+        json.dumps(deep)
+    monkeypatch.setattr(cqw, "_load_state", lambda: {"extra": deep})
     watch.state.parent.mkdir()
-    body = '{"extra":' + deep + "}"
+    body = "the state on disk"
     watch.state.write_text(body, encoding="utf-8")
     cqw.main()
     assert len(watch.toasts) == 1

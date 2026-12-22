@@ -28,17 +28,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
-V38_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"
+V38_MANIFEST_SHA256 = "d373ba4e1ae2aa755dfef7629f7d436a90d71b5555cdd8105659dcbabd8cf49b"
 V38_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 # Section 1 of the ORDER: the files v38 changed since v37.
 V38_CHANGED = {
     "fleet_board.py": "7ef044ec4674fc7abdb004d69f4a83a3cefcb21c38e54dc5947b7601982355cc",
-    "fleet_checklist.py": "1683b539c7caa7e2138c2958e0a743056ac91496906449ab79cc57d1bf4536a0",
-    "fleet_claims.py": "f892ca6d606b91bf9832cbd0bb916848f69302c58b8d8893f97062bd6d579526",
+    "fleet_checklist.py": "8e622f9adfe971c842f9f7f9799206c30b17fa36629003aa374dfd888f28e339",
+    "fleet_claims.py": "d53bf724d075178cbeaa6056bf3b49f8ec68f5fa53317472a4b3efe64b2e79b9",
     "fleet_done.py": "a6714380c25eadc71a42125b2c8a39a783fbef07a5754c84804e34e84881bd23",
     "fleet_gitlock.py": "11f969ab866e93bf3dbbebca25e0c64040327301760b26a966d20af230adc805",
-    "fleet_headless.py": "7703878346b4f962db058b30dd90448ab13cfe92c2bb58d7ea3cbfac6e93e265",
-    "fleet_identity.py": "36cfe81ddf68d5393b669c9cebc49610870aa12ca4a7560af5d86022d13ac1f1",
+    "fleet_headless.py": "fb11d56be2328af08f415157317630e8a7366407a2f9e4e6842437d2829aa206",
+    "fleet_identity.py": "af1508880f1c6453890c9ec86df489df196debca0db64f126164d8578ceb7ad3",
     "fleet_inbox.py": "648af18b3b73b1520ed43eea2c1e876cc0f1b3ee44b7e5cdd8e3471052c10e8c",
     "fleet_lanes.py": "aa8386b7666ed81d472c47a4fbea9dfe0477fd27be70bb96debcb7a2c678d66b",
     "fleet_rewrite.py": "c2f4de6462c0246985c208660b46018ccaaee0795346c7ace26925316788feaf",
@@ -57,11 +57,11 @@ def _load(name):
     return mod
 
 
-def test_the_vendored_kit_still_carries_the_v38_files_at_v39_bytes_and_conforms():
+def test_the_vendored_kit_still_carries_the_v38_files_at_v40_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V38_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 39 and len(man["files"]) == 25
+    assert man["version"] == 40 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V38_COMMON_BLOCK_SHA256
     for name, want in V38_CHANGED.items():
         assert man["files"][name] == want, name
@@ -71,7 +71,7 @@ def test_the_vendored_kit_still_carries_the_v38_files_at_v39_bytes_and_conforms(
         checked += 1
     assert checked == 25
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (39, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (40, 0)
     assert fh.conformance(ROOT) == []
 
 

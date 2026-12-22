@@ -41,7 +41,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -49,7 +50,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULES = "D213"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
@@ -408,6 +408,7 @@ _CENSUS = {
     'core/opening_tendency.py': 9,
     'core/operator_identity.py': 7,
     'core/operator_notify.py': 6,
+    'core/operator_rows.py': 4,  # S144-R-246: new file
     'core/ops_panels.py': 11,
     'core/patch_impact.py': 7,
     'core/perf_curve.py': 7,
@@ -787,7 +788,7 @@ _CENSUS = {
     'tft/placement_aggregator.py': 2,
     'tft/rounds/__init__.py': 1,
     'tft/rounds/accuracy.py': 5,
-    'tft/rounds/ground_truth.py': 13,
+    'tft/rounds/ground_truth.py': 12,
     'tft/rounds/schema.py': 1,
     'tft/rounds/store.py': 22,
     'tft/setdata_cache.py': 3,
@@ -1113,13 +1114,13 @@ _FROZEN_ROWS = {
 # S144-R-236: +2 core/ranked_seasons.py (module, season_window).
 # S144-R-247: +1 core/riot_api.py (get_match documents want_puuid).
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_OWNERS = {'Module': 941, 'FunctionDef': 6558, 'ClassDef': 336, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7770, 'r"""': 88}
+_OWNERS = {'Module': 942, 'FunctionDef': 6559, 'ClassDef': 337, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7773, 'r"""': 88}
 # s144 S144-T-2703: +1 (tools/perf/process_inventory.py parse_ports, a plain
 # FunctionDef docstring at column 4).
 # S144-T-2899: +1 (tools/build_installer_license.py main gained a second
 # paragraph, a plain FunctionDef docstring at column 4).
-_COLUMNS = {0: 941, 4: 6467, 8: 450}
+_COLUMNS = {0: 942, 4: 6469, 8: 450}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1136,22 +1137,11 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int, int, int, str]]:
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1, d["end_location"]["row"],
                         d["end_location"]["column"] - 1, d["message"]))
@@ -1280,15 +1270,15 @@ def test_census_totals():
     # S144-P-1380: -5, the five core/*_shadow.py _append_line copies gave way to core/jsonl_append.py.
     # S144-P-1392: -1, scripts/data_pipeline.py cmd_all has a one-line docstring now.
     # S144-P-1395: +1, scripts/rewind_catchup.py window_start_ms.
-    assert sum(_CENSUS.values()) == 7858
-    assert len(_CENSUS) == 1040
+    assert sum(_CENSUS.values()) == 7861
+    assert len(_CENSUS) == 1041
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 522
     assert _CENSUS["tools/stop_claim_gate.py"] == 522
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 275
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 2126
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 256
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2157
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 257
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2161
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1344,7 +1334,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7858
+    assert total == 7861
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

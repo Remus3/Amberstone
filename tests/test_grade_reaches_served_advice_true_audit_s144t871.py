@@ -46,6 +46,8 @@ def _env(tmp_path, monkeypatch):
     monkeypatch.setattr(performance_tracker, "_match_db", None)
     ce._forget_served()
     yield
+    if performance_tracker._match_db is not None:
+        performance_tracker._match_db.close()  # save_rating opens one and keeps it
     ce._forget_served()
 
 

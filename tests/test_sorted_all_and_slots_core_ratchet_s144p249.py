@@ -85,7 +85,7 @@ def core_counts() -> dict[str, int]:
     assert len([t for t in tracked if t.startswith("core/")]) > 50, "the tracked-file walk returned almost nothing"
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["core"]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and rel not in _NOT_HELD:
             counts[rel] += 1
     return dict(counts)

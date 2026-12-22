@@ -68,11 +68,8 @@ _CUT = """() => {
   if (document.documentElement.scrollWidth > innerWidth) cut.push("sideways");
   return cut;
 }"""
-_WIDTHS = [800, 768, 721, 720, 681, 680, 640, 639, 600, 560, 520, 501, 500, 480,
+_WIDTHS = [800, 768, 721, 720, 681, 680, 640, 639, 600, 560, 520, 501, 500, 480, 451,
            441, 440, 400, 375, 360, 359, 320]
-# From 640 to about 660 px a week row is one line, which holds an ordinary
-# week. The synthetic one is wider and takes a second line, uncut.
-_WIDE_WEEK = (640, "long")
 
 
 def _long():
@@ -112,9 +109,4 @@ def test_nothing_moves_when_the_first_answer_lands(
         rows = view.page.locator("#home-week-list .home-week-bar-row")
         assert rows.count() == len(body["this_week"])
         assert view.page.evaluate(_CUT) == []
-        moved = _moved(after, before)
-        if (width, state) == _WIDE_WEEK:
-            assert set(moved) == {".home-card-week", ".home-actions"}
-            assert after[".home-actions"][1] - before[".home-actions"][1] <= 27
-        else:
-            assert moved == {}
+        assert _moved(after, before) == {}

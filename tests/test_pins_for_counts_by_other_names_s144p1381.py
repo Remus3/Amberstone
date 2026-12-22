@@ -88,6 +88,7 @@ _NOT_A_PY_COUNT = {
     "test_planner_beam_search.py": "_FAKE_CATALOG is a made-up item list",
     "test_py_source_ascii_rm300.py": "the lists are files of a made-up tree",
     "test_pytest_guard.py": "the list is the paths of a made-up payload",
+    "test_repo_walk.py": "the lists are files of a made-up tree",
     "test_rm824_loop_control_reply_scrub.py": "CASES holds the HTTP status of each reply",
     "test_rm_id_registry_users_s144p1218.py": "_NUMBER_WORDS spells numbers",
     "test_root_walkers_prune.py": "_GAM_LEGIT are files of a made-up tree",

@@ -54,7 +54,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -62,7 +63,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULES = "C901"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _RESERVED = ("ops/launcher/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/", "lcu/lcu_client.py",
              "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py")
 
@@ -339,8 +339,6 @@ _CENSUS = {
     "tft/local_player.py": 1,
     "tft/rounds/ground_truth.py": 1,
     "tft/rounds/store.py": 4,
-    "tft/sources/eog_file.py": 1,
-    "tft/sources/tft_log.py": 1,
     "tft/tft_coach_engine.py": 3,
     "tft/tft_live_analysis.py": 2,
     "tft/tft_placement.py": 1,
@@ -521,6 +519,8 @@ _CENSUS = {
 # S144-R-97: tft/engine/comps.py _summarise 14 -> 12 (the carry copy comes from board_carry, not a nested loop).
 # S144-R-101: core/tft_worker.py _run 18 -> 17 (the empty-result branch went).
 # s144 S144-Q-544: aram / arena / brawl coach _run_coach 25 -> 26, 20 -> 21, 18 -> 19 (the stamp waits for the write).
+# RM-2241: tft/sources/eog_file.py EogIngest._write 11 -> gone (split into the players, the opening and the end);
+# tft/sources/tft_log.py LogIngest._poll 12 -> gone (split into read and place).
 # S144-R-240: tools/ladder_role_scout.py main 21 -> 22 (an empty ladder leaves the stored list alone).
 # S144-Q-547: tools/mine_event_patterns.py main 16 -> 17 (a corpus with no usable game leaves the stored rates alone).
 # S144-Q-548: tools/build_rank_baselines.py main 19 -> 16 (two helpers took the match-list loop and the skip rule).
@@ -532,7 +532,7 @@ _CENSUS = {
 # RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle left the list (13), under the limit (its steps moved out);
 #   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 21 -> 20 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    11: 143, 12: 105, 13: 92, 14: 64, 15: 52, 16: 40, 17: 49, 18: 23, 19: 18, 20: 22, 21: 15, 22: 14, 23: 13, 24:
+    11: 142, 12: 104, 13: 92, 14: 64, 15: 52, 16: 40, 17: 49, 18: 23, 19: 18, 20: 22, 21: 15, 22: 14, 23: 13, 24:
     12, 25: 10, 26: 9, 27: 2, 28: 6, 29: 5, 30: 1, 31: 2, 32: 3, 33: 2, 35: 2, 36: 3, 37: 2, 38: 2, 39: 2, 40: 3,
     41: 1, 42: 1, 48: 1, 50: 1, 51: 1, 64: 1, 78: 1, 98: 1, 152: 1,
 }
@@ -554,22 +554,11 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, int, int, str]]:
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d["location"]["row"], d["location"]["column"] - 1, d["message"]))
     return sorted(out)
@@ -635,9 +624,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 725
-    assert len(_CENSUS) == 433
-    assert sum(_SIZES.values()) == 725
+    assert sum(_CENSUS.values()) == 723
+    assert len(_CENSUS) == 431
+    assert sum(_SIZES.values()) == 723
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -659,12 +648,12 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 626, "method": 94, "async method": 3, "async function": 2}
+    assert kinds == {"function": 626, "method": 92, "async method": 3, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
-    assert sizes[11] == 143
-    assert sum(n for s, n in sizes.items() if s <= 12) == 248
+    assert sizes[11] == 142
+    assert sum(n for s, n in sizes.items() if s <= 12) == 246
     assert sum(n for s, n in sizes.items() if s >= 30) == 31
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 69

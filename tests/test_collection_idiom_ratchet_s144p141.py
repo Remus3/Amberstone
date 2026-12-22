@@ -100,7 +100,7 @@ def _in_scope(rel: str) -> bool:
 def _count(findings: list[dict], tracked: set[str]) -> dict[str, int]:
     counts: collections.Counter = collections.Counter()
     for d in findings:
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and _in_scope(rel):
             counts[rel] += 1
     return dict(counts)

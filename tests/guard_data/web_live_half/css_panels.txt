@@ -57,13 +57,13 @@ c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels
 
 965894a0896bfd9d54bbf59657a9598a3bc6f13491b8e8909ef1a115ac574e4d  web/css/panels/grid.css
 
-12c33166e2d33e6a2ac1cb16655837cac8055a6b983e97873de54ac501e7d752  web/css/panels/home.css
+490d9e0e9208f0965ed48ad81d765068ec5a5a83f7181c4aa1fa4b12f099acd6  web/css/panels/home.css
 
 e2a005bf347f2b961a66005b6a27e3a82552724f9fad701fe55fb0c357b989b4  web/css/panels/input_activity.css
 
 a60b02d7b6e23aee30def5799821db25a4f269d394739e755944dd83ef8aa86c  web/css/panels/item_build.css
 
-c33dedc184c28de52668a51844d62ed77eaf554b96b775a342d130795bd35d59  web/css/panels/last_match.css
+c8e1707e0e4156272b20398022a7fb5e9a5cdbfa79ebab0564cdeb34db87fb38  web/css/panels/last_match.css
 
 64069f623e5e28b66061f55fcc3b446d91f1449d6cc0ca06d122877a5064036a  web/css/panels/map_state.css
 

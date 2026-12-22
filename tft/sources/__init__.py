@@ -18,8 +18,11 @@ Privacy (section 1.2): no Riot id, summoner name, PUUID, playerId or account
 id leaves these modules. Players become `tft.rounds.player_key` HMAC keys in
 memory; nothing else of a player's identity is copied.
 
-LLM-free, stdlib only. The live wiring (which poll thread calls these, and the
-fusion of round boundaries across sources) is TFT-07's.
+`recorder.RoundRecorder` runs both on one background thread while a game is
+played (RM-2241; owned by core/tft_worker.py). Fusing the screen readers with
+them stays TFT-07's.
+
+LLM-free, stdlib only.
 """
 from tft.sources.eog_file import (  # noqa: F401
     EogFileSource,

@@ -13,6 +13,9 @@ later garbage collection, often inside another test:
 - the four callers of ``_make_wr_db`` in test_spell_autopush_e6.py never closed
   the in-memory database it opened for them (S144-Q-511).
 
+Python warns about an unclosed database only from 3.13, and CI runs 3.12, so the
+databases are asked whether they are closed instead.
+
 These are checks of test code. The loopback 404 sockets of the same row are
 covered by tests/test_httperror_close_p3.py.
 """
@@ -138,9 +141,19 @@ def test_loop_controller_pipe_is_closed(tmp_path):
     assert leaks == []
 
 
+def _is_open(conn: sqlite3.Connection) -> bool:
+    try:
+        conn.execute("SELECT 1")
+    except sqlite3.ProgrammingError:
+        return False
+    return True
+
+
 def test_positive_control_an_unclosed_database_is_seen():
-    leaks = _leaks_from(lambda: sqlite3.connect(":memory:").execute("SELECT 1"))
-    assert [m for m in leaks if "unclosed database" in m], leaks
+    conn = sqlite3.connect(":memory:")
+    assert _is_open(conn)
+    conn.close()
+    assert not _is_open(conn)
 
 
 @pytest.mark.parametrize(("case", "opens"), [
@@ -150,13 +163,13 @@ def test_spell_winrate_databases_are_closed(monkeypatch, case, opens):
     real = spells._make_wr_db
 
     def counted(*args):
-        opened.append(1)
-        return real(*args)
+        opened.append(real(*args))
+        return opened[-1]
 
     monkeypatch.setattr(spells, "_make_wr_db", counted)
     result = unittest.TestResult()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(case)
-    leaks = _leaks_from(lambda: suite.run(result))
+    suite.run(result)
     assert result.wasSuccessful(), result.errors + result.failures
     assert len(opened) >= opens, "the tests no longer open a database: this check is empty"
-    assert [m for m in leaks if "unclosed database" in m] == []
+    assert not any(map(_is_open, opened))

@@ -46,5 +46,9 @@ _install_anthropic_key_guard()
 # (a rootdir conftest may declare pytest_plugins) rather than re-exported.
 # tests._suite_shard: the --rc-shard / --rc-suite-report options CI runs the
 # full suite with; both are inert unless given.
+# tests._suite_memory: --rc-mem-log=auto records each worker's memory per test
+# file (RM-2132); nothing is registered without it.
+# tests._named_files_only: a run that names test files skips the files nobody
+# named (S144-R-220); it does nothing when a folder is named.
 pytest_plugins = ["tests._class_state_release", "tests._httperror_close", "tests._suite_shard",
-                  "tests._tracked_db"]
+                  "tests._suite_memory", "tests._tracked_db", "tests._named_files_only"]

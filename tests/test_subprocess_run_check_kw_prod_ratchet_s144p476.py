@@ -68,7 +68,7 @@ _BASELINE = {
     "ops/loop/drain_waves_2_3.py": 1,
     "ops/loop/loop_controller.py": 2,
     "ops/rc_dev_runtime.py": 1,
-    "ops/rc_supervisor.py": 2,
+    "ops/rc_supervisor.py": 1,
     "tools/build_portable.py": 1,
     "tools/credential_history_scan.py": 1,
     "tools/run_packaged_smoke.py": 6,
@@ -141,7 +141,7 @@ def tree_counts() -> dict[str, int]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["--select", _RULE, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_OUT_OF_SCOPE) and "/tests/" not in rel:
             counts[rel] += 1
     return dict(counts)

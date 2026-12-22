@@ -4,8 +4,9 @@ GET /api/post-game-rubric?match_id=<id>
 
 First live consumer of ``core/post_game_rubric.py`` (item 131 Slice A,
 commit be14388). Reads the operator's participant row from
-``data/rewind_history.db`` for the given match_id (operator PUUID is
-loaded from ``data/rewind_catchup.state.json``), runs the per-role
+``data/rewind_history.db`` for the given match_id (the ids are the two in
+``data/rewind_catchup.state.json``, then the recorded seats of
+``core.operator_rows``), runs the per-role
 rubric, and returns the role-aware S+/S/A/B/C/D grade alongside the
 raw 0-100 total_score and the component breakdown.
 
@@ -83,6 +84,7 @@ from urllib.parse import parse_qs, urlparse
 
 from core.log_scrub import scrub_log
 from core.obj_participation import compute_obj_participation
+from core.operator_rows import operator_puuid_in_match
 from core.post_game_rubric import _DEFAULT_WEIGHTS, compute_role_grade
 from dashboard._context import APP_DIR as _APP_DIR
 from dashboard._context import _ro_uri
@@ -264,7 +266,14 @@ def _read_row(match_id: str, puuids: tuple[str, str]):
     """
     conn = sqlite3.connect(_ro_uri(_REWIND_DB), uri=True, timeout=2.0)
     try:
-        return _fetch_match_and_row(conn, match_id, puuids)
+        exists, row = _fetch_match_and_row(conn, match_id, puuids)
+        if exists and row is None:
+            # S144-R-246: a game under another account, or under another API
+            # key, carries neither id the catch-up state names.
+            puuid = operator_puuid_in_match(conn, match_id)
+            if puuid:
+                return _fetch_match_and_row(conn, match_id, (puuid,))
+        return exists, row
     finally:
         conn.close()
 

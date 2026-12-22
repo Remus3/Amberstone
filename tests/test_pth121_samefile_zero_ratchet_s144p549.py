@@ -61,7 +61,7 @@ def test_no_pth121_finding_outside_the_fence():
     held = {t for t in tracked if _in_scope(t)}
     assert len(held) > 500, "the tracked-file walk returned almost nothing"
     found = sorted(
-        {rel for d in _ruff(["."]) if (rel := relative_posix(Path(d["filename"]).resolve())) in held}
+        {rel for d in _ruff(["."]) if (rel := relative_posix(Path(d["filename"]))) in held}
     )
     assert not found, f"ruff {_RULES} findings (use Path.samefile): {found}"
 

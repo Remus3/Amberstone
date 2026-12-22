@@ -119,6 +119,11 @@ remove/rename of the [core] section - and any `git config --edit` / `edit`
 tree. Reads (`--get`, `get`, `--list`, the bare key) and one-command
 overrides (`git -c core.hooksPath= ...`) stay allowed.
 
+v40 (SS drive 2026-12-19): KIT-SS-GATE-HELP - `fleet_suite_gate.py run --help`
+(or -h, gitlock too, before any `--`) runs nothing and is no longer denied for a
+missing --owner. KIT-SS-OWNER-LITERAL - a deny for `--owner "$VAR"` (or %VAR%,
+a backtick or $(...)) says the hook does not expand it and a literal id is needed.
+
 Pure stdlib. No machine path, account id or repo name appears in this file.
 """
 
@@ -1006,8 +1011,13 @@ def bare_whole_suite(command):
     return suite_shape(command) is not None
 
 
-def owner_flag_missing(command, me):
-    """The helper name when a gitlock/gate `run` lacks `--owner <me>`."""
+_HELP = frozenset(("-h", "--help"))
+
+
+def owner_flag_given(command, me):
+    """(helper, given owner) when a gitlock/gate `run` lacks `--owner <me>`,
+    else None. v40 (KIT-SS-GATE-HELP): `run -h` / `run --help` with the flag
+    before any `--` runs nothing (the helper prints its usage) and passes."""
     for seg in _segments(command):
         for helper in (_GITLOCK, _GATE):
             if not names_helper(seg, helper):
@@ -1019,6 +1029,10 @@ def owner_flag_missing(command, me):
                   if (w.replace("\\", "/").lower().endswith(helper.lower()) if WIN
                       else w.replace("\\", "/").endswith(helper))]
             if at and at[0] + 1 < len(words) and words[at[0] + 1] == "run":
+                opts = words[at[0] + 2:]
+                opts = opts[:opts.index("--")] if "--" in opts else opts
+                if _HELP & set(opts):
+                    continue
                 given = None
                 for k, w in enumerate(words):
                     if w == "--":
@@ -1028,8 +1042,26 @@ def owner_flag_missing(command, me):
                     elif w.startswith("--owner="):
                         given = w.split("=", 1)[1]
                 if me and given != me:
-                    return helper
+                    return helper, given
     return None
+
+
+def owner_flag_missing(command, me):
+    """The helper name when a gitlock/gate `run` lacks `--owner <me>`."""
+    hit = owner_flag_given(command, me)
+    return hit[0] if hit else None
+
+
+_VAR_OWNER = re.compile(r"[$%`]")
+
+
+def owner_flag_reason(helper, given, me):
+    """v40 (KIT-SS-OWNER-LITERAL): the deny text. A shell variable or command
+    substitution is not expanded by the hook, so it says a literal id is needed."""
+    if given and _VAR_OWNER.search(given):
+        return (f"CLAIMS: --owner {given} is not expanded by the hook; pass the literal "
+                f"id to {helper}: run --owner {me} -- ...")
+    return f"CLAIMS: pass your own owner id to {helper}: run --owner {me} -- ..."
 
 
 # ---------------------------------------------------------------- hook
@@ -1220,9 +1252,9 @@ def decide_shell(payload, me, now, ttl_s):
         return "deny", (f"GITCONFIG: {cfg} changes the git config every worktree shares "
                         "(core.hooksPath turns the guard hooks off); reads (--get) are "
                         "fine, a real change is the operator's")
-    helper = owner_flag_missing(command, me)
-    if helper:
-        return "deny", (f"CLAIMS: pass your own owner id to {helper}: run --owner {me} -- ...")
+    hit = owner_flag_given(command, me)
+    if hit:
+        return "deny", owner_flag_reason(hit[0], hit[1], me)
     shape = suite_shape(command)
     if shape:
         return "deny", ("SUITE-GATE: run whole suites through fleet_suite_gate.py: "

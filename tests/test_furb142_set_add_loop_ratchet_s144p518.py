@@ -56,7 +56,7 @@ def test_tree_has_no_findings():
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     found = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_OUT_OF_SCOPE):
             found.append(f"{rel}:{d['location']['row']}")
     assert not found, f"FURB142 findings (use set.update(...); the baseline is empty): {sorted(found)}"

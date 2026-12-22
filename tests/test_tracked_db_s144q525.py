@@ -111,6 +111,7 @@ def test_only_the_named_files_open_an_in_memory_database_themselves():
 _SUITE = """
 import gc
 import sqlite3
+import sys
 import warnings
 
 import pytest
@@ -181,7 +182,9 @@ def test_it_is_still_open_and_still_warns():
         warnings.simplefilter("always")
         kept.clear()
         gc.collect()
-    assert len([w for w in caught if "unclosed database" in str(w.message)]) == 1
+    # Python warns about an unclosed database from 3.13 on.
+    warned = len([w for w in caught if "unclosed database" in str(w.message)])
+    assert warned == (sys.version_info >= (3, 13))
 """
 
 

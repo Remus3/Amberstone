@@ -753,6 +753,9 @@ def _read_int(ctx: _Ctx, name: str, box_name: str, lo: int, hi: int) -> FieldVal
     return _ocr_value(v, FIELD_CONF[name] * ctx.factor)
 
 
+OWN_HP_MAX = 200
+
+
 def read_own_hp(ctx: _Ctx) -> FieldValue:
     """The local player's HP box. Its layout gate is a cover probe only (the box
     narrows with the digit count), so the read must also agree with the box's
@@ -761,15 +764,22 @@ def read_own_hp(ctx: _Ctx) -> FieldValue:
     if not has_text_signal(crop):
         return absent("no_text")
     glyphs = glyph_boxes(binarize(crop, scale=ctx.s()))
+    if len(glyphs) > len(str(OWN_HP_MAX)):
+        # reconcile_digits never answers with fewer digits than glyphs, so no text
+        # Tesseract could give would pass (190 of 677 recorded frames)
+        return absent("unparsed")
     reads = []
     for prep in PREP_OWN_HP:
         text = reconcile_digits(ctx.ocr(crop, "own_hp", DIGITS, prep), glyphs)
-        reads.append(None if text is None else parse_int(text, 0, 200))
-    if None in reads or len(set(reads)) != 1:
+        hp = None if text is None else parse_int(text, 0, OWN_HP_MAX)
+        if hp is None:
+            return absent("unparsed")  # the other recipe cannot agree with nothing
+        reads.append(hp)
+    if len(set(reads)) != 1:
         # both recipes must read the same number (measured on match 3: "96" read
         # as "9" by one recipe while its glyph count also lost the 6) - refuse
         # rather than pick one
-        return absent("unparsed" if set(reads) == {None} else "recipes_disagree")
+        return absent("recipes_disagree")
     return _ocr_value(reads[0], FIELD_CONF["own_hp"] * ctx.factor)
 
 

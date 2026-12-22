@@ -144,7 +144,8 @@ def test_pgr_loadout_retries_a_failed_rune_dictionary(
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "(id) => { const h = document.getElementById(id);"
-            " return h && !h.hidden && !!h.querySelector('.pld-card'); }",
+            " return h && !h.hidden && !h.hasAttribute('aria-busy')"
+            " && !!h.querySelector('.pld-card'); }",
             arg=_MOUNT, timeout=10_000)
         page.evaluate("(mine) => window.__rcAllAnswered(...mine)", _MINE)
         failed = page.evaluate(_READ, _MOUNT)

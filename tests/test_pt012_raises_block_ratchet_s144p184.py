@@ -72,7 +72,7 @@ def test_no_multi_statement_raises_block_anywhere_in_the_tree():
     found = sorted(
         f"{rel}:{d['location']['row']}"
         for d in _ruff(["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in tracked
+        if (rel := relative_posix(Path(d["filename"]))) in tracked
     )
     assert not found, f"ruff PT012 findings: {found}"
 

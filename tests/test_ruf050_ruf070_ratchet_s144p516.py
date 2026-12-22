@@ -65,7 +65,7 @@ def _tree_findings() -> dict[str, set[str]]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     found: dict[str, set[str]] = {}
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_OUT_OF_SCOPE):
             found.setdefault(rel, set()).add(d["code"])
     return found

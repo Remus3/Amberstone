@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._prod_census import held as _held
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -39,7 +40,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULE = "INP001"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # Directories of production modules with no __init__.py. Only shrinks or grows on purpose.
 _NAMESPACE_DIRS = frozenset({
@@ -70,17 +70,6 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _parent(rel: str) -> str:
     return rel.rsplit("/", 1)[0] if "/" in rel else ""
 
@@ -96,7 +85,7 @@ def _prod_findings() -> list[str]:
     out = []
     for d in _ruff(["."]):
         assert d["location"]["row"] == 1, d
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append(rel)
     return sorted(out)

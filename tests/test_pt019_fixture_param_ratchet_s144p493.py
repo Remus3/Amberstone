@@ -84,7 +84,7 @@ def _tracked_counts() -> Counter:
     counts: Counter = Counter()
     for d in _ruff([".", "--exclude", "data,logs,ops/runtime"]):
         try:
-            rel = relative_posix(Path(d["filename"]).resolve())
+            rel = relative_posix(Path(d["filename"]))
         except ValueError:
             continue
         if rel in tracked:

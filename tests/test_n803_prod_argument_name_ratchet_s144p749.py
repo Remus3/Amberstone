@@ -29,14 +29,13 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
     reason="ruff is not importable by this interpreter",
 )
-
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # Stdlib-compatible keyword names kept on purpose: file -> exact N803 count.
 _KNOWN_STDLIB_KWARGS = {"core/log_rotation.py": 2}
@@ -56,23 +55,12 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def test_n803_is_zero_in_production_code():
     held = _held()
     found = Counter(
         rel
         for d in _ruff(["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in held
+        if (rel := relative_posix(Path(d["filename"]))) in held
     )
     assert dict(found) == _KNOWN_STDLIB_KWARGS, (
         f"N803 sites in production code (lowercase the argument name) differ from the pinned set: {dict(found)}"

@@ -76,7 +76,7 @@ def _counts(rules: tuple[str, ...], keep) -> dict[str, int]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     counts: collections.Counter = collections.Counter()
     for d in _ruff(rules, ["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and keep(rel):
             counts[rel] += 1
     return dict(counts)

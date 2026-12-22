@@ -29,14 +29,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
-V37_MANIFEST_SHA256 = "5ab033e6c7c668b9d89b1c2b8861d6aaa31d6631b82c389875dcf3313e9bd013"
+V37_MANIFEST_SHA256 = "d373ba4e1ae2aa755dfef7629f7d436a90d71b5555cdd8105659dcbabd8cf49b"
 V37_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 # Section 1 of the FIX: the files v37 changed since v36.
 V37_CHANGED = {
     "fleet_gitlock.py": "11f969ab866e93bf3dbbebca25e0c64040327301760b26a966d20af230adc805",
-    "fleet_claims.py": "f892ca6d606b91bf9832cbd0bb916848f69302c58b8d8893f97062bd6d579526",
+    "fleet_claims.py": "d53bf724d075178cbeaa6056bf3b49f8ec68f5fa53317472a4b3efe64b2e79b9",
     "fleet_suite_gate.py": "84d1a433999f89591f90f86e69750ee5f97b182ec7ee7023a28d5de35db95e4f",
-    "fleet_headless.py": "7703878346b4f962db058b30dd90448ab13cfe92c2bb58d7ea3cbfac6e93e265",
+    "fleet_headless.py": "fb11d56be2328af08f415157317630e8a7366407a2f9e4e6842437d2829aa206",
 }
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
 
@@ -50,11 +50,11 @@ def _load(name):
     return mod
 
 
-def test_the_vendored_kit_still_carries_the_v37_files_at_v39_bytes_and_conforms():
+def test_the_vendored_kit_still_carries_the_v37_files_at_v40_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V37_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 39 and len(man["files"]) == 25
+    assert man["version"] == 40 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V37_COMMON_BLOCK_SHA256
     for name, want in V37_CHANGED.items():
         assert man["files"][name] == want, name
@@ -64,7 +64,7 @@ def test_the_vendored_kit_still_carries_the_v37_files_at_v39_bytes_and_conforms(
         checked += 1
     assert checked == 25
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (39, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (40, 0)
     assert fh.conformance(ROOT) == []
 
 

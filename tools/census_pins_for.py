@@ -31,6 +31,16 @@ else (S144-P-1381, S144-P-1382). It is selected when:
   file at a path that can turn it red, such as a ``requirements.txt`` in a new
   folder (``_PATH_PINS``, S144-P-1382).
 
+A new or changed test module also selects the guards that judge every test file
+(TESTS, ``scans_tests``): a skip without a condition, an environ read in an
+assert, a test nobody collects. They are found in their own source and need no
+row: such a guard lists .py files over a tree, and it either starts in a test
+folder or knows a word only test code has (``importorskip``, ``xfail``, an ``assert``
+node). A guard on one fixed name is not one of them, nor is one that reads the whole
+tree with none of these words (a rule on every byte or every docstring).
+
+The list is the MINIMUM. Add any guard you know the change can turn red.
+
 NAMED and RULE err wide on purpose: an extra file costs seconds, a missed one
 ships a red census. TREE is narrower, because all of its censuses together
 take about a quarter of an hour. Its tokens are chosen by hand from what each
@@ -49,7 +59,10 @@ Usage:
     python tools/census_pins_for.py [--base main] [--no-rules] [--why] [PATH ...]
 
 With no PATH, the paths changed since the merge base of ``--base`` and HEAD
-(working tree included, untracked files too) are used.
+(working tree included, untracked files too) are used. So ``--base HEAD`` is for
+work not committed yet. Once it is committed nothing differs from HEAD: name the
+commit the work started from (``--base <merge-base>``). An empty comparison says
+so on stderr.
 """
 from __future__ import annotations
 
@@ -449,6 +462,78 @@ _PATH_PINS: dict[str, tuple[str, ...]] = {
 }
 
 
+# A call that lists the .py files of a tree or a folder.
+_PY_LISTING = re.compile(
+    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|os\.walk\(|glob\(\s*["'](?:\*\*/)?(?:test_)?\*\.py""",
+)
+_TEST_FOLDERS = frozenset({"tests", "agents/daemon_slayer/tests"})
+# Strings only a guard on test code compares with.
+_TEST_WORDS = frozenset({
+    "test_", "_test.py", "test_*.py", "xfail", "parametrize", "importorskip",
+})
+
+
+def _starts_in_tests(call: ast.Call) -> bool:
+    """Say whether ``call`` lists files from a test folder (``TESTS.glob(...)``)."""
+    name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+    if name not in {"glob", "rglob", "walk", "repo_files", "iter_repo_files"}:
+        return False
+    parts = list(ast.walk(call))
+    return any(isinstance(part, ast.Name) and "TESTS" in part.id for part in parts) or any(
+        isinstance(part, ast.Constant) and part.value in _TEST_FOLDERS for part in parts
+    )
+
+
+def _keeps_tests(node: ast.comprehension) -> bool:
+    """Say whether a comprehension keeps the paths under ``tests/`` and drops the rest."""
+    kept = [
+        part for test in node.ifs
+        for part in (test.values if isinstance(test, ast.BoolOp) else [test])
+    ]
+    return any(
+        isinstance(part, ast.Call) and getattr(part.func, "attr", "") == "startswith"
+        and any(isinstance(arg, ast.Constant) and arg.value == "tests/" for arg in part.args)
+        for part in kept
+    )
+
+
+def scans_tests(text: str) -> bool:
+    """Say whether a guard with source ``text`` judges every test file."""
+    if not _PY_LISTING.search(text):
+        return False
+    return any(
+        (isinstance(node, ast.Constant) and node.value in _TEST_WORDS)
+        or (isinstance(node, ast.Attribute) and node.attr == "Assert")
+        or (isinstance(node, ast.Call) and _starts_in_tests(node))
+        or (isinstance(node, ast.comprehension) and _keeps_tests(node))
+        for node in ast.walk(ast.parse(text))
+    )
+
+
+def is_test_module(rel: str) -> bool:
+    """Say whether ``rel`` is a Python file under one of the pin roots."""
+    return rel.endswith(".py") and rel.startswith(tuple(f"{sub}/" for sub in PIN_ROOTS))
+
+
+def test_scans(root: Path) -> list[Path]:
+    """List the guards that judge every test file, sorted."""
+    # A census, a ratchet or a file with a _TREE_PINS row is left to its own rule.
+    return sorted(
+        path for sub in PIN_ROOTS for path in (root / sub).glob("test_*.py")
+        if path.name not in _TREE_PINS
+        and not any(token in path.stem for token in _PIN_TOKENS)
+        and scans_tests(_read(path))
+    )
+
+
+def _test_guards(paths: Sequence[str], root: Path) -> dict[Path, set[str]]:
+    """Map each guard on every test file to why, when ``paths`` holds a test file."""
+    touched = [rel for rel in paths if is_test_module(rel) and (root / rel).is_file()]
+    if not touched:
+        return {}
+    return {path: {f"judges every test file, {touched[0]}"} for path in test_scans(root)}
+
+
 def is_pin_file(path: Path) -> bool:
     """Say whether ``path`` is a ``test_*.py`` named census / ratchet or with a row."""
     if path.suffix != ".py" or not path.name.startswith("test_"):
@@ -645,7 +730,7 @@ def select(
 ) -> dict[str, list[str]]:
     """Map each census / ratchet test (repo-relative) to why it was picked."""
     files = pin_files(root)
-    reasons: dict[Path, set[str]] = {}
+    reasons = _test_guards(paths, root) if rules else {}
     ref = merge_base(base, root) if rules else base
     for rel in paths:
         for path in named_pins(rel, files):
@@ -690,6 +775,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     paths = [p.replace("\\", "/") for p in args.paths]
     if not paths:
         paths = changed_paths(args.base, root)
+        if not paths:
+            sys.stderr.write(
+                f"census_pins_for: no file differs from the merge base with {args.base}, so no"
+                " guard was looked for. This does not mean that none is needed: for work already"
+                " committed pass --base <the commit it started from>.\n")
     picked = select(paths, root=root, base=args.base, rules=not args.no_rules)
     # LF only, so `$(python tools/census_pins_for.py)` in Git Bash reads clean paths.
     if hasattr(sys.stdout, "reconfigure"):

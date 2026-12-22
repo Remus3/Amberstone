@@ -1,5 +1,4 @@
 """
-core/tft_worker.py
 Phase 1 Step 5 - TFT runtime poll worker.
 
 Owns TftStateReader, TftCoachEngine, and TftLiveAnalysis.  Runs the TFT
@@ -13,7 +12,7 @@ Ownership boundaries:
     - TftCoachEngine lifecycle and coaching submission
     - TftLiveAnalysis lifecycle and vision analysis
     - poll cadence (1.5 s interval)
-    - generation-safety (supersession detection)
+    - generation-safety; start / stop of the round recorder
     - health / liveness pulse timestamps
   APP PACKAGE (app/__init__.py, app/_game_lifecycle.py) owns:
     - GameEnvelope authority (sole writer of _current_envelope)
@@ -38,6 +37,7 @@ from typing import Any, Callable, Dict, Optional
 
 from core.base_worker import BaseCoachWorker
 from core.distribution import is_distribution
+from tft.sources import recorder as round_recorder
 
 _log = logging.getLogger("rc.tft_worker")
 
@@ -144,6 +144,9 @@ class TftWorker(BaseCoachWorker):
     _restart_join_timeout_s = POLL_INTERVAL_S * 2
     # shutdown()'s bounded wait for the poll thread (see shutdown()).
     _shutdown_join_timeout_s: float = 3.0
+    # Extra wait for the round recorder, which was told to stop before the poll
+    # thread was joined; it then finishes on its own daemon thread.
+    _recorder_join_timeout_s: float = 1.0
 
     def __init__(
         self,
@@ -175,6 +178,7 @@ class TftWorker(BaseCoachWorker):
         self._reader: Any = None   # TftStateReader
         self._engine: Any = None   # TftCoachEngine
         self._live:   Any = None   # TftLiveAnalysis
+        self._recorder: Any = None  # RoundRecorder (tft/sources/recorder.py)
 
         # Set by shutdown() BEFORE it stops and joins the poll thread. An
         # init still in progress reads it and tears down instead of starting
@@ -194,6 +198,20 @@ class TftWorker(BaseCoachWorker):
 
     # -- Public lifecycle API (start/stop/join/restart/is_alive on base) --
 
+    def start(self) -> None:
+        """Spawn the poll thread, and the round recorder beside it."""
+        super().start()
+        self._start_recorder()
+
+    def stop(self) -> None:
+        """Signal the poll thread, and the round recorder with it, to exit."""
+        # Neither is waited for. A restart() starts a new recorder, which
+        # resumes the match where the last one left it.
+        super().stop()
+        recorder, self._recorder = self._recorder, None
+        if recorder is not None:
+            recorder.stop()
+
     def shutdown(self) -> None:
         """
         Full teardown: stop the poll thread and shut down TFT components.
@@ -208,6 +226,7 @@ class TftWorker(BaseCoachWorker):
         and no board outlive the game.
         """
         self._shutdown_requested = True
+        recorder = self._recorder
         self.stop()
         thread = self._thread
         if thread is not None:
@@ -219,6 +238,8 @@ class TftWorker(BaseCoachWorker):
                     self._shutdown_join_timeout_s,
                 )
         self._teardown_components()
+        if recorder is not None and not recorder.join(self._recorder_join_timeout_s):
+            _log.info("TftWorker: the round recorder is still closing its store")
 
     # -- Internal -------------------------------------------------------------
 
@@ -317,6 +338,28 @@ class TftWorker(BaseCoachWorker):
                 component.shutdown()
             except Exception:  # noqa: BLE001
                 _log.warning("TftWorker: %s shutdown failed", name, exc_info=True)
+
+    def _start_recorder(self) -> None:
+        """Start recording this game's rounds (RM-2241); never raises."""
+        # Not part of _run, so a game is recorded even when the coach or the
+        # screen readers cannot start.
+        if self._recorder is not None:
+            return
+        try:
+            recorder = round_recorder.RoundRecorder()  # finds its own folder
+            self._recorder = recorder
+            recorder.start()
+            if self._stop_event.is_set():
+                recorder.stop()  # stop() ran before it could see this one
+        except (OSError, RuntimeError):  # no folder or no thread: a game without its rounds
+            _log.exception("TftWorker: the round recorder did not start")
+
+    def _upkeep(self) -> None:
+        """Do what the poll loop keeps up besides reading the game."""
+        self._maybe_note_lcu_set()
+        recorder = self._recorder
+        if recorder is not None:
+            recorder.check()  # warns once when its thread is stuck
 
     def _maybe_note_lcu_set(self) -> Optional[int]:
         """Note the running set from the LCU (mDefaultSet + queue id) at most
@@ -417,8 +460,8 @@ class TftWorker(BaseCoachWorker):
             self.pulse_ts = time.monotonic()
 
             # S134: keep the running set noted (it routes the round schedule,
-            # roll odds and XP table); throttled, never raises.
-            self._maybe_note_lcu_set()
+            # roll odds and XP table), and the recorder watched; never raises.
+            self._upkeep()
 
             reader = self._reader
             if reader is None:  # torn down by shutdown() mid-iteration

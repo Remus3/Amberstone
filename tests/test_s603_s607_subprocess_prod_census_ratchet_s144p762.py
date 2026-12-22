@@ -33,7 +33,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -41,7 +42,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULES = "S603,S607"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # (rule, repo-relative file) -> exact production finding count.
 _CENSUS = {
@@ -135,7 +135,7 @@ _CENSUS = {
     ('S607', 'ops/loop/queue_loop.py'): 2,
     ('S607', 'ops/loop/repo_review.py'): 2,
     ('S607', 'ops/rc_dev_runtime.py'): 1,
-    ('S607', 'ops/rc_supervisor.py'): 2,
+    ('S607', 'ops/rc_supervisor.py'): 1,
     ('S607', 'scripts/audit_api_surface.py'): 1,
     ('S607', 'scripts/install_hooks.py'): 2,
     ('S607', 'scripts/precommit_pycompile.py'): 1,
@@ -173,7 +173,7 @@ _CENSUS = {
 _S607_VOCABULARY = {
     "git": 49,
     "powershell.exe": 7,
-    "taskkill": 7,
+    "taskkill": 6,
     "powershell": 4,
     "tasklist": 1,
     "schtasks": 1,
@@ -197,23 +197,12 @@ def _ruff(args: list[str], select: str, stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_findings() -> list[tuple[str, str, int, int]]:
     """(code, file, 1-based row, 0-based column) of every production finding."""
     held = _held()
     out = []
     for d in _ruff(["."], _RULES):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((d["code"], rel, d["location"]["row"], d["location"]["column"] - 1))
     return sorted(out)
@@ -242,7 +231,7 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 112, "S607": 72}  # s202 -2 each (cmdkey probe retired; rc_supervisor schtasks /Run removed, C9); S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
+    assert dict(per_rule) == {"S603": 112, "S607": 71}  # RM-2248 -1 each (rc_supervisor taskkill child gone), RM-2246 +1 S603 (its import check child); s202 -2 each (cmdkey probe retired; rc_supervisor schtasks /Run removed, C9); S144-Q-431 +1 S603 (census_pins_for); S144-Q-541 +1 each (dependabot_lock_check)
     assert len(_CENSUS) == 123
 
 

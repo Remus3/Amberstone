@@ -46,7 +46,7 @@ _REPLACEMENT_PROSE = (
     "(`TftStateReader.detect_variant`, set in `_parse`)",
     "core/tft_worker.py  POLL_INTERVAL_S = 1.5; `TftStateReader._ocr_loop`",
     "POLL = 1.5           # core/tft_worker.POLL_INTERVAL_S",
-    "OCR_PERIOD = 2.0     # the sleep in TftStateReader._ocr_loop",
+    "OCR_PERIOD = 1.0     # the sleep in TftStateReader._ocr_loop",
     "# lcu/snapshot_shape._LOBBY_QUEUE_NAMES names these four TFT queues.",
     "(the reader's OCR cache, `TftStateReader._ocr_cache`, outlives the game)",
     "(`TftStateReader._parse`), so a",

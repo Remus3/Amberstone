@@ -66,6 +66,11 @@ renders too - `python fleet_checklist.py render --session <n> [--remaining]
 {"id","task","state","eta_s","started","pct"} rows, or a progress file with
 "checklist") and prints exactly render(..., cap=True), so an interactive
 session renders through the kit, never by hand. `stale` is unchanged.
+
+v40 (KIT-SS-CHECKLIST-OPERATOR): state NEEDS_OPERATOR ("needs-operator") marks
+a row waiting on an operator physical act, password or OAuth grant, so the
+item-1 batched ask can be a checklist row. It renders `(needs you)`, starts no
+clock and never reads OVERRUN or STALE; set_state() to another state starts it.
 """
 
 import contextlib
@@ -85,6 +90,11 @@ STATE_MAX = 40
 ROWS_MAX = 20
 OVER_IDS_MAX = 160  # = fleet_board.TEXT_MAX (A3)
 PENDING = "pending"
+# v40 (KIT-SS-CHECKLIST-OPERATOR, SS drive 2026-12-19): a row waiting on an
+# operator physical act, password or OAuth grant. It reads `(needs you)` - the
+# tokens.json word - with no clock, so it never shows OVERRUN or STALE.
+NEEDS_OPERATOR = "needs-operator"
+NEEDS_OPERATOR_WORD = "needs you"
 ID_MAX = 48  # v26 (VW FIX 0612): = fleet_board.ID_MAX, was 16
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0," + str(ID_MAX - 1) + r"}$")
 
@@ -274,7 +284,9 @@ def line(row, added=False, now=None):
     the ID marks an added task."""
     state = row.get("state")
     tail = ""
-    if state and state != PENDING:
+    if state == NEEDS_OPERATOR:
+        tail = f" ({NEEDS_OPERATOR_WORD})"
+    elif state and state != PENDING:
         eta = run_clock(row.get("pct"), row.get("eta_s"), row.get("started"),
                         time.time() if now is None else now, row.get("updated"))
         tail = f" ({state}, {eta})" if eta else f" ({state})"
@@ -328,7 +340,8 @@ class Checklist:
 
     def _stamp(self, row):
         """v20: the first non-pending state starts the row's clock."""
-        if row.get("state") and row["state"] != PENDING and "started" not in row:
+        if (row.get("state") and row["state"] not in (PENDING, NEEDS_OPERATOR)
+                and "started" not in row):
             row["started"] = float(self._clock())
 
     def _row(self, id):  # noqa: A002, RUF100

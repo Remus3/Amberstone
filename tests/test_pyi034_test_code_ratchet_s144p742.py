@@ -72,7 +72,7 @@ def test_test_code_is_clean():
     found = sorted(
         f"{rel}:{d['location']['row']}"
         for d in _ruff(["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in held
+        if (rel := relative_posix(Path(d["filename"]))) in held
     )
     assert not found, f"PYI034 sites in test code (drop the quoted class return annotation): {found}"
 

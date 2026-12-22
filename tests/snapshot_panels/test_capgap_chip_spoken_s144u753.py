@@ -100,7 +100,7 @@ def _read(pw_browser, mock_server, surface, axis):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "(s) => { const c = document.querySelector(s);"
-            " return !!c && !c.hidden"
+            " return !!c && !c.hidden && !c.hasAttribute('aria-busy')"
             " && !!c.querySelector('.capability-gap-verdict'); }",
             arg=chip, timeout=10_000)
         page.wait_for_timeout(300)

@@ -1,16 +1,18 @@
 """s144 true-audit of core/vision_tesseract.py: slow-field age, cooldown text.
 
-Only Tesseract, the region table and the clock are replaced.
+Only Tesseract, the region table and the clock are replaced. pytesseract itself is
+a stand-in module, because CI does not install it.
 """
 from __future__ import annotations
 
 import base64
 import io
 import itertools
+import sys
 import warnings
+from types import SimpleNamespace
 
 import pytest
-import pytesseract
 from PIL import Image
 
 from core import vision_tesseract as vt
@@ -109,7 +111,8 @@ def test_a_repeated_field_is_read_once(ocr):
     ("1.2.3.", None), ("1 2", 12.0),
     ("", None), ("...", None), ("1000", None), ("999", 999.0)])
 def test_a_cooldown_with_two_points_is_not_run_together(monkeypatch, text, expected):
-    monkeypatch.setattr(pytesseract, "image_to_string", lambda *_a, **_k: text)
+    monkeypatch.setitem(sys.modules, "pytesseract",
+                        SimpleNamespace(image_to_string=lambda *_a, **_k: text))
     assert vt._ocr_cooldown(Image.new("RGB", (5, 5))) == expected
 
 

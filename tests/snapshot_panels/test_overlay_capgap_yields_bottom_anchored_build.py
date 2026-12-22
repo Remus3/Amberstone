@@ -36,6 +36,7 @@ import json
 
 import pytest
 
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_build_grown_fit import _BUILD_PLAN, _DS_PREVIEW
 
@@ -130,6 +131,7 @@ def _open(pw_browser, mock_server, size, query, layout=None, sections=False):
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/ds-shape*", _shape_ok)
     if sections:
+        clock = RepaintClock(page)
         # The two data-gated build sections (DEFENSE, COUNTER), real producer
         # payloads (see test_overlay_build_grown_fit.py).
         page.route("**/api/ds-preview", _fulfil_with(_DS_PREVIEW))
@@ -141,6 +143,9 @@ def _open(pw_browser, mock_server, size, query, layout=None, sections=False):
         page.wait_for_selector(ICON, timeout=10_000)
         page.wait_for_function(_LANDED_JS, timeout=10_000)
         page.wait_for_timeout(600)
+        if sections:
+            # After the LIVE row's first frames were sampled in real time.
+            clock.wait("() => !!document.querySelector('" + PANE + ' [data-ovx-drop="defense"]' + "')", timeout=10_000)
     except Exception:
         page.close()
         ctx.close()
@@ -200,9 +205,6 @@ def test_chip_relanding_with_defense_and_counter_leaves_the_live_row_still(mock_
     hold."""
     ctx, page, errors = _open(pw_browser, mock_server, size, query, sections=True)
     try:
-        page.wait_for_function(
-            "() => !!document.querySelector('" + PANE + ' [data-ovx-drop="defense"]' + "')", timeout=10_000
-        )
         page.wait_for_timeout(400)
         s0 = page.evaluate(
             """async () => {

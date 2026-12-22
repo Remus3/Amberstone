@@ -58,7 +58,7 @@ def scope_counts() -> dict[str, int]:
     assert len(in_scope) > 30, "the tracked-file walk found almost nothing under the scope"
     counts: collections.Counter = collections.Counter()
     for d in _ruff([_SCOPE]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in in_scope:
             counts[rel] += 1
     return dict(counts)

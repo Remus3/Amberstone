@@ -65,7 +65,7 @@ def test_tree_has_no_new_global_return_or_cast_finding():
     found = []
     seen_waived = set()
     for d in _ruff(["--select", _RULES, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel not in tracked:
             continue
         if (rel, d["code"]) in _FROZEN_WAIVED:

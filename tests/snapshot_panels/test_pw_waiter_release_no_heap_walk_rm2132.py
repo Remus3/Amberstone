@@ -118,3 +118,18 @@ def test_the_recorder_is_removed_again():
         during = getattr(asyncio.futures, "future_add_to_awaited_by", None)
         assert (during is not before) == _TRACKED
     assert getattr(asyncio.futures, "future_add_to_awaited_by", None) is before
+
+
+def test_a_nested_recorder_keeps_the_sessions_sinks(mock_server, pw_browser):
+    """s203: the nested exit cleared the set the session recorder fills, so a
+    sink that had already taken its waiters was never released."""
+    sink = snap._PW_SESSION["loop"].create_future()
+    try:
+        pw_browser._sync(_leak(sink, 5))
+        with snap._record_awaited_futures():
+            pass
+        assert (sink in snap._PW_SINKS) == _TRACKED
+        assert snap.pw_release_finished_waiters() == (5 if _TRACKED else 0)
+        assert snap.pw_finished_waiters() == 0
+    finally:
+        sink.cancel()

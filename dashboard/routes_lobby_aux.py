@@ -68,6 +68,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
+from core.operator_rows import Player, operator_rows, rows_param
 from core.polled_json import atomic_write_json
 from dashboard._dispatch import equals
 
@@ -245,9 +246,8 @@ def _serve_top8_post(h, payload) -> None:
 # -- Mains data -------------------------------------------------------
 
 # Canonical source: rewind_history.db.participants - populated by
-# scripts/rewind_catchup.py (s167) from Match-V5. The operator's puuid
-# is the most-frequent in the table (currently ~2845 entries vs the
-# next at 715). The same resolver pattern is used in routes_pickban.py.
+# scripts/rewind_catchup.py (s167) from Match-V5. The operator's
+# rows, over every account, come from core.operator_rows (S144-R-246).
 # match_history.db is *also* present but is the legacy lightweight log
 # (per-game grade + KDA only, no per-participant join); the rewind DB
 # has cleaner stats for the Mains panel.
@@ -259,9 +259,8 @@ def _serve_top8_post(h, payload) -> None:
 
 
 def _resolve_operator_puuid(conn: sqlite3.Connection) -> str | None:
-    """Most-frequent puuid in participants is the operator's. Mirrors
-    routes_pickban._resolve_operator_puuid; kept local to avoid a
-    cross-module import."""
+    """Most-frequent puuid in participants: the "is anybody stored" probe,
+    not the operator (core.operator_rows is)."""
     # ``puuid ASC`` tertiary keeps a COUNT(*) tie deterministic
     # (mirrors routes_pickban._resolve_operator_puuid).
     cur = conn.execute(
@@ -295,7 +294,7 @@ def _avg5_grade(recent_rows) -> str | None:
     return "D"
 
 
-def _kp_by_champ(conn: sqlite3.Connection, puuid: str) -> dict:
+def _kp_by_champ(conn: sqlite3.Connection, puuid: Player) -> dict:
     """Average kill-participation percent per champ for one puuid:
     mean over that champ's games of (kills+assists)/team_kills, where
     team_kills is the per-match per-team kill total (a participants
@@ -311,10 +310,10 @@ def _kp_by_champ(conn: sqlite3.Connection, puuid: str) -> dict:
             JOIN (SELECT match_id, team_id, SUM(kills) AS tk
                   FROM participants GROUP BY match_id, team_id) tk
               ON tk.match_id = p.match_id AND tk.team_id = p.team_id
-            WHERE p.puuid = ? AND tk.tk > 0
+            WHERE p.rowid IN (SELECT value FROM json_each(?)) AND tk.tk > 0
               AND p.champion_name IS NOT NULL AND p.champion_name != ''
             GROUP BY p.champion_name
-        """, (puuid,))
+        """, (rows_param(conn, puuid),))
         for champ_n, kp_avg in cur.fetchall():
             if kp_avg is not None:
                 out[champ_n] = round(kp_avg, 1)
@@ -323,22 +322,22 @@ def _kp_by_champ(conn: sqlite3.Connection, puuid: str) -> dict:
     return out
 
 
-def _champion_ids(conn: sqlite3.Connection, puuid: str) -> dict:
+def _champion_ids(conn: sqlite3.Connection, puuid: Player) -> dict:
     """champion_name -> champion_id for one puuid, the key the LCU mastery
     map uses. Fail-soft to {} (an older DB without the column) so the mains
     payload never depends on it."""
     try:
         cur = conn.execute(
             "SELECT champion_name, MAX(champion_id) FROM participants "
-            "WHERE puuid = ? AND champion_id IS NOT NULL "
-            "GROUP BY champion_name", (puuid,))
+            "WHERE rowid IN (SELECT value FROM json_each(?)) AND champion_id IS NOT NULL "
+            "GROUP BY champion_name", (rows_param(conn, puuid),))
         return {n: int(cid) for n, cid in cur.fetchall()
                 if n and isinstance(cid, int) and cid > 0}
     except sqlite3.Error:
         return {}
 
 
-def _query_mains_for_puuid(conn: sqlite3.Connection, puuid: str,
+def _query_mains_for_puuid(conn: sqlite3.Connection, puuid: Player,
                            top_n: int) -> list:
     """Per-champion aggregate stats for one puuid, ranked by games
     played. Last-match details are resolved via a follow-on query so
@@ -365,13 +364,13 @@ def _query_mains_for_puuid(conn: sqlite3.Connection, puuid: str,
                              + COALESCE(neutral_minions_killed,0)
                         ELSE 0 END) AS cs_timed
         FROM participants
-        WHERE puuid = ?
+        WHERE rowid IN (SELECT value FROM json_each(?))
           AND champion_name IS NOT NULL
           AND champion_name != ''
         GROUP BY champion_name
         ORDER BY games DESC, champ ASC
         LIMIT ?
-    """, (puuid, top_n))
+    """, (rows_param(conn, puuid), top_n))
     agg_rows = cur.fetchall()
     # R30: kill-participation per champ (one self-join pass) so the lobby
     # AVG/Match KP% cell fills from real data instead of "-".
@@ -389,10 +388,10 @@ def _query_mains_for_puuid(conn: sqlite3.Connection, puuid: str,
             SELECT p.win, p.kills, p.deaths, p.assists, m.game_creation_ts
             FROM participants p
             LEFT JOIN matches m ON m.match_id = p.match_id
-            WHERE p.puuid = ? AND p.champion_name = ?
+            WHERE p.rowid IN (SELECT value FROM json_each(?)) AND p.champion_name = ?
             ORDER BY m.game_creation_ts DESC, p.match_id DESC
             LIMIT 5
-        """, (puuid, champ))
+        """, (rows_param(conn, puuid), champ))
         recent = cur.fetchall()
         lm = recent[0] if recent else None
         last_match = {}
@@ -455,11 +454,10 @@ def _operator_mains(puuid: str | None, top_n: int = 8) -> list:
     try:
         conn = _connect_rewind_ro()
         try:
-            if not puuid:
-                puuid = _resolve_operator_puuid(conn)
-            if not puuid:
+            if not puuid and not _resolve_operator_puuid(conn):
                 return []
-            return _query_mains_for_puuid(conn, puuid, top_n)
+            return _query_mains_for_puuid(
+                conn, puuid or operator_rows(conn), top_n)
         finally:
             conn.close()
     except sqlite3.Error as exc:
@@ -514,7 +512,7 @@ def _read_live_mastery() -> dict:
 def _serve_mains_get(h) -> None:
     """GET /api/mains[?puuid=...]. With an explicit puuid, returns
     that user's mains (party-tab use case). Without one, falls back
-    to the operator's puuid (most-frequent in participants)."""
+    to the operator, over every account (core.operator_rows)."""
     try:
         qs = parse_qs(urlparse(h.path).query)
         puuid = (qs.get("puuid") or [""])[0].strip()

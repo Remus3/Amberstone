@@ -22,6 +22,7 @@ from core import anthropic_key
 from core.coaching_payload import tft_advice_payload, tft_blank_payload
 from core.polled_json import atomic_write_json
 from core.tft_stage_gate import STAGE_MAX
+from tft import tft_set as _tft_set
 from tft.tft_standalone import SOURCE_TAG as _STANDALONE_TAG
 
 logger = logging.getLogger("rc.tft.coach")
@@ -149,7 +150,7 @@ def _stale_standalone(state: dict) -> bool:
 
 def _authoritative_board(state: dict) -> list:
     """The per-round EoG board the reader carries (tft/tft_state_reader.py
-    _apply_standalone: [{"name", "star", "items"}]); [] without one, or when
+    _apply_standalone: [{"name", "api", "star", "items"}]); [] without one, or when
     the file is not positively this game's."""
     if _stale_standalone(state):
         return []
@@ -160,17 +161,39 @@ def _authoritative_board(state: dict) -> list:
             if isinstance(u, dict) and isinstance(u.get("name"), str) and u["name"].strip()]
 
 
-def _fmt_board(units: list) -> str:
+def _shared_name_traits(set_n: int) -> dict[str, str]:
+    """Return {unit id: its traits} for the set's units that share a name."""
+    # S144-R-243: Set 19 has two units called "Akali" (K/DA, True Damage).
+    rows = _tft_set.load_cdragon(set_n).get("units")
+    by_name: dict = {}
+    for u in rows if isinstance(rows, list) else []:
+        if not isinstance(u, dict):
+            continue
+        api, name, traits = u.get("apiName"), u.get("name"), u.get("traits")
+        if isinstance(api, str) and isinstance(name, str):
+            named = [t.encode("ascii", "ignore").decode("ascii").strip()
+                     for t in (traits if isinstance(traits, list) else []) if isinstance(t, str)]
+            by_name.setdefault(name, {})[api] = "/".join(t for t in named if t)
+    return {api: text for forms in by_name.values() if len(forms) > 1
+            for api, text in forms.items() if text}
+
+
+def _fmt_board(units: list, shared: dict[str, str]) -> str:
     """One entry per board piece: ``Name (2-star) [items]``; a 1-star (or
     unreadable star) unit is untagged. S136 T14: the old ``Name*2`` had no
     legend and the model read it as two copies (live game: 2-star units given
-    two slots in 55 of 102 outputs, 11 slots for 7 units)."""
+    two slots in 55 of 102 outputs, 11 slots for 7 units). A unit in ``shared``
+    (_shared_name_traits) also names its traits, and its star even at 1:
+    ``Akali (K/DA, 1-star)``."""
     parts = []
     for u in units:
         star = u.get("star")
         text = u["name"]
-        if isinstance(star, int) and not isinstance(star, bool) and star >= 2:
-            text += f" ({star}-star)"
+        tags = [t for t in [shared.get(u.get("api"))] if t]
+        if isinstance(star, int) and not isinstance(star, bool) and (star >= 2 or (tags and star == 1)):
+            tags.append(f"{star}-star")
+        if tags:
+            text += f" ({', '.join(tags)})"
         items = [i for i in (u.get("items") or []) if isinstance(i, str) and i]
         if items:
             text += f" [{', '.join(items)}]"
@@ -409,7 +432,7 @@ def _build_prompt(state: dict) -> str:
         # The EoG board supersedes the vision board panel read, and the
         # traits / comp derived from that same read (QA 2-1: eight traits
         # listed, none active).
-        _live_board = _fmt_board(_auth_board)
+        _live_board = _fmt_board(_auth_board, _shared_name_traits(_set_n))
         _board_n = len(_auth_board)
         _live_traits = ""
     else:

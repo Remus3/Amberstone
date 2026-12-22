@@ -305,6 +305,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 |---|---|
 | `tests/test_rm301_tft_force_scan_lock.py` | regression - RM-301 TFT force_scan RMW serialized against loop-thread writers |
 | `tests/test_rm303_tft_unit_list_sanitizer.py` | regression - RM-303 one sanitizer for TFT board/bench/shop + numeric hp clamp |
+| `tft/cv/ocr_memory.py` | remembers OCR answers by the exact picture Tesseract was given |
 | `tft/hud/publish.py` | in-memory TFT HUD scalars (stage / level / gold / own HP) served as /api/state tft_hud |
 | `tft/local_player.py` | the ONE local-player selector for TFT per-round / EoG player lists |
 | `tft/sources/gep.py` | Overwolf GEP companion events - allowlist, tft_hud values, capped journal |
@@ -387,7 +388,7 @@ _Inline `# arch: phase <id> [(YYYY-MM-DD)] - <note>` markers across the tree, su
 | 1 step 3 | - | `game_reader/snapshot_normalizer.py:1617` | snapshot factory helpers (to_rift_snapshot, to_aram_snapshot) |
 | 1 step 3 | - | `tft/tft_state_reader.py:332` | snapshot factory helper (only path that may produce TftSnapshot) |
 | 3 | - | `agents/agent2_backend/migration_rewind.py:60` | rewind timeline_events -> match_events migration (coach-decision moments per S9) |
-| 3 step 1.1 | - | `tft/tft_coach_engine.py:1083` | write TFT coaching timestamp only after payload write succeeds |
+| 3 step 1.1 | - | `tft/tft_coach_engine.py:1106` | write TFT coaching timestamp only after payload write succeeds |
 | 7 P2 | - | `tft/tft_live_analysis.py:437` | C - clear stale choices on augment-select force scan |
 
 <!-- phasejournal:end -->

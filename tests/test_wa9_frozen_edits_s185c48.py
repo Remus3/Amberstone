@@ -207,7 +207,7 @@ def test_phase3_watcher_stays_active_in_dev(tmp_path, monkeypatch):
     result = _watcher(tmp_path, restarter).check()
     # s202 C9: the launcher starts Phase 3, so a missing one is only reported.
     restarter.assert_not_called()
-    assert result["state"] == "awaiting_launcher"
+    assert result["state"] == "launcher_silent"   # RM-2249 (e): no launcher status here
     assert result["report"] is True
 
 

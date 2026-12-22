@@ -795,9 +795,9 @@ def _tft_missing_note(local: dict) -> str:
     """Return why level, gold left and last round are not all known, "" when they are."""
     if all(local.get(key) is not None for key in ("level", "gold_left", "last_round")):
         return ""
-    if tft_match_v1_history.last_status(_APP_DIR) != "refused":
+    if tft_match_v1_history.last_status() != "refused":
         return _TFT_MISSING_NOTE
-    return _TFT_REFUSED_NOTES[tft_match_v1_history.last_refusal(_APP_DIR)]
+    return _TFT_REFUSED_NOTES[tft_match_v1_history.last_refusal()]
 
 
 def _tft_traits(rec: dict, local: dict) -> tuple[list, bool]:

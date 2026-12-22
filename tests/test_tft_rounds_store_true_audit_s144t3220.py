@@ -11,6 +11,7 @@ that never existed (a player from before, a round from after).
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import os
 import shutil
@@ -135,7 +136,11 @@ def rig(tmp_path, monkeypatch, store):
 
 @pytest.mark.parametrize("without_game_id", [False, True])
 def test_one_failed_lookup_after_a_restart_never_renumbers_the_match(rig, without_game_id):
-    rw = _rewrites()[:4]
+    # four combat starts: rewrites 03 and 04 are eliminations and open no round
+    first, second, _, _, third, _ = _rewrites()
+    fourth = (copy.deepcopy(third[0]), third[1] + 73.0)
+    fourth[0]["statsBlock"]["gameLengthSeconds"] += 73
+    rw = [first, second, third, fourth]
     if without_game_id:
         for doc, _ in rw:
             doc["gameId"] = 0

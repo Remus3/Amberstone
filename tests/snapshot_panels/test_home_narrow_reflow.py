@@ -155,6 +155,30 @@ _AUTHORED_JS = """
   const q = (s) => document.querySelector(s);
   const cs = (s) => getComputedStyle(q(s));
   const ov = cs('#home-overlay');
+  // The width each THIS WEEK track must have: its widest cell at its natural
+  // width, plus the row's padding and stripe on the outer two. The first track
+  // takes what is left. Measured in the page, so it holds in every face.
+  const list = q('#home-week-list'), rs = cs('.home-week-bar-row');
+  const natural = [1, 2, 3, 4].map((i) => Math.max(...[...list.children].map((r) => {
+    const probe = r.children[i].cloneNode(true);
+    probe.style.cssText = 'position:absolute;visibility:hidden';
+    r.append(probe);
+    const w = probe.getBoundingClientRect().width;
+    probe.remove();
+    return w;
+  })));
+  natural[3] += parseFloat(rs.paddingRight);
+  const gap = parseFloat(cs('#home-week-list').columnGap);
+  natural.unshift(list.clientWidth - 4 * gap - natural.reduce((a, b) => a + b, 0));
+  const tracks = cs('#home-week-list').gridTemplateColumns.split(' ').map(parseFloat);
+  // What the text cannot tell: the authored px of the row and its cells.
+  const least = [...q('.home-week-bar-row').children].map((c) => getComputedStyle(c).minWidth);
+  const weekAuthored = [
+    `games ${Math.round(tracks[1])} grade ${Math.round(tracks[4])} gap ${gap}`,
+    `least ${least.slice(1, 4).join(' ')}`,
+    `pad ${rs.padding} stripe ${rs.borderLeftWidth}`,
+    `kda ${cs('.home-week-bar-kda').padding}`];
+  const weekOff = tracks.length === 5 ? tracks.map((t, i) => Math.round(t - natural[i])) : tracks;
   // Track lists rounded to whole px, so sub-pixel font metrics cannot flake.
   const cols = (s) => cs(s).gridTemplateColumns.split(' ')
     .map((v) => Math.round(parseFloat(v))).join(' ');
@@ -163,9 +187,9 @@ _AUTHORED_JS = """
     hero: cols('.home-hero'),
     body: cols('.home-body'),
     recent: cols('.home-recent-card'),
-    // S144-U-1016: the list owns the columns and each row is its subgrid, so
-    // the outer two also hold the row's padding and left stripe.
-    week: cols('#home-week-list'),
+    // S144-U-1016: the list owns the columns and each row is its subgrid. The
+    // tracks follow their text, so a px pin only held in one face (s203).
+    weekOff, weekAuthored,
     weekDisplay: cs('.home-week-bar-row').display,
     actions: cols('.home-actions'),
     cardH: Math.round(q('.home-recent-card').getBoundingClientRect().height),
@@ -174,20 +198,27 @@ _AUTHORED_JS = """
 }
 """
 
+# No face decides these: the games text is narrower than its 72 px, and the
+# grade is 44 px plus the row's 12.
+_WEEK = ["games 72 grade 56 gap 10", "least 72px 56px 130px",
+         "pad 4px 12px stripe 3px", "kda 4px 10px"]
+
 # Computed at HEAD before the fix (RM-1431); the narrow block must not
 # reach these sizes.
 _AUTHORED = {
     (1920, 920): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "526 1052 155", "body": "1114 696",
-        "recent": "6 44 596 188 132 44", "week": "246 72 121 131 56",
+        "recent": "6 44 596 188 132 44", "weekOff": [0, 0, 0, 0, 0],
+        "weekAuthored": _WEEK,
         "weekDisplay": "grid", "actions": "297 297 297 297 297 297",
         "cardH": 65, "weekH": 39,
     },
     (923, 1280): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "616 155", "body": "825",
-        "recent": "6 44 307 188 132 44", "week": "375 72 121 131 56",
+        "recent": "6 44 307 188 132 44", "weekOff": [0, 0, 0, 0, 0],
+        "weekAuthored": _WEEK,
         "weekDisplay": "grid", "actions": "270 270 270",
         "cardH": 65, "weekH": 39,
     },

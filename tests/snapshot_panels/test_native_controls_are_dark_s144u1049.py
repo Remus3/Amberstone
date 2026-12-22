@@ -140,7 +140,10 @@ def test_overlay_controls_are_dark_and_its_page_is_see_through(mock_server, pw_b
         assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "normal"
         page.add_style_tag(content="body { visibility: hidden !important; }"
                                    " body * { visibility: hidden !important; }")
-        im = Image.open(io.BytesIO(page.screenshot(omit_background=True))).convert("RGBA")
+        # Hiding the page starts its own visibility transitions; the shot is
+        # of the page once they end, not mid-fade (red 6 in 10 runs, s203).
+        im = Image.open(io.BytesIO(page.screenshot(
+            omit_background=True, animations="disabled"))).convert("RGBA")
         assert im.getchannel("A").getextrema() == (0, 0)
     finally:
         ctx.close()

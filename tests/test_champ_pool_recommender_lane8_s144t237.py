@@ -36,7 +36,7 @@ DISPLAY = {ANNIE: "Annie", OLAF: "Olaf", KAISA: "Kai'Sa", CHOGATH: "Cho'Gath"}
 _SCHEMA = """
 CREATE TABLE matches (
     match_id TEXT PRIMARY KEY, game_mode TEXT, game_duration_s INTEGER,
-    tracked_champion_id INTEGER);
+    tracked_champion_id INTEGER, tracked_team_id INTEGER);
 CREATE TABLE participants (
     id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT,
     participant_id INTEGER, team_id INTEGER, puuid TEXT,
@@ -54,7 +54,7 @@ def _db(path: Path, games, *, teams_rows: bool = True) -> Path:
     c = sqlite3.connect(str(path))
     c.executescript(_SCHEMA)
     for mid, champ, win, enemies in games:
-        c.execute("INSERT INTO matches VALUES (?,?,?,?)",
+        c.execute("INSERT INTO matches VALUES (?,?,?,?,100)",
                   (mid, "CLASSIC", 1800, champ))
         c.execute("INSERT INTO participants (match_id, participant_id,"
                   " team_id, puuid, champion_id, champion_name, win,"
@@ -78,7 +78,6 @@ def _db(path: Path, games, *, teams_rows: bool = True) -> Path:
 @pytest.fixture
 def mod(tmp_path, monkeypatch):
     """The module with every cache reset and every path in tmp_path."""
-    monkeypatch.setattr(M, "_user_puuid", None)
     monkeypatch.setattr(M, "_name_to_id", dict(NAMES))
     monkeypatch.setattr(M, "_id_to_name", dict(DISPLAY))
     monkeypatch.setattr(M, "_KDA_FILE", tmp_path / "absent_champ_kda.json")

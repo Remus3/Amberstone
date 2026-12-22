@@ -245,7 +245,7 @@ def _resolve_token() -> str:
         p = here / name
         if p.exists():
             try:
-                v = p.read_text(encoding="utf-8").splitlines()[0].strip()
+                v = p.read_text(encoding="utf-8-sig").splitlines()[0].strip()
                 if v:
                     return v
             except OSError:

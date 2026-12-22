@@ -966,7 +966,8 @@ def test_data_tft_is_gitignored_and_holds_no_tracked_file():
     assert listed.returncode == 0 and listed.stdout.strip() == ""
 
 
-def test_default_paths_are_under_gitignored_data_tft():
+def test_default_paths_are_under_gitignored_data_tft(monkeypatch):
+    monkeypatch.delenv("RC_STATE_ROOT")  # the dev checkout
     assert st.default_db_path() == ROOT / "data" / "tft" / "tft_rounds.db"
     assert st.default_salt_path() == ROOT / "data" / "tft" / ".salt"
     assert st.default_exports_dir() == ROOT / "data" / "tft" / "exports"
@@ -977,7 +978,7 @@ def test_default_paths_are_under_gitignored_data_tft():
 # modules it cannot do without: tft.tft_placement (the RM-616 store's read
 # API + parse_eog / persist for the --eog-raw backfill) and tft.tft_set
 # (parse_set_id: an RM-616 EOG record carries set_number None).
-PKG_ALLOWED = frozenset({"core.polled_json", "tft.tft_placement", "tft.tft_set"})
+PKG_ALLOWED = frozenset({"core.polled_json", "core.runtime_paths", "tft.tft_placement", "tft.tft_set"})
 # Offsetting check: those two hop modules may import only stdlib plus these
 # stdlib-only core helpers, so "stdlib only, no LLM / coach / DS" holds one
 # import hop out of the package.
@@ -1025,8 +1026,8 @@ def test_package_is_stdlib_only_llm_free_ascii_lf():
     """No LLM client, no coach, no DS: stdlib plus PKG_ALLOWED in the
     package, and stdlib plus HOP_ALLOWED in the two TFT-08 hop modules."""
     files = sorted(PKG.glob("*.py"))
-    assert {p.name for p in files} == {"__init__.py", "schema.py", "store.py",
-                                       "ground_truth.py", "accuracy.py"}
+    assert {p.name for p in files} == {"__init__.py", "schema.py", "store.py", "capture.py",
+                                       "ground_truth.py", "accuracy.py", "location.py"}
     for rel in HOP_MODULES:
         p = ROOT / rel
         assert _disallowed(p.read_text(encoding="utf-8"), HOP_ALLOWED) == [], p

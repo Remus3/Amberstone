@@ -121,7 +121,7 @@ def test_summary_carries_board_rows_and_the_whole_lobby(eog_file):
     # local board, structured, item names readable
     assert [u["name"] for u in lc["board"]] == [
         ts.clean_unit_name(bp["championName"]) for bp in local["boardPieces"]]
-    assert all(set(u) == {"name", "star", "items"} for u in lc["board"])
+    assert all(set(u) == {"name", "api", "star", "items"} for u in lc["board"])
     for u in lc["board"]:
         assert all(not i.startswith("DA_") for i in u["items"])
     # every player: placement + HP, sorted by placement, one "you", no names

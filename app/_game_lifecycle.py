@@ -390,7 +390,7 @@ class GameLifecycleManager:
         try:
             p = SCRIPT_DIR / "API-Key-Claude.txt"
             if p.exists():
-                k = p.read_text(encoding="utf-8").strip()
+                k = p.read_text(encoding="utf-8-sig").strip()
                 if k.startswith("sk-ant-"):
                     return k
         except (OSError, UnicodeDecodeError):

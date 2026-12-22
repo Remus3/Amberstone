@@ -1232,6 +1232,9 @@ earlier, against the dev profile).
     stay put on purpose (the host's `INSTALL_COUPLED`; `tools/lcu_agent.py`
     `force_scan.json`, `agent_state.json` and `rewind_history.db`, which share
     readers with the main process).
+    s203 C16b adds a second ratchet beside it, `PASSED_FOLDER_PINS`: calls that
+    hand an install folder to a writer in another module (32 in 25 files), which
+    the line scan cannot see (`tests/_wa9_passed_folders.py`).
   - Why the rest waits: most of it is written or read by the FROZEN
     main-process chain, so moving one side alone splits the state. Operator
     asks (the minimal edit each needs; `from core.runtime_paths import

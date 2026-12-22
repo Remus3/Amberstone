@@ -197,7 +197,7 @@ def _get_api_key() -> Optional[str]:
             _KEY_WARN_STATE.pop("main", None)
             return None
         try:
-            raw = _API_KEY_FILE.read_text(encoding="utf-8").strip()
+            raw = _API_KEY_FILE.read_text(encoding="utf-8-sig").strip()
         # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
         except (OSError, UnicodeDecodeError) as exc:
             _KEY_WARNED_MISSING = False
@@ -267,7 +267,7 @@ def _get_tft_api_key() -> Optional[str]:
             _KEY_WARN_STATE.pop("tft", None)
             return None
         try:
-            raw = _TFT_API_KEY_FILE.read_text(encoding="utf-8").strip()
+            raw = _TFT_API_KEY_FILE.read_text(encoding="utf-8-sig").strip()
         except (OSError, UnicodeDecodeError) as exc:
             _warn_key_once("tft", "read", "riot_api: read %s failed: %s",
                            _TFT_API_KEY_FILE.name, exc)

@@ -23,16 +23,30 @@ import pytest
 
 from agents import _supervisor_common as common
 from ops import rc_supervisor as sup
-from tests._module_view import bind_subprocess
 
 PID = 9999
 
 
+class FakeGuard:
+    """Stands in for ops/phase3_guard.py: the pid is Phase 3 and the new code starts."""
+
+    def __init__(self) -> None:
+        self.who = "phase3"
+        self.code: str | None = None
+
+    def identify(self, _pid: int, _lock: dict) -> str:
+        return self.who
+
+    def code_hold(self, _code: float | None, _since: float | None) -> str | None:
+        return self.code
+
+
 class _Rig:
-    """One watcher on a tmp tree, with a fake clock, pid check and killer."""
+    """One watcher on a tmp tree, with a fake clock, pid check, guard and killer."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.guard = FakeGuard()
         self.state = root / "agents" / "state"
         self.state.mkdir(parents=True)
         self.lockfile = self.state / "lockfile"
@@ -51,6 +65,8 @@ class _Rig:
             restarter=self.kill, pid_alive_fn=lambda pid: pid in self.alive,
             clock=lambda: self.now,
         )
+        self.real_guard = self.watcher._guard
+        self.watcher._guard = self.guard
 
     def beat(self, *, age_s: float = 0.0) -> None:
         hb = datetime.now(timezone.utc) - timedelta(seconds=age_s)
@@ -225,25 +241,26 @@ def test_bound_covers_the_default_task_and_matches_the_reconciler():
 # ------------------------------------------------------------ change 2: the launcher owns starts
 
 
-def _no_commands(monkeypatch, *, rc=0):
-    run = MagicMock(return_value=SimpleNamespace(returncode=rc))
-    bind_subprocess(monkeypatch, sup, run=run)
-    return run
+def _no_kill(monkeypatch):
+    kill = MagicMock(return_value=True)
+    monkeypatch.setattr(sup, "_kill_pid", kill)
+    return kill
 
 
-def test_default_restarter_only_ends_the_recorded_pid(monkeypatch):
-    run = _no_commands(monkeypatch)
+def test_default_restarter_only_ends_the_recorded_pid(rig, monkeypatch):
+    rig.beat()
+    kill = _no_kill(monkeypatch)
     monkeypatch.setattr(sup, "_pid_alive", MagicMock(side_effect=[True, False]))
-    assert sup._Phase3Watcher._default_restarter(PID) is True
-    assert [c.args[0] for c in run.call_args_list] == [["taskkill", "/F", "/PID", str(PID)]]
+    assert rig.watcher._default_restarter(PID) is True
+    kill.assert_called_once_with(PID)
 
 
 @pytest.mark.parametrize("pid", [None, PID])
-def test_default_restarter_runs_nothing_when_no_process_is_left(monkeypatch, pid):
-    run = _no_commands(monkeypatch)
+def test_default_restarter_runs_nothing_when_no_process_is_left(rig, monkeypatch, pid):
+    kill = _no_kill(monkeypatch)
     monkeypatch.setattr(sup, "_pid_alive", lambda _pid: False)
-    assert sup._Phase3Watcher._default_restarter(pid) is True
-    run.assert_not_called()
+    assert rig.watcher._default_restarter(pid) is True
+    kill.assert_not_called()
 
 
 def test_dead_supervisor_is_reported_and_left_to_the_launcher(rig):

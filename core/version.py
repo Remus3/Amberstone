@@ -97,7 +97,6 @@ def read_rc_version(root: Path) -> str | None:
         elif isinstance(node, ast.AnnAssign):
             if node.value is not None and _binds_rc_version(node.target):
                 found = _literal_str(node.value)
-        elif isinstance(node, ast.AugAssign):
-            if _binds_rc_version(node.target):
-                found = None
+        elif isinstance(node, ast.AugAssign) and _binds_rc_version(node.target):
+            found = None
     return found

@@ -34,6 +34,15 @@ def _rewrites():
              float(tl["t0_epoch"]) + float(r["t"])) for r in tl["rewrites"]]
 
 
+def _starts():
+    """Four combat starts: rewrites 01, 02, 05 and one a round later (03, 04
+    and 06 are eliminations inside a combat, so they open no round)."""
+    rw = _rewrites()
+    later = copy.deepcopy(rw[4][0])
+    later["statsBlock"]["gameLengthSeconds"] += 73
+    return [rw[0], rw[1], rw[4], (later, rw[4][1] + 73.0)]
+
+
 def _placeholder():
     doc, _ = copy.deepcopy(_rewrites()[0])
     doc["statsBlock"]["gameLengthSeconds"] = 0
@@ -107,8 +116,8 @@ def test_the_placeholder_never_eliminates_the_lobby(rig):
     res = rig.play(_placeholder(), *_rewrites()[:3])
     doc = rig.match(res[0].match_id)
     out = [p["eliminated_round_seq"] for p in doc["players"]]
-    # rewrite 03 is the fourth here and eliminates exactly one player
-    assert sorted(out, key=str) == [4] + [None] * 7
+    # rewrite 03 eliminates exactly one player, in the combat of the third round
+    assert sorted(out, key=str) == [3] + [None] * 7
     assert doc["rounds"][0]["players"] == []
     rnd = [o for o in doc["rounds"][0]["obs"] if o["field"] == ef.OBS_ROUND]
     assert rnd[0]["value"]["players_alive"] is None
@@ -138,7 +147,7 @@ def test_a_full_lobby_still_counts_the_living(rig):
                          [("begin_match", None), ("put_event", False)])
 def test_a_refused_rewrite_is_written_once_the_store_takes_it(
         rig, monkeypatch, method, answer):
-    rw = _rewrites()
+    rw = _starts()
     undo = _refuse(monkeypatch, rig.store, method, answer)
     assert rig.play(*rw[:2]) == [None, None]
     undo()
@@ -201,16 +210,16 @@ def test_a_dropped_elimination_is_marked_on_the_next_rewrite(rig, monkeypatch):
     undo = _refuse(monkeypatch, rig.store, "upsert_player", False)
     rig.play(rw[2])  # eliminates one player; its player row is dropped
     undo()
-    res = rig.play(rw[3])  # eliminates a second one
+    res = rig.play(rw[4])  # the next combat start; a second one fell before it
     out = [p["eliminated_round_seq"] for p in rig.match(res[0].match_id)["players"]]
-    assert sorted(out, key=str) == [3, 4] + [None] * 6
+    assert sorted(out, key=str) == [2, 2] + [None] * 6
 
 
 # ---------------------------------------------------------------- S144-T-3219
 
 
 def test_an_unreadable_stored_match_is_not_restarted_at_round_one(rig, monkeypatch):
-    rw = _rewrites()
+    rw = _starts()
     mid = rig.play(*rw[:3])[0].match_id
     before = rig.match(mid)["rounds"]
     rig.restart()

@@ -58,7 +58,7 @@ def _findings() -> list[tuple[str, int]]:
     return sorted(
         (rel, d["location"]["row"])
         for d in _ruff(["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in held
+        if (rel := relative_posix(Path(d["filename"]))) in held
     )
 
 

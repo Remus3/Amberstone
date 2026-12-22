@@ -9,7 +9,7 @@ THE FIX (web/css/panels/home.css): the hero's first column holds the line and
 the strip on one line each, and the week list has a least width that holds an
 ordinary week. "Wide" below is synthetic. It needs about 584 px; the widest of
 416 real trailing weeks needs about 574 (both estimated from measured character
-widths), and the card has 590. A wider week still widens the card, uncut:
+widths), and the card has 602 (s203: 590 was 2 px short on the Linux runner). A wider week still widens the card, uncut:
 tests/snapshot_panels/test_home_week_row_whole_s144u1016.py.
 
 Determinism: the S144-U-1093 init script holds the first answer until the test
@@ -92,6 +92,31 @@ def test_nothing_moves_when_the_first_answer_lands(
         assert seen["subLines"] == 1
         assert seen["pipTops"] == 1
         assert seen["stripHeight"] < 24, "the pips and the score share a line"
+
+
+def test_the_hero_line_has_room_at_every_width(mock_server, pw_browser):
+    """One line that ends before what stands beside it, with 3 percent to spare."""
+    bad = []
+    with _First(mock_server, pw_browser, _wide(), 860, 900) as view:
+        view.release()
+        for width in [*range(700, 861), 900, 923, 1000, 1200, 1201, 1280, 1920]:
+            view.page.set_viewport_size({"width": width, "height": 900})
+            text, room, lines = view.page.evaluate("""() => {
+              const sub = document.getElementById("home-hero-sub");
+              const r = document.createRange();
+              r.selectNodeContents(sub);
+              const t = r.getBoundingClientRect(), hero = sub.closest(".home-hero");
+              const beside = [...hero.querySelectorAll("#home-hero-cta, .home-hero-chips")]
+                .map((el) => el.getBoundingClientRect())
+                .filter((b) => b.top < t.bottom && b.bottom > t.top && b.right > t.left)
+                .map((b) => b.left);
+              const end = Math.min(hero.getBoundingClientRect().right, ...beside);
+              return [t.width, end - t.left, new Set([...r.getClientRects()]
+                .map((b) => Math.round(b.top))).size];
+            }""")
+            if lines != 1 or text * 1.03 > room:
+                bad.append((width, lines, round(text), round(room)))
+    assert bad == []
 
 
 @pytest.mark.parametrize(("width", "height"), [(1366, 768), (1600, 900)])

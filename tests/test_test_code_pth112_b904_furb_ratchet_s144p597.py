@@ -69,7 +69,7 @@ def held_counts() -> dict[str, int]:
     assert len(held) > 300, "the tracked-file walk returned almost nothing under tests/"
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["tests"]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             counts[rel] += 1
     return dict(counts)

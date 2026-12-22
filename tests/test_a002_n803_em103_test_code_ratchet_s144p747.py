@@ -89,7 +89,7 @@ def _findings(select: str) -> list[tuple[str, int, str]]:
     return sorted(
         (rel, d["location"]["row"], d["code"])
         for d in _ruff(select, ["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in held
+        if (rel := relative_posix(Path(d["filename"]))) in held
     )
 
 

@@ -18,7 +18,9 @@ prove that a held measure cost zero measurement processes.
 
 from __future__ import annotations
 
+import itertools
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -603,6 +605,72 @@ def test_each_model_body_gate_fires_by_its_own_id(model_body, gate):
 
 def test_a_quoted_question_is_not_a_question_of_ours():
     assert _filtered("> Shall I proceed?\nThat line is the sender's.") == []
+
+
+_EMAIL_TABLE = [
+    ("x@example.com", True),
+    ("first.last+tag@mail.example.co.uk", True),
+    ("%_-.+@a-b.example.org", True),
+    ("...@..zz", True),
+    ("a@b.com%x@c.de", True),
+    ("x@y@example.com", True),
+    ("x@@example.com", False),
+    ("(x@example.com)", True),
+    ("\u00e9x@example.com", True),
+    ("x@ex\u00e9mple.com", False),
+    ("x@example.c", False),
+    ("x@example.com1", True),
+    ("x@example", False),
+    ("@example.com", False),
+    ("x @example.com", False),
+    ("x\n@example.com", False),
+    ("x@example\n.com", False),
+    ("line\nx@example.com\nline", True),
+    ("\uff58@example.com", False),
+    ("x\uff20example.com", False),
+    ("a" * 3000 + "@example.com", True),
+    ("a" * 3000 + " x@example.com", True),
+    ("a@" * 1500, False),
+    ("a@" * 1500 + "b.cd", True),
+    ("x@" + ".a" * 1500, False),
+    ("", False),
+]
+
+
+@pytest.mark.parametrize(("text", "found"), _EMAIL_TABLE)
+def test_the_email_gate_answers_as_the_scrub_pattern(text, found):
+    assert (rexec._EMAIL_RE.search(text) is not None) is found
+    assert (rexec._HAS_EMAIL_RE.search(text) is not None) is found
+
+
+def test_the_email_gate_agrees_on_every_short_text():
+    """Every text up to seven characters over one of each kind of character."""
+    checked = found = 0
+    for size in range(8):
+        for chars in itertools.product("a1.@ ", repeat=size):
+            text = "".join(chars)
+            for tail in ("", "aa"):
+                old = rexec._EMAIL_RE.search(text + tail) is not None
+                new = rexec._HAS_EMAIL_RE.search(text + tail) is not None
+                assert new is old, repr(text + tail)
+                checked += 1
+                found += old
+    assert checked > 100_000
+    assert found > 100
+
+
+@pytest.mark.parametrize("text", [
+    "x" * 200_001,
+    "x" * 200_001 + "@",
+    "x@" + "a" * 200_001,
+    "x@" + ".a" * 100_000,
+    "a@" * 100_000,
+])
+def test_the_email_gate_is_fast_on_a_long_run(text):
+    """S144-R-218: the scrub pattern needs over 20 s on the first one."""
+    start = time.process_time()
+    assert rexec._HAS_EMAIL_RE.search(text) is None
+    assert time.process_time() - start < 2
 
 
 def test_oversize_fires_on_the_assembled_body():

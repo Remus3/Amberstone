@@ -92,7 +92,8 @@ def _open(pw_browser, mock_server, mode, height, runes_route):
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
         "(id) => { const h = document.getElementById(id);"
-        " return h && !h.hidden && !!h.querySelector('.pld-card'); }",
+        " return h && !h.hidden && !h.hasAttribute('aria-busy')"
+        " && !!h.querySelector('.pld-card'); }",
         arg=_MOUNT, timeout=10_000)
     page.wait_for_timeout(300)
     return ctx, page, errors

@@ -68,7 +68,7 @@ def tree_counts() -> dict[str, dict[str, int]]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     counts: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked:
             counts[rel][d["code"]] += 1
     return {rel: dict(c) for rel, c in counts.items()}

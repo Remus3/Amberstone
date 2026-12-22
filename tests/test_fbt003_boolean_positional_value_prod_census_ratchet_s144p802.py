@@ -29,7 +29,10 @@ import importlib.util
 import json
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
+from functools import lru_cache
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 
 import pytest
@@ -107,14 +110,14 @@ _CENSUS = {
 }
 
 
-def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
+def _ruff(args: list[str], stdin: str | None = None, root: Path | None = None) -> list[dict]:
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     proc = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "--isolated", "--target-version", "py39", "--no-fix",
          "--no-cache", "--output-format", "json", "--select", _RULES, *args],
-        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
+        cwd=root or REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
     )
     # ruff exits 1 when it reports anything; 2 is a real failure.
     assert proc.returncode in (0, 1), proc.stderr[-400:]
@@ -125,40 +128,44 @@ def _is_prod(rel: str) -> bool:
     return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
+@lru_cache(maxsize=1)
+def _held(root: Path) -> frozenset[str]:
+    """Tracked production files under ``root``, listed once and shared by this file's tests (S144-R-219)."""
+    tracked = {relative_posix(p, root) for p in repo_files(root, ("*.py",))}
+    held = frozenset(t for t in tracked if _is_prod(t))
     assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
     return held
 
 
-def _prod_findings() -> list[tuple[str, int, int]]:
-    """(file, 1-based row, 0-based column of the boolean literal) of every production finding."""
-    held = _held()
-    out = []
-    for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
-        if rel in held:
-            out.append((rel, d["location"]["row"], d["location"]["column"] - 1))
-    return sorted(out)
+@lru_cache(maxsize=1)
+def _prod_findings(root: Path) -> tuple[tuple[str, int, int], ...]:
+    """(file, 1-based row, 0-based column of the boolean literal) of every production finding under ``root``.
+
+    One ruff run serves every test of this file (S144-R-219). The result is immutable, and ``root`` is the cache key,
+    so a scan of another tree never reads this tree's findings.
+    """
+    held = _held(root)
+    found = _ruff(["."], root=root)
+    rel_of = {name: relative_posix(Path(name), root) for name in {d["filename"] for d in found}}
+    return tuple(sorted(
+        (rel_of[d["filename"]], d["location"]["row"], d["location"]["column"] - 1)
+        for d in found if rel_of[d["filename"]] in held
+    ))
 
 
-def _site(rel: str, row: int, col: int) -> tuple[ast.Call, ast.Constant]:
-    """The call and the boolean constant argument at a finding position."""
-    tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
-    found = []
+def _bools_by_position(tree: ast.Module) -> dict[tuple[int, int], list[tuple[ast.Call, ast.Constant]]]:
+    """(row, 0-based column) -> the calls with a positional boolean constant there: one pass over the file."""
+    out: dict[tuple[int, int], list[tuple[ast.Call, ast.Constant]]] = defaultdict(list)
     for c in ast.walk(tree):
         if isinstance(c, ast.Call):
             for a in c.args:
-                if isinstance(a, ast.Constant) and isinstance(a.value, bool) \
-                        and a.lineno == row and a.col_offset == col:
-                    found.append((c, a))
-    assert len(found) == 1, f"{rel}:{row} expected exactly one boolean positional argument, got {len(found)}"
-    return found[0]
+                if isinstance(a, ast.Constant) and isinstance(a.value, bool):
+                    out[a.lineno, a.col_offset].append((c, a))
+    return out
 
 
 def test_production_census_matches_exactly():
-    actual = Counter(rel for rel, _, _ in _prod_findings())
+    actual = Counter(rel for rel, _, _ in _prod_findings(REPO_ROOT))
     assert dict(actual) == _CENSUS, (
         "production FBT003 census moved: a new boolean positional argument is a real finding (pass it by keyword, "
         f"or add a row here on purpose), a missing one means the row is stale. actual={dict(actual)}"
@@ -166,7 +173,7 @@ def test_production_census_matches_exactly():
 
 
 def test_census_files_are_tracked():
-    held = _held()
+    held = _held(REPO_ROOT)
     missing = sorted(rel for rel in _CENSUS if rel not in held)
     assert not missing, f"census rows name files that are not tracked production code: {missing}"
 
@@ -187,13 +194,18 @@ def test_every_site_is_a_boolean_positional_argument():
     shapes: Counter = Counter()
     callees: Counter = Counter()
     checked = 0
-    for rel, row, col in _prod_findings():
-        call, arg = _site(rel, row, col)
-        values[arg.value] += 1
-        shapes[type(call.func).__name__] += 1
-        fn = call.func
-        callees[fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "?")] += 1
-        checked += 1
+    for rel, findings in groupby(_prod_findings(REPO_ROOT), key=itemgetter(0)):
+        # One parse and one index per file; both go out of use with the file (S144-R-219).
+        sites = _bools_by_position(ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8")))
+        for _, row, col in findings:
+            hits = sites.get((row, col), [])
+            assert len(hits) == 1, f"{rel}:{row} expected exactly one boolean positional argument, got {len(hits)}"
+            call, arg = hits[0]
+            values[arg.value] += 1
+            shapes[type(call.func).__name__] += 1
+            fn = call.func
+            callees[fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "?")] += 1
+            checked += 1
     assert checked == 472
     assert dict(values) == {False: 295, True: 177}, f"the False / True split moved: {dict(values)}"
     assert dict(shapes) == {"Name": 436, "Attribute": 36}, f"the callee shape split moved: {dict(shapes)}"

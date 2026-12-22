@@ -62,7 +62,7 @@ def test_no_finding_in_the_agent3_suite():
     files = _suite_files()
     counts: dict[str, int] = {}
     for d in _ruff(files):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         counts[rel] = counts.get(rel, 0) + 1
     assert not counts, f"ruff {_RULES} findings in the agent-3 suite, file: count: {counts}"
 

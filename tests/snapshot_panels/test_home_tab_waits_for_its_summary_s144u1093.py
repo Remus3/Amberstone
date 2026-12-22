@@ -273,6 +273,10 @@ def test_the_retry_of_a_failed_tab_keeps_its_line(mock_server, pw_browser):
         view.status = 500
         view.pick("SR")
         view.release()
+        # The snapshot card asks for its own answer once the summary failed.
+        view.page.wait_for_function(
+            "() => !document.querySelector('#home-snapshot-card')"
+            ".innerText.includes('loading...')", timeout=10_000)
         before = view.text()
         assert "matches did not load" in before
         # A view entry asks again, as the 20 s refresh does.

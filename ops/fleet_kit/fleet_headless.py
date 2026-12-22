@@ -427,6 +427,13 @@ v39 (daily kit train; cumulative over v38):
   git config core.hooksPath deny, fleet_checklist `render`, fleet_suite_gate
   exclusive hold budget, fleet_identity tag check, tokens.json GT/TOW slots.
 
+v40 (daily kit train; cumulative over v39; no change in this file but the
+version): fleet_identity name-before-address order and nested tags (AL FIX
+2026-12-20-1034), fleet_checklist needs-operator row state, fleet_claims
+`run --help` passes and a literal --owner message. spawn() already returns
+"receipt" (the full result event, since v10) and the usage line's
+"session_id" (v33): the structured result LW asked for.
+
 Pure stdlib. No machine path, account id or repo name appears in this file.
 """
 
@@ -446,7 +453,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-KIT_VERSION = 39
+KIT_VERSION = 40
 KIT_PATCH = 0
 TMPDIR_ENV = "CLAUDE_CODE_TMPDIR"  # v22: headless child temp root (sidecar)
 SCRATCH_ENV = "FLEET_SCRATCH"  # v33 E-ROOT-KIT K2: a headless run's scratch dir (sidecar)

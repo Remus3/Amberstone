@@ -462,9 +462,9 @@ def _split_unit_name(raw: object) -> str:
 # dropped; a roster is never lent to another set. Cached per set; never
 # raises.
 _TFT_UNIT_PREFIX = re.compile(r"^TFT(\d{1,3})_(?=.)")
-# A name map built while a set file was absent or unreadable (a refresh in
-# flight) is served, but rebuilt after this long; it used to stand until RC
-# restarted. A map built from good reads is kept for the process.
+# How long a name map is served before its set files are looked at again. A
+# file that is new, changed or did not read last time is read then; it used to
+# take a restart of RC. Names once read stand while their file is unreadable.
 _NAMES_RETRY_S = 30.0
 _ROSTER_NAMES: dict = {}
 _ROSTER_RETRY: dict = {}         # set number -> monotonic time of the next try
@@ -502,26 +502,48 @@ def _next_retry() -> float:
 
 
 def _cached_names(cache: dict, build: Callable[[list], dict]) -> dict:
-    """Return ``cache``'s name map, building it when absent or due a retry."""
+    """Return ``cache``'s name map, building it when absent or out of date."""
     # ``build`` takes the ingested CDragon set files; the caller holds the
-    # cache's lock.
-    if cache["map"] is None or _retry_due(cache.get("retry_at")):
-        docs, complete = _cdragon_docs()
-        cache["map"] = build(docs)
-        cache["retry_at"] = None if complete else _next_retry()
-    return cache["map"]
+    # cache's lock. The files belong to the map built from them: a cache whose
+    # map was replaced or dropped starts over.
+    names = cache["map"]
+    if names is not None and not _retry_due(cache.get("retry_at")):
+        return names
+    kept_for, held = cache.get("held") or (None, {})
+    if names is None or kept_for is not names:
+        names, held = None, {}
+    docs = _cdragon_docs(held)
+    if names is None or docs != held:
+        names = cache["map"] = build([doc for _stamp, doc in docs.values()])
+    cache["held"] = (names, docs)
+    cache["retry_at"] = _next_retry()
+    return names
 
 
-def _cdragon_docs() -> tuple[list, bool]:
-    """Return the CDragon set files that read, and whether all of them did."""
-    # No file at all is not "all". Never raises.
-    try:
-        paths = sorted(_tft_set.meta_dir().glob("tft_set*_cdragon.json"))
-    except OSError:
-        paths = []
-    read = [_tft_set.load_json_file(path) for path in paths]
-    docs = [d for d in read if d]
-    return docs, bool(docs) and len(docs) == len(read)
+_NAMED_ROWS = ("units", "items")
+
+
+def _cdragon_docs(held: dict) -> dict:
+    """Map each set to (file stamp, named rows), reusing ``held`` rows."""
+    # S144-R-243: a set fetched at run time has its file in data/tft/setdata,
+    # not data/meta; tft_set.cdragon_path knows both, and a tracked file wins.
+    # A set whose file is gone, half-written or malformed keeps its held rows.
+    # Never raises.
+    docs = dict(held)
+    for n in _tft_set.ingested_sets():
+        path = Path(_tft_set.cdragon_path(n))
+        try:
+            stat = path.stat()
+        except OSError:
+            continue        # a set with a meta file only, or a refresh in flight
+        stamp = (str(path), stat.st_size, stat.st_mtime_ns)
+        if n in held and held[n][0] == stamp:
+            continue
+        doc = _tft_set.load_json_file(path)
+        rows = {k: doc[k] for k in _NAMED_ROWS if isinstance(doc.get(k), list) and doc[k]}
+        if rows:
+            docs[n] = (stamp, {**(held[n][1] if n in held else {}), **rows})
+    return docs
 
 
 def _build_roster_names(set_no: int) -> dict:
@@ -555,8 +577,7 @@ def _build_roster_names(set_no: int) -> dict:
 # row is keyed by the id the client sends, and the recorded EOG names match
 # the set data's row 63 of 63, so the id's own row wins whatever it spells
 # (unlike an item, see _ITEM_NAMES). An id with no usable row, or rows that
-# disagree across set files, keeps the split. Built once per process, under
-# a lock; never raises.
+# disagree across set files, keeps the split. Built under a lock; never raises.
 _UNIT_NAMES: dict = {"map": None, "retry_at": None}
 _unit_names_lock = threading.Lock()
 
@@ -635,8 +656,7 @@ def clean_item_name(raw) -> str:
 # S144-U-795 ruling: a DA_ id's own row wins even when it does not spell
 # the split (DA_18_EmblemSlayer is "Ravager Emblem", DA_Lucky718 "Lucky 7"):
 # that row equals the recorded EOG string for 77 of 77 recorded DA_ ids.
-# Every other prefix keeps the letters-only rule above. Built once per
-# process, under a lock.
+# Every other prefix keeps the letters-only rule above. Built under a lock.
 _ITEM_NAMES: dict = {"map": None, "retry_at": None}
 _item_names_lock = threading.Lock()
 _FOLD_DROP = re.compile(r"[^0-9a-z]")
@@ -761,7 +781,18 @@ def _file_age(eog: dict, now: float):
 _MAX_STAR = 4  # no TFT unit goes past four stars
 
 
+_UNIT_ID = re.compile(r"[A-Za-z0-9_]{1,64}")
+
+
+def _whole_id(raw: str) -> str:
+    # never clipped or stripped: a part of an id would name another unit
+    """Return a unit id as sent, or "" when it is not one."""
+    return raw if _UNIT_ID.fullmatch(raw) else ""
+
+
 def _board(pieces) -> list:
+    # S144-R-243: "api" is the unit's id. Two Set 19 units are both "Akali", so
+    # a reader that looks a unit up takes the id; the name is for display.
     out = []
     for pc in pieces if isinstance(pieces, list) else []:
         if not isinstance(pc, dict):
@@ -773,8 +804,8 @@ def _board(pieces) -> list:
         items = ([n for n in (clean_item_name(i) for i in raw_items) if n]
                  if isinstance(raw_items, list) else [])
         star = _int(pc.get("starLevel"), 1)
-        out.append({"name": name, "star": star if 1 <= star <= _MAX_STAR else 1,
-                    "items": items})
+        out.append({"name": name, "api": _whole_id(pc["championName"]),
+                    "star": star if 1 <= star <= _MAX_STAR else 1, "items": items})
     return out
 
 

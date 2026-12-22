@@ -47,6 +47,7 @@ from urllib.parse import parse_qs, urlparse
 
 from core import champion_info_overrides as _cio
 from core.draft_meta_freshness import meta_freshness
+from core.operator_rows import Player, operator_rows, rows_param
 
 log = logging.getLogger("rc.web_dashboard")
 
@@ -445,15 +446,12 @@ def _pct(numerator: int, denominator: int) -> int:
 
 
 def _resolve_operator_puuid(conn: sqlite3.Connection) -> str | None:
-    """The operator is the puuid that appears in the most matches in
-    rewind_history.db. Resolving from the DB rather than configuration
-    keeps the endpoint self-contained - no env var, no cross-module
-    dependency on ``core.riot_api``.
+    """The puuid that appears in the most matches in rewind_history.db:
+    the "is anybody stored" probe behind the 503, not the operator
+    (core.operator_rows is, over every account - S144-R-246).
     """
     # ``puuid`` is the stable tertiary so a COUNT(*) tie resolves the
-    # same way every call (otherwise SQLite ORDER BY ties are undefined
-    # and "who is the operator" - hence every downstream rec - could
-    # flip between requests).
+    # same way every call (otherwise SQLite ORDER BY ties are undefined).
     cur = conn.execute(
         "SELECT puuid FROM participants "
         "GROUP BY puuid "
@@ -490,7 +488,7 @@ def _exclude_clause(exclude_ids: tuple[int, ...],
     return (f"AND {col} NOT IN ({placeholders})", exclude_ids)
 
 
-def _query_performance_band(conn: sqlite3.Connection, puuid: str, role: str,
+def _query_performance_band(conn: sqlite3.Connection, puuid: Player, role: str,
                             queue_ids: tuple[int, ...], *,
                             having_sql: str, having_params: tuple[int, ...],
                             reason_suffix: str,
@@ -509,7 +507,7 @@ def _query_performance_band(conn: sqlite3.Connection, puuid: str, role: str,
                COUNT(*) AS games,
                SUM(CASE WHEN win=1 THEN 1 ELSE 0 END) AS wins
         FROM participants
-        WHERE puuid = ?
+        WHERE rowid IN (SELECT value FROM json_each(?))
           AND team_position = ?
           AND match_id IN (
             SELECT match_id FROM matches WHERE queue_id IN ({placeholders})
@@ -520,7 +518,7 @@ def _query_performance_band(conn: sqlite3.Connection, puuid: str, role: str,
         ORDER BY (CAST(wins AS REAL) / games) DESC, games DESC, champion_id ASC
         LIMIT ?
         """,
-        (puuid, role, *queue_ids, *excl_params, *having_params, top),
+        (rows_param(conn, puuid), role, *queue_ids, *excl_params, *having_params, top),
     )
     out: list[dict] = []
     for champ_id, champ_name, games, wins in cur.fetchall():
@@ -536,7 +534,7 @@ def _query_performance_band(conn: sqlite3.Connection, puuid: str, role: str,
     return out
 
 
-def _query_performance_comfort(conn: sqlite3.Connection, puuid: str, role: str,
+def _query_performance_comfort(conn: sqlite3.Connection, puuid: Player, role: str,
                                queue_ids: tuple[int, ...],
                                exclude_ids: tuple[int, ...] = (),
                                top: int = 1) -> list[dict]:
@@ -548,7 +546,7 @@ def _query_performance_comfort(conn: sqlite3.Connection, puuid: str, role: str,
         reason_suffix="- safe pick", exclude_ids=exclude_ids, top=top)
 
 
-def _query_performance(conn: sqlite3.Connection, puuid: str, role: str,
+def _query_performance(conn: sqlite3.Connection, puuid: Player, role: str,
                        queue_ids: tuple[int, ...],
                        exclude_ids: tuple[int, ...] = (),
                        top: int = 1) -> list[dict]:
@@ -579,7 +577,7 @@ def _query_performance(conn: sqlite3.Connection, puuid: str, role: str,
 # --------------------------------------------------------------------
 
 
-def _query_last_in_queue(conn: sqlite3.Connection, puuid: str,
+def _query_last_in_queue(conn: sqlite3.Connection, puuid: Player,
                           queue_ids: tuple[int, ...],
                           exclude_ids: tuple[int, ...] = ()) -> dict | None:
     """Operator's most-recently-played champion in matches whose queue_id
@@ -598,13 +596,13 @@ def _query_last_in_queue(conn: sqlite3.Connection, puuid: str,
                m.game_creation_ts
         FROM participants p
         JOIN matches m ON m.match_id = p.match_id
-        WHERE p.puuid = ?
+        WHERE p.rowid IN (SELECT value FROM json_each(?))
           AND m.queue_id IN ({placeholders})
           {excl_sql}
         ORDER BY m.game_creation_ts DESC, p.champion_id ASC
         LIMIT 1
         """,
-        (puuid, *queue_ids, *excl_params),
+        (rows_param(conn, puuid), *queue_ids, *excl_params),
     )
     row = cur.fetchone()
     if not row:
@@ -622,7 +620,7 @@ def _query_last_in_queue(conn: sqlite3.Connection, puuid: str,
     }
 
 
-def _query_loss_matchups(conn: sqlite3.Connection, puuid: str, role: str,
+def _query_loss_matchups(conn: sqlite3.Connection, puuid: Player, role: str,
                          queue_ids: tuple[int, ...], *, limit: int,
                          exclude_ids: tuple[int, ...] = ()) -> list[dict]:
     """Shared self-join body for ban recommendations: enemy champions in
@@ -644,7 +642,7 @@ def _query_loss_matchups(conn: sqlite3.Connection, puuid: str, role: str,
           ON enemy.match_id = tracked.match_id
          AND enemy.team_id != tracked.team_id
          AND enemy.team_position = tracked.team_position
-        WHERE tracked.puuid = ?
+        WHERE tracked.rowid IN (SELECT value FROM json_each(?))
           AND tracked.team_position = ?
           AND tracked.match_id IN (
             SELECT match_id FROM matches WHERE queue_id IN ({placeholders})
@@ -656,7 +654,7 @@ def _query_loss_matchups(conn: sqlite3.Connection, puuid: str, role: str,
                  encounters DESC, enemy.champion_id ASC
         LIMIT ?
         """,
-        (puuid, role, *queue_ids, *excl_params, _MIN_GAMES_BAN, limit),
+        (rows_param(conn, puuid), role, *queue_ids, *excl_params, _MIN_GAMES_BAN, limit),
     )
     out: list[dict] = []
     for champ_id, champ_name, encounters, losses in cur.fetchall():
@@ -675,7 +673,7 @@ def _query_loss_matchups(conn: sqlite3.Connection, puuid: str, role: str,
     return out
 
 
-def _query_struggle_ban(conn: sqlite3.Connection, puuid: str, role: str,
+def _query_struggle_ban(conn: sqlite3.Connection, puuid: Player, role: str,
                          queue_ids: tuple[int, ...],
                          exclude_ids: tuple[int, ...] = ()) -> dict | None:
     """Operator's single highest loss-rate enemy at this role with
@@ -805,7 +803,7 @@ def _compose_cleanse_advisory(enemy_cids: tuple[int, ...],
             f"{sample}) - consider Cleanse (D) over current spell")
 
 
-def _query_bans(conn: sqlite3.Connection, puuid: str, role: str,
+def _query_bans(conn: sqlite3.Connection, puuid: Player, role: str,
                 queue_ids: tuple[int, ...]) -> list[dict]:
     """Top 3 enemy champions in the operator's role they have lost to most
     often (>=_MIN_GAMES_BAN encounters, >50% loss rate). Self-join: tracked
@@ -839,7 +837,7 @@ def _query_bans(conn: sqlite3.Connection, puuid: str, role: str,
 # --------------------------------------------------------------------
 
 
-def _query_champ_record(conn: sqlite3.Connection, puuid: str, champ_id: int,
+def _query_champ_record(conn: sqlite3.Connection, puuid: Player, champ_id: int,
                          queue_ids: tuple[int, ...],
                          role: str | None = None) -> dict | None:
     """Operator's lifetime record ON ``champ_id``: all-roles headline
@@ -847,19 +845,20 @@ def _query_champ_record(conn: sqlite3.Connection, puuid: str, champ_id: int,
     Returns None when the operator has never played the champion (so the
     UI can show a clean "no history" instead of a 0/0)."""
     placeholders = ",".join("?" * len(queue_ids))
+    rows = rows_param(conn, puuid)
     name, games, wins = conn.execute(
         f"""
         SELECT champion_name,
                COUNT(*) AS games,
                SUM(CASE WHEN win=1 THEN 1 ELSE 0 END) AS wins
         FROM participants
-        WHERE puuid = ?
+        WHERE rowid IN (SELECT value FROM json_each(?))
           AND champion_id = ?
           AND match_id IN (
             SELECT match_id FROM matches WHERE queue_id IN ({placeholders})
           )
         """,
-        (puuid, champ_id, *queue_ids),
+        (rows, champ_id, *queue_ids),
     ).fetchone()
     games = int(games or 0)
     wins = int(wins or 0)
@@ -883,14 +882,14 @@ def _query_champ_record(conn: sqlite3.Connection, puuid: str, champ_id: int,
             SELECT COUNT(*) AS games,
                    SUM(CASE WHEN win=1 THEN 1 ELSE 0 END) AS wins
             FROM participants
-            WHERE puuid = ?
+            WHERE rowid IN (SELECT value FROM json_each(?))
               AND champion_id = ?
               AND team_position = ?
               AND match_id IN (
                 SELECT match_id FROM matches WHERE queue_id IN ({placeholders})
               )
             """,
-            (puuid, champ_id, role, *queue_ids),
+            (rows, champ_id, role, *queue_ids),
         ).fetchone()
         rg = int(rg or 0)
         rw = int(rw or 0)
@@ -901,7 +900,7 @@ def _query_champ_record(conn: sqlite3.Connection, puuid: str, champ_id: int,
     return out
 
 
-def _query_co_participant(conn: sqlite3.Connection, puuid: str, champ_id: int,
+def _query_co_participant(conn: sqlite3.Connection, puuid: Player, champ_id: int,
                           queue_ids: tuple[int, ...], *,
                           same_team: bool,
                           with_losses: bool = False) -> dict:
@@ -924,7 +923,7 @@ def _query_co_participant(conn: sqlite3.Connection, puuid: str, champ_id: int,
           COUNT(*) AS games,
           SUM(CASE WHEN op.win=1 THEN 1 ELSE 0 END) AS wins
         FROM participants op
-        WHERE op.puuid = ?
+        WHERE op.rowid IN (SELECT value FROM json_each(?))
           AND op.match_id IN (
             SELECT match_id FROM matches WHERE queue_id IN ({placeholders})
           )
@@ -935,7 +934,7 @@ def _query_co_participant(conn: sqlite3.Connection, puuid: str, champ_id: int,
               AND co.champion_id = ?
           )
         """,
-        (champ_id, puuid, *queue_ids, champ_id),
+        (champ_id, rows_param(conn, puuid), *queue_ids, champ_id),
     ).fetchone()
     games = int(games or 0)
     wins = int(wins or 0)
@@ -952,7 +951,7 @@ def _query_co_participant(conn: sqlite3.Connection, puuid: str, champ_id: int,
     return out
 
 
-def _query_with_ally(conn: sqlite3.Connection, puuid: str, ally_id: int,
+def _query_with_ally(conn: sqlite3.Connection, puuid: Player, ally_id: int,
                       queue_ids: tuple[int, ...]) -> dict:
     """Operator's lifetime record in matches where ``ally_id`` was on
     their team (A2)."""
@@ -960,7 +959,7 @@ def _query_with_ally(conn: sqlite3.Connection, puuid: str, ally_id: int,
                                  same_team=True)
 
 
-def _query_vs_enemy(conn: sqlite3.Connection, puuid: str, enemy_id: int,
+def _query_vs_enemy(conn: sqlite3.Connection, puuid: Player, enemy_id: int,
                     queue_ids: tuple[int, ...]) -> dict:
     """Operator's lifetime record in matches where ``enemy_id`` was on the
     OPPOSING team, any lane (A1). Carries ``losses`` for the ban framing."""
@@ -1058,8 +1057,8 @@ def _cache_put(key: tuple, t0: float, payload: dict) -> None:
 
 
 def _open_ro_with_puuid(h):
-    """Open the read-only rewind connection + resolve the operator puuid.
-    Returns (conn, puuid); on no-operator sends a 503, closes, and returns
+    """Open the read-only rewind connection + resolve the operator's rows,
+    over every account. Returns (conn, OperatorRows); on no-operator sends a 503, closes, and returns
     (None, None). Caller owns conn.close() via try/finally on the hit path.
     read-only uri mode: the catchup script is the only writer and WAL means
     reads don't block its writes."""
@@ -1072,14 +1071,15 @@ def _open_ro_with_puuid(h):
     # Close it here and re-raise; the handler's outer guard still 500s.
     try:
         puuid = _resolve_operator_puuid(conn)
+        rows = operator_rows(conn) if puuid else None
     except BaseException:
         conn.close()
         raise
-    if not puuid:
+    if rows is None:
         conn.close()
         _send_json_err(h, 503, "no operator puuid in rewind_history.db")
         return None, None
-    return conn, puuid
+    return conn, rows
 
 
 def _build_pickban_recs(conn, puuid, role, queue_ids,
@@ -1159,12 +1159,12 @@ def _serve_pickban_recs(h) -> None:
                      tuple(my_summs), top)
         if _cache_get(h, cache_key, t0):
             return
-        conn, puuid = _open_ro_with_puuid(h)
+        conn, rows = _open_ro_with_puuid(h)
         if conn is None:
             return
         try:
             picks, bans, last_in_queue, struggle_ban = _build_pickban_recs(
-                conn, puuid, role, queue_ids, exclude_ids, top)
+                conn, rows, role, queue_ids, exclude_ids, top)
         finally:
             conn.close()
         # Item 168: cleanse advisory composed outside the DB cursor.
@@ -1237,15 +1237,15 @@ def _serve_personal_record(h) -> None:
                      tuple(ally_ids), tuple(enemy_ids), queue_ids)
         if _cache_get(h, cache_key, t0):
             return
-        conn, puuid = _open_ro_with_puuid(h)
+        conn, rows = _open_ro_with_puuid(h)
         if conn is None:
             return
         try:
-            champ = (_query_champ_record(conn, puuid, champ_id, queue_ids, role)
+            champ = (_query_champ_record(conn, rows, champ_id, queue_ids, role)
                      if champ_id else None)
-            with_allies = [_query_with_ally(conn, puuid, a, queue_ids)
+            with_allies = [_query_with_ally(conn, rows, a, queue_ids)
                            for a in ally_ids]
-            vs_enemies = [_query_vs_enemy(conn, puuid, e, queue_ids)
+            vs_enemies = [_query_vs_enemy(conn, rows, e, queue_ids)
                           for e in enemy_ids]
         finally:
             conn.close()

@@ -37,6 +37,7 @@ import json
 
 import pytest
 
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_build_grown_fit import _BUILD_PLAN, _DS_PREVIEW
 from tests.snapshot_panels.test_overlay_capgap_yields_bottom_anchored_build import (
@@ -79,6 +80,7 @@ def _land_late_sections(pw_browser, mock_server, size, query, layout):
     ctx = pw_browser.new_context(viewport={"width": size[0], "height": size[1]})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    clock = RepaintClock(page)
     page.add_init_script(f"localStorage.setItem('rc-overlay-layout', {json.dumps(json.dumps(layout))});")
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -114,7 +116,7 @@ def _land_late_sections(pw_browser, mock_server, size, query, layout):
         page.route("**/api/build-plan", _fulfil)
         for route in held:
             _fulfil(route)
-        page.wait_for_function("() => !!document.querySelector('" + _DEFENSE + "')", timeout=10_000)
+        clock.wait("() => !!document.querySelector('" + _DEFENSE + "')", timeout=10_000)
         page.wait_for_timeout(600)
     except Exception:
         page.close()

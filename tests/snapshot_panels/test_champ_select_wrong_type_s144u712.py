@@ -46,6 +46,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOCK = Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock"
@@ -83,17 +84,26 @@ _READ = """() => {
 }"""
 
 
+# The answer is painted in the next animation frame (_csvScheduleRender).
+_TWO_FRAMES = """() => new Promise((r) => requestAnimationFrame(
+  () => requestAnimationFrame(() => r())))"""
+
+
 def _render(mock_server, pw_browser, mode: str, data: dict) -> dict:
     mock_server._store["data"] = {}
     body = json.dumps(data)
     ctx = pw_browser.new_context(viewport={"width": _VP[0], "height": _VP[1]})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    clock = RepaintClock(page)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     counters: list[str] = []
     page.on("request", lambda req: counters.append(req.url)
             if "/api/champ-select/counter-picks" in req.url else None)
+    reads: list[str] = []
+    page.on("requestfinished", lambda req: reads.append(req.url)
+            if f"/data/ui_mock/champ_select_{mode}.json" in req.url else None)
     page.route(f"**/data/ui_mock/champ_select_{mode}.json*",
                lambda r: r.fulfill(status=200, body=body,
                                    content_type="application/json"))
@@ -105,12 +115,14 @@ def _render(mock_server, pw_browser, mode: str, data: dict) -> dict:
             "'#csv-enemies-list .csv-team-cell .csv-team-cell-nm').length >= 5",
             timeout=10_000)
         if mode == "aram":
-            # The verdict lands from a second read of the same fixture; wait
-            # for the bench strip, then give the verdict fetch time to land.
             page.wait_for_selector("#view-champ-select .csv-bench", timeout=10_000)
-            page.wait_for_timeout(1500)
-        else:
-            page.wait_for_timeout(1000)
+        # The view reads its fixture three times: the draft, the operator's own
+        # build variants, and in ARAM the comp verdict. On the Rift the tests
+        # read the role off the counter-picks request.
+        clock.settle(1500 if mode == "aram" else 1000)
+        assert len(reads) >= 3, f"{len(reads)} of 3 fixture reads answered"
+        assert mode == "aram" or counters, "no counter-picks request"
+        page.evaluate(_TWO_FRAMES)
         page.evaluate("() => document.fonts.ready")
         got = page.evaluate(_READ)
     finally:

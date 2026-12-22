@@ -126,7 +126,8 @@ def _render(mock_server, pw_browser):
                   wait_until="domcontentloaded", timeout=15_000)
         page.wait_for_function(
             "(id) => { const h = document.getElementById(id);"
-            " return h && !h.hidden && !!h.querySelector('.pbw-card'); }",
+            " return h && !h.hidden && !h.hasAttribute('aria-busy')"
+            " && !!h.querySelector('.pbw-card'); }",
             arg=_WPA, timeout=10_000)
         page.wait_for_timeout(300)
         out = page.evaluate(_RUN, [_WPA, _LANE, _CHAMP_CASES, _MODE_CASES])

@@ -67,7 +67,7 @@ def counts() -> dict[str, int]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     out: collections.Counter = collections.Counter()
     for d in _ruff(["--select", "PIE810", "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_OUT_OF_SCOPE) and "/tests/" not in rel:
             out[rel] += 1
     return dict(out)

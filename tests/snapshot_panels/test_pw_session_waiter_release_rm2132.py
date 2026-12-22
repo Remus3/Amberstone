@@ -17,11 +17,14 @@ synthetic tests anchor that the scanner and the release both work on a real
 leak (a scanner that went blind would read 0 and pass the session test).
 """
 import asyncio
+import time
 
 from tests._asyncio_isolation import run_coro
+from tests._timing_budget import fleet_test_guard
 from tests.snapshot_panels.conftest import (
     _PW_SESSION,
     finished_waiters_by_sink,
+    pending_futures,
     pw_finished_waiters,
     release_finished_waiters,
 )
@@ -74,7 +77,15 @@ def test_the_scanner_sees_a_real_leak_and_the_release_clears_it():
             [len(v) for v in after.values()],
         )
 
-    seen, released, after = run_coro(scenario())
+    # The scenario walks every live object of this worker three times. Late in a
+    # whole run that alone passed the 10 s hang guard (3.5 GB worker, s203: the
+    # answer was right, the thread still closing), so the guard adds what the
+    # walks cost here, measured. A scenario that hangs still ends in TimeoutError.
+    start = time.perf_counter()
+    assert pending_futures(object()) == []
+    walk = time.perf_counter() - start
+    seen, released, after = run_coro(
+        scenario(), timeout=fleet_test_guard.budget(10.0 + 9 * walk))
     if _TRACKED:
         assert (seen, released, after) == ([5], 5, [])
     else:

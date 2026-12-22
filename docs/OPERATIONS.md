@@ -128,6 +128,11 @@ installed locally. Both were fixed; the point is that neither was VISIBLE.
 - Tier-0/Tier-1 edits keep using the narrow, fast per-module runs - see
   CLAUDE.md "Execution Efficiency & Tooling Rules". This section defines what
   the words mean, it does not raise the per-edit verification tax.
+- Name all the files of one selection in ONE pytest call. Since S144-R-220 a run
+  that names many files (the docs-guards job, the push slice in ci.yml, a Tier-1
+  guard selection) no longer builds the whole folder again for each name
+  (`tests/_named_files_only.py`). The gain is only for such runs: a whole suite
+  names folders and is not faster.
 ### Why CodSpeed was dropped (2026-09-06)
 
 `.github/workflows/codspeed.yml` and the `benchmarks/` tree are DELETED. Do not
@@ -288,6 +293,10 @@ when `agents/**/*.py` (outside `daemon_slayer`) is newer than the process. Since
   (ERROR) once the host reads `failed` (more than 5 exits in 300 s). Each is one incident per state change,
   then one an hour. After `launcher_gave_up`, fix the cause in `ops/runtime/logs/service_host.log`, then
   quit the app and launch it again.
+- The kill also waits until the new code imports (`stale_code_unstartable`, ERROR) and never ends a process
+  it cannot identify (`identity_unknown`, ERROR). A dead Phase 3 with no launcher status under 30 s old reads
+  `launcher_silent` (ERROR). A Phase 3 that has not written its first heartbeat is held for up to 60 s
+  (`phase3_starting`, quiet).
 
 **Verify, do not trust the exit code:** a NEW pid listens on :8890 and :8891
 (127.0.0.1 only), `curl http://127.0.0.1:8890/api/queue` answers 200, and the change's own shape
@@ -1371,7 +1380,7 @@ Session workflow and hand-off:
 Execution Efficiency and Session Default:
 - **R1** Files = Read / Edit / Write / Grep / Glob only. No Bash-mediated WRITES to tracked files (`tools/stop_claim_gate.py` reads them as unbacked claims); if you did, back the claim with `git show <sha> -- <path>`; never fabricate an Edit.
 - **R3** Visual tools only for rendered-pixel / layout checks and live-game capture; the UI-audit ritual + game-monitor are the sanctioned visual uses. Carve-out (ADR-019, operator s182): the desktop E2E harness `tools/desktop_e2e/` (tools venv, `--exclusive` gate) may screenshot and drive windows it launched; text comes from UIA, screenshots are evidence only (R2).
-- **Tiers:** Tier-0 cosmetic = `py_compile` (no suite, no restart); Tier-1 one module = `py_compile` + touched test files; Tier-2 schema / engine / scorer / item-effect / `ENGINE_VERSION` = full dual suite ONCE by merger via `fleet_suite_gate` `-n 4 --dist loadfile` + DS `:8860` restart; verifier = cited tests + `--collect-only` (table: `tools/done.md`). A whole suite runs only through the gate: never serial, never by a slice.
+- **Tiers:** Tier-0 cosmetic = `py_compile` (no suite, no restart); Tier-1 one module = `py_compile` + touched test files + the guard files `python tools/census_pins_for.py --base HEAD` prints BEFORE the commit (stage new files first; for work already committed `--base <merge-base>`, because against HEAD it compares nothing) (that list is the minimum: add any guard you know applies; never pick guards by file name alone, never run the whole ratchet family in a slice; the merger repeats it on the merged tree with `--base origin/main`); Tier-2 schema / engine / scorer / item-effect / `ENGINE_VERSION` = full dual suite ONCE by merger via `fleet_suite_gate` `-n 4 --dist loadfile` + DS `:8860` restart; verifier = cited tests + `--collect-only` (table: `tools/done.md`). A whole suite runs only through the gate: never serial, never by a slice.
 - **R5** Classify every change into a tier; run only that tier. **R6** Run a suite ONCE; re-run only if edited since or the pipe glitched.
 - **R8** Never re-Read a file just Edited. **R9** Multi-agent is the default shape; substance decides, not file count. **R10** Batch independent reads. **R11** No screenshot ritual for backend / version / doc changes.
 - Hooks: PostToolUse `tools/pytest_guard.py` is py_compile-only and never runs a suite; PreToolUse `tools/text_first_guard.py` denies screen-text readers (escape hatch `ops/runtime/allow_visual.flag`).

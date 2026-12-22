@@ -75,7 +75,7 @@ def tree_counts() -> dict[str, int]:
     assert any(rel.startswith("core/") for rel in tracked), "no tracked core module was seen"
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_TEST_DIRS):
             counts[rel] += 1
     return dict(counts)

@@ -79,7 +79,7 @@ The user wants to end the session cleanly so the next one starts with a fresh co
 > | Tier | Change | What runs | Who |
 > |---|---|---|---|
 > | Tier-0 | cosmetic, docs, comments, strings | `py_compile` only (the PostToolUse hook `tools/pytest_guard.py`, which never runs a suite); no restart | anyone |
-> | Tier-1 | one module / local logic | `py_compile` + ruff on authored files + the touched modules' test FILES named on the command line (naming files needs no gate) | the slice agent |
+> | Tier-1 | one module / local logic | `py_compile` + ruff on authored files + the touched modules' test FILES named on the command line (naming files needs no gate) + the guard files `python tools/census_pins_for.py --base HEAD` prints BEFORE the commit (stage new files first; for work already committed `--base <merge-base>`, because against HEAD it compares nothing). That list is the minimum: add any guard you know applies. Never pick guards by file name alone, and never run the whole ratchet family in a slice | the slice agent; the merger runs the selector once more on the merged tree with `--base origin/main`, and the full set runs once, in the gated suite |
 > | Tier-2 | schema / engine / scorer / item-effect / `ENGINE_VERSION`, or a merged multi-slice wave | the full dual suite ONCE, on the final merged tree, through the gate (command below), plus the DS `:8860` restart for engine work | the merger only - a slice never runs a whole suite |
 > | Verifier | any done-claim | re-runs ONLY the test files the claim cites, plus `python -m pytest <cited paths> --collect-only -q` for counts; never a whole suite | the read-only `verifier` |
 >

@@ -120,7 +120,7 @@ def _resolve_auth_token() -> str:
                 _here / "vision_token.txt"):
         try:
             if cfg.exists():
-                line = cfg.read_text(encoding="utf-8").splitlines()[0].strip()
+                line = cfg.read_text(encoding="utf-8-sig").splitlines()[0].strip()
                 if line:
                     return line
         except OSError:

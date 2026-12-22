@@ -48,7 +48,8 @@ from pathlib import Path
 
 import pytest
 
-from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+from tests._prod_census import held as _held
+from tests._repo_walk import REPO_ROOT, relative_posix
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ruff") is None,
@@ -56,7 +57,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _RULE = "D102"
-_OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
@@ -194,7 +194,7 @@ _CENSUS = {
     'tft/cv/ocr_fields.py': 7,
     'tft/cv/profile.py': 4,
     'tft/engine/comps.py': 6,
-    'tft/rounds/store.py': 4,
+    'tft/rounds/store.py': 3,
     'tft/sources/eog_file.py': 3,
     'tft/sources/tft_log.py': 1,
     'tft/tft_coach_engine.py': 2,
@@ -229,7 +229,7 @@ _CENSUS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 534
+_TOTAL = 533
 _FILES = 166
 _TOP_DIRS = {
     'agents': 122,
@@ -244,12 +244,12 @@ _TOP_DIRS = {
     'modules': 3,
     'ops': 81,
     'scripts': 1,
-    'tft': 58,
+    'tft': 57,
     'tools': 59,
 }
 _SPLITS = {
-    "name_token": 534, "method": 534, "async": 9, "decorated": 92, "property": 71, "static_or_class": 21,
-    "dunder": 2, "yield": 0, "annotated_return": 489,
+    "name_token": 533, "method": 533, "async": 9, "decorated": 92, "property": 71, "static_or_class": 21,
+    "dunder": 2, "yield": 0, "annotated_return": 488,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
@@ -283,23 +283,12 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _is_prod(rel: str) -> bool:
-    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
-
-
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
-    assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
-    return held
-
-
 def _prod_diagnostics() -> list[tuple[str, dict]]:
     """(file, raw ruff diagnostic) of every production finding, sorted by file and position."""
     held = _held()
     out = []
     for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in held:
             out.append((rel, d))
     return sorted(out, key=lambda t: (t[0], t[1]["location"]["row"], t[1]["location"]["column"]))

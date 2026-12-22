@@ -123,7 +123,7 @@ def _raw() -> list[tuple[str, dict]]:
     return [
         (rel, d)
         for d in _ruff(["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in held
+        if (rel := relative_posix(Path(d["filename"]))) in held
     ]
 
 

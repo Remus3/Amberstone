@@ -1,6 +1,5 @@
 {
-  "generated_at": "2026-11-09T05:14:26.388190+00:00",
-  "user_puuid": "v8HzkOaP3OKe_Ayi",
+  "generated_at": "2026-12-21T07:49:51.269237+00:00",
   "champions": {
     "1": {
       "name": "Annie",
@@ -123,10 +122,10 @@
     },
     "18": {
       "name": "Tristana",
-      "games": 147,
-      "kills": 1678,
-      "deaths": 1165,
-      "assists": 1772
+      "games": 151,
+      "kills": 1728,
+      "deaths": 1209,
+      "assists": 1803
     },
     "19": {
       "name": "Warwick",
@@ -144,10 +143,10 @@
     },
     "22": {
       "name": "Ashe",
-      "games": 20,
-      "kills": 226,
-      "deaths": 189,
-      "assists": 453
+      "games": 24,
+      "kills": 238,
+      "deaths": 222,
+      "assists": 485
     },
     "23": {
       "name": "Tryndamere",
@@ -291,10 +290,10 @@
     },
     "51": {
       "name": "Caitlyn",
-      "games": 93,
-      "kills": 974,
-      "deaths": 812,
-      "assists": 1159
+      "games": 120,
+      "kills": 1136,
+      "deaths": 1001,
+      "assists": 1346
     },
     "53": {
       "name": "Blitzcrank",
@@ -375,10 +374,10 @@
     },
     "67": {
       "name": "Vayne",
-      "games": 182,
-      "kills": 1918,
-      "deaths": 1679,
-      "assists": 2276
+      "games": 193,
+      "kills": 2005,
+      "deaths": 1754,
+      "assists": 2358
     },
     "68": {
       "name": "Rumble",
@@ -431,10 +430,10 @@
     },
     "81": {
       "name": "Ezreal",
-      "games": 62,
+      "games": 63,
       "kills": 681,
-      "deaths": 505,
-      "assists": 1097
+      "deaths": 509,
+      "assists": 1099
     },
     "82": {
       "name": "Mordekaiser",
@@ -564,10 +563,10 @@
     },
     "112": {
       "name": "Viktor",
-      "games": 15,
-      "kills": 145,
-      "deaths": 140,
-      "assists": 407
+      "games": 16,
+      "kills": 152,
+      "deaths": 146,
+      "assists": 421
     },
     "113": {
       "name": "Sejuani",
@@ -641,10 +640,10 @@
     },
     "133": {
       "name": "Quinn",
-      "games": 93,
-      "kills": 1182,
-      "deaths": 984,
-      "assists": 1873
+      "games": 94,
+      "kills": 1185,
+      "deaths": 997,
+      "assists": 1882
     },
     "134": {
       "name": "Syndra",
@@ -669,10 +668,10 @@
     },
     "145": {
       "name": "Kai'Sa",
-      "games": 45,
-      "kills": 630,
-      "deaths": 480,
-      "assists": 946
+      "games": 78,
+      "kills": 886,
+      "deaths": 750,
+      "assists": 1210
     },
     "147": {
       "name": "Seraphine",
@@ -732,17 +731,17 @@
     },
     "202": {
       "name": "Jhin",
-      "games": 39,
+      "games": 41,
       "kills": 569,
       "deaths": 378,
       "assists": 858
     },
     "203": {
       "name": "Kindred",
-      "games": 37,
-      "kills": 435,
-      "deaths": 390,
-      "assists": 813
+      "games": 38,
+      "kills": 442,
+      "deaths": 396,
+      "assists": 816
     },
     "221": {
       "name": "Zeri",
@@ -753,10 +752,10 @@
     },
     "222": {
       "name": "Jinx",
-      "games": 120,
-      "kills": 1597,
-      "deaths": 1115,
-      "assists": 2278
+      "games": 150,
+      "kills": 1817,
+      "deaths": 1310,
+      "assists": 2466
     },
     "223": {
       "name": "Tahm Kench",
@@ -851,10 +850,10 @@
     },
     "360": {
       "name": "Samira",
-      "games": 52,
-      "kills": 990,
-      "deaths": 601,
-      "assists": 802
+      "games": 53,
+      "kills": 997,
+      "deaths": 610,
+      "assists": 807
     },
     "412": {
       "name": "Thresh",
@@ -914,10 +913,10 @@
     },
     "523": {
       "name": "Aphelios",
-      "games": 22,
-      "kills": 273,
-      "deaths": 205,
-      "assists": 396
+      "games": 23,
+      "kills": 279,
+      "deaths": 214,
+      "assists": 405
     },
     "526": {
       "name": "Rell",
@@ -963,9 +962,9 @@
     },
     "804": {
       "name": "Yunara",
-      "games": 7,
-      "kills": 113,
-      "deaths": 79,
+      "games": 8,
+      "kills": 114,
+      "deaths": 85,
       "assists": 153
     },
     "875": {
@@ -991,7 +990,7 @@
     },
     "893": {
       "name": "Aurora",
-      "games": 19,
+      "games": 20,
       "kills": 187,
       "deaths": 221,
       "assists": 400
@@ -1012,10 +1011,10 @@
     },
     "901": {
       "name": "Smolder",
-      "games": 11,
-      "kills": 99,
-      "deaths": 100,
-      "assists": 197
+      "games": 13,
+      "kills": 109,
+      "deaths": 112,
+      "assists": 211
     },
     "902": {
       "name": "Milio",

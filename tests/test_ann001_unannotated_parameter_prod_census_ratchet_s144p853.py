@@ -50,8 +50,13 @@ import json
 import subprocess
 import sys
 import tomllib
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from functools import lru_cache
+from itertools import groupby
+from operator import attrgetter
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -621,14 +626,14 @@ _BYTE_PINNED = {"ops/loop/slots.py": 3, "ops/loop/winmutex.py": 1}
 _LAUNCHER_ROWS = {"ops/launcher/service_host.py": 4, "ops/launcher/update_cycle.py": 32, "ops/launcher/updater.py": 6}
 
 
-def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
+def _ruff(args: list[str], stdin: str | None = None, root: Path | None = None) -> list[dict]:
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     cmd = [sys.executable, "-m", "ruff", "check", "--isolated", "--target-version", "py39", "--no-fix",
            "--no-cache", "--output-format", "json", "--select", _RULE, *args]
     proc = subprocess.run(
-        cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
+        cmd, cwd=root or REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
     )
     # ruff exits 1 when it reports anything; 2 is a real failure.
     assert proc.returncode in (0, 1), proc.stderr[-400:]
@@ -639,55 +644,83 @@ def _is_prod(rel: str) -> bool:
     return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
-def _held() -> set[str]:
-    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
-    held = {t for t in tracked if _is_prod(t)}
+@lru_cache(maxsize=1)
+def _held(root: Path) -> frozenset[str]:
+    """Tracked production files under ``root``, listed once and shared by this file's tests (S144-R-219)."""
+    tracked = {relative_posix(p, root) for p in repo_files(root, ("*.py",))}
+    held = frozenset(t for t in tracked if _is_prod(t))
     assert len(held) > 300, "the tracked-file walk returned almost nothing for production code"
     return held
 
 
-def _prod_diagnostics() -> list[tuple[str, dict]]:
-    """(file, raw ruff diagnostic) of every production finding, sorted by file and position."""
-    held = _held()
-    out = []
-    for d in _ruff(["."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
-        if rel in held:
-            out.append((rel, d))
-    return sorted(out, key=lambda t: (t[0], t[1]["location"]["row"], t[1]["location"]["column"]))
+class _Finding(NamedTuple):
+    """The span of one ruff finding: 1-based rows and columns, as ruff reports them."""
+
+    rel: str
+    row: int
+    col: int
+    end_row: int
+    end_col: int
 
 
-def _inside_function(fn: ast.AST) -> bool:
-    """True when any ancestor of ``fn`` is a function."""
-    node = getattr(fn, "_rc_parent", None)
-    while node is not None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return True
-        node = getattr(node, "_rc_parent", None)
-    return False
+@lru_cache(maxsize=1)
+def _prod_findings(root: Path) -> tuple[_Finding, ...]:
+    """Every production finding under ``root``, sorted by file and position.
+
+    One ruff run serves every test of this file (S144-R-219). The result is immutable and holds positions only, and
+    ``root`` is the cache key, so a scan of another tree never reads this tree's findings.
+    """
+    held = _held(root)
+    found = _ruff(["."], root=root)
+    rel_of = {name: relative_posix(Path(name), root) for name in {d["filename"] for d in found}}
+    return tuple(sorted(
+        _Finding(
+            rel_of[d["filename"]], d["location"]["row"], d["location"]["column"],
+            d["end_location"]["row"], d["end_location"]["column"],
+        )
+        for d in found if rel_of[d["filename"]] in held
+    ))
 
 
-def _owner_of(tree: ast.Module, row: int, col0: int) -> tuple[ast.AST, str, str]:
-    """The one function with an unannotated parameter starting at (row, col0), its kind and its name."""
-    hits = []
-    for fn in ast.walk(tree):
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+def _functions(tree: ast.Module) -> Iterator[tuple[ast.FunctionDef | ast.AsyncFunctionDef, bool, bool]]:
+    """Every function of a file in one pass, with (its direct parent is a class, some ancestor is a function)."""
+    stack: list[tuple[ast.AST, bool, bool]] = [(tree, False, False)]
+    while stack:
+        node, in_class, nested = stack.pop()
+        is_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if is_function:
+            yield node, in_class, nested
+        below_class = isinstance(node, ast.ClassDef)
+        stack.extend((child, below_class, nested or is_function) for child in ast.iter_child_nodes(node))
+
+
+class _Param(NamedTuple):
+    """One unannotated parameter and the shape of the function that owns it."""
+
+    name: str
+    kind: str
+    fn: ast.FunctionDef | ast.AsyncFunctionDef
+    in_class: bool
+    nested: bool
+
+
+def _params_by_position(tree: ast.Module) -> dict[tuple[int, int], list[_Param]]:
+    """(row, 0-based column) -> the unannotated parameters that start there: one pass over the file."""
+    out: dict[tuple[int, int], list[_Param]] = defaultdict(list)
+    for fn, in_class, nested in _functions(tree):
         args = fn.args
         slots = (
             [(a, "posonly") for a in args.posonlyargs] + [(a, "plain") for a in args.args]
             + [(a, "kwonly") for a in args.kwonlyargs]
         )
         for a, kind in slots:
-            if a.annotation is None and a.lineno == row and a.col_offset == col0:
-                hits.append((fn, kind, a))
-    assert len(hits) == 1, f"line {row} col {col0}: expected exactly one unannotated parameter, got {len(hits)}"
-    fn, kind, a = hits[0]
-    return fn, kind, a.arg
+            if a.annotation is None:
+                out[a.lineno, a.col_offset].append(_Param(a.arg, kind, fn, in_class, nested))
+    return out
 
 
 def test_production_census_matches_exactly():
-    actual = Counter(rel for rel, _ in _prod_diagnostics())
+    actual = Counter(f.rel for f in _prod_findings(REPO_ROOT))
     assert dict(actual) == _CENSUS, (
         "production census of unannotated parameters moved: a new finding is a new unannotated parameter "
         f"(annotate it, or add a row here on purpose); a missing one means the row is stale. actual={dict(actual)}"
@@ -695,7 +728,7 @@ def test_production_census_matches_exactly():
 
 
 def test_census_files_are_tracked():
-    held = _held()
+    held = _held(REPO_ROOT)
     missing = sorted(rel for rel in _CENSUS if rel not in held)
     assert not missing, f"census rows name files that are not tracked production code: {missing}"
 
@@ -717,30 +750,29 @@ def test_frozen_launcher_and_byte_pinned_rows():
 
 def test_every_site_is_the_pinned_parameter_shape():
     """Each finding is exactly the name token of one unannotated parameter; the shape splits are exact."""
-    trees: dict[str, tuple[ast.Module, list[str]]] = {}
     kinds: Counter = Counter()
     n_async = n_method = n_nested = n_private = n_deco = total = 0
-    for rel, d in _prod_diagnostics():
-        total += 1
-        start, end = d["location"], d["end_location"]
-        assert start["row"] == end["row"], f"{rel}:{start['row']} the finding spans lines"
-        if rel not in trees:
-            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            tree = ast.parse(text)
-            for parent in ast.walk(tree):
-                for child in ast.iter_child_nodes(parent):
-                    child._rc_parent = parent
-            trees[rel] = (tree, text.splitlines())
-        tree, lines = trees[rel]
-        span = lines[start["row"] - 1][start["column"] - 1:end["column"] - 1]
-        fn, kind, name = _owner_of(tree, start["row"], start["column"] - 1)
-        assert span == name, f"{rel}:{start['row']} the span {span!r} is not the parameter name {name!r}"
-        kinds[kind] += 1
-        n_async += isinstance(fn, ast.AsyncFunctionDef)
-        n_method += isinstance(fn._rc_parent, ast.ClassDef)
-        n_nested += _inside_function(fn)
-        n_private += fn.name.startswith("_")
-        n_deco += bool(fn.decorator_list)
+    for rel, findings in groupby(_prod_findings(REPO_ROOT), key=attrgetter("rel")):
+        # One parse and one index per file; both go out of use with the file (S144-R-219).
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        lines = text.splitlines()
+        params = _params_by_position(ast.parse(text))
+        for f in findings:
+            total += 1
+            assert f.row == f.end_row, f"{rel}:{f.row} the finding spans lines"
+            span = lines[f.row - 1][f.col - 1:f.end_col - 1]
+            hits = params.get((f.row, f.col - 1), [])
+            assert len(hits) == 1, (
+                f"{rel}:{f.row} col {f.col - 1}: expected exactly one unannotated parameter, got {len(hits)}"
+            )
+            param = hits[0]
+            assert span == param.name, f"{rel}:{f.row} the span {span!r} is not the parameter name {param.name!r}"
+            kinds[param.kind] += 1
+            n_async += isinstance(param.fn, ast.AsyncFunctionDef)
+            n_method += param.in_class
+            n_nested += param.nested
+            n_private += param.fn.name.startswith("_")
+            n_deco += bool(param.fn.decorator_list)
     assert total == 6017
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC

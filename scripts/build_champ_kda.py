@@ -7,7 +7,6 @@ Output: data/coach_reference/champ_kda.json
 Shape:
     {
       "generated_at": "<utc iso>",
-      "user_puuid":   "<sha-prefix>",
       "champions": {
         "<champ_id>": {
           "name":    "Vayne",
@@ -36,6 +35,11 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+# Make `core` importable when run as a script.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.operator_rows import operator_rows
 
 ROOT = Path(__file__).resolve().parent.parent
 REWIND_DB = ROOT / "data" / "rewind_history.db"
@@ -68,22 +72,6 @@ def _champ_name_index() -> dict[int, str]:
     return out
 
 
-def _resolve_user_puuid(c: sqlite3.Connection) -> str | None:
-    row = c.execute(
-        """
-        SELECT p.puuid, COUNT(*) AS games
-        FROM matches m
-        JOIN participants p
-          ON p.match_id = m.match_id AND p.champion_id = m.tracked_champion_id
-        WHERE m.tracked_champion_id IS NOT NULL
-        GROUP BY p.puuid
-        ORDER BY games DESC
-        LIMIT 1
-        """
-    ).fetchone()
-    return row[0] if row else None
-
-
 def main() -> int:
     if not REWIND_DB.exists():
         print(f"error: {REWIND_DB} not found", file=sys.stderr)
@@ -93,21 +81,21 @@ def main() -> int:
     name_idx = _champ_name_index()
     c = sqlite3.connect(str(REWIND_DB))
     try:
-        puuid = _resolve_user_puuid(c)
-        if not puuid:
-            print("error: no tracked-champion games in rewind_history.db", file=sys.stderr)
+        user_rows = operator_rows(c).rowids_json
+        if not json.loads(user_rows):
+            print("error: no player rows in rewind_history.db", file=sys.stderr)
             return 1
-        print(f"user puuid: {puuid[:16]}...")
+        print(f"user games: {len(json.loads(user_rows))}")
 
         # Per-champion games + team_won.
         rows = c.execute(
             """
             SELECT p.champion_id, COUNT(*) AS games
             FROM participants p
-            WHERE p.puuid = ?
+            WHERE p.rowid IN (SELECT value FROM json_each(?))
             GROUP BY p.champion_id
             """,
-            (puuid,),
+            (user_rows,),
         ).fetchall()
         print(f"champions played: {len(rows)}")
 
@@ -121,9 +109,9 @@ def main() -> int:
                   ON me.match_id = e.match_id
                  AND me.participant_id = e.killer_id
                 WHERE e.event_type = 'CHAMPION_KILL'
-                  AND me.puuid = ? AND me.champion_id = ?
+                  AND me.rowid IN (SELECT value FROM json_each(?)) AND me.champion_id = ?
                 """,
-                (puuid, champ_id),
+                (user_rows, champ_id),
             ).fetchone()[0]
             dd = c.execute(
                 """
@@ -132,9 +120,9 @@ def main() -> int:
                   ON me.match_id = e.match_id
                  AND me.participant_id = e.victim_id
                 WHERE e.event_type = 'CHAMPION_KILL'
-                  AND me.puuid = ? AND me.champion_id = ?
+                  AND me.rowid IN (SELECT value FROM json_each(?)) AND me.champion_id = ?
                 """,
-                (puuid, champ_id),
+                (user_rows, champ_id),
             ).fetchone()[0]
             aa = c.execute(
                 """
@@ -142,7 +130,7 @@ def main() -> int:
                 JOIN participants me
                   ON me.match_id = e.match_id
                 WHERE e.event_type = 'CHAMPION_KILL'
-                  AND me.puuid = ? AND me.champion_id = ?
+                  AND me.rowid IN (SELECT value FROM json_each(?)) AND me.champion_id = ?
                   AND (',' || REPLACE(REPLACE(REPLACE(
                          COALESCE(e.assisting_ids_json, ''),
                          '[', ''), ']', ''), ' ', '') || ',')
@@ -150,7 +138,7 @@ def main() -> int:
                 """,
                 # Whole-element id match (lane 8 s144 cycle 237): the old
                 # substring LIKE counted participant 1 inside "[10, 3]".
-                (puuid, champ_id),
+                (user_rows, champ_id),
             ).fetchone()[0]
             out[str(champ_id)] = {
                 "name":    name_idx.get(int(champ_id), str(champ_id)),
@@ -165,7 +153,6 @@ def main() -> int:
 
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "user_puuid":   (puuid or "")[:16],
         "champions":    out,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)

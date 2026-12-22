@@ -53,7 +53,7 @@ def _load_api_key():
 
     key_file = APP_DIR / "API-Key-Claude.txt"
     if key_file.exists():
-        key = key_file.read_text(encoding="utf-8").strip()
+        key = key_file.read_text(encoding="utf-8-sig").strip()
         if key.startswith("sk-ant-"):
             os.environ["ANTHROPIC_API_KEY"] = key
             _log.info("API key loaded from API-Key-Claude.txt")

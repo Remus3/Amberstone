@@ -269,7 +269,7 @@ class TftStateReader:
             logger.warning("OCR init failed: %s - falling back to time table", e)
 
     def _ocr_loop(self):
-        """Background OCR thread - reads every 2s, caches results."""
+        """Background OCR thread - looks every second or so, caches results."""
         while self._ocr_running:
             try:
                 data = self._ocr.read()
@@ -279,7 +279,7 @@ class TftStateReader:
                     self._publish_ocr(data)
             except Exception as e:  # noqa: BLE001
                 logger.debug("OCR loop error: %s", e)
-            time.sleep(2.0)
+            time.sleep(1.0)
 
     def _ocr_data(self) -> dict:
         """Thread-safe snapshot of latest OCR data."""

@@ -48,7 +48,7 @@ def test_the_ds_test_corpus_has_no_unchained_raise_in_except():
     held = {t for t in tracked if t.startswith(_CORPUS + "/")}
     assert len(held) > 100, "the tracked-file walk returned almost nothing under the DS test corpus"
     found = sorted(
-        f"{relative_posix(Path(d['filename']).resolve())}:{d['location']['row']}"
+        f"{relative_posix(Path(d['filename']))}:{d['location']['row']}"
         for d in _ruff([_CORPUS])
     )
     assert not found, f"B904 sites in the DS test corpus (chain with `from e`): {found}"

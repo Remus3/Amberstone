@@ -226,7 +226,7 @@ def _findings() -> list[str]:
     return sorted(
         rel
         for d in _ruff(["."])
-        if (rel := relative_posix(Path(d["filename"]).resolve())) in held
+        if (rel := relative_posix(Path(d["filename"]))) in held
     )
 
 

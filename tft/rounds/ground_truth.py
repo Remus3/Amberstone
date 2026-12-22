@@ -83,6 +83,7 @@ from typing import Any, Iterable, Optional
 
 import tft.tft_placement as tp
 from tft import tft_set
+from tft.rounds.location import copy_db
 from tft.rounds.store import (
     Env,
     RoundStore,
@@ -506,19 +507,6 @@ def _read_salt(path: Path) -> Optional[bytes]:
     return data if len(data) >= 16 else None
 
 
-def _copy_db(src: Path, dst: Path) -> None:
-    """Byte copy of a store (the db file, then its -wal when present) for a
-    dry run. The source is never OPENED by SQLite: even a mode=ro open of a
-    WAL db creates -shm / -wal files beside it and leaves them. The -shm
-    wal-index is not copied - SQLite rebuilds it from the copied -wal, so
-    uncheckpointed rows reach the copy. A writer mid-transaction can make the
-    snapshot (the prediction) stale; it can never change the source."""
-    shutil.copyfile(src, dst)
-    wal = src.with_name(src.name + "-wal")
-    if wal.is_file():
-        shutil.copyfile(wal, dst.with_name(dst.name + "-wal"))
-
-
 def _run(db_path: Path, store_dir, eog_raw, salt: bytes) -> dict:
     imports = import_eog_raw(eog_raw, store_dir=store_dir)
     store = RoundStore.open(db_path)
@@ -559,7 +547,7 @@ def backfill(*, db_path=None, store_dir=None, eog_raw: Iterable = (), salt_path=
             shutil.copyfile(e, tmp_store / e.name)
         tmp_db = Path(tmp) / "tft_rounds.db"
         if db.is_file():
-            _copy_db(db, tmp_db)
+            copy_db(db, tmp_db)
         salt = _read_salt(salt_file) or secrets.token_bytes(32)
         out = _run(tmp_db, tmp_store, eog_raw, salt)
     return {"dry_run": True, **out}

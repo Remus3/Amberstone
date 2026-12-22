@@ -160,7 +160,7 @@ def test_no_tracked_py_trips_a_bundle_rule():
     hits = []
     for d in found:
         try:
-            rel = relative_posix(Path(d["filename"]).resolve())
+            rel = relative_posix(Path(d["filename"]))
         except ValueError:
             continue
         if rel in tracked:

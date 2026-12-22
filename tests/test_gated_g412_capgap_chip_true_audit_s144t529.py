@@ -245,4 +245,6 @@ def test_only_inprogress_is_live_in_render_active_match():
     assert 'const isLive = (phase === "InProgress");' in js
     main = _read("web/js/main.js")
     # S144-U-1007: a blank phase reads InProgress only while the feed answers.
-    assert "lcuPhase: liveMatchPhase(state.latest)," in main
+    # RM-2238: or while a TFT match the client does not name is on.
+    assert re.search(r"lcuPhase: tftMatchUnnamed\(_tftViewMemo, \(state\.latest\.lcu \|\| \{\}\)\.phase, "
+                     r"state\.latest, state\.mode\)\s*\? \"InProgress\" : liveMatchPhase\(state\.latest\),", main)

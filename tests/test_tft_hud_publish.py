@@ -266,7 +266,7 @@ def test_a_stage_the_poll_would_reject_is_not_published(hud, clock, monkeypatch)
 
 
 def test_a_stage_read_before_the_first_poll_waits_for_the_clock(hud, clock, monkeypatch):
-    """With no clock yet nothing can tell a misread; the next read is 2 s away."""
+    """With no clock yet nothing can tell a misread; the next read is a second away."""
     rdr = _reader(monkeypatch, hud, clock, {"stage_round": "7-1", "gold": 0})
     assert set(hud.block()["fields"]) == {"gold"}
     rdr._parse({"gameData": {"gameTime": 40.0}}, gd={"gameTime": 40.0})
@@ -285,7 +285,7 @@ def test_a_frame_the_relay_kept_serving_ages_from_its_capture(hud, clock, monkey
     ocr = tft_ocr_reader.TftOcrReader.__new__(tft_ocr_reader.TftOcrReader)
     ocr._available, ocr._last_read, ocr._cache = True, None, {}
     ocr._read_streak = tft_ocr_reader._Streak()
-    ocr.read_frame_fields = lambda _img: {"gold": 41}
+    ocr.read_frame_fields = lambda _img, _fields: {"gold": 41}
     token = hud.open_session()
     monkeypatch.setattr(tft_ocr_reader.TftOcrReader, "available", property(lambda _s: True))
     rdr = tsr.TftStateReader.__new__(tsr.TftStateReader)

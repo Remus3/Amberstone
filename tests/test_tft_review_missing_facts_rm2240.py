@@ -12,6 +12,8 @@ import json
 import pytest
 
 import dashboard.builders_last_match as blm
+from core import live_game_gate
+from tests.test_tft_match_v1_history_s144r245 import _Ident, _Riot
 from tests.test_tft_set_names_s144r244 import SET19, _history, _standalone
 from tft import tft_final_board as fb
 from tft import tft_match_v1_history as mh
@@ -24,6 +26,7 @@ def app(tmp_path, monkeypatch):
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(SET19), encoding="utf-8")
     monkeypatch.setattr(blm, "_APP_DIR", tmp_path)
+    monkeypatch.setenv("RC_STATE_ROOT", str(tmp_path))
     real, gap = fb.traits_on_board, fb.traits_gap
     monkeypatch.setattr(fb, "traits_on_board", lambda rec: real(rec, tmp_path))
     monkeypatch.setattr(fb, "traits_gap", lambda rec: gap(rec, tmp_path))
@@ -72,6 +75,27 @@ def test_a_missing_value_names_its_reason(app, status, words):
     assert words in got["missing_note"]
     if status == "refused":
         assert _UNCLEAR in got["missing_note"]
+
+
+def test_the_run_writes_the_state_root_and_the_review_reads_it_there(tmp_path, monkeypatch):
+    """The packaged app keeps its data outside the install folder (WA9)."""
+    install, state = tmp_path / "install", tmp_path / "state"
+    monkeypatch.setenv("RC_STATE_ROOT", str(state))
+    monkeypatch.setattr(mh, "ROOT", install)
+    monkeypatch.setattr(blm, "_APP_DIR", install)
+    monkeypatch.setattr(live_game_gate, "HEALTH_PATH", tmp_path / "health.json")
+    assert tp.persist(_standalone(), store_dir=install.joinpath(*mh.STORE_DIR))
+    out = mh.fill(riot=_Riot(fail_at="account"), identity=_Ident(), rate=lambda *_a, **_k: None)
+    assert out["status"] == "refused"
+    assert state.joinpath(*mh.STATUS_FILE).is_file()
+    assert not install.joinpath(*mh.STATUS_FILE).exists()
+    note = _match(tp.merge(_standalone(), None))["missing_note"]
+    assert "check that the key is still valid" in note
+
+
+def test_the_status_file_stays_in_the_checkout_without_a_state_root(monkeypatch):
+    monkeypatch.delenv("RC_STATE_ROOT", raising=False)
+    assert mh.status_path() == mh.ROOT.joinpath(*mh.STATUS_FILE)
 
 
 @pytest.mark.parametrize(("endpoint", "account", "match", "words"), [

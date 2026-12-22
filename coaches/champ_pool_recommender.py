@@ -46,6 +46,7 @@ import threading
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from core.operator_rows import OperatorRows, Player, operator_rows, rows_param
 from core.resolved_wr import resolution_select, resolved_wr, wr_pct
 
 _log = logging.getLogger("rc.champ_pool_recommender")
@@ -64,8 +65,7 @@ _KDA_FILE = _PROJECT_ROOT / "data" / "coach_reference" / "champ_kda.json"
 _DEFAULT_MIN_GAMES = 3
 _KDA_KEYS = ("kills", "deaths", "assists", "games")
 
-# Lazy-loaded user puuid + champion-name -> id map.
-_user_puuid: Optional[str] = None
+# Lazy-loaded champion-name -> id map.
 _name_to_id: dict[str, int] = {}
 _id_to_name: dict[int, str] = {}
 _kda_materialized: Optional[dict] = None
@@ -112,29 +112,11 @@ def _load_champ_index() -> None:
     _id_to_name = new_i2n
 
 
-def _resolve_user_puuid(c: sqlite3.Connection) -> Optional[str]:
-    """Pick the puuid that played the most tracked-champion games. In
-    practice this is unambiguous - the DB only has one user's history."""
-    global _user_puuid
-    if _user_puuid is not None:
-        return _user_puuid
-    row = c.execute(
-        """
-        SELECT p.puuid, COUNT(*) AS games
-        FROM matches m
-        JOIN participants p
-          ON p.match_id = m.match_id AND p.champion_id = m.tracked_champion_id
-        WHERE m.tracked_champion_id IS NOT NULL
-        GROUP BY p.puuid
-        ORDER BY games DESC
-        LIMIT 1
-        """
-    ).fetchone()
-    _user_puuid = row["puuid"] if row else None
-    if _user_puuid:
-        _log.info("rewind_history user puuid resolved (%d games on top puuid)",
-                  row["games"])
-    return _user_puuid
+def _resolve_user_rows(c: sqlite3.Connection) -> Optional[OperatorRows]:
+    """Return the user's rows over every account (core.operator_rows), or
+    None when the DB holds nobody. Read on each call: the DB gains games."""
+    rows = operator_rows(c)
+    return rows if json.loads(rows.rowids_json) else None
 
 
 def _open() -> Optional[sqlite3.Connection]:
@@ -162,7 +144,7 @@ def _participant_has_win(c: sqlite3.Connection) -> bool:
     return "win" in cols
 
 
-def _games_on_champ(c: sqlite3.Connection, puuid: str, champ_id: int) -> list[dict]:
+def _games_on_champ(c: sqlite3.Connection, user: Player, champ_id: int) -> list[dict]:
     """All games the user played that champion. Returns rows with
     match_id, team_id, win and the enemy team as two CSVs: champion IDs
     (``enemy_ids_csv``) and Riot's internal names (``enemy_comp_csv``).
@@ -190,11 +172,11 @@ def _games_on_champ(c: sqlite3.Connection, puuid: str, champ_id: int) -> list[di
                          WHERE p2.match_id = m.match_id
                            AND p2.team_id != p.team_id), '') AS enemy_comp_csv
         FROM matches m
-        JOIN participants p ON p.match_id = m.match_id AND p.puuid = ?
+        JOIN participants p ON p.match_id = m.match_id AND p.rowid IN (SELECT value FROM json_each(?))
         LEFT JOIN teams t ON t.match_id = m.match_id AND t.team_id = p.team_id
         WHERE p.champion_id = ?
         """,
-        (puuid, champ_id),
+        (rows_param(c, user), champ_id),
     ).fetchall()]
 
 
@@ -257,7 +239,7 @@ def _materialized_entry(entry: Any) -> Optional[tuple[int, int, int, int]]:
     return (vals[0], vals[1], vals[2], vals[3])
 
 
-def _kda_for(c: sqlite3.Connection, puuid: str, champ_id: int) -> tuple[int, int, int, int]:
+def _kda_for(c: sqlite3.Connection, user: Player, champ_id: int) -> tuple[int, int, int, int]:
     """(kills, deaths, assists, games) summed across the user's games on
     the champion. AUDIT 2026-04-29: prefers data/coach_reference/
     champ_kda.json (built by scripts/build_champ_kda.py) when present -
@@ -276,7 +258,7 @@ def _kda_for(c: sqlite3.Connection, puuid: str, champ_id: int) -> tuple[int, int
                        champ_id)
     # Live-SQL fallback (original implementation).
     # timeline_events has CHAMPION_KILL events. Match-scoped JOIN against
-    # participants by puuid + champion_id gives the user's row in each
+    # participants by the user's rows + champion_id gives the user's row in each
     # match - kills/deaths are counted by killer_id/victim_id. Assists
     # match the participant id as a WHOLE element of the JSON id list
     # ("[1, 2, 3]" -> ",1,2,3,"), never as a substring: the old LIKE
@@ -290,26 +272,26 @@ def _kda_for(c: sqlite3.Connection, puuid: str, champ_id: int) -> tuple[int, int
                ON me.match_id = e.match_id
               AND me.participant_id = e.killer_id
              WHERE e.event_type = 'CHAMPION_KILL'
-               AND me.puuid = ? AND me.champion_id = ?) AS kills,
+               AND me.rowid IN (SELECT value FROM json_each(?)) AND me.champion_id = ?) AS kills,
           (SELECT COUNT(*) FROM timeline_events e
              JOIN participants me
                ON me.match_id = e.match_id
               AND me.participant_id = e.victim_id
              WHERE e.event_type = 'CHAMPION_KILL'
-               AND me.puuid = ? AND me.champion_id = ?) AS deaths,
+               AND me.rowid IN (SELECT value FROM json_each(?)) AND me.champion_id = ?) AS deaths,
           (SELECT COUNT(*) FROM timeline_events e
              JOIN participants me
                ON me.match_id = e.match_id
              WHERE e.event_type = 'CHAMPION_KILL'
-               AND me.puuid = ? AND me.champion_id = ?
+               AND me.rowid IN (SELECT value FROM json_each(?)) AND me.champion_id = ?
                AND (',' || REPLACE(REPLACE(REPLACE(
                       COALESCE(e.assisting_ids_json, ''),
                       '[', ''), ']', ''), ' ', '') || ',')
                    LIKE ('%,' || me.participant_id || ',%')) AS assists,
           (SELECT COUNT(*) FROM participants p
-             WHERE p.puuid = ? AND p.champion_id = ?) AS games
+             WHERE p.rowid IN (SELECT value FROM json_each(?)) AND p.champion_id = ?) AS games
         """,
-        (puuid, champ_id, puuid, champ_id, puuid, champ_id, puuid, champ_id),
+        (rows_param(c, user), champ_id) * 4,
     ).fetchone()
     if not cur:
         return (0, 0, 0, 0)
@@ -413,8 +395,8 @@ def recommend(my_pool: Iterable[str],
 def _recommend_rows(c: sqlite3.Connection, pool: list[str],
                     target_ids: set[int], target_names: set[str],
                     need: int) -> list[dict]:
-    puuid = _resolve_user_puuid(c)
-    if not puuid:
+    user = _resolve_user_rows(c)
+    if user is None:
         return []
     out: list[dict] = []
     seen: set[int] = set()
@@ -426,7 +408,7 @@ def _recommend_rows(c: sqlite3.Connection, pool: list[str],
         if cid in seen:
             continue
         seen.add(cid)
-        games = _games_on_champ(c, puuid, cid)
+        games = _games_on_champ(c, user, cid)
         if not games:
             continue
         # Bucket: games where enemy comp overlaps target by >= 2.
@@ -438,7 +420,7 @@ def _recommend_rows(c: sqlite3.Connection, pool: list[str],
         # results) shared with every personal-WR builder.
         wins, played, _display = resolved_wr(sample)
         win_pct = (wr_pct(wins, played, None) or 0.0) / 100.0
-        kk, dd, aa, _ = _kda_for(c, puuid, cid)
+        kk, dd, aa, _ = _kda_for(c, user, cid)
         out.append({
             "champion":  _id_to_name.get(cid, champ),
             "champ_id":  cid,

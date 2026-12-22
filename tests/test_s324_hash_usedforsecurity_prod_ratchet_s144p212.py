@@ -84,7 +84,7 @@ def tree_counts() -> dict[str, int]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["--select", _RULE, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and not rel.startswith(_OUT_OF_SCOPE) and "/tests/" not in rel:
             counts[rel] += 1
     return dict(counts)
@@ -107,7 +107,7 @@ def test_code_counts() -> dict[str, int]:
     tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["--select", _RULE, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         is_test_code = rel.startswith("tests/") or "/tests/" in rel
         if rel in tracked and is_test_code and not rel.startswith(_SUITE_OUT_OF_SCOPE):
             counts[rel] += 1

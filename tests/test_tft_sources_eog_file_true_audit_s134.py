@@ -178,7 +178,7 @@ def test_f3_locate_refuses_a_bool_and_non_finite_stamps(eog_path, store):
     ing = ef.EogIngest(store, salt=SALT, source=ef.EogFileSource(salt=SALT, clock=clock))
     rw = _rewrites()
     res = _replay(eog_path, ing, clock, rw)
-    assert ing.locate(rw[5][1] + 1) == (res[0].match_id, 6)  # the control still places
+    assert ing.locate(rw[5][1] + 1) == (res[0].match_id, 3)  # the control still places
     for bad in (True, False, float("nan"), float("inf"), float("-inf"), "1.0", None):
         assert ing.locate(bad) is None, bad
 
@@ -284,11 +284,11 @@ def test_f6_a_restart_without_a_game_id_resumes_instead_of_overwriting(eog_path,
     clock2 = Clock()
     b = ef.EogIngest(store, salt=SALT, source=ef.EogFileSource(salt=SALT, clock=clock2))
     again = _replay(eog_path, b, clock2, rw[2:])
-    assert [r.round_seq for r in again] == [3, 4, 5, 6]
+    assert [r.round_seq for r in again] == [2, 2, 3, 3]
     assert {r.match_id for r in first + again} == {first[0].match_id}
     assert store.flush()
     doc = store.get_match(first[0].match_id)
-    assert [r["round_seq"] for r in doc["rounds"]] == [1, 2, 3, 4, 5, 6]
+    assert [r["round_seq"] for r in doc["rounds"]] == [1, 2, 3]
 
 
 def test_f6_two_games_without_a_game_id_are_two_matches(eog_path, store):

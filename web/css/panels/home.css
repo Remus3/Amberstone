@@ -149,6 +149,8 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   line-height: 24px;  /* S144-U-1094: the same with and without a middle dot */
   margin-top: var(--space-1);
 }
+/* s203: one line in a wider face too. */
+@media (min-width: 1201px) { .home-hero-sub { white-space: nowrap; } }
 /* RC 2.0 E9 rank-identity badge. Sits under the greeting sub-line. The
    default (no data-tier) is the muted "Unranked" pill; a populated
    data-tier swaps the accent. Tiers map to a small accent set; unknown
@@ -958,7 +960,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 /* S144-U-1097: beside RECENT 3 the list is wide enough for an ordinary week
  * before its rows land, so neither card changes width. Guard: tests/
  * snapshot_panels/test_home_columns_keep_their_width_s144u1097.py */
-@media (min-width: 1201px) { .home-week-chart { min-width: 560px; } }
+@media (min-width: 1201px) { .home-week-chart { min-width: 572px; } }
 .home-week-bar-row {
   display: grid;
   grid-template-columns: subgrid;
@@ -1048,11 +1050,16 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   letter-spacing: 0.04em;
 }
 .home-week-bar-cs {
-  min-width: 130px;  /* kept in a mode with no CS */
+  min-width: 130px;
   font-size: var(--fs-xs); color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   white-space: nowrap;
+}
+/* A mode with no CS keeps the column, in whatever face draws it (s203). */
+.home-week-bar-cs:empty::before {
+  content: "000 CS \00b7  0.0/min";
+  visibility: hidden;
 }
 
 /* RC2 reskin: RECENT 5 / THIS WEEK are SECONDARY panels (glance
@@ -1141,9 +1148,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
  * (never under ~1900) never triggers it. The tall companion (~1316px) has the
  * vertical room for the stacked read. */
 @media (max-width: 1200px) {
-  /* Identity band: greeting / headline / stat chips stack vertically.
-   * (HOME round-2 M1: the desktop min-height:120px floor is gone, so the
-   * old min-height:auto reset is no longer needed here.) */
+  /* Identity band: greeting / headline / stat chips stack vertically. */
   .home-hero {
     /* Round-2 fold fix (operator): the stat chips leave the vertical
      * stack and occupy the hero's EMPTY right zone (over the motif),
@@ -1193,10 +1198,7 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   }
 
   /* Launcher rail: the 6-across desktop row folds to two even rows of
-   * three at the companion width (HOME round-2 M6). (HOME_QA: the
-   * .home-trends reflow rule was removed with the standalone trends row;
-   * the .home-alerts single-column rule left with the alerts family in
-   * round-2 M9.) */
+   * three at the companion width (HOME round-2 M6). */
   .home-actions { grid-template-columns: repeat(3, 1fr); }
 }
 
@@ -1230,6 +1232,9 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 /* THIS WEEK row (RM-1431): the cells wrap onto a second line instead of
  * holding five columns; name keeps the free width on the first line.
  * S144-U-1016: from 800 px, where the longest row stops fitting one line. */
+@media (max-width: 860px) {
+  .home-hero-sub { font-size: var(--fs-xs); letter-spacing: 0; }
+}
 @media (max-width: 800px) {
   .home-week-chart { display: flex; flex-direction: column; }
   .home-week-bar-row {
@@ -1238,20 +1243,25 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   }
   .home-week-bar-name { flex: 1 1 100px; }
   .home-week-bar-cs { min-width: 0; }
-  .home-hero-sub, .home-coach-pick-reason {
-    font-size: var(--fs-xs); letter-spacing: 0;
-  }
+  .home-week-bar-cs:empty::before { content: none; }
+  .home-coach-pick-reason { font-size: var(--fs-xs); letter-spacing: 0; }
+  /* s203: long rows, and "12 games" at 320, need the room. */
+  .home-week-bar-games, .home-week-bar-cs { letter-spacing: 0; }
 }
 /* S144-U-1098: from here down each part takes a known number of lines, so
  * the waiting page keeps the right room. Guard: tests/snapshot_panels/
  * test_home_keeps_its_place_narrow_s144u1098.py */
 @media (max-width: 680px) {
   .home-coach-pick-reason { min-height: 48px; }
+  /* s203: a wide week keeps one line down to 640. */
+  .home-week-bar-row { column-gap: 6px; }
+  .home-week-bar-kda { padding-inline: var(--space-2); }
 }
 @media (max-width: 639px) {
   .home-week-chart { min-height: calc(3 * 73px - 1px + 2 * var(--space-2)); }
   .home-week-bar-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto 44px;
+    column-gap: var(--panel-gap-tight);
   }
   .home-week-bar-row .home-recent-grade-badge { grid-area: 1 / 3; }
   .home-week-bar-kda { grid-area: 2 / 1; }
@@ -1263,11 +1273,13 @@ body[data-view="home"] .home-overlay { display: flex !important; }
  * folds inside its own card, so the page never scrolls sideways. 1920x920
  * and the 923x1280 companion never reach this block. Guard:
  * tests/snapshot_panels/test_home_narrow_reflow.py. */
-@media (max-width: 720px) {
+@media (max-width: 740px) {
   .home-overlay {
     margin: var(--space-2) var(--space-2) 0;
     padding: var(--panel-padding-comp) var(--space-3);
   }
+}
+@media (max-width: 720px) {
   /* Hero: one column; the stat chips drop under the greeting and CTA. */
   .home-hero {
     grid-template-columns: minmax(0, 1fr);
@@ -1280,8 +1292,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     justify-content: flex-start;
   }
   .home-hero-bg { right: 0; }
-  /* (The RECENT card's two-row layout moved to @container home-recent
-   * above: every window under 720 gives a card under 760, S144-U-310.) */
   /* Launcher: 3 / 2 / 1 even columns as the width allows. */
   .home-actions {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
@@ -1294,14 +1304,14 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     overflow-wrap: anywhere;
   }
 }
-/* RM-1431 audit: below 440px the KDA takes its own row, so the name column
+/* RM-1431 audit: below 450px the KDA takes its own row, so the name column
  * keeps the free width (124px at 320); S144-U-1098: so does the meta line. */
 @media (max-width: 500px) {
   .home-hero-sub { min-height: 48px; }
   .home-wl-pips { gap: 2px; }
   .home-recent-meta { letter-spacing: 0; }
 }
-@media (max-width: 440px) {
+@media (max-width: 450px) {
   #home-recent-list.home-recent-list { min-height: calc(3 * 153px + 2 * var(--space-2)); }
   .home-recent-stripe { grid-row: 1 / span 4; }
   .home-recent-main   { display: contents; }

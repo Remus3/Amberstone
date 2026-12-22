@@ -133,7 +133,7 @@ def _make_db(path, rows):
         "CREATE TABLE matches (id INTEGER PRIMARY KEY AUTOINCREMENT,"
         " timestamp TEXT, mode TEXT, champion TEXT, grade TEXT,"
         " game_time_s REAL, kills INTEGER, deaths INTEGER, assists INTEGER,"
-        " cs INTEGER, cs_per_min REAL, kda_str TEXT, label TEXT,"
+        " cs INTEGER, cs_per_min REAL, gold_per_min REAL, kda_str TEXT, label TEXT,"
         " raw_data TEXT)")
     for ts, mode, champ, dur, raw in rows:
         conn.execute(

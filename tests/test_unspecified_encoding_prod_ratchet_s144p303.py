@@ -76,7 +76,7 @@ def findings() -> list[str]:
     assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
     out = []
     for d in _ruff(["--select", _RULE, "."]):
-        rel = relative_posix(Path(d["filename"]).resolve())
+        rel = relative_posix(Path(d["filename"]))
         if rel in tracked and _in_scope(rel):
             out.append(f"{rel}:{d['location']['row']}")
     return out

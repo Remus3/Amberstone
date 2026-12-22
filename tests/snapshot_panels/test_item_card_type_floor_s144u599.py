@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.snapshot_panels._repaint_clock import RepaintClock
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_build_grown_fit import (
     _BUILD_PLAN,
@@ -107,6 +108,7 @@ def _open(pw_browser, mock_server, size, query):
     page = ctx.new_page()
     page.set_default_timeout(5_000)
     page.add_init_script(_WS_STUB)
+    clock = RepaintClock(page)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/ds-preview", _fulfil_with(json.dumps(_DS_PREVIEW)))
@@ -115,7 +117,7 @@ def _open(pw_browser, mock_server, size, query):
     try:
         page.goto(mock_server.url + f"/?ui_mock=1&mode=sr{query}#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_function(
+        clock.wait(
             """() => [...document.querySelectorAll('#am-build-body > *')]
                  .some((k) => (k.textContent || '').trim()
                    .startsWith('DEFENSE'))""", timeout=20_000)

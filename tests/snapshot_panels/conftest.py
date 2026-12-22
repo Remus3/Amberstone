@@ -753,24 +753,30 @@ _PW_SINKS: "weakref.WeakSet" = weakref.WeakSet()
 @contextlib.contextmanager
 def _record_awaited_futures():
     """While open, every future this thread adds a waiter to is in _PW_SINKS
-    (weakly). Playwright's sync API runs its loop on the calling thread."""
+    (weakly). Playwright's sync API runs its loop on the calling thread.
+
+    Only the outermost recorder empties the set: a nested one shares it with
+    the session's, whose pending sinks must stay known to the release."""
     original = getattr(asyncio.futures, "future_add_to_awaited_by", None)
     if original is None:  # no awaited-by tracking: nothing can be held
         yield
         return
     thread = threading.get_ident()
+    nested = getattr(original, "rc_recorder", False)
 
     def recording(fut, waiter, /):
         original(fut, waiter)
         if isinstance(fut, asyncio.Future) and threading.get_ident() == thread:
             _PW_SINKS.add(fut)
 
+    recording.rc_recorder = True
     asyncio.futures.future_add_to_awaited_by = recording
     try:
         yield
     finally:
         asyncio.futures.future_add_to_awaited_by = original
-        _PW_SINKS.clear()
+        if not nested:
+            _PW_SINKS.clear()
 
 
 def pw_release_finished_waiters() -> int:

@@ -83,8 +83,12 @@ def test_sr_chooser_and_chip_paint_the_sr_fixture(mock_server, pw_browser):
     ctx, page, errors = _open_champ_select(pw_browser, mock_server, "sr")
     try:
         _wait_builds(page, _first_row_label("sr"))
+        # The chip is on screen while it waits ("loading...", S144-U-1105).
         page.wait_for_function(
-            "!document.getElementById('csv-sugg-capability-gap').hidden",
+            "() => { const c = document.getElementById("
+            "'csv-sugg-capability-gap'); return !c.hidden"
+            " && !!c.querySelector('.capability-gap-verdict')"
+            " && !c.querySelector('.csv-wait'); }",
             timeout=10_000,
         )
         assert _SR_GAP in page.evaluate(

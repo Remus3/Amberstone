@@ -282,6 +282,8 @@ RC channel code: `RC`. Kit conformance: `tests/test_fleet_kit_conformance.py`. E
 
 **KIT v39 (MAIN 2026-12-19 2046, cumulative).** The claims hook denies a `git config` that changes `core.hooksPath` (reads stay allowed; a real change is the operator's); it reads the command line only, so `run_lane.ps1` keeps its own hooks-off refusal. Interactive checklists render via `fleet_checklist.py render --session <n>`. An `--exclusive` suite stops blocking other trees past 3600 s. Pre-push reads annotated tags. Guard `tests/test_fleet_kit_v39.py`.
 
+**KIT v40 (MAIN 2026-12-20 1653, cumulative).** `fleet_identity` refuses an AI or bot NAME even on the operator's address (author, committer, tagger) and checks nested tags to the end. A row waiting on the operator's own act uses checklist state `needs-operator` (`(needs you)`, no clock). The claims hook allows `run --help`; `--owner` takes a literal id, never a shell variable. Guard `tests/test_fleet_kit_v40.py`.
+
 **AGENT PINS (MAIN ORDER 2026-11-14 0930 O4).** Every Agent spawn names model and effort; `.claude/agents/*.md` frontmatter pins both (verifier: sonnet, medium); `tools/done.md` carries them outside its byte-pinned blocks.
 
 **PYTEST BASETEMP (MAIN FIX TEMP-1, 2026-10-09).** No `--basetemp` inside a session scratchpad: default tmp_path, or if truly needed the ONE fixed `<scratchpad>/pytest-basetemp` (rootdir `conftest.py` refuses any other). Guard `tests/test_pytest_basetemp_scratchpad_temp1.py`.
@@ -381,7 +383,7 @@ These govern HOW a step runs; the SHAPE of work is set by "Session Default" belo
 - **R2** Runtime state via `curl -k https://127.0.0.1:8888/api/...` or `ops/runtime/health.json`; never screenshot to read a number.
 - **R3** Visual tools only for rendered-pixel / layout checks and live-game capture; the UI-audit ritual + game-monitor are the sanctioned visual uses. Carve-out (ADR-019, s182): the desktop E2E harness `tools/desktop_e2e/` may screenshot and drive windows it launched (UIA text; screenshots are evidence only, R2).
 - **R4** Prefer built-in tools; shell = absolute paths, one compound command.
-- **Tiers:** Tier-0 cosmetic = `py_compile`; Tier-1 one module = `py_compile` + touched test files; Tier-2 schema / engine / scorer / item-effect / `ENGINE_VERSION` = full dual suite ONCE by merger via `fleet_suite_gate` `-n 4 --dist loadfile` + DS `:8860` restart; verifier = cited tests + `--collect-only` (table: `tools/done.md`). A whole suite runs only through the gate: never serial, never by a slice.
+- **Tiers:** Tier-0 cosmetic = `py_compile`; Tier-1 one module = `py_compile` + touched test files + the guards the selector names; Tier-2 schema / engine / scorer / item-effect / `ENGINE_VERSION` = full dual suite ONCE by merger via `fleet_suite_gate` `-n 4 --dist loadfile` + DS `:8860` restart; verifier = cited tests + `--collect-only` (table: `tools/done.md`). A whole suite runs only through the gate: never serial, never by a slice.
 - **R5** Classify every change into a tier; run only that tier. **R6** Run a suite ONCE; re-run only if edited since.
 - **R7** Adversarial verification is the DEFAULT: every substantive claim gets an independent verifier / refutation pass before "done" (Tier-0 exempt).
 - **R8** Never re-Read a file just Edited. **R9** Multi-agent is the default shape. **R10** Batch independent reads. **R11** No screenshot ritual for backend / version / doc changes.
@@ -408,7 +410,7 @@ Every session is **orchestrated + multi-agent + self-adjudicating + self-adversa
 - The push half gates on DIFF CONTENT, not destination. Name pinned artifacts by SYMBOL only (`SHARED_SHA256`, `CHANNEL_PIN`), never by line number.
 - The sibling-name sweep (`tools/sibling_name_sweep.py`, `.githooks/pre-push`) is "ARMED WITH A MEASURED ESCAPE RATE ABOVE ZERO" - never claim "sibling names cannot leak", never soften that phrasing. It has named blind spots (bare channel code; `--no-verify`), so a clean report is not proof.
 - **There is NO TIMEOUT: RC halts and WAITS.**
-- RC-InboxResponder stays DISARMED until an expiring agreement record arms it; an unattended loop never arms another repo. ARMED 2026-10-02 by the operator: `ops/runtime/inbox_responder_agreement.json`, renewed s145, s163 (LEDGER 1984, 2107), expires 2026-12-31.
+- RC-InboxResponder stays DISARMED until an expiring agreement record arms it; an unattended loop never arms another repo. ARMED 2026-10-02 by the operator: `ops/runtime/inbox_responder_agreement.json`, renewed s145, s163, s203 (LEDGER 1984, 2107, 2148), expires 2027-03-31.
 - Headless spawns: only the kit's `spawn()` (item 10), via `ops/loop/fleet_route.py` (pre-check `ops/loop/headless_env.py`) or, for triage, `ops/loop/inbox_tick.py`; only off-kit path: the DISARMED `tools/inbox_responder_spawn.py`. Any other spawn is forbidden; guard `tests/test_headless_env.py`; roster: `docs/FLEET_KIT_ADOPTION.md`.
 - Long form: `docs/SIBLING_SWEEP_AND_BOUNDARY.md`.
 
@@ -420,9 +422,10 @@ FLEET-COMMON item 6 is this grant (the operator's words verbatim: `docs/FLEET_KI
 
 ## Testing Discipline
 
-- **TDD first:** failing test, then fix, then the touched test files; the whole dual suite is the merger's ONE gated Tier-2 run. Every pytest runs from the repo root - never `pytest .`.
+- **TDD first:** failing test, then fix, then the touched test files. Every pytest runs from the repo root - never `pytest .`.
 - **Suite speed (MAIN ORDER 2026-10-25 2045):** in-session loops = touched modules or `--lf`; whole suite once at merge / /done, `-n 4` locally (never `-n auto`; operator 2026-11-10 "-n 4 standing" overrides MAIN 2045's `-n 8`).
-- Do not restate suite counts anywhere; measure with `--collect-only -q` (doc counts go stale).
+- **Guard choice:** BEFORE the commit a builder stages new files, runs `python tools/census_pins_for.py --base HEAD` and the files it names (work already committed: `--base <merge-base>`; against HEAD it compares nothing). That list is the minimum: add any guard you know applies. The merger repeats it on the merged tree with `--base origin/main`; the full set runs once, in the gated suite. Never pick guards by file name alone; never run the whole ratchet family in a slice.
+- Do not restate suite counts anywhere; measure with `--collect-only -q`.
 - A test enumerating the REPO ROOT uses `tests/_repo_walk` (ADR-015 holds the rules), never a fresh `rglob` plus a hand-rolled skip set. Ask whether an EMPTY enumeration would pass, and anchor it if so.
 - Before a mutation / fault-injection round, digest every durable store it could reach; an unattributed change voids the round.
 - Prefer assertions on computed quantities over data-fragile comparisons. Wrap class-accessed stubs with `@staticmethod`. Before a probe or test, grep and cite file:line for every method, field and data shape it uses.

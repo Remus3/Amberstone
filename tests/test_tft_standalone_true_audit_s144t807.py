@@ -209,7 +209,7 @@ def test_a_removed_log_directory_is_dropped_at_once(tmp_path, clock, monkeypatch
 
 @pytest.fixture
 def meta(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(ts._tft_set, "meta_dir", lambda: tmp_path)
+    monkeypatch.setattr(ts._tft_set, "meta_dir", lambda root=None: tmp_path)
     for cache in (ts._UNIT_NAMES, ts._ITEM_NAMES):
         monkeypatch.setitem(cache, "map", None)
         monkeypatch.setitem(cache, "retry_at", None)

@@ -43,8 +43,9 @@ The route uses an in-process 60s TTL cache keyed on
 ``(puuid, champ_id, days_bucket, queue_signature)``. days_bucket is the
 raw day count so cache entries never collide across windows.
 
-Reuses the s170 ``_resolve_operator_puuid`` pattern (most-frequent
-puuid in participants - mirrors routes_pickban/routes_lobby_aux).
+The record counts every account of the operator (core.operator_rows,
+S144-R-246). ``_resolve_operator_puuid`` (the most frequent id) only says
+whether the database holds anybody and keys the cache.
 
 Query parameters come from the request line and are untrusted
 (true-audit s144 S144-T-771..776,
@@ -85,6 +86,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from core.operator_rows import Player, operator_rows, rows_param
 from core.resolved_wr import classify, resolution_select, resolved_wr, wr_pct
 from dashboard._errors import GENERIC_ERROR, send_error
 
@@ -135,9 +137,8 @@ _BAND_AMBER_MAX_INCLUSIVE = 55
 
 
 def _resolve_operator_puuid(conn: sqlite3.Connection) -> str | None:
-    """Most-frequent puuid in participants is the operator's. Mirrors
-    routes_pickban._resolve_operator_puuid and routes_lobby_aux to keep
-    cross-module surface area minimal."""
+    """Most-frequent puuid in participants: the "is anybody stored" probe
+    and the cache key, not the operator (core.operator_rows is)."""
     # ``puuid ASC`` tertiary keeps a COUNT(*) tie deterministic across
     # requests (mirrors routes_pickban._resolve_operator_puuid - without
     # it SQLite tie order is undefined and "who is the operator" could
@@ -212,7 +213,8 @@ def _ts_seconds(value: object) -> int:
     return secs if 0 <= secs <= _TS_MAX_S else 0
 
 
-def _query_personal_vs(conn: sqlite3.Connection, puuid: str, champ_id: int,
+def _query_personal_vs(conn: sqlite3.Connection, puuid: Player,
+                       champ_id: int,
                        days: int, queue_ids: tuple[int, ...]) -> dict:
     """Aggregate operator's record in matches where ``champ_id`` was on
     the OPPOSING team, within the last ``days`` calendar days, filtered
@@ -237,7 +239,7 @@ def _query_personal_vs(conn: sqlite3.Connection, puuid: str, champ_id: int,
         SELECT op.win AS win{extra}
         FROM participants op
         JOIN matches m ON m.match_id = op.match_id
-        WHERE op.puuid = ?
+        WHERE op.rowid IN (SELECT value FROM json_each(?))
           AND m.queue_id IN ({placeholders})
           AND COALESCE(m.game_creation_ts, 0) >= ?
           AND EXISTS (
@@ -247,7 +249,7 @@ def _query_personal_vs(conn: sqlite3.Connection, puuid: str, champ_id: int,
               AND e.champion_id = ?
           )
     """
-    cur = conn.execute(sql_agg, (puuid, *queue_ids, since_ms, champ_id))
+    cur = conn.execute(sql_agg, (rows_param(conn, puuid), *queue_ids, since_ms, champ_id))
     cols = [d[0] for d in cur.description]
     game_rows = [dict(zip(cols, r)) for r in cur.fetchall()]
     total_games = len(game_rows)
@@ -261,7 +263,7 @@ def _query_personal_vs(conn: sqlite3.Connection, puuid: str, champ_id: int,
         SELECT op.match_id, m.game_creation_ts, op.win{extra}
         FROM participants op
         JOIN matches m ON m.match_id = op.match_id
-        WHERE op.puuid = ?
+        WHERE op.rowid IN (SELECT value FROM json_each(?))
           AND m.queue_id IN ({placeholders})
           AND COALESCE(m.game_creation_ts, 0) >= ?
           AND EXISTS (
@@ -273,7 +275,7 @@ def _query_personal_vs(conn: sqlite3.Connection, puuid: str, champ_id: int,
         ORDER BY m.game_creation_ts DESC
         LIMIT 5
     """
-    cur = conn.execute(sql_recent, (puuid, *queue_ids, since_ms, champ_id))
+    cur = conn.execute(sql_recent, (rows_param(conn, puuid), *queue_ids, since_ms, champ_id))
     rcols = [d[0] for d in cur.description]
     recent: list[dict] = []
     for r in cur.fetchall():
@@ -373,7 +375,8 @@ def _build_reply(h) -> tuple[int, bytes]:
         cache_key = (puuid, champ_id, days, queue_ids)
         cached = _cache_get(cache_key)
         if cached is None:
-            body = _query_personal_vs(conn, puuid, champ_id, days, queue_ids)
+            body = _query_personal_vs(conn, operator_rows(conn), champ_id,
+                                      days, queue_ids)
             _cache_put(cache_key, dict(body))
     finally:
         conn.close()

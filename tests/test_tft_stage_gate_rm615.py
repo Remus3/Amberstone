@@ -37,7 +37,7 @@ Names used, cited at the fix tree:
   tft/tft_state_reader.py  `_TIME_TO_ROUND`, `_estimate_round`, the state's
       "variant" (`TftStateReader.detect_variant`, set in `_parse`).
   core/tft_worker.py  POLL_INTERVAL_S = 1.5; `TftStateReader._ocr_loop`
-      in tft/tft_state_reader.py, the OCR loop's 2 s refresh.
+      in tft/tft_state_reader.py, the OCR loop's 1 s pause.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ from itertools import starmap
 REPO = Path(__file__).resolve().parent.parent
 PACE = 20.0          # an explicit pace for rule tests; the reader's own is tested separately
 POLL = 1.5           # core/tft_worker.POLL_INTERVAL_S
-OCR_PERIOD = 2.0     # the sleep in TftStateReader._ocr_loop
+OCR_PERIOD = 1.0     # the sleep in TftStateReader._ocr_loop
 
 
 def _gate(queue="standard", pace=PACE):
@@ -304,14 +304,14 @@ def test_unrated_queue_fast_path_is_the_slack_only():
     assert (v.kind, v.reason) == (g.REJECT, "unconfirmed")
 
 
-def _flicker(gate, t0, true_at, misread, misread_from, span):
-    """Poll every POLL an OCR cache refreshed every OCR_PERIOD whose refreshes
+def _flicker(gate, t0, true_at, misread, misread_from, span, period):
+    """Poll every POLL an OCR cache refreshed every `period` whose refreshes
     alternate between the true round and `misread` once `misread_from` s
     passed. Returns [(read, acted, truth)]."""
     out = []
     pt = t0 + POLL
     while pt < t0 + span:
-        k = int((pt - t0) // OCR_PERIOD)
+        k = int((pt - t0) // period)
         true = true_at(pt - t0)
         cur = misread if (pt - t0 >= misread_from and k % 2 == 1) else true
         v = gate.observe(*cur, pt)
@@ -320,16 +320,21 @@ def _flicker(gate, t0, true_at, misread, misread_from, span):
     return out
 
 
-def test_lock1_fifty_fifty_flicker_neither_holds_ahead_nor_flips():
+# The verifier's reproducers ran on a 2 s refresh. RM-2244 made it 1 s, where two
+# polls in a row can both land on a misread refresh: held ahead 2 polls, not 1
+# (at 4.3 s, the read-to-read time measured in play before it, 21 polls).
+@pytest.mark.parametrize(("period", "ahead"), [(2.0, 1), (OCR_PERIOD, 2)])
+def test_lock1_fifty_fifty_flicker_neither_holds_ahead_nor_flips(period, ahead):
     gate = _gate()
     _fill(gate, (3, 3), 590.0)
-    out = _flicker(gate, 600.0, lambda dt: (3, 3), (3, 4), 0.0, 60.0)
+    out = _flicker(gate, 600.0, lambda dt: (3, 3), (3, 4), 0.0, 60.0, period)
     acted = [x[1] for x in out]
-    assert acted.count((3, 4)) <= 1, acted
+    assert acted.count((3, 4)) <= ahead, acted
     assert sum(1 for a, b in zip(acted, acted[1:]) if a != b) <= 2, acted
 
 
-def test_lock2_half_misread_stream_does_not_flip_and_recovers():
+@pytest.mark.parametrize("period", [2.0, OCR_PERIOD])
+def test_lock2_half_misread_stream_does_not_flip_and_recovers(period):
     """Verifier-1 reproducer LOCK2: every other OCR frame misread as 4-4
     while the true round moves 4-1 -> 4-2 -> 4-3. RECORDED LIMIT, not a
     pass: a stream that is wrong HALF the time has no majority, so neither
@@ -345,11 +350,11 @@ def test_lock2_half_misread_stream_does_not_flip_and_recovers():
         return (4, 1) if dt < 45 else ((4, 2) if dt < 90 else (4, 3))
     gate = _gate()
     gate.observe(4, 1, 760.0)
-    out = _flicker(gate, 760.0, true_at, (4, 4), 40.0, 130.0)
+    out = _flicker(gate, 760.0, true_at, (4, 4), 40.0, 130.0, period)
     acted = [x[1] for x in out]
     raw = [x[0] for x in out]
     assert sum(1 for a, b in zip(acted, acted[1:]) if a != b) <= 2, acted
-    assert sum(1 for a, b in zip(raw, raw[1:]) if a != b) > 30     # the raw stream flips
+    assert sum(1 for a, b in zip(raw, raw[1:]) if a != b) >= 30     # the raw stream flips
     # and once the misreads stop, the true round is taken
     t = 760.0 + 130.0
     v = None

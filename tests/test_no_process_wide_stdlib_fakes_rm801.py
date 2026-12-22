@@ -813,28 +813,32 @@ def scan_source(src: str,
     return sorted(set(hits))
 
 
-def _scanned_files() -> list[Path]:
+def _scanned_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for d in SCAN_DIRS:
-        files += [p for p in (REPO_ROOT / d).rglob("*.py")
+        files += [p for p in (root / d).rglob("*.py")
                   if "__pycache__" not in p.parts]
     return sorted(files)
 
 
-def _all_hits() -> list[tuple[str, int, str]]:
+@lru_cache(maxsize=1)
+def _all_hits(root: Path) -> tuple[tuple[str, int, str], ...]:
+    """Every hit under ROOT. One scan serves every test of this file
+    (S144-R-219); the result is immutable, and ROOT is the cache key, so a
+    scan of another tree never reads this tree's hits."""
     out = []
-    for path in _scanned_files():
-        rel = path.relative_to(REPO_ROOT).as_posix()
+    for path in _scanned_files(root):
+        rel = path.relative_to(root).as_posix()
         for line, what in scan_source(path.read_text(encoding="utf-8")):
             out.append((rel, line, what))
-    return out
+    return tuple(out)
 
 
 # ------------------------------------------------------------- the guard
 
 
 def test_no_test_fakes_a_shared_stdlib_attribute_process_wide():
-    offenders = [h for h in _all_hits() if (h[0], h[1]) not in ALLOWLIST]
+    offenders = [h for h in _all_hits(REPO_ROOT) if (h[0], h[1]) not in ALLOWLIST]
     assert not offenders, (
         f"{len(offenders)} process-wide stdlib fake(s); scope each to the "
         "module under test with tests/_module_view.py bind_subprocess("
@@ -848,14 +852,14 @@ def test_no_test_fakes_a_shared_stdlib_attribute_process_wide():
 
 
 def test_every_allowlist_entry_still_matches_a_live_site():
-    live = {(r, n) for r, n, _w in _all_hits()}
+    live = {(r, n) for r, n, _w in _all_hits(REPO_ROOT)}
     stale = sorted(set(ALLOWLIST) - live)
     assert not stale, f"stale RM-801 allowlist entries: {stale}"
     assert all(why.strip() for why in ALLOWLIST.values())
 
 
 def test_the_walk_is_not_vacuous():
-    files = _scanned_files()
+    files = _scanned_files(REPO_ROOT)
     rels = {p.relative_to(REPO_ROOT).as_posix() for p in files}
     assert len(files) > 500, len(files)
     assert "tests/_module_view.py" in rels
