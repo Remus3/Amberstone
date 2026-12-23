@@ -221,6 +221,11 @@ def _open(pw_browser, mock_server, feed, mode="mayhem", fresh=_FRESH,
         f"({_STATUS_JS})() === {json.dumps(fresh)}", timeout=10_000,
     )
     freeze_clock(page)
+    if count:
+        # RM-2316: stopping the clock fires one more poll. Left open, it was
+        # answered by whichever kind the test switched the feed to next, or by
+        # the live one, so the page's request times moved by 500 ms per run.
+        _answered(page)
     return ctx, page, errors
 
 
