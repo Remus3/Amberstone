@@ -831,15 +831,34 @@ def _phase_weighted_dps(
     return weighted_sum / total_weight
 
 
-def _phase_rotations(snapshot: DataSnapshot, champion_id: str) -> dict[str, list[dict]]:
+# RM-2294: the enemies one fight can hold, for a mode with fewer than the five of the
+# Rift the scenarios are written for. Arena is team against team, and every team of
+# the 1406 cached queue 1750 games (16.10 to 16.21) has three players.
+ENEMY_TEAM_SIZE: dict[str, float] = {"ARENA": 3.0}
+
+
+def _cap_targets(rotations: list[dict], most: float) -> list[dict]:
+    """Return ``rotations`` with no target count above ``most``."""
+    if all(float(r.get("numberOfTargets", 1.0) or 1.0) <= most for r in rotations):
+        return rotations
+    return [
+        {**r, "numberOfTargets": min(most, float(r.get("numberOfTargets", 1.0) or 1.0))}
+        for r in rotations
+    ]
+
+
+def _phase_rotations(
+    snapshot: DataSnapshot, champion_id: str, mode: str = "SR",
+) -> dict[str, list[dict]]:
     """Pull the first scenario block's per-phase rotations.
 
     Champions in the snapshot all expose at least one scenario record (the
     extractor's coverage check pins this). We use index 0 by convention -
     matches lolmath's UI default. Future revisions may add named scenario
-    variants; pick by name then.
+    variants; pick by name then. Target counts stop at the enemy team of ``mode``.
     """
     out: dict[str, list[dict]] = {p: [] for p in PHASES}
+    most = ENEMY_TEAM_SIZE.get(mode)
     scens = snapshot.scenarios(champion_id)
     if not scens:
         return out
@@ -847,7 +866,7 @@ def _phase_rotations(snapshot: DataSnapshot, champion_id: str) -> dict[str, list
     for p in PHASES:
         rotations = sc.get(p, [])
         if isinstance(rotations, list):
-            out[p] = rotations
+            out[p] = rotations if most is None else _cap_targets(rotations, most)
     return out
 
 
@@ -1589,7 +1608,7 @@ def compute_dps(
     # physical auto-attack damage. 1.0 when no item carries magic_amp_pct.
     magic_amp = total_magic_amp_multiplier(item_effects)
 
-    rotations_by_phase = _phase_rotations(snapshot, resolved.champion_id)
+    rotations_by_phase = _phase_rotations(snapshot, resolved.champion_id, mode)
 
     def _phase_dps_for(p: str) -> float:
         return _phase_weighted_dps(
