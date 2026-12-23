@@ -1,9 +1,10 @@
 """RM-2272: the engine knows ARAM Mayhem (``KIWI``) apart from ARAM.
 
 Mayhem is played on the ARAM map with the ARAM champion modifiers. The
-CommunityDragon 16.24 item file gives it its own override block (``Kiwi``): it
-repeats the ARAM numbers, but Blade of The Ruined King stays at 9 / 6 percent and
-Liandry's Torment at 2 percent, the Rift values.
+CommunityDragon 16.24 item file has override blocks for it (``Kiwi``). For the items
+the engine splits by mode they repeat the ARAM numbers, except Blade of The Ruined
+King, whose block sets 9 / 6 percent, the Rift values. Liandry's Torment has an ARAM
+block (1.8 percent) and no ``Kiwi`` block, so Mayhem falls back to the Rift 2 percent.
 """
 from __future__ import annotations
 

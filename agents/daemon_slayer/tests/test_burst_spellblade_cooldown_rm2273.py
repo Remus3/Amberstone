@@ -47,9 +47,11 @@ class BurstSpellbladeCooldownTests(unittest.TestCase):
                 self.assertEqual(r.spellblade_procs, 1)
 
     def test_a_long_combo_pays_the_second_hit(self) -> None:
-        # The third attack lands two attack periods after the first, past 1.5 s.
-        r = self._burst("Akali", [TRINITY], ("Q", "AA", "AA", "W", "AA"))
-        self.assertEqual(r.spellblade_procs, 2)
+        # The first hit lands at 0.25 s, so the cooldown ends at 1.75 s. W is cast after
+        # the third attack, at about 2.2 s; in the short combo it is cast before 1.75 s.
+        short = self._burst("Akali", [TRINITY], ("Q", "AA", "W", "AA"))
+        r = self._burst("Akali", [TRINITY], ("Q", "AA", "AA", "AA", "W", "AA"))
+        self.assertEqual((short.spellblade_procs, r.spellblade_procs), (1, 2))
 
     def test_mage_assassins_match_their_own_burst_rotation(self) -> None:
         for champ in ("Ekko", "Diana"):
