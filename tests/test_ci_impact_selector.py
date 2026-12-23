@@ -273,6 +273,7 @@ _WALK_TEXTS = dict(_TEXTS, **{
     "tests/test_walks_ls_files.py": (
         "import subprocess\nOUT = subprocess.run(['git', 'ls-files', '-z'])\n"),
     "tests/test_walks_unparseable.py": "from tests import _repo_walk\ndef broken(:\n",
+    "tests/test_walks_via_census.py": "from tests._prod_census import held\n",
     "tests/test_mentions_walker_only.py": '"""Not a walker: see tests/_repo_walk and ls-files."""\n',
     "ops/loop/existing.py": "Z = 3\n",
 })
@@ -283,6 +284,7 @@ _WALKERS = [
     "tests/test_walks_import_alias.py",
     "tests/test_walks_ls_files.py",
     "tests/test_walks_unparseable.py",
+    "tests/test_walks_via_census.py",
 ]
 
 
@@ -337,6 +339,15 @@ def test_a_markdown_only_change_still_selects_nothing():
     ("x = ['git', 'ls-files', '-z']\n", True),
     ("from tests import _repo_walk\ndef broken(:\n", True),
     ("x = ['git', 'ls-files'\n", True),
+    # RM-2268: tests/_prod_census.py lists the index for the module that imports it.
+    ("from tests._prod_census import held\n", True),
+    ("from tests._prod_census import (\n    held as h,\n)\n", True),
+    ("from tests import _prod_census\n", True),
+    ("import tests._prod_census as pc\n", True),
+    ("from tests._prod_census import held\ndef broken(:\n", True),
+    ("from tests import json_helpers, _prod_census\ndef broken(:\n", True),
+    ('"""See tests/_prod_census."""\n', False),
+    ("from tests import _prod_census_other\n", False),
     ("# from tests import _repo_walk\n", False),
     ('"""tests/_repo_walk (ADR-015) and git ls-files"""\n', False),
     ("from tests import _repo_walker_other\n", False),
