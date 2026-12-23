@@ -115,9 +115,10 @@ CLAIM_TESTS_PASS = re.compile(
     r"\b(?:suite|tests?)\b[^.\n]{0,40}?\b(?:pass(?:es|ed|ing)?|green)\b"
     r"|\bgreen\b[^.\n]{0,20}?\b(?:suite|tests?)\b", re.IGNORECASE)
 CLAIM_COUNT = re.compile(
-    r"(?:\b(\w+)\s+)?\b(?<!\bRM-)(\d[\d,]{0,9})\s+passed\b", re.IGNORECASE)
-# The lookbehind: "RM-2036 passed" names a row, not 2036 tests (RM-2039). A
-# LEDGER id has a space before it, so its word is in CLAIM_COUNT_ORDINAL.
+    r"(?:\b(\w+)\s+)?\b(?<!\bRM-)(?<!\b(?-i:LEDGER)\s)(\d[\d,]{0,9})\s+passed\b", re.IGNORECASE)
+# The lookbehinds: "RM-2036 passed" and "LEDGER 2149 passed" name a row, not a
+# number of tests (RM-2039). An id is written LEDGER, in capitals: "the ledger
+# 431 passed" is a count like any other.
 # The `\b` before the prefix is a BOUND, not a change of meaning (RM-1090):
 # without it every char of a word was a start whose `(\w+)\s+` re-read the rest
 # of the word (2.91 s on a 20k digit run). Same findall, because (1) a start
@@ -133,7 +134,6 @@ CLAIM_COUNT = re.compile(
 CLAIM_COUNT_ORDINAL = frozenset({
     "test", "case", "step", "phase", "mutant", "option", "slice", "agent",
     "check", "round", "attempt", "item", "fixture", "run", "batch", "lane",
-    "ledger",
 })
 # Same blindness, a different separator: a SPACE-grouped thousand is ONE
 # number, not a word plus a number. MEASURED 2026-09-10 on the prose

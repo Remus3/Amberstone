@@ -121,8 +121,8 @@ def test_each_pattern_keeps_its_authority():
         assert scan.regex.pattern == old.pattern
         assert scan.regex.flags == old.flags
     # CLAIM_COUNT is the one rewritten pattern: the same text plus one `\b`, and
-    # the lookbehind that keeps a row id from being a count (RM-2039).
-    want = OLD_COUNT.pattern.replace("(?:(", r"(?:\b(", 1).replace(r"\b(\d", r"\b(?<!\bRM-)(\d", 1)
+    # the lookbehinds that keep a row id from being a count (RM-2039).
+    want = OLD_COUNT.pattern.replace("(?:(", r"(?:\b(", 1).replace(r"\b(\d", r"\b(?<!\bRM-)(?<!\b(?-i:LEDGER)\s)(\d", 1)
     assert gate.CLAIM_COUNT.pattern == want
     assert gate.CLAIM_COUNT.flags == OLD_COUNT.flags
 
