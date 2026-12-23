@@ -104,3 +104,35 @@
 }
 .tftpm-export:hover { border-color: var(--accent); }
 .tftpm-export:disabled { color: var(--text-faint); cursor: default; }
+
+/* RM-2242: the note in the head line (why a value reads "-", or why the card
+ * is empty) shares that line, so nothing below moves when a game lands. */
+.lm-tft-hero > .lm-tft-note {
+  flex: 1 1 0;
+  min-width: min(100%, 24rem);
+  color: var(--text-dim); /* --text-faint is 4.31:1 on this surface */
+}
+/* RM-2242: the lists keep the room of a usual game (two rows of units whose
+ * items take two lines, one line of traits, eight players), so an empty review
+ * and a landed one are laid out alike. Fixed line heights: the room is the same
+ * in every face. */
+.lm-tft-unit > span,
+.lm-tft-trait,
+.lm-tft-board > li,
+.lm-tft-traits > li,
+.lm-tft-lobby > li {
+  line-height: 1.25;
+}
+@media (min-width: 1440px) {
+  #lm-tft .lm-tft-board {
+    align-content: start;
+    min-height: calc(2 * (var(--fs-sm) + 3 * var(--fs-xs)) * 1.25
+      + 4 * var(--space-2) + 8px + 4px + var(--space-2));
+  }
+  #lm-tft .lm-tft-traits {
+    min-height: calc(1.25 * var(--fs-xs) + 6px);
+  }
+  #lm-tft .lm-tft-lobby {
+    min-height: calc(4 * 1.25 * var(--fs-xs) + 6px);
+  }
+}

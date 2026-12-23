@@ -143,6 +143,9 @@ def painted(mock_server, pw_browser):
             if case == "recorded":
                 badge = (_CARD + ' .tcb-row[data-comp-id="' + _HOVER_ID
                          + '"] .tcb-badge')
+                # RM-2242: the list scrolls, and a scroll hides the tooltip: scroll first.
+                page.locator(badge).scroll_into_view_if_needed()
+                page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
                 page.hover(badge)
                 page.wait_for_function(
                     "() => document.querySelector('.app-tooltip')"

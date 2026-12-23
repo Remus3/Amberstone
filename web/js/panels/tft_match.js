@@ -33,7 +33,7 @@ const _KEY_NO_GOLD = "HP as each fight begins. Gold per round is not recorded.";
  */
 export function tftRoundsView(payload) {
   const m = payload && typeof payload === "object" ? payload.match : null;
-  const rounds = m && m.in_progress === true 
+  const rounds = m && m.in_progress === true
     ? tftRounds(payload.series).map((r) => ({ ...r, hp: r.hpStart })) : [];
   if (!rounds.length) return { rounds, key: "", empty: _WAITING };
   return { rounds, key: rounds.some((r) => r.gold !== null) ? _KEY : _KEY_NO_GOLD, empty: "" };
@@ -76,9 +76,12 @@ function _column(r) {
   return li;
 }
 
-function _newest(ctl) {
-  const box = ctl.body.querySelector(".tftr-scroll");
-  if (box) box.scrollLeft = box.scrollWidth;
+function _atNewest(box) {
+  return box.scrollLeft + box.clientWidth >= box.scrollWidth - 2;
+}
+
+function _newest(box) {
+  box.scrollLeft = box.scrollWidth;
 }
 
 function _paint(ctl, view) {
@@ -88,6 +91,15 @@ function _paint(ctl, view) {
   ctl.key.textContent = view.key;
   if (view.empty) {
     ctl.body.replaceChildren(_el("p", "tftr-empty am-empty", view.empty));
+    return;
+  }
+  const held = ctl.body.querySelector(".tftr-scroll");
+  if (held) {
+    // The scroller stays, with its focus and its place. It follows the newest
+    // round only for a user who is at that end.
+    const follow = _atNewest(held);
+    held.firstElementChild.replaceChildren(...view.rounds.map(_column));
+    if (follow) _newest(held);
     return;
   }
   const list = _el("ol", "tftr-cols");
@@ -102,7 +114,7 @@ function _paint(ctl, view) {
   names.setAttribute("aria-hidden", "true");
   names.append(_el("span", "tftr-name", "HP"), _el("span", "tftr-name", "GOLD"));
   ctl.body.replaceChildren(names, box);
-  _newest(ctl);
+  _newest(box);
 }
 
 function _ask(ctl) {
@@ -131,12 +143,18 @@ function _ask(ctl) {
 let _CTL = null;
 
 // Its own grid row, or the end of the BOARD pane, which scrolls under its own
-// head. Its scroll place is set again: a moved node loses it.
+// head. A moved node loses its focus and its scroll place: both are set again.
 function _place(ctl) {
   const host = ctl.row.matches ? ctl.grid : ctl.grid.querySelector(".am-pane-build");
   if (!host || ctl.pane.parentNode === host) return;
+  const box = ctl.body.querySelector(".tftr-scroll");
+  const was = box && { left: box.scrollLeft, end: _atNewest(box),
+    focus: document.activeElement === box };
   host.appendChild(ctl.pane);
-  _newest(ctl);
+  if (!was) return;
+  if (was.end) _newest(box);
+  else box.scrollLeft = was.left;
+  if (was.focus) box.focus({ preventScroll: true });
 }
 
 /** Mount the pane in the Active Match grid. Idempotent. */

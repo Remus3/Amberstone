@@ -65,7 +65,7 @@ import { renderObjectiveChips } from './panels/objective_chips.js';
 // SR mode; a cheap no-op on the 1920 dashboard.
 import { renderObjectiveGauges } from './panels/objective_gauges.js';
 import { renderNextBuy } from './panels/next_buy.js';
-import { wireLastMatchOnce, fetchAndRenderLastMatch as _fetchLastMatchNow } from './panels/last_match.js';
+import { wireLastMatchOnce, syncTftReview, fetchAndRenderLastMatch as _fetchLastMatchNow } from './panels/last_match.js';
 // RM-2253: the game-end edge in _viewAutoDerive asks for the review and the
 // same pass then switches to last-match, whose applyView asks again: two
 // /api/last-match requests for one game end. Calls made in one synchronous
@@ -1001,7 +1001,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // no mutation. Guard: tests/snapshot_panels/
     // test_header_on_view_change_s144u1000.py.
     try { if (_hdrLastPayload) renderHeader(_hdrLastPayload); } catch (_) {}
-    try { syncTftLobby(viewId, state.latest); } catch (_) {}  // RM-2242
+    try { syncTftReview(state.latest); syncTftLobby(viewId, state.latest); } catch (_) {}  // RM-2242
     // Lazy-fetch view content (wire-once + fetch on first activate)
     if (viewId === "lobby")       { _lobbyViewWireOnce(); _lobbyViewRefresh(); }
     // Home: re-fetch on activation so a #home nav repaints the panel. The
@@ -8158,7 +8158,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     _syncAutoAcceptFromConfig(lcu);  // reflect agent CONFIG -> both controls
     renderHomePanel(lcu);       // home-view phase chip
     _viewResolveAndApply(lcu);  // re-derive view based on new phase
-    try { syncTftLobby(_VIEW.current, state.latest); } catch (_) {}  // RM-2242
+    try { syncTftReview(state.latest); syncTftLobby(_VIEW.current, state.latest); } catch (_) {}  // RM-2242
     _maybeRefreshLobbyView();   // re-render view-lobby if it's the active surface
     if (_VIEW.current === "champ-select") renderChampSelectView(_csResolveLcu(lcu));  // s164
   }

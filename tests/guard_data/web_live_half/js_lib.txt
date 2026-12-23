@@ -83,7 +83,7 @@ c1f17bae91c2ef4f574ec33f75b0710486a2e4c2ed173c3316bce413cca06733  web/js/lib/sta
 
 6b3dd573eff0ee1c0ab0c75a5ffc1c15ba3b63b0b87740e18161e6938ea9d20b  web/js/lib/tft_rounds.js
 
-6b96b4768cead36e6618e7416b32673052fdf741d3d2604bd6ad16c37e2a47ab  web/js/lib/tft_view_phase.js
+34224db93f1469c8fa769d84114ae74154f5eeefdcec0d4588f6ad720bfa07b9  web/js/lib/tft_view_phase.js
 
 5eaa4ed6713f0e46a1daf5a11fdd4f0386649a66773a41a10850730656b21358  web/js/lib/theme.js
 

@@ -57,7 +57,7 @@ a1c966c86e29c3c8e6002294c96dc6e267339a9eea2f4d3ef0af5f3f2d2725ee  web/js/panels/
 
 6467e2723896943d467f900bc7d92737b5183cc4860b6d500436b537dfa783f3  web/js/panels/item_build.js
 
-58e0340a683dfe2d7c664c0e3bc30ec0d36d2bbb4abc1e939eeaffb71fe4f20f  web/js/panels/last_match.js
+3307998e238284eccf828f68b1ef3d3d77c7f8913aee6c1a4f08d81db0960864  web/js/panels/last_match.js
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
@@ -135,9 +135,9 @@ c0e354f54b666dabe1eb448883b6724c27c852b44138d73863546d8d67bd29ec  web/js/panels/
 
 9fb2ea7f52090ee45acf740ede8eff06c0e9c0a7bda963f8dfcd73f8a370e007  web/js/panels/tft_lobby.js
 
-643d2061a27aade44c9a75ff1336592c2a0763afa869081b669425403c579201  web/js/panels/tft_match.js
+a5592154cc504863cc2540a39d7efc7c2edaf6f937143fb1d07851d3d96335fa  web/js/panels/tft_match.js
 
-9fa818ad5e2f3b3226a6331f551e79fa749a82c1b35553a8ac731d9a4d3a1cef  web/js/panels/tft_postmatch.js
+c005f7bcdf39fdd943078267bc6598678ba6949d76d710900fd3a29d43d1d8b2  web/js/panels/tft_postmatch.js
 
 aa752e3b79ba23b57aa5eda31082e141fa6f7bced192db7ac5e53a9d508f967f  web/js/panels/threat_donut.js
 

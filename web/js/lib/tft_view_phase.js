@@ -121,8 +121,17 @@ export function tftViewLcu(memo, lcu, latest, mode, nowMs = Date.now()) {
   return played ? { ...lcu, phase: "EndOfGame" } : lcu;
 }
 
+function _inTft(latest, phase) {
+  const c = latest && latest.tft_context;
+  return !!c && typeof c === "object" && c.active === true && c.phase === phase;
+}
+
 /** Is the League client in a TFT lobby (or queue)? `latest` = state.latest. */
 export function isTftLobby(latest) {
-  const c = latest && latest.tft_context;
-  return !!c && typeof c === "object" && c.active === true && c.phase === "lobby";
+  return _inTft(latest, "lobby");
+}
+
+/** Was the last game a TFT one that ended lately? `latest` = state.latest. */
+export function isTftPost(latest) {
+  return _inTft(latest, "post");
 }
