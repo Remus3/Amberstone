@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 from tools import stop_claim_gate as gate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2218,12 +2218,18 @@ def test_the_subcommand_scan_is_linear():
 
 def test_the_staged_step_on_long_git_repeats_is_fast():
     # The step's own cost: past the cap only the pre-(f) step runs; just under
-    # it the full slotted parse runs. Both were about 70 s at 60k before.
-    for command in ("git " * 15000, "git " * (gate.COMMAND_PARSE_MAX // 4 - 10)):
-        found = gate._new_subagent_evidence()
-        began = time.perf_counter()
-        gate._staged_merge_step(found, command, "ok")
-        assert time.perf_counter() - began < fleet_test_guard.budget(1.0), len(command)
+    # it the full slotted parse runs. Both were about 70 s at 60k before. Each is
+    # read as its time against eight commands an eighth as long (RM-2217: linear
+    # at most about 1, quadratic about 8), not as seconds: the old 1.0 s bar had
+    # 1.8x room on a loaded box. The ceiling holds what the ratio cannot see.
+    def run(words, times):
+        return lambda: [gate._staged_merge_step(gate._new_subagent_evidence(), "git " * words, "ok")
+                        for _ in range(times)]
+
+    for words in (15000, gate.COMMAND_PARSE_MAX // 4 - 10):
+        t_small, t_big = best_pair(run(words // 8, 8), run(words, 1))
+        assert t_big < min(fleet_test_guard.budget(15.0), 25.0), (words, t_small, t_big)
+        assert scaling_ratio(t_small, t_big) < 2.0, (words, t_small, t_big)
 
 
 def test_a_60k_git_repeat_finishes_well_inside_the_stop_timeout(tmp_path):
