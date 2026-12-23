@@ -310,6 +310,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `tft/hud/publish.py` | in-memory TFT HUD scalars (stage / level / gold / own HP) served as /api/state tft_hud |
 | `tft/local_player.py` | the ONE local-player selector for TFT per-round / EoG player lists |
 | `tft/sources/gep.py` | Overwolf GEP companion events - allowlist, tft_hud values, capped journal |
+| `tft/sources/round_facts.py` | stage, level, starting gold and verdict of each recorded TFT round |
 | `tft/tft_scouting.py` | TFT opponent scouting digest (LCU identities + Riot TFT API / LCU history) |
 | `tft/tft_standalone.py` | standalone Unreal TFT client live source (no :2999) |
 

@@ -30,7 +30,7 @@ import math
 import re
 import threading
 import time
-from collections import namedtuple
+from collections import deque, namedtuple
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
@@ -47,6 +47,10 @@ HUD_HOLD_S = 45.0
 #: The event feed counts as alive this long after its last event. A round is
 #: shorter, and each one pays gold.
 FEED_ALIVE_S = 60.0
+
+#: Screen reads kept for the round recorder, which looks every 1.5 s: at one read
+#: every 1-4 s they reach back over a minute.
+SCREEN_READS_KEPT = 64
 
 #: Clock jitter allowed on a capture stamp. Further in the future is junk; further
 #: before the game opened is the last game's (a kept frame, a late event).
@@ -77,6 +81,14 @@ class _Reading(NamedTuple):  # one value as one source last gave it
     game_s: float | None
 
 
+class ScreenRead(NamedTuple):
+    """What one frame of the screen showed: the values that were readable on it."""
+
+    at: float  # epoch: when the frame was taken
+    values: dict[str, str | int]
+    conf: dict[str, float]
+
+
 #: What a reader knows about one read. captured_at: the epoch the values were
 #: read off their source, now when None. holds_now: the source still says so at
 #: this moment (the per-round file: old capture, current content), so the value
@@ -100,6 +112,8 @@ class HudPublisher:
         self._opened = 0.0  # monotonic: when it opened
         self._last_token = 0
         self._generation = 0
+        self._screen: deque[ScreenRead] = deque(maxlen=SCREEN_READS_KEPT)
+        self._screen_count = 0  # ever taken, so a caller can ask for the later ones
 
     def _bump(self) -> None:
         self._generation += 1
@@ -112,6 +126,7 @@ class HudPublisher:
             self._session = self._last_token
             self._opened = self._clock()
             self._readings.clear()
+            self._screen.clear()
             self._feed_seen = None
             self._bump()
             return self._session
@@ -133,7 +148,7 @@ class HudPublisher:
         if src not in _SOURCES or not math.isfinite(stamp) or stamp > wall + _SKEW_S:
             return False
         seen = now if info.holds_now else now - max(0.0, wall - stamp)
-        kept = False
+        kept = {}
         with self._changed:
             if not token or token != self._session or seen < self._opened - _SKEW_S:
                 return False
@@ -146,10 +161,22 @@ class HudPublisher:
                     continue
                 self._readings[field, src] = _Reading(
                     value, src, seen, stamp, (info.conf or {}).get(field), info.game_s)
-                kept = True
+                kept[field] = value
             if kept:
                 self._bump()
-        return kept
+                if src == "ocr" and not (self._screen and self._screen[-1].at == stamp):
+                    conf = {f: c for f in kept if (c := (info.conf or {}).get(f)) is not None}
+                    self._screen.append(ScreenRead(stamp, kept, conf))
+                    self._screen_count += 1
+        return bool(kept)
+
+    def screen_reads(self, after: int) -> tuple[int, list[ScreenRead]]:
+        """Return (count, reads): the screen reads taken since the count was ``after``."""
+        # Whole frames, unlike `block`, which holds the newest value of each field:
+        # two values belong together only when they were on the screen together.
+        with self._changed:
+            new = min(max(0, self._screen_count - after), len(self._screen))
+            return self._screen_count, list(self._screen)[len(self._screen) - new:]
 
     def publish_event(self, values: Mapping[str, object], *, captured_at: float) -> bool:
         """Take one event-feed update for whichever game is open."""

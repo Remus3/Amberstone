@@ -643,6 +643,11 @@ class EogIngest:
     def match_id(self) -> Optional[str]:
         return self._m.match_id if self._m else None
 
+    @property
+    def newest(self) -> tuple[int, float | None]:
+        """The newest round of the match and when its combat began; (0, None) before one."""
+        return (self._m.top, self._m.first_ts.get(self._m.top)) if self._m else (0, None)
+
     def poll(self) -> Optional[Written]:
         # Writes what is waiting, then the new rewrite; returns the last one written.
         self.collect()
