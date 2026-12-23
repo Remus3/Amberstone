@@ -171,10 +171,14 @@ def test_collector_seam_survives_a_failing_pin_and_a_failing_tape(monkeypatch):
 
 # ------------------------------------------------------------- catchup purge
 
-def _db(tmp_path) -> sqlite3.Connection:
-    c = sqlite3.connect(str(tmp_path / "rewind.db"))
-    c.executescript(SCHEMA)
-    return c
+@pytest.fixture
+def c(tmp_path):
+    conn = sqlite3.connect(str(tmp_path / "rewind.db"))
+    try:
+        conn.executescript(SCHEMA)
+        yield conn
+    finally:
+        conn.close()
 
 
 def _timeline(item_id=3031):
@@ -185,8 +189,7 @@ def _timeline(item_id=3031):
                                              "itemId": item_id}]}]}}
 
 
-def test_catchup_purges_tape_rows_when_match_v5_arrives(tmp_path):
-    c = _db(tmp_path)
+def test_catchup_purges_tape_rows_when_match_v5_arrives(c):
     store.persist_tape(c, MID, [_ev(1036)])
     store.persist_tape(c, "NA1_9000000002", [_ev(1037)])
     rewind_catchup._insert_timeline_rows(c, MID, _timeline())
@@ -196,8 +199,7 @@ def test_catchup_purges_tape_rows_when_match_v5_arrives(tmp_path):
                             ("NA1_9000000002", 1037, "live_tape")]
 
 
-def test_catchup_purge_is_a_noop_without_the_column(tmp_path):
-    c = _db(tmp_path)
+def test_catchup_purge_is_a_noop_without_the_column(c):
     rewind_catchup._insert_timeline_rows(c, MID, _timeline())
     cols = [r[1] for r in c.execute("PRAGMA table_info(timeline_events)")]
     assert "source" not in cols                  # flag-off: table never altered
@@ -205,9 +207,7 @@ def test_catchup_purge_is_a_noop_without_the_column(tmp_path):
     assert n == 1
 
 
-def test_catchup_purge_failure_never_costs_the_v5_write(tmp_path, monkeypatch):
-    c = _db(tmp_path)
-
+def test_catchup_purge_failure_never_costs_the_v5_write(c, monkeypatch):
     def boom(*a, **k):
         raise sqlite3.OperationalError("purge broke")
     monkeypatch.setattr(store, "purge_superseded_tape_rows", boom)

@@ -14,15 +14,23 @@ import pytest
 from tests._httperror_close import Tracker
 
 
-def test_tracker_closes_unclosed_httperror_without_warning():
+@pytest.mark.parametrize("close", [True, False], ids=["closed", "control-not-closed"])
+def test_tracker_closes_unclosed_httperror_without_warning(close, close_httperrors_between_tests):
+    """RM-2285: the autouse tracker saw the error too, so it never died here and could not warn."""
+    outer = close_httperrors_between_tests
     tracker = Tracker()
     tracker.install()
     try:
         err = urllib.error.HTTPError("http://x/", 404, "nf", {}, None)
-        assert err in tracker.errors
+        assert any(e is err for e in tracker.errors)
     finally:
         tracker.uninstall()
-    tracker.close_all()
+    outer.errors[:] = [e for e in outer.errors if e is not err]
+    if close:
+        tracker.close_all()
+        assert tracker.errors == []
+    else:
+        tracker.errors.clear()
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("always")
         gc.collect()  # garbage of earlier tests is not this test's subject
@@ -30,8 +38,8 @@ def test_tracker_closes_unclosed_httperror_without_warning():
         warnings.simplefilter("always")
         del err
         gc.collect()
-    assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
-    assert tracker.errors == []
+    leaks = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
+    assert bool(leaks) is not close, leaks
 
 
 def test_uninstall_restores_original_init():

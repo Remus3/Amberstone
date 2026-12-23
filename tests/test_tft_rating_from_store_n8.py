@@ -102,6 +102,8 @@ def root(tmp_path, monkeypatch):
     tft_standalone._note_live_game(str(GID), time.time())
     yield r
     tft_standalone._reset_caches_for_tests()
+    if pt._match_db is not None:
+        pt._match_db.close()  # the rating path opens one and keeps it
 
 
 def _write_per_round(tmp_path, monkeypatch, doc):
@@ -472,6 +474,7 @@ def test_match_db_upsert_by_game_id_inserts_then_updates(tmp_path):
     assert rows[0]["timestamp"] == "2026-10-25 09:28:52"
     assert json.loads(rows[0]["tft_traits"]) == ["Lunar 3"]
     assert db.upsert_by_game_id({"mode": "TFT", "game_id": 0}) == "failed"
+    db.close()
 
 
 def test_match_db_upsert_is_atomic_against_a_concurrent_insert(tmp_path):
@@ -486,8 +489,13 @@ def test_match_db_upsert_is_atomic_against_a_concurrent_insert(tmp_path):
     holder = sqlite3.connect(str(tmp_path / "m.db"), isolation_level=None)
     holder.execute("BEGIN IMMEDIATE")
     out = {}
-    t = threading.Thread(target=lambda: out.setdefault("r", db.upsert_by_game_id(
-        {"mode": "TFT", "game_id": 7, "grade": "S", "tft_placement": 1})))
+
+    def rerate():
+        out["r"] = db.upsert_by_game_id(
+            {"mode": "TFT", "game_id": 7, "grade": "S", "tft_placement": 1})
+        db.close()  # each thread owns its connection
+
+    t = threading.Thread(target=rerate)
     t.start()
     time.sleep(0.6)
     holder.execute("INSERT INTO matches (mode, game_id, grade, tft_placement, timestamp) "
@@ -498,6 +506,7 @@ def test_match_db_upsert_is_atomic_against_a_concurrent_insert(tmp_path):
     assert out.get("r") == "updated"
     rows = db.get_recent("TFT", 10)
     assert [(r["grade"], r["tft_placement"]) for r in rows] == [("S", 1)]
+    db.close()
 
 
 def test_a_rating_db_write_that_fails_is_logged_not_silent(root, monkeypatch, caplog):
@@ -617,3 +626,4 @@ def test_get_db_follows_the_script_root(tmp_path, monkeypatch):
     assert db_a is not None and db_b is not None
     assert Path(db_b._path) == b / "data" / "match_history.db"
     assert Path(db_a._path) == a / "data" / "match_history.db"
+    db_b.close()  # db_a was closed when the root changed

@@ -140,12 +140,15 @@ def test_the_first_run_goes_back_to_the_last_run_that_stored_something(box):
     assert _stored(box) == ["NA1_1", "NA1_2"]
 
 
-def test_an_interrupted_run_is_completed_by_the_next_one(box):
+def test_an_interrupted_run_is_completed_by_the_next_one(box, monkeypatch):
+    opened, real = [], rc.open_db
+    monkeypatch.setattr(rc, "open_db", lambda: opened.append(real()) or opened[-1])
     _store(box, "NA1_0", _T0)
     box.riot.games = {f"NA1_{i}": _T0 + i * _DAY_MS for i in range(4)}
     box.riot.stop_at = "NA1_2"
     with pytest.raises(KeyboardInterrupt):
         _run()
+    opened.pop().close()  # main() leaves it open; the end of a real process closes it
     assert "NA1_3" in _stored(box), "the probe needs a newer match to be stored"
     box.riot.stop_at = ""
     assert _run() == 0

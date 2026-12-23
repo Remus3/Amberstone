@@ -194,6 +194,8 @@ class TestSaveRatingSurvivesNullFields(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+        if pt._match_db is not None:
+            pt._match_db.close()
         pt._match_db = self._saved_db
         shutil.rmtree(self._tmpdir, ignore_errors=True)
 
@@ -276,6 +278,8 @@ class TestSaveTftRatingSurvivesNullFields(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+        if pt._match_db is not None:
+            pt._match_db.close()
         pt._match_db = self._saved_db
         shutil.rmtree(self._tmpdir, ignore_errors=True)
 
@@ -418,6 +422,8 @@ class TestSecretIsNeverLogged(unittest.TestCase):
             finally:
                 if saved_env is not None:
                     os.environ["ANTHROPIC_API_KEY"] = saved_env
+                if pt._match_db is not None:
+                    pt._match_db.close()
                 pt._match_db = saved_db
                 eb.consume_active = saved_consume
                 eb.record_result = saved_record

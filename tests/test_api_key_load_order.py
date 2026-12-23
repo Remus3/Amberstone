@@ -188,6 +188,8 @@ def _load_performance_tracker(app_dir: Path, monkeypatch) -> str:
         "cs_per_min": 6.0, "deaths": 3, "kills": 5,
         "assists": 7, "gold": 12000, "kda": "5/3/7",
     }, 10)
+    if pt._match_db is not None:
+        pt._match_db.close()  # save_rating opens one and keeps it
     assert "api_key" in seen, "record_result was never reached"
     return seen["api_key"]
 

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from contextlib import closing, contextmanager
 
 import pytest
 
@@ -45,8 +46,11 @@ def cache(tmp_path):
     return RiotApiCache(db_path=tmp_path / "c.db")
 
 
+@contextmanager
 def _raw(cache):
-    return sqlite3.connect(str(cache._db_path))
+    """A second connection: commits like sqlite3's own block, and closes too."""
+    with closing(sqlite3.connect(str(cache._db_path))) as con, con:
+        yield con
 
 
 # -- S144-T-2697: set_ttl never raises on a junk or huge TTL ---------------

@@ -137,7 +137,9 @@ def world(tmp_path, monkeypatch):
     qa = tmp_path / "qa" / "matches.jsonl"
     qa.write_text("\n".join(lines) + "\n", encoding="utf-8")
     monkeypatch.setattr("tft.placement_aggregator.update_heatmap", lambda *a, **k: 0)
-    return root, qa
+    yield root, qa
+    if pt._match_db is not None:
+        pt._match_db.close()  # the rating path opens one and keeps it
 
 
 def _rows(root, table="matches"):
