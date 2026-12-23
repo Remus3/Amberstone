@@ -42,6 +42,8 @@ S144-R-240 added one ``print`` to ``tools/ladder_role_scout.py``: 2174 findings,
 S144-R-239 added one ``print`` to ``tools/build_rank_baselines.py``: 2175 findings, still 329 files.
 S144-Q-547 added one ``print`` to ``tools/mine_event_patterns.py``: 2176 findings, still 329 files.
 S144-Q-551 added one ``print`` to ``tools/ladder_role_scout.py``: 2177 findings, still 329 files.
+S144-R-250 added the CLI ``scripts/repair_rewind_tracked_seat.py`` with nine ``print`` calls, all in functions: nine
+more findings in one more file (2179 in 330 on the lane base, which measured 2170 in 329).
 """
 from __future__ import annotations
 
@@ -162,6 +164,7 @@ _CENSUS = {
     "scripts/probe_missing_codes.py": 9,
     "scripts/prune_synthetic_matches.py": 19,
     "scripts/repair_match_db_column_types.py": 8,
+    "scripts/repair_rewind_tracked_seat.py": 9,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/retrofill_match_metrics.py": 13,
     "scripts/rewind_catchup.py": 36,
@@ -400,17 +403,17 @@ _CENSUS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 2170
-_FILES = 329
+_TOTAL = 2179
+_FILES = 330
 _TOP_DIRS = {
-    "tools": 1489, "scripts": 321, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
+    "tools": 1489, "scripts": 330, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
 _LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 38, "in_function": 2132, "method": 2, "nested": 2, "main_guard": 7,
+    "module_level": 38, "in_function": 2141, "method": 2, "nested": 2, "main_guard": 7,
     "file_kw": 311, "flush_kw": 50, "no_args": 58, "multiline": 432,
 }
 

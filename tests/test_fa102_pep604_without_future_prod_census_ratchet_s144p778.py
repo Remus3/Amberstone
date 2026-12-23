@@ -74,7 +74,7 @@ _CENSUS = {
     "game_reader/snapshot_normalizer.py": 6,
     "lcu/lcu_postgame_collector.py": 2,
     "scripts/fetch_external_tft_meta.py": 1,
-    "scripts/rewind_scraper.py": 2,
+    "scripts/rewind_scraper.py": 3,
     "tft/tft_coach_engine.py": 3,
     "tft/tft_state_reader.py": 1,
     "tools/lcu_agent.py": 10,
@@ -151,7 +151,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 97
+    assert sum(_CENSUS.values()) == 98
     assert len(_CENSUS) == 31
 
 
@@ -161,7 +161,8 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
     positions = sorted(set(findings))
     chained = sorted(p for p in positions if findings.count(p) > 1)
     # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-    assert (len(findings), len(positions)) == (97, 94)
+    # S144-R-250: rewind_scraper.find_tracked_player returns ``dict | None`` (one more, 98 / 95).
+    assert (len(findings), len(positions)) == (98, 95)
     assert chained == [("dashboard/builders_lcu_enrich.py", 112, 38), ("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 32, 52)]
 
     trees: dict[str, ast.Module] = {}
@@ -170,7 +171,7 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
         if rel not in trees:
             trees[rel] = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         split[_context_of(trees[rel], row, col)] += 1
-    assert dict(split) == {"func": 84, "assign": 10}, split
+    assert dict(split) == {"func": 85, "assign": 10}, split
 
     with_future = sorted(
         rel for rel, tree in trees.items()
