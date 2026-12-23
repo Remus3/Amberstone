@@ -155,7 +155,8 @@ def test_the_words_come_out_dark_on_a_light_page(chart, mock_server, pw_browser)
         for cls in want:
             word = page.locator(f"svg text.{cls}").first
             word.scroll_into_view_if_needed()
-            im = Image.open(io.BytesIO(page.screenshot(clip=word.bounding_box())))
+            im = Image.open(io.BytesIO(page.screenshot(
+                clip=word.bounding_box(), animations="disabled")))
             low, high = im.convert("L").getextrema()
             assert low < 60 and high > 240, (cls, low, high)
     finally:

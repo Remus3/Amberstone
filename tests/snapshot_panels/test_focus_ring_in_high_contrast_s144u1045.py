@@ -30,14 +30,26 @@ _PAGES = [("home", "sr", ""), ("lobby", "sr", ""), ("champ-select", "sr", ""),
 # Fewest controls the walk must reach, so an empty page cannot pass.
 _AT_LEAST = {"historical-pgr": 3, "active-match": 5, "replay": 6}
 
+# RM-2287: puts every running transition (and finite animation) at its end and
+# says whether there was one. Under reduced motion every changed property of
+# every element is a transition (input_activity.css gives them all 0.01 ms),
+# so without this a read or a shot can land in the middle of one.
+_ENDED = """() => {
+    const on = document.getAnimations().filter((a) => a.playState === 'running'
+      && a.effect.getComputedTiming().endTime !== Infinity);
+    on.forEach((a) => a.finish());
+    return on.length > 0;
+  }"""
+
 _SETTLED = """async () => {
   const raf = () => new Promise((r) => requestAnimationFrame(r));
+  const ended = """ + _ENDED + """;
   await document.fonts.ready;
   let last = '', same = 0;
   for (let i = 0; i < 600 && same < 20; i++) {
     await raf();
     const now = document.querySelectorAll('body *').length + '/' + document.body.innerText.length;
-    same = now === last ? same + 1 : 0;
+    same = !ended() && now === last ? same + 1 : 0;
     last = now;
   }
   return same >= 20;
@@ -50,6 +62,8 @@ _FOCUSED = """async () => {
   e.dataset.seenByGuard = '1';
   const raf = () => new Promise((r) => requestAnimationFrame(r));
   await raf(); await raf();
+  const ended = """ + _ENDED + """;
+  for (let i = 0; i < 20 && ended(); i++) await raf();
   const c = getComputedStyle(e), b = e.getBoundingClientRect();
   const probe = document.createElement('i');
   probe.style.color = 'Highlight';
@@ -88,7 +102,8 @@ def _painted_edges(page, f):
     y1 = min(f["vh"], int(f["y"] + f["h"]) + pad + 1)
     if x1 <= x0 or y1 <= y0:
         return None
-    shot = page.screenshot(clip={"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+    shot = page.screenshot(animations="disabled", clip={
+        "x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
     im = Image.open(io.BytesIO(shot)).convert("RGB")
     ink = f["ink"]
 

@@ -174,7 +174,7 @@ def _unmarked_edges(page, f, ink):
     x0, y0 = int(f["x"]) - pad, int(f["y"]) - pad
     x1, y1 = int(f["x"] + f["w"]) + pad + 1, int(f["y"] + f["h"]) + pad + 1
     cx0, cy0 = max(0, x0), max(0, y0)
-    shot = page.screenshot(clip={"x": cx0, "y": cy0, "width": min(f["vw"], x1) - cx0,
+    shot = page.screenshot(animations="disabled", clip={"x": cx0, "y": cy0, "width": min(f["vw"], x1) - cx0,
                                  "height": min(f["vh"], y1) - cy0})
     im = Image.open(io.BytesIO(shot)).convert("RGB")
     dx, dy = x0 - cx0, y0 - cy0
