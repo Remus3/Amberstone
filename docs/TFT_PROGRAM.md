@@ -935,6 +935,11 @@ and gold now leave it after step 2: the OCR thread publishes to `tft/hud/publish
   the enlarged one, found with a probe on its larger ring. Its HP digits are bigger and
   shifted left. This replaces the fixed top-row `own_hp` box, which is right only while
   the player is first.
+- **Own HP is built (s205), with Tesseract.** `read_own_hp` in `tft/cv/ocr_fields.py` finds
+  the row by digit size (11 px at 1280x720; other rows 9 at most) and gives no value unless
+  exactly one row qualifies. `tft_hud.hp` carries it. Measured offline: 65 of 65 labelled
+  frames exact; over all 677 recorded frames 642 reads, never a rise. Row 8 has only a
+  synthetic test. The other seven rows are not built.
 - Digits may be negative: eliminated players show `-5` / `-9` on screen.
 - **Oracle.** Each EoG rewrite (all 8 healths at combat start) is a free per-round ground
   truth for every row.

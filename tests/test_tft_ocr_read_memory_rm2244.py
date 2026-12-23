@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from tests.test_tft_cv_ocr_fields import ANSWERS, SIZE, FakeEngine, needs_tesseract, synthetic_frame
+from tests.test_tft_cv_ocr_fields import ANSWERS, SIZE, FakeEngine, _blocks, needs_tesseract, synthetic_frame
 from tft import tft_ocr_reader as tor
 from tft import tft_state_reader as tsr
 from tft.cv import ocr_fields as of
@@ -43,10 +43,11 @@ def _write(frame, prof, field, text, ink=BRIGHT):
     draw = ImageDraw.Draw(frame)
     draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=BACKDROP)
     height = box[3] - box[1]
-    font = ImageFont.load_default(height * 0.7)
+    big = field == "own_hp"  # the local player's row is found by the size of its digits
+    font = ImageFont.load_default(height * (0.85 if big else 0.7))
     x = box[0] + 4
     for glyph in text:  # apart, as the game prints them: own HP counts its glyphs
-        draw.text((x, box[1] + height * 0.1), glyph, fill=ink, font=font)
+        draw.text((x, box[1] + height * (0 if big else 0.1)), glyph, fill=ink, font=font)
         x += round(font.getlength(glyph)) + 1
     return frame
 
@@ -261,7 +262,12 @@ def test_own_hp_is_looked_at_every_other_turn(game, prof, monkeypatch):
 
 def test_a_box_with_more_glyphs_than_an_hp_has_digits_is_not_sent(prof):
     reader, engine = _reader(prof)
-    frame = _write(synthetic_frame(prof), prof, "own_hp", "1111")
+    frame = _write(synthetic_frame(prof), prof, "own_hp", "")
+    box = prof.box("own_hp", frame.size)
+    _blocks(ImageDraw.Draw(frame), box, 3, thin=True, tall=0.62)
+    assert reader.read_frame_fields(frame, ("own_hp",)) == {"hp": 100}, "three of them are sent"
+    engine.calls.clear()
+    _blocks(ImageDraw.Draw(frame), box, 4, thin=True, tall=0.62)
     assert reader.read_frame_fields(frame, ("own_hp",)) == {}
     assert engine.calls == []
 

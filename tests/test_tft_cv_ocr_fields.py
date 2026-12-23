@@ -73,11 +73,11 @@ def _rect(draw, box, fill):
     draw.rectangle((left, t, r - 1, b - 1), fill=fill)
 
 
-def _blocks(draw, box, n, thin=False):
-    """``n`` bright glyph-like blocks inside ``box`` (thin = 1-shaped)."""
+def _blocks(draw, box, n, thin=False, tall=0.5):
+    """``n`` bright glyph-like blocks inside ``box`` (thin = 1-shaped, tall = share of its height)."""
     left, t, r, b = box
     h = b - t
-    gh = max(3, h // 2)
+    gh = max(3, int(h * tall))
     gw = max(1, gh // 4) if thin else max(2, int(gh * 0.7))
     x = left + max(2, (r - left) // 6)
     for _ in range(n):
@@ -94,7 +94,8 @@ def synthetic_frame(prof, size=SIZE, panels=("stage_bar", "hud_bar", "shop", "ow
     # glyph counts match the canned answers below (digit reads are glyph-checked)
     for name, n in (("stage", 3), ("timer", 1), ("level", 1), ("xp", 4), ("gold", 2),
                     ("streak", 2), ("own_hp", 3)):
-        _blocks(d, prof.box(name, size), n)
+        # own HP is found by its size: 11 px in a box of 18
+        _blocks(d, prof.box(name, size), n, tall=0.62 if name == "own_hp" else 0.5)
     for slot in prof.group("odds", size):
         _blocks(d, slot["text"], 2)
     for slot in prof.group("shop", size):
