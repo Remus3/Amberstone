@@ -68,7 +68,7 @@ def canonical_mode(mode: Any) -> Any:
     before ``build_champion``, so the whole call tree below it - engine
     stat modifiers, item filters, per-scorer ARAM gates, provenance notes -
     sees one canonical spelling. That is deliberately the shape that cannot
-    drift: a new ``mode == "ARAM"`` added anywhere downstream is correct by
+    drift: a new ``is_aram_family(mode)`` added anywhere downstream is correct by
     construction, whereas eight scattered ``.upper()`` calls would need a
     ninth added by hand.
 
@@ -76,6 +76,16 @@ def canonical_mode(mode: Any) -> Any:
     cannot invent a mode where the caller supplied none.
     """
     return mode.upper() if isinstance(mode, str) else mode
+
+
+# RM-2272: ARAM Mayhem is ``KIWI``, the gameMode the client reports. It is played on the
+# ARAM map with the ARAM champion modifiers; a few item values stay at the Rift ones.
+_ARAM_FAMILY = ("ARAM", "KIWI")
+
+
+def is_aram_family(mode: object) -> bool:
+    """Return True for ARAM and ARAM Mayhem; ``mode`` is already canonical."""
+    return mode in _ARAM_FAMILY
 
 
 class SnapshotNotFound(FileNotFoundError):

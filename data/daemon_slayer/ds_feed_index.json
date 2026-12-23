@@ -1126,17 +1126,17 @@
         "stamp_field": "patch"
       },
       "build_orders_aram.json": {
-        "body_md5": "307034ae",
+        "body_md5": "a5a0de44",
         "declared_patch": "16.24.1",
         "stamp_field": "version"
       },
       "build_orders_arena.json": {
-        "body_md5": "728c01d5",
+        "body_md5": "284450d5",
         "declared_patch": "16.24.1",
         "stamp_field": "version"
       },
       "build_orders_sr.json": {
-        "body_md5": "c4e0e0aa",
+        "body_md5": "33f1d557",
         "declared_patch": "16.24.1",
         "stamp_field": "version"
       },

@@ -111,7 +111,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 from .ability_dps import compute_ability_dps
 from .burst import compute_burst_damage
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .dps import compute_dps
 from .ehp import _aram_damage_taken
 from .matchup import _defensive_stats
@@ -465,7 +465,7 @@ def _damage_taken_multiplier(
     zero.
     """
     mult = _aram_damage_taken(snapshot, champion_id, mode)
-    if mode != "ARAM" and mode_flag:
+    if not is_aram_family(mode) and mode_flag:
         mm = snapshot.mode_modifier(champion_id, mode)
         if isinstance(mm, dict) and "dmg_taken" in mm:
             mult = float(mm["dmg_taken"])

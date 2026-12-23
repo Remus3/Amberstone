@@ -191,9 +191,11 @@ class BurstRankerSeamTests(unittest.TestCase):
                 self.assertIn(_GUNBLADE, on)
                 self.assertTrue(_PURE_AP_IDS.intersection(on))
 
-    def test_gunblade_climbs_for_akali(self) -> None:
-        off = _rank(self.snap, "Akali", exclude=False)
-        on = _rank(self.snap, "Akali", exclude=True)
+    def test_gunblade_climbs_for_fizz(self) -> None:
+        # Fizz ranks Blade of The Ruined King above Gunblade. Akali stood here until
+        # ENGINE 1.295.0: with one Spellblade hit per combo no AD item is above hers.
+        off = _rank(self.snap, "Fizz", exclude=False)
+        on = _rank(self.snap, "Fizz", exclude=True)
         self.assertLess(on.index(_GUNBLADE), off.index(_GUNBLADE))
 
     def test_ad_fence_loses_pure_ap_but_keeps_its_ad_core(self) -> None:

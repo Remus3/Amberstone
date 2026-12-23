@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
 
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .effects import ITEM_EFFECTS
 from .engine import build_champion
 from .rank import (
@@ -266,7 +266,7 @@ def _aram_heal_shield_modifiers(
     present (old snapshots before the bulk schema split), use it for
     both halves so the older data still scores.
     """
-    if mode != "ARAM":
+    if not is_aram_family(mode):
         return (1.0, 1.0)
     champ = snapshot.champion(champion_id)
     aram = ((champ.get("lolmath") or {}).get("aram_modifiers") or {})
@@ -762,7 +762,7 @@ def compute_hps(
     # unrecognised string - is scored with heal/shield multipliers of 1.0 and
     # nothing said so. Wording mirrors ``engine.py``'s sibling line (which is
     # how /ehp already annotates this), narrowed to name the table.
-    if mode not in ("SR", "ARAM"):
+    if mode != "SR" and not is_aram_family(mode):
         notes_out.append(
             f"mode={mode} - heal/shield modifier table not plugged in for this mode"
         )
@@ -787,7 +787,7 @@ def compute_hps(
             "ability heal/shield throughput unavailable (scorer error) - "
             "counted as 0"
         )
-    if mode == "ARAM" and (heal_mult != 1.0 or shield_mult != 1.0):
+    if is_aram_family(mode) and (heal_mult != 1.0 or shield_mult != 1.0):
         notes_out.append(
             f"ARAM aramHealing={heal_mult:.3f} aramShielding={shield_mult:.3f} "
             f"applied per-side"

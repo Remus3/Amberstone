@@ -15,8 +15,8 @@ shapes, read from the AST:
   binds between 0.7 and 1.35 times that many assigned names, measured at 0.75 to 1.25 over all 362.
 - 332 are module-level functions, 29 are methods of a class and 1 is an ``async`` method; no module-level ``async def``
   is flagged. 44 are a function named ``main``.
-- 16 to 128 locals; 94 sites sit at 16 or 17 and 17 hold 50 or more. The largest are the Daemon Slayer calculators
-  (``compute_burst_damage`` 128, ``compute_dps`` 114, ``compute_ehp`` 110).
+- 16 to 132 locals; 94 sites sit at 16 or 17 and 17 hold 50 or more. The largest are the Daemon Slayer calculators
+  (``compute_burst_damage`` 132, ``compute_dps`` 114, ``compute_ehp`` 110).
 - 8 findings are in frozen or packaged-app modules (``ops/launcher/``, ``ops/rc_dev_runtime.py``,
   ``ops/rc_supervisor.py``, ``main.py``, ``core/log_setup.py`` and the frozen ``app/`` modules) and 117 are in
   ``tools/``, so a tree-wide pass would reach them; the sites are counted, not rewritten.
@@ -367,7 +367,7 @@ _CENSUS = {
 # S144-R-190: core/enemy_aware_stats.py compute_target_stats_from_items 20 -> 19 (no separate level-growth health).
 # s204 RM-2271 squash landing: re-measured on the merged tree (main's 30 / 31 / 35 / 36 buckets stand).
 _SIZES = {
-    26: 12, 17: 33, 20: 27, 16: 60, 53: 2, 19: 30, 28: 9, 81: 1, 56: 1, 31: 7, 128: 1, 40: 1, 29: 7, 22: 15, 114: 1,
+    26: 12, 17: 33, 20: 27, 16: 60, 53: 2, 19: 30, 28: 9, 81: 1, 56: 1, 31: 7, 132: 1, 40: 1, 29: 7, 22: 15, 114: 1,
     110: 1, 57: 1, 34: 7, 54: 1, 18: 30, 37: 3, 27: 12, 23: 19, 58: 2, 35: 3, 25: 12, 21: 14, 41: 2, 33: 6, 52: 1,
     55: 1, 43: 3, 30: 3, 49: 2, 38: 2, 32: 5, 36: 3, 39: 3, 24: 12, 44: 1, 50: 2, 48: 3, 90: 1, 78: 1, 45: 1, 64: 1,
     73: 1,
@@ -485,7 +485,7 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
     assert kinds == {"function": 336, "method": 29, "async method": 1}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
-    assert max(sizes) == 128
+    assert max(sizes) == 132
     assert sum(n for s, n in sizes.items() if s <= 17) == 93
     assert sum(n for s, n in sizes.items() if s >= 50) == 19
     assert mains == 40

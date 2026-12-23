@@ -97,7 +97,7 @@ def test_names_the_symbols(name):
 def test_apply_mode_modifiers_writes_the_aram_ah_delta():
     src = inspect.getsource(engine._apply_mode_modifiers)
     assert re.search(r'scaled\["aram_ability_haste"\]\s*=\s*aram_ah', src)
-    assert re.search(r'if mode != "ARAM":\s*return scaled, notes', src)
+    assert re.search(r'if not is_aram_family\(mode\):\s*return scaled, notes', src)
 
 
 def test_total_ability_haste_adds_the_delta_in_aram_only():

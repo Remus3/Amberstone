@@ -9,18 +9,22 @@ Source: the CommunityDragon 16.24 item file (``items.cdtb.bin.json``), field
 ``mDataValues`` and its ``DataValuesModeOverride`` block ``ARAM``. DDragon prose
 prints none of these numbers.
 
-ARAM Mayhem has its own override block (``Kiwi``). RC sends Mayhem as ``ARAM``,
-so the engine cannot tell the two apart and Mayhem gets the ARAM numbers. They
-are the same for every row below; the split that differs there is Blade of The
-Ruined King and Liandry's Torment, which Mayhem leaves at the Rift value.
+ARAM Mayhem (``KIWI``) has its own override block (``Kiwi``). It repeats the ARAM
+numbers for every row below; Blade of The Ruined King and Liandry's Torment, which
+it leaves at the Rift value, are split in ``CallContext.pick`` (RM-2272). A caller
+that sends Mayhem as ``ARAM`` still gets the ARAM numbers.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-from ._effects_types import MODE_ARAM, ItemEffect
+from .data_loader import is_aram_family
+
+if TYPE_CHECKING:
+    from ._effects_types import ItemEffect
 
 # item id -> field -> value. A dotted name reaches into the shield or the heal.
 _ARAM_FIELDS: dict[str, dict[str, float]] = {
@@ -93,4 +97,4 @@ def item_variant(
         })
     if eff.item_id not in _ARAM_FIELDS and eff.item_id not in _RANGED_FIELDS:
         return eff
-    return _variant(eff, is_aram=mode == MODE_ARAM, is_melee=is_melee)
+    return _variant(eff, is_aram=is_aram_family(mode), is_melee=is_melee)

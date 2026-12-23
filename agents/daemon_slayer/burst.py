@@ -82,7 +82,7 @@ from .ability_dps import (
     _select_blocks,
     rank_at_level,
 )
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .dps import (
     _ASSUMED_ABILITY_AMP_STACKS,
     _ASSUMED_TAKEDOWN_STACKS,
@@ -136,6 +136,12 @@ from .rune_procs import (
 # prior strict ``> 350.0`` here wrongly called Urgot melee.
 _RANGED_ATTACK_RANGE = MELEE_RANGED_ATTACKRANGE_SPLIT
 _LOG = logging.getLogger(__name__)
+
+# RM-2273: the cooldown of every Spellblade item, counted from the empowered attack
+# (CommunityDragon 16.24 ``SpellbladeCooldown``, one value for all sixteen ids).
+SPELLBLADE_COOLDOWN_SECONDS = 1.5
+# ASSUMED time one ability takes in a combo: the usual 0.25 s cast.
+_COMBO_CAST_SECONDS = 0.25
 from .rank import (
     DEFAULT_SLOT_COUNT,
     DEFAULT_TOP_N,
@@ -720,7 +726,7 @@ def compute_burst_damage(
     champ_rec = snapshot.champion(resolved.champion_id)
     aram = ((champ_rec.get("lolmath") or {}).get("aram_modifiers") or {})
     mode_mult = 1.0
-    if mode == "ARAM":
+    if is_aram_family(mode):
         mode_mult = float(aram.get("aramDamageDealt", 1.0))
 
     # Auto-attack per-hit probe. Calling compute_dps with the same build
@@ -757,9 +763,9 @@ def compute_burst_damage(
     # Gauntlet / Dusk+Dawn / Divine Sunderer / Sheen / Bloodsong). Unlike
     # per_attack on-hit, Spellblade fires per ability-then-AA transition,
     # not per AA. The combo walker below tracks ``spellblade_armed`` and
-    # consumes the proc on each AA that follows an ability cast. In-game
-    # 1.5s internal CD is irrelevant in a single burst window because
-    # the "armed by new spell cast" gate is the binding constraint.
+    # consumes the proc on an AA that follows an ability cast, if the 1.5 s
+    # item cooldown has run (RM-2273: it was called irrelevant here, and a
+    # combo of about 1.6 s was paid two hits).
     aa_spellblade_per_proc = max(0.0, float(aa_probe.spellblade_per_proc_damage))
     aa_spellblade_name = aa_probe.spellblade_item_name or ""
     # Phase 5.8 (s190, 2026-05-13): Lightshield Strike per-proc damage -
@@ -906,6 +912,12 @@ def compute_burst_damage(
     spellblade_armed = False
     spellblade_procs_fired = 0
     spellblade_damage_total = 0.0
+    # RM-2273: the clock the Spellblade cooldown runs on. Times are seconds from
+    # the first token; an attack also waits for the attack period.
+    combo_clock = 0.0
+    attack_period = 1.0 / max(0.1, float(resolved.stats.get("as", 0.0)))
+    next_attack_at = 0.0
+    spellblade_ready_at = 0.0
     # Phase 5.8 (s190, 2026-05-13) - Lightshield Strike arming state.
     # Same arm-consume pattern as Spellblade but capped at 1 proc per
     # combo (Sundered Sky's 8s real CD vs typical 2-3s combo window).
@@ -928,10 +940,17 @@ def compute_burst_damage(
             # Lightshield Strike (Phase 5.8, s190) fires once per combo
             # max - both procs can stack on the same AA when the build
             # carries both items.
+            combo_clock = max(combo_clock, next_attack_at)
+            next_attack_at = combo_clock + attack_period
             aa_spellblade_added = 0.0
-            if spellblade_armed and aa_spellblade_per_proc > 0:
+            if (
+                spellblade_armed
+                and aa_spellblade_per_proc > 0
+                and combo_clock >= spellblade_ready_at
+            ):
                 aa_spellblade_added = aa_spellblade_per_proc
                 spellblade_armed = False
+                spellblade_ready_at = combo_clock + SPELLBLADE_COOLDOWN_SECONDS
                 spellblade_procs_fired += 1
                 spellblade_damage_total += aa_spellblade_added
             aa_lightshield_added = 0.0
@@ -983,6 +1002,7 @@ def compute_burst_damage(
         # Ability cast - arm Spellblade for the next AA. Subsequent
         # ability casts before the next AA leave it armed (still True).
         spellblade_armed = True
+        combo_clock += _COMBO_CAST_SECONDS
         # Arm Lightshield Strike only if it hasn't fired yet in the
         # combo - the 8s real CD doesn't permit re-arming within a
         # single burst window.
@@ -1449,7 +1469,7 @@ def compute_burst_damage(
             "(modeled target absorbs a low-HP shield once; "
             "assume_lifeline_shield seam)"
         )
-    if mode == "ARAM" and mode_mult != 1.0:
+    if is_aram_family(mode) and mode_mult != 1.0:
         notes.append(f"ARAM aramDamageDealt={mode_mult:.3f} on per-cast damage")
     if ap_amp != 1.0:
         notes.append(

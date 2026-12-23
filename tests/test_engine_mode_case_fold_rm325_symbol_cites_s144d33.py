@@ -82,20 +82,15 @@ def test_each_named_caller_calls_build_champion_directly():
         assert _calls(_fn(module, name), "build_champion"), f"{module}.{name}"
 
 
-def test_apply_mode_modifiers_holds_the_bare_aram_gate():
+def test_apply_mode_modifiers_holds_the_aram_family_gate():
     fn = _fn("engine", "_apply_mode_modifiers")
     gates = [
         n
         for n in ast.walk(fn)
-        if isinstance(n, ast.Compare)
-        and isinstance(n.left, ast.Name)
-        and n.left.id == "mode"
-        and len(n.ops) == 1
-        and isinstance(n.ops[0], ast.NotEq)
-        and isinstance(n.comparators[0], ast.Constant)
-        and n.comparators[0].value == "ARAM"
+        if isinstance(n, ast.If)
+        and ast.unparse(n.test) == "not is_aram_family(mode)"
     ]
-    assert gates, "_apply_mode_modifiers no longer gates on mode != 'ARAM'"
+    assert gates, "_apply_mode_modifiers no longer gates on is_aram_family"
 
 
 def _is_canonical_mode_call(node: ast.AST) -> bool:

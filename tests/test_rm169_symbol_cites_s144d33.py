@@ -86,13 +86,13 @@ def test_laning_matchup_helper_calls_compute_matchup() -> None:
 
 def test_build_champion_notes_arena_not_plugged_in() -> None:
     src = inspect.getsource(engine.build_champion)
-    gate = src.index('if mode not in ("SR", "ARAM"):')
+    gate = src.index('if mode != "SR" and not is_aram_family(mode):')
     assert "modifier table not plugged in for this mode" in src[gate:gate + 150]
 
 
 def test_apply_mode_modifiers_returns_early_outside_aram() -> None:
     src = inspect.getsource(engine._apply_mode_modifiers)
-    assert 'if mode != "ARAM":\n        return scaled, notes' in src
+    assert 'if not is_aram_family(mode):\n        return scaled, notes' in src
 
 
 def test_build_champion_mode_modifiers_flag_defaults_off() -> None:
@@ -103,7 +103,7 @@ def test_build_champion_mode_modifiers_flag_defaults_off() -> None:
 
 
 def _mode_mult_gates(func: object) -> int:
-    """Count ``if mode == "ARAM":`` blocks that assign ``mode_mult``."""
+    """Count ``if is_aram_family(mode):`` blocks that assign ``mode_mult``."""
     tree = ast.parse(inspect.getsource(func).lstrip())
     count = 0
     for node in ast.walk(tree):
@@ -111,12 +111,8 @@ def _mode_mult_gates(func: object) -> int:
             continue
         test = node.test
         if not (
-            isinstance(test, ast.Compare)
-            and isinstance(test.left, ast.Name)
-            and test.left.id == "mode"
-            and isinstance(test.ops[0], ast.Eq)
-            and isinstance(test.comparators[0], ast.Constant)
-            and test.comparators[0].value == "ARAM"
+            isinstance(test, ast.Call)
+            and ast.unparse(test) == "is_aram_family(mode)"
         ):
             continue
         if any(
@@ -146,4 +142,4 @@ def test_ability_dps_reads_the_per_mode_cast_rate_table() -> None:
 def test_burst_folds_mode_case_at_entry() -> None:
     src = inspect.getsource(burst.compute_burst_damage)
     fold = src.index("mode = canonical_mode(mode)")
-    assert fold < src.index('if mode == "ARAM":')
+    assert fold < src.index('if is_aram_family(mode):')

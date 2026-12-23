@@ -115,7 +115,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Optional
 
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .effects import ITEM_EFFECTS, collect_effects, effect_of
 from ._item_variants import item_variant
 from ._effects_types import ANY, CallContext, ItemEffect, MAGICAL, PHYSICAL, TRUE
@@ -965,7 +965,7 @@ def _aram_damage_taken(snapshot: DataSnapshot, champion_id: str, mode: str) -> f
     ``champion.lolmath.aram_modifiers.aramDamageTaken`` - extracted by
     ``tools/daemon_slayer_extract.py`` from lolmath's data chunk.
     """
-    if mode != "ARAM":
+    if not is_aram_family(mode):
         return 1.0
     champ = snapshot.champion(champion_id)
     aram = ((champ.get("lolmath") or {}).get("aram_modifiers") or {})
@@ -994,7 +994,7 @@ class EhpResult:
     # duration. At 16.24.1 every modified champion carries 1.10 or 1.20,
     # which lengthens the CC it takes; none is below 1.0. 1.0 outside ARAM
     # (engine.py only writes the scaled["aram_tenacity_mult"] key when
-    # mode == "ARAM" via _apply_mode_modifiers). The blended_ehp math
+    # is_aram_family via _apply_mode_modifiers). The blended_ehp math
     # above does NOT consume this value - CC duration vs HP pool is a
     # different axis; downstream consumers pair this with their own base
     # CC assumption via the module-level ``effective_cc_duration`` helper.
@@ -1771,7 +1771,7 @@ def compute_ehp(
     mr = float(stats.get("mr", 0.0))
 
     mode_mult = _aram_damage_taken(snapshot, resolved.champion_id, mode)
-    if mode != "ARAM" and apply_mode_modifiers:
+    if not is_aram_family(mode) and apply_mode_modifiers:
         # item 232: OPT-IN wiki mode_modifiers sidecar for the non-ARAM
         # modes (urf/ofa/usb/nb dmg_taken MULTIPLIERS). ARAM keeps its
         # authoritative legacy aramDamageTaken path above (the helper
@@ -1788,7 +1788,7 @@ def compute_ehp(
     safe_mult = mode_mult if mode_mult > 0 else 1.0
     # ENGINE 1.25.0 (2026-05-21): ARAM tenacity multiplier exposed via
     # the resolved stats dict (engine._apply_mode_modifiers gates on
-    # mode == "ARAM"; SR + every non-ARAM mode get 1.0 by default).
+    # is_aram_family; SR + every non-ARAM mode get 1.0 by default).
     # Forwarded to EhpResult so consumers can call
     # ``effective_cc_duration(base_s, tenacity_mult)``. Blended EHP math
     # is unchanged - CC duration is a separate axis from HP pool.
@@ -2657,12 +2657,12 @@ def compute_ehp(
             )
 
     notes = list(resolved.notes)
-    if mode == "ARAM" and mode_mult != 1.0:
+    if is_aram_family(mode) and mode_mult != 1.0:
         notes.append(
             f"ARAM aramDamageTaken={mode_mult:.3f} on all incoming damage "
             f"(EHP scaled by x{1.0 / safe_mult:.3f})"
         )
-    if mode == "ARAM" and aram_tenacity_mult != 1.0:
+    if is_aram_family(mode) and aram_tenacity_mult != 1.0:
         notes.append(
             f"ARAM aramTenacity={aram_tenacity_mult:.3f}x effective CC duration "
             f"(consumers via effective_cc_duration helper)"

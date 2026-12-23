@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 from agents.daemon_slayer import ult_rates
 from agents.daemon_slayer.abilities import reset_default_cache
-from agents.daemon_slayer.burst import compute_burst_damage, reset_combo_cache
+from agents.daemon_slayer.burst import BurstResult, compute_burst_damage, reset_combo_cache
 from agents.daemon_slayer.data_loader import DataSnapshot
 from agents.daemon_slayer.dps import (
     _spellblade_per_proc_damage,
@@ -265,13 +265,22 @@ class BurstSpellbladeIntegrationTests(unittest.TestCase):
         self.assertGreater(with_tf.total_burst_damage, naked.total_burst_damage)
 
     def test_two_aa_after_two_spells_fires_twice(self) -> None:
-        """Q-AA-W-AA fires Spellblade on both AAs (each arming-then-consume)."""
-        r = compute_burst_damage(
-            self.snap, "Akali", level=11,
-            item_ids=[TRINITY_FORCE],
-            target_armor=80.0, target_mr=30.0, target_max_hp=2000.0,
-            combo_sequence=("Q", "AA", "W", "AA"),
-        )
+        """Two armed attacks pay two hits once the 1.5 s cooldown has run.
+
+        The first hit lands at 0.25 s, so the cooldown ends at 1.75 s; W is cast
+        after the third attack, at about 2.2 s. In Q-AA-W-AA the second attack
+        comes at about 1.2 s and pays nothing (RM-2273).
+        """
+        def burst(combo: tuple[str, ...]) -> BurstResult:
+            return compute_burst_damage(
+                self.snap, "Akali", level=11,
+                item_ids=[TRINITY_FORCE],
+                target_armor=80.0, target_mr=30.0, target_max_hp=2000.0,
+                combo_sequence=combo,
+            )
+
+        self.assertEqual(burst(("Q", "AA", "W", "AA")).spellblade_procs, 1)
+        r = burst(("Q", "AA", "AA", "AA", "W", "AA"))
         self.assertEqual(r.spellblade_procs, 2)
         # Total Spellblade damage ~= 2x per-proc.
         # We can verify the partition: cumulative ~= sum of per-row Spellblade.

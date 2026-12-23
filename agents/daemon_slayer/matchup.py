@@ -21,7 +21,7 @@ MODE (RM-169, measured 2026-08-06 at ENGINE 1.275.0 / patch 16.15.1). ``mode`` i
 threaded into every scorer this module composes, and the result is nonetheless
 IDENTICAL for SR and ARENA at fixed inputs. The argument is not dropped:
 
-* ``engine._apply_mode_modifiers`` early-returns for ``mode != "ARAM"``.
+* ``engine._apply_mode_modifiers`` early-returns outside ``is_aram_family``.
 * ``burst``'s only mode term is ``aramDamageDealt``, ARAM-gated, so the
   multiplier is 1.0 for every other mode.
 * The ARENA stat-ADDEND axis (45 of 173 champions carry a wiki ``ar`` axis) is

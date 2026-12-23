@@ -141,7 +141,7 @@ from .ability_dps import (
     clamp_level,
     rank_at_level,
 )
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .effects import (
     collect_effects,
     dedupe_context,
@@ -1002,7 +1002,7 @@ def compute_ability_hps(
             "no active-ability heal/shield blocks for this champion "
             "(no P-slot heal/shield blocks exist in the snapshot at 16.11.1)"
         )
-    if mode == "ARAM" and (heal_mult != 1.0 or shield_mult != 1.0):
+    if is_aram_family(mode) and (heal_mult != 1.0 or shield_mult != 1.0):
         notes.append(
             f"ARAM aramHealing={heal_mult:.3f} aramShielding={shield_mult:.3f} "
             f"applied per-side"

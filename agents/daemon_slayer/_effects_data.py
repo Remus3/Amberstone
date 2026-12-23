@@ -574,7 +574,9 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             # DS target-current-HP% lever: this IS a current-HP proc, so the
             # magnitude scales by c.target_current_hp_pct (default 1.0 =
             # steady-state current==max, byte-identical to pre-lever).
-            bonus_damage=lambda c: c.pick(0.09, 0.06, aram=0.12, aram_ranged=0.10)
+            bonus_damage=lambda c: c.pick(
+                0.09, 0.06, aram=0.12, aram_ranged=0.10, in_mayhem=False,
+            )
                 * c.target_max_hp * c.target_current_hp_pct,
             damage_type=PHYSICAL,
             every_n_attacks=1,
@@ -1478,7 +1480,7 @@ ITEM_EFFECTS: dict[str, ItemEffect] = {
             PeriodicProc(
                 name="Torment",
                 every_n_seconds=1.0,
-                bonus_damage=lambda c: c.pick(0.02, aram=0.018) * c.target_max_hp,
+                bonus_damage=lambda c: c.pick(0.02, aram=0.018, in_mayhem=False) * c.target_max_hp,
                 damage_type=MAGICAL,
                 ability_dot=True,
             ),

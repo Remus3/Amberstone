@@ -236,7 +236,7 @@ class Phase599P22BackwardCompatTests(unittest.TestCase):
 class Phase599P22EngineVersionTests(unittest.TestCase):
     def test_engine_version_bumped(self) -> None:
         from agents import daemon_slayer
-        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.294.0")
+        self.assertEqual(daemon_slayer.ENGINE_VERSION, "1.295.0")
 
 
 if __name__ == "__main__":

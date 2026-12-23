@@ -91,7 +91,7 @@ def test_magic_burst_fields_are_read_only_by_the_dsv6_seam() -> None:
 
 def test_burst_mode_mult_is_one_outside_aram() -> None:
     src = inspect.getsource(burst.compute_burst_damage)
-    assert 'mode_mult = 1.0\n    if mode == "ARAM":' in src
+    assert 'mode_mult = 1.0\n    if is_aram_family(mode):' in src
     assert src.count("mode_mult =") == 2
 
 

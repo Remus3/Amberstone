@@ -1331,6 +1331,22 @@ ENGINE_VERSION 1.10.0):
 
 ## ENGINE version changelog (former __init__ comment block)
 
+1.295.0 (2026-12-22) - RM-2272, RM-2273, RM-2294: the Spellblade cooldown in the
+burst scorer, the size of an Arena team, and ARAM Mayhem as a mode.
+- burst (RM-2273): every Spellblade item has a cooldown of 1.5 s from the
+  empowered attack (CommunityDragon 16.24 SpellbladeCooldown, 16 item ids). The
+  combo walker now keeps a clock (0.25 s per cast, attacks at the champion's
+  attack speed) and pays a second hit only when that cooldown is over. Nine
+  assassins were paid two hits in a combo of about 2 s, so Akali, Diana, Ekko,
+  Fizz and Katarina opened Arena Divine Sunderer. On-hit items are unchanged.
+- rotations (RM-2294): an Arena team has three players (all 1406 recorded
+  queue-1750 games), so a rotation names at most three targets there. Late
+  Mordekaiser named five and was overpaid for Sunfire Aegis and Hollow Radiance.
+- ARAM Mayhem (RM-2272): mode KIWI has the ARAM item pool, champion modifiers and
+  cast rates; Blade of The Ruined King (9% / 6%) and Liandry's Torment (2%) keep
+  their Rift values there. Callers still send Mayhem as ARAM, so served output does
+  not change until they send KIWI.
+
 1.294.0 (2026-12-21) - S144-R-176 .. S144-R-189: item effects carry the live
 numbers of the CommunityDragon 16.24 item file, plus the target fix of
 S144-R-190 / S144-R-191.

@@ -124,7 +124,7 @@ def test_combo_hands_mode_to_burst_which_folds_it_first() -> None:
     assert "mode=mode" in src[call:call + 300]
     bsrc = inspect.getsource(burst.compute_burst_damage)
     assert bsrc.index("mode = canonical_mode(mode)") < bsrc.index(
-        'if mode == "ARAM":'
+        'if is_aram_family(mode):'
     )
 
 
