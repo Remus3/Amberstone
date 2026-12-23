@@ -7,7 +7,7 @@ found red (q487 repaired ten). Add the files this prints to the Tier-1 run.
 
 A census / ratchet file is a ``test_*.py`` under ``tests/`` or
 ``agents/daemon_slayer/tests/`` whose stem holds ``census`` or ``ratchet``, or
-one with a ``_TREE_PINS``, ``_FOLDER_PINS`` or ``_PATH_PINS`` row: some
+one with a ``_TREE_PINS``, ``_SOURCE_PINS``, ``_FOLDER_PINS`` or ``_PATH_PINS`` row: some
 whole-tree counts, and some lists of files, sit in a file named after something
 else (S144-P-1381, S144-P-1382). It is selected when:
 
@@ -27,6 +27,9 @@ else (S144-P-1381, S144-P-1382). It is selected when:
 - TREE: it counts something over the whole tree without ruff, so neither test
   above can see it, and a function or statement the change touched holds a
   token of what it counts (``_TREE_PINS``, S144-P-1360);
+- SOURCE: it looks in every .py file for something and holds no count, and a
+  function or statement the change touched holds that
+  (``_SOURCE_PINS``, RM-2277);
 - FOLDER: it takes the names of the files one folder holds, and the change adds
   or deletes a file that listing sees, Python or not (``_FOLDER_PINS``,
   S144-P-1382). An edit inside a file moves no name;
@@ -40,7 +43,8 @@ assert, a test nobody collects. They are found in their own source and need no
 row: such a guard lists .py files over a tree, and it either starts in a test
 folder or knows a word only test code has (``importorskip``, ``xfail``, an ``assert``
 node). A guard on one fixed name is not one of them, nor is one that reads the whole
-tree with none of these words (a rule on every byte or every docstring).
+tree with none of these words (a rule on every byte or every docstring): those have a
+``_SOURCE_PINS`` row.
 
 The list is the MINIMUM. Add any guard you know the change can turn red.
 
@@ -316,6 +320,66 @@ _TREE_PINS = {
     "test_writer_inventory_cites_s144p49.py": r"coaching_data_loc",
 }
 
+# Test file -> the source it looks for in every .py file, where it holds no count
+# (tests/test_pins_for_whole_tree_guards_rm2277.py). Written as in _TREE_PINS: a
+# name looked for whole is given in part here. None: the guard's own _DEAD and
+# _DELETED names are what it looks for (_own_names).
+_SOURCE_PINS: dict[str, str | None] = {
+    "test_bare_py_ban.py": r"(?<![\w.-])py(?:\.exe)?[\"']?\s",
+    "test_build_portable_bundle_pkg.py": (  # what starts at boot, and what is imported by name
+        r"(?i)schtask|ScheduledTask|-At(?:Startup|LogOn)|CurrentVersion|LoginItem|"
+        r"[\\/:(\"'](?:common\s?)?startu[p]\b|SpecialFolder|CSIDL_|FOLDERID_|Schedule\.Service|import_module"
+    ),
+    "test_ci_docs_guard_coverage.py": r"(?i)\.md\b",
+    "test_ci_impact_selector.py": r"_repo_walk|ls-files",
+    "test_cli_logging_print_conversion_s144p214.py": r"\b(?:file|end|flush|sep)=",
+    "test_composition_advisor_dead_names_s144p1114.py": None,
+    "test_concurrent_headless_contract_doc_claims_s144p959.py": r"MAX_CONCURRENT_SL",
+    "test_core_game_window_move_s144r19.py": r"_game_windo",
+    "test_css_split_family_rm726.py": r"header\.css",
+    "test_dead_endpoint_cleanup_item186.py": None,
+    "test_dead_function_base_coach_fetch_game_data_s144p1105.py": None,
+    "test_dead_function_iter_vendored_json_s144p1104.py": None,
+    "test_dead_method_register_thread_s144p1103.py": None,
+    "test_dead_module_constants_s144p1101.py": None,
+    "test_dead_property_total_seen_s144p1108.py": None,
+    "test_dead_selfmonitor_supervisor_readers_s144p1113.py": None,
+    "test_ddragon_archive_retention_rm489.py": r"meta_build/ddragon/\d",
+    "test_deleted_cooldown_watch_citations_s144d233.py": r"cooldown_watch",
+    "test_desktop_e2e_rails.py": r"pywinauto|\bmss\b",
+    "test_headless_env.py": (
+        r"(?i)claude(?:\.cmd|\.exe)?[\"']|claude_(?:cli|exe)|default_claude|anthropic_base"
+    ),
+    "test_jade_alias_wording_guard.py": r"Jade_",
+    "test_lift_doc_paths_live_files_rm1115_s144d80.py": r"COMPETITOR_LIFT",
+    "test_local_paths_template_retired_s144p1253.py": r"local_paths|bridge_(?:shared|remote)",
+    "test_loop_director_prompt_cites_s144p46.py": r"director_prompt",
+    "test_lua_text_one_definition_s144q06.py": r"strip_lua|long_bracket|is_primary_rec",
+    "test_mojibake_hygiene.py": r"[^\x00-\x7f]",
+    "test_onhit_dps_symbol_cites_s144d30.py": r"onhit_dps\.py",
+    "test_performance_tracker_dead_rating_loaders_s144p1099.py": None,
+    "test_pins_for_test_file_guards_s203.py": r"(?:repo_files|tracked_relpaths|os\.walk|glob)\(|ls-files",
+    "test_pins_for_whole_tree_guards_rm2277.py": r"(?:repo_files|tracked_relpaths)\(|ls-files",
+    "test_poller_lane8_cycle14.py": r"8e8f13",
+    # Its needle is a byte, but a new file is what it was written for.
+    "test_py_source_ascii_rm300.py": _EVERY_EDIT,
+    "test_rc_lcu_pool_default_prose_guard_rm358.py": r"RC_LCU_POO",
+    "test_rename_sweep_doc_claims_s144p954.py": r"(?i)riot.{0,3}commander",
+    "test_requirements_lock_utf8_rm273.py": r"[\x00\ufffd]",  # UTF-16 read as UTF-8
+    "test_rm292b_pbe_coach_retired.py": r"tft_pbe_(?:coach|engine)",
+    "test_rm_id_registry_users_s144p1218.py": r"rm_id_regist",
+    "test_scheduled_task_docstring_commands.py": r"(?i)/TN\b|-TaskName",
+    "test_smart_quote_hygiene.py": r"[^\x00-\x7f]",
+    "test_stale_prose_claims_s144p227.py": r"provider_cascad|pro_match_ind",
+    "test_supervisor_cross_machine_retired_d026_s182.py": r"smb_credential_pres|SMB_TARG",
+    "test_text_line_endings.py": _EVERY_EDIT,  # a CR at a line end is gone once the text is read
+    "test_tft_engine_compare_unwired_s144p1219.py": (
+        r"tft\.engine|\.compare\b|(?s:import\W.{0,200}\bcompare\b)"
+    ),
+    "test_tft_ocr_fields_dead_read_fields_s144p1100.py": r"read_field|ocr_fields import \*",
+    "test_tracked_merge_leftovers_s144p325.py": r"(?m)^(?:<{7}|={7}|>{7})",
+}
+
 _DS_PATCH = r"data/daemon_slayer/[^/]+/"
 _DDRAGON_PATCH = r"data/meta_build/ddragon/[^/]+/"
 # Test file -> the whole path of a file whose arrival or departure moves the
@@ -544,7 +608,7 @@ def is_pin_file(path: Path) -> bool:
     """Say whether ``path`` is a ``test_*.py`` named census / ratchet or with a row."""
     if path.suffix != ".py" or not path.name.startswith("test_"):
         return False
-    if any(path.name in table for table in (_TREE_PINS, _FOLDER_PINS, _PATH_PINS)):
+    if any(path.name in table for table in (_TREE_PINS, _SOURCE_PINS, _FOLDER_PINS, _PATH_PINS)):
         return True
     return any(token in path.stem for token in _PIN_TOKENS)
 
@@ -697,6 +761,47 @@ def tree_pins(source: str, files: Iterable[Path]) -> list[Path]:
     ]
 
 
+def _own_names(text: str) -> list[str]:
+    """Return the names a guard with source ``text`` holds in a _DEAD or _DELETED value."""
+    names: set[str] = set()
+    for node in ast.parse(text).body:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+            continue
+        target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+        name = getattr(target, "id", "")
+        if "DEAD" in name or "DELETED" in name:
+            held = [node.value]
+        elif name == "_CASES" and isinstance(node.value, ast.Dict):  # {module: (gone, kept)}
+            held = [value.elts[0] for value in node.value.values if isinstance(value, ast.Tuple)]
+        else:
+            continue
+        names.update(part.value for value in held for part in ast.walk(value)
+                     if isinstance(part, ast.Constant) and isinstance(part.value, str) and part.value)
+    return sorted(names)
+
+
+def source_pins(source: str, files: Iterable[Path]) -> list[Path]:
+    """Return the guards that look, in every .py file, for something in ``source``."""
+    if not source:
+        return []
+    picked: list[Path] = []
+    for path in files:
+        if path.name not in _SOURCE_PINS:
+            continue
+        tokens = _SOURCE_PINS[path.name]
+        if tokens is None:
+            tokens = rf"(?<!\w)(?:{'|'.join(map(re.escape, _own_names(_read(path))))})(?!\w)"
+        if re.search(tokens, source):
+            picked.append(path)
+    return picked
+
+
+def _whole_tree_pins(source: str, files: Sequence[Path]) -> dict[Path, str]:
+    """Map each file that counts or looks for something in ``source`` to the start of its reason."""
+    picked = dict.fromkeys(source_pins(source, files), "looks in every .py file for what changed in")
+    return {**picked, **dict.fromkeys(tree_pins(source, files), "counts over the tree,")}
+
+
 def folder_pins(rel: str, files: Iterable[Path]) -> list[Path]:
     """Return the files that take the names in a folder ``rel`` sits in."""
     return [
@@ -713,6 +818,12 @@ def path_pins(rel: str, files: Iterable[Path]) -> list[Path]:
         if any(re.fullmatch(row, rel, re.IGNORECASE)
                for row in _PATH_PINS.get(path.name, ()))
     ]
+
+
+def _place_pins(rel: str, files: Sequence[Path]) -> list[tuple[Path, str]]:
+    """Pair each file that watches the place of ``rel`` with the start of its reason."""
+    listing = [(path, "lists the folder of") for path in folder_pins(rel, files)]
+    return listing + [(path, "watches the path") for path in path_pins(rel, files)]
 
 
 def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> str:
@@ -784,19 +895,16 @@ def select(
             reasons.setdefault(path, set()).add(f"named {rel}")
         if not rules:
             continue
-        listing, watching = folder_pins(rel, files), path_pins(rel, files)
-        if (listing or watching) and _came_or_went(rel, ref, root):
-            for path in listing:
-                reasons.setdefault(path, set()).add(f"lists the folder of {rel}")
-            for path in watching:
-                reasons.setdefault(path, set()).add(f"watches the path {rel}")
+        for path, reason in _place_pins(rel, files):
+            if _came_or_went(rel, ref, root):
+                reasons.setdefault(path, set()).add(f"{reason} {rel}")
         if not rel.endswith(".py"):
             continue
         head = root / rel
         base_text = _base_text(rel, ref, root)
         head_text = _read(head) if head.is_file() else ""
-        for path in tree_pins(changed_source(base_text, head_text), files):
-            reasons.setdefault(path, set()).add(f"counts over the tree, {rel}")
+        for path, reason in _whole_tree_pins(changed_source(base_text, head_text), files).items():
+            reasons.setdefault(path, set()).add(f"{reason} {rel}")
         codes = rule_delta(base_text, head_text, rel) if head_text else set()
         for path, hits in rule_pins(codes, files).items():
             why = reasons.setdefault(path, set())
