@@ -265,12 +265,16 @@ class BurstSpellbladeIntegrationTests(unittest.TestCase):
         self.assertGreater(with_tf.total_burst_damage, naked.total_burst_damage)
 
     def test_two_aa_after_two_spells_fires_twice(self) -> None:
-        """Q-AA-W-AA fires Spellblade on both AAs (each arming-then-consume)."""
+        """Two armed attacks pay two hits once the 1.5 s cooldown has run.
+
+        The combo was Q-AA-W-AA, two hits about 1.3 seconds apart: the item
+        cooldown forbids the second one (RM-2273).
+        """
         r = compute_burst_damage(
             self.snap, "Akali", level=11,
             item_ids=[TRINITY_FORCE],
             target_armor=80.0, target_mr=30.0, target_max_hp=2000.0,
-            combo_sequence=("Q", "AA", "W", "AA"),
+            combo_sequence=("Q", "AA", "AA", "W", "AA"),
         )
         self.assertEqual(r.spellblade_procs, 2)
         # Total Spellblade damage ~= 2x per-proc.

@@ -583,8 +583,8 @@ def _spellblade_per_proc_damage(
     next AA, attributing this per-proc damage to that ComboCast row.
     Differs from ``_per_attack_proc_damage`` (which handles every-AA
     on-hit) in that Spellblade fires once per ability-then-AA transition
-    rather than once per AA - the model matches in-game behavior in a
-    single-combo window where the 1.5s internal CD is irrelevant.
+    rather than once per AA, and the walker keeps the 1.5 s item cooldown
+    (RM-2273).
     """
     for e in effects:
         if e.unique_passive_key != SPELLBLADE_UNIQUE_KEY:
