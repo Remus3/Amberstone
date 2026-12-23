@@ -612,7 +612,7 @@ def xp_problem(xp: tuple[int, int], level: int | None, last: tuple[int, int, int
     if level is None:
         return None
     cap = XP_MAX_L2 if level == L2 else xp_to_next_level(level, set_number)
-    if cap and xp[1] not in (cap, cap - XP_OPENER_DISCOUNT):
+    if cap and xp[1] not in {cap, cap - XP_OPENER_DISCOUNT}:
         return "xp_not_of_level"
     if last and (level < last[0] or (level == last[0] and (xp[1] != last[2] or xp[0] < last[1]))):
         return "xp_went_back"
@@ -855,7 +855,7 @@ def read_stage(ctx: _Ctx) -> FieldValue:
 SLASH_LEAN_MIN = 0.17
 
 
-def _lean(bw, box) -> float:
+def _lean(bw: Any, box: tuple[int, int, int, int]) -> float:
     x0, y0, x1, y1 = box
     px, quarter = bw.load(), max(1, (y1 - y0) // 4)
 
@@ -897,6 +897,12 @@ def read_xp(ctx: _Ctx) -> FieldValue:
         conf = FIELD_CONF["xp"] * ctx.factor * (1.0 if "/" in raw else 0.7)
         return _ocr_value(xp, conf)
     return absent(reason)
+
+
+def _checked_xp(xp: FieldValue, level: int | None, last: tuple[int, int, int] | None,
+                set_number: int | None) -> FieldValue:
+    problem = xp_problem(xp.value, level, last, set_number) if xp.present else None
+    return absent(problem) if problem else xp
 
 
 def streak_sign(icon) -> int | None:
@@ -1336,10 +1342,7 @@ def read_frame(img, *, profile: Profile | None = None, engine: OcrEngine | None 
     if g is not None:
         out["xp_cur"] = out["xp_max"] = g
     else:
-        xp = results[("xp", 0)]
-        problem = xp.present and xp_problem(xp.value, out["level"].value, last_xp, set_number)
-        if problem:
-            xp = absent(problem)
+        xp = _checked_xp(results[("xp", 0)], out["level"].value, last_xp, set_number)
         if xp.present:
             cur, mx = xp.value
             out["xp_cur"] = FieldValue(cur, xp.conf, xp.src)
