@@ -26,7 +26,7 @@ from ._melee_ranged import (
     MELEE_RANGED_ATTACKRANGE_SPLIT,
     attackrange_is_ranged,
 )
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .dps import _select_phase, compute_dps
 from .effects import ITEM_EFFECTS
 from .kit_axis_credit import kit_axis_item_ids, kit_axis_item_names
@@ -48,6 +48,7 @@ from .stats import clamp_level
 MODE_MAP_ID: dict[str, str] = {
     "SR": "11",
     "ARAM": "12",
+    "KIWI": "12",  # ARAM Mayhem (RM-2272)
     "ARENA": "30",
     "BRAWL": "35",
 }
@@ -809,7 +810,7 @@ def _filter_candidates(
         # marks purchasable on ARAM (Arena prismatic mega-items in the 223xxx
         # mirror namespace) - deny unconditionally on ARAM BEFORE the inject
         # force-admit, like the SR-exclude + non-coachable gates.
-        if mode.upper() == "ARAM" and item_id in _ARAM_EXCLUDED_ITEM_IDS:
+        if is_aram_family(mode.upper()) and item_id in _ARAM_EXCLUDED_ITEM_IDS:
             continue
         # RM-513: same deny on Arena for augment-reward mega-items.
         if mode.upper() == "ARENA" and item_id in _ARENA_EXCLUDED_ITEM_IDS:

@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Union
 
+from .data_loader import is_aram_family
+
 
 PHYSICAL = "physical"
 MAGICAL = "magical"
@@ -168,12 +170,16 @@ class CallContext:
         *,
         aram: float | None = None,
         aram_ranged: float | None = None,
+        in_mayhem: bool = True,
     ) -> float:
         """Return the value for this owner and mode (S144-R-176)."""
         # ``ranged`` defaults to ``melee``. In ARAM ``aram`` / ``aram_ranged``
         # replace the pair; ``aram_ranged`` defaults to ``aram``, and without
-        # ``aram`` the Rift pair holds there too.
-        if aram is not None and self.mode == MODE_ARAM:
+        # ``aram`` the Rift pair holds there too. ARAM Mayhem repeats the ARAM values;
+        # an item whose Mayhem row keeps the Rift pair passes ``in_mayhem=False``.
+        if aram is not None and is_aram_family(self.mode) and (
+            in_mayhem or self.mode == MODE_ARAM
+        ):
             melee, ranged = aram, aram_ranged
         return melee if self.is_melee or ranged is None else ranged
 

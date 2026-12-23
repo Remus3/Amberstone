@@ -57,6 +57,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .data_loader import is_aram_family
+
 _DATA_ROOT = Path(__file__).parent.parent.parent / "data" / "daemon_slayer"
 
 _ULT_RATE_FILE = _DATA_ROOT / "ult_cast_rates.json"
@@ -161,6 +163,13 @@ def reset_cache() -> None:
     _spell_cache = None
 
 
+def _rate_mode(mode: object) -> str:
+    """Return the mode key of the rate files: ARAM Mayhem reads the ARAM rates."""
+    if is_aram_family(mode):
+        return "ARAM"
+    return mode if isinstance(mode, str) else "SR"  # S144-D-566
+
+
 def get_ult_casts_per_sec(
     champion_name: str,
     mode: str,
@@ -183,7 +192,7 @@ def get_ult_casts_per_sec(
     data = _load_ult()
     champ_key = _resolve_champ_key(champion_name, apply_canonical_cast_rate_keys)
     champ_data = data.get("by_champ_mode", {}).get(champ_key, {})
-    rate = champ_data.get(mode if isinstance(mode, str) else "SR")  # S144-D-566
+    rate = champ_data.get(_rate_mode(mode))
     if rate is not None:
         return float(rate)
     rate = champ_data.get("global")
@@ -226,7 +235,7 @@ def get_spell_casts_per_sec(
     data = _load_spells()
     champ_key = _resolve_champ_key(champion_name, apply_canonical_cast_rate_keys)
     champ_data = data.get("by_champ_mode", {}).get(champ_key, {})
-    by_mode = champ_data.get(mode if isinstance(mode, str) else "SR")  # S144-D-566
+    by_mode = champ_data.get(_rate_mode(mode))
     if isinstance(by_mode, dict) and key in by_mode:
         v = by_mode.get(key)
         if v is not None:

@@ -72,7 +72,7 @@ The total ability-haste plumbed into the formula is the sum of:
   ``_item_ability_haste.total_item_ability_haste(item_ids)``, so it is
   non-zero in EVERY mode including SR (the pre-1.24 docstring claim that
   item AH "is currently always 0" is obsolete);
-* ``scaled.get("aram_ability_haste", 0.0)`` when ``mode == "ARAM"``
+* ``scaled.get("aram_ability_haste", 0.0)`` when ``is_aram_family(mode)``
   (SR and other modes strip the delta defensively even if a caller
   pre-populates the key).
 
@@ -126,7 +126,7 @@ from .abilities import (
     AbilityForm,
     DamageBlock,
 )
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .dps import (
     _ASSUMED_ABILITY_AMP_STACKS,
     _armor_factor,
@@ -681,7 +681,7 @@ def _total_ability_haste(
     ``aram_ability_haste`` delta (``engine._apply_mode_modifiers``
     writes it). SR + every non-ARAM mode strip the delta defensively
     even if a caller pre-populates the key (the engine's
-    _apply_mode_modifiers gates on mode == "ARAM"; this helper
+    _apply_mode_modifiers gates on is_aram_family; this helper
     double-gates so a malformed scaled-dict can't leak ARAM haste
     into SR rankings).
 
@@ -697,7 +697,7 @@ def _total_ability_haste(
     Negative deltas (Seraphine -20, Teemo -15, etc) pass through; the
     haste formula handles them via ``_effective_ability_cd``.
     """
-    if mode != "ARAM":
+    if not is_aram_family(mode):
         return float(base_ah)
     aram_ah = float(scaled_stats.get("aram_ability_haste", 0.0))
     return float(base_ah) + aram_ah
@@ -1271,7 +1271,7 @@ def compute_ability_dps(
     champ_rec = snapshot.champion(resolved.champion_id)
     aram = ((champ_rec.get("lolmath") or {}).get("aram_modifiers") or {})
     mode_mult = 1.0
-    if mode == "ARAM":
+    if is_aram_family(mode):
         mode_mult = float(aram.get("aramDamageDealt", 1.0))
 
     # Build ability context.
@@ -1701,7 +1701,7 @@ def compute_ability_dps(
                     f"per-second clock: +{_adps:.1f} DPS ({_adt}) "
                     "(apply_passive_aura_damage)"
                 )
-    if mode == "ARAM" and mode_mult != 1.0:
+    if is_aram_family(mode) and mode_mult != 1.0:
         notes.append(f"ARAM aramDamageDealt={mode_mult:.3f} on per-cast damage")
     n_missing = sum(1 for s in per_spell if s.casts_per_sec_source == "missing")
     if n_missing:
@@ -1772,7 +1772,7 @@ def compute_ability_dps(
     # no ARAM involved at all. SR reports the item total; ARAM reports the
     # split so the delta stays legible. Nothing parses these strings.
     if total_ah != 0.0:
-        if mode == "ARAM" and aram_ah_delta != 0.0:
+        if is_aram_family(mode) and aram_ah_delta != 0.0:
             notes.append(
                 f"ability haste={total_ah:+.0f} on per-spell cooldowns "
                 f"(item {total_ah - aram_ah_delta:+.0f}, "

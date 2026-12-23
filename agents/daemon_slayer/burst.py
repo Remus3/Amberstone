@@ -82,7 +82,7 @@ from .ability_dps import (
     _select_blocks,
     rank_at_level,
 )
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .dps import (
     _ASSUMED_ABILITY_AMP_STACKS,
     _ASSUMED_TAKEDOWN_STACKS,
@@ -726,7 +726,7 @@ def compute_burst_damage(
     champ_rec = snapshot.champion(resolved.champion_id)
     aram = ((champ_rec.get("lolmath") or {}).get("aram_modifiers") or {})
     mode_mult = 1.0
-    if mode == "ARAM":
+    if is_aram_family(mode):
         mode_mult = float(aram.get("aramDamageDealt", 1.0))
 
     # Auto-attack per-hit probe. Calling compute_dps with the same build
@@ -1469,7 +1469,7 @@ def compute_burst_damage(
             "(modeled target absorbs a low-HP shield once; "
             "assume_lifeline_shield seam)"
         )
-    if mode == "ARAM" and mode_mult != 1.0:
+    if is_aram_family(mode) and mode_mult != 1.0:
         notes.append(f"ARAM aramDamageDealt={mode_mult:.3f} on per-cast damage")
     if ap_amp != 1.0:
         notes.append(

@@ -17,7 +17,7 @@ from .augments import (
     compute_augment_stats,
     has_conversion_augment,
 )
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .effects import ITEM_EFFECTS
 from .stats import (
     CHAMPION_SCALING_RULES,
@@ -230,7 +230,7 @@ def _combine_items(
 # RM-666: classic ARAM grants melee champions 15 bonus magic resistance (League
 # wiki ARAM page, Champions section, read 2026-10-04). The per-champion
 # aram_modifiers block carries no such field, so it is a flat engine-side
-# addend. Same gate as the rest of this hook: mode == "ARAM" only.
+# addend. Same gate as the rest of this hook: is_aram_family only.
 ARAM_MELEE_BONUS_MR: float = 15.0
 
 
@@ -301,7 +301,7 @@ def _apply_mode_modifiers(
     DPS, EHP) where the per-side math lives.
     """
     notes: list[str] = []
-    if mode != "ARAM":
+    if not is_aram_family(mode):
         return scaled, notes
     lolmath = champion.get("lolmath", {}) or {}
     aram = lolmath.get("aram_modifiers", {}) or {}
@@ -370,7 +370,7 @@ def build_champion(
     # RM-325: fold mode case at the engine's own door, not only at the 12
     # scorer entry points. antitank / cli / fight_report / matchup / server
     # call build_champion DIRECTLY, so a fold anywhere above them leaves the
-    # bare ``mode != "ARAM"`` gate below reachable with a lowercase spelling.
+    # ``is_aram_family`` gate below reachable with a lowercase spelling.
     # Idempotent, so the scorer-level folds stay valid.
     mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-561: non-str reads SR
     level = clamp_level(level)
@@ -540,7 +540,7 @@ def build_champion(
         notes.append(
             f"mode={mode} stat-growth addends applied: {sorted(mode_addends)}"
         )
-    if mode not in ("SR", "ARAM"):
+    if mode != "SR" and not is_aram_family(mode):
         notes.append(f"mode={mode} - modifier table not plugged in for this mode")
     if aug_list and not augment_overlay and not has_conversion:
         notes.append(f"augments={list(aug_list)} - none in stat-overlay registry yet")

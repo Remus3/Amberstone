@@ -54,7 +54,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from .data_loader import DataSnapshot, canonical_mode
+from .data_loader import DataSnapshot, canonical_mode, is_aram_family
 from .effects import (
     ASSUMED_CASTER_MISSING_HP,
     CallContext,
@@ -1097,7 +1097,7 @@ def compute_dps(
     champ = snapshot.champion(resolved.champion_id)
     aram = ((champ.get("lolmath") or {}).get("aram_modifiers") or {})
     mode_mult = 1.0
-    if mode == "ARAM":
+    if is_aram_family(mode):
         mode_mult = float(aram.get("aramDamageDealt", 1.0))
     elif apply_mode_modifiers:
         # item 232: OPT-IN wiki mode_modifiers sidecar for the non-ARAM
@@ -1982,7 +1982,7 @@ def compute_dps(
                 "target; apply_target_vuln seam)"
             )
 
-    if mode == "ARAM" and mode_mult != 1.0:
+    if is_aram_family(mode) and mode_mult != 1.0:
         notes.append(f"ARAM aramDamageDealt={mode_mult:.2f} on per-hit damage")
     if target_armor_eff != target_armor:
         notes.append(

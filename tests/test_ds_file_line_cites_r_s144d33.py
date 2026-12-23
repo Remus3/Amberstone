@@ -185,7 +185,7 @@ def test_damage_objective_is_only_the_rating_fallback_of_damage_axis():
 
 def test_build_champion_mode_lanes_stand():
     src = inspect.getsource(engine.build_champion)
-    assert 'if mode not in ("SR", "ARAM"):' in src
+    assert 'if mode != "SR" and not is_aram_family(mode):' in src
     assert "modifier table not plugged in for this mode" in src
     assert re.search(
         r"_resolve_mode_addends\(snapshot, champion_id, mode\)\s*"
@@ -202,4 +202,4 @@ def test_build_champion_mode_lanes_stand():
     ]
     assert "_apply_mode_modifiers" in top_level_calls
     aram_src = inspect.getsource(engine._apply_mode_modifiers)
-    assert re.search(r'if mode != "ARAM":\s*return scaled, notes', aram_src)
+    assert re.search(r'if not is_aram_family\(mode\):\s*return scaled, notes', aram_src)

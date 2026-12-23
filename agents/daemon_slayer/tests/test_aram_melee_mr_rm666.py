@@ -6,11 +6,11 @@ from external reference L; the constant is the wiki's, re-read by us, and
 nothing was taken from that reference's code.
 
 Scope decision (recorded in the RM-666 report): the addend lives in
-``engine._apply_mode_modifiers`` behind its existing ``mode == "ARAM"`` gate,
+``engine._apply_mode_modifiers`` behind its existing ``is_aram_family`` gate,
 so it reaches every scorer that resolves stats through ``build_champion``.
 The wiki's ARAM: Mayhem page says "All regular ARAM rules also apply", and RC
 routes KIWI to the ARAM coach which calls DS with mode ARAM, so Mayhem gets
-this addend through the same gate. Mayhem's OWN global melee armor/MR grant is
+this addend through the same gate (and with mode KIWI since RM-2272). Mayhem's OWN global melee armor/MR grant is
 NOT modelled here (the page does not say whether it stacks with, or is, the
 ARAM grant).
 
@@ -66,9 +66,14 @@ class AramMeleeMrTests(unittest.TestCase):
 
     def test_other_modes_untouched(self) -> None:
         base = build_champion(self.snap, "Aatrox", level=1, mode="SR")
-        for mode in ("ARENA", "URF", "KIWI"):
+        for mode in ("ARENA", "URF"):
             r = build_champion(self.snap, "Aatrox", level=1, mode=mode)
             self.assertEqual(r.stats["mr"], base.stats["mr"], mode)
+
+    def test_mayhem_gets_the_aram_bonus(self) -> None:
+        aram = build_champion(self.snap, "Aatrox", level=1, mode="ARAM")
+        mayhem = build_champion(self.snap, "Aatrox", level=1, mode="KIWI")
+        self.assertEqual(mayhem.stats["mr"], aram.stats["mr"])
 
     def test_note_is_emitted(self) -> None:
         r = build_champion(self.snap, "Aatrox", level=1, mode="ARAM")
