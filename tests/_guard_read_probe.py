@@ -15,7 +15,8 @@ An import is not a read. What pytest and conftest.py open for every test is left
 With no GUARD every file that ``lists_files`` finds is run, which takes about an hour; with some, only their entries
 change. Commit the guard first: the worktree holds HEAD. Not seen: a file read by a program that is not Python
 (``git grep``) or by a Python started with ``-I``, a guard that opens only files of a certain name, and a verdict on
-names alone. The last two have a ``_FOLDER_PINS`` or a ``_PATH_PINS`` row.
+names alone. Some of the last two have a ``_FOLDER_PINS`` or a ``_PATH_PINS`` row; test_shadow_appenders_lf_s144p190.py
+and test_ds_engine_logger_boot_order_s144d59.py have none and are not named (RM-2277).
 """
 from __future__ import annotations
 
