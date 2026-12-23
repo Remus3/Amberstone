@@ -22,9 +22,9 @@ log = logging.getLogger("rc.web_dashboard")
 class _ThreadConnCache(dict):
     """One thread's {str(db_path): read-only sqlite3.Connection} map.
 
-    A plain dict so the builders' eviction idiom
-    `getattr(DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)` keeps
-    working. It CLOSES every connection it still holds when it is released,
+    A plain dict: `pop` hands a connection back open, so a caller that
+    evicts one uses `evict_conn`, which also closes it (RM-2283). The cache
+    CLOSES every connection it still holds when it is released,
     which happens when its thread ends (threading.local drops the thread's
     attributes then). dashboard/server.py runs ONE thread per request
     (RM-738 `_GuardedThreadStartMixin`), so without this every request
@@ -115,6 +115,16 @@ def ro_conn(db_path: Path) -> sqlite3.Connection | None:
             return None
         cache[key] = conn
     return conn
+
+
+def evict_conn(db_path: Path) -> None:
+    """Drop this thread's cached connection for db_path and close it (RM-2283)."""
+    # For a builder's SQL-error arm: the next ro_conn reopens cleanly. Dropping
+    # it without a close kept the file handle open until the garbage collector
+    # ran, because a connection and its statement cache form a cycle.
+    conn = getattr(DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)
+    if conn is not None:
+        conn.close()
 
 
 def _decode(raw: bytes) -> str:

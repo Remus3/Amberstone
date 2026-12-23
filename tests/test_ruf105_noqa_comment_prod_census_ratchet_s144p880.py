@@ -281,7 +281,7 @@ _CENSUS = {
     'dashboard/_vision_watchdog.py': 8,
     'dashboard/builders.py': 6,
     'dashboard/builders_home.py': 1,
-    'dashboard/builders_last_match.py': 4,
+    'dashboard/builders_last_match.py': 5,
     'dashboard/builders_lcu_enrich.py': 2,
     'dashboard/routes_adaptive_summoners.py': 3,
     'dashboard/routes_aram_balance.py': 1,
@@ -676,7 +676,7 @@ _CODES = {
     "E402": 430,  # s201: tools/gated_lx02_payload_check.py bootstrap import
     "E501": 1,
     "E731": 2,
-    "F401": 31,
+    "F401": 32,
     "N802": 2,
     "N813": 1,
     "PLC0415": 88,
@@ -766,9 +766,9 @@ def test_census_totals():
     # S144-R-92: -1 tft/tft_vision_reader.py (BLE001, the removed relay try).
     # S144-R-239: +2 tools/build_rank_baselines.py (E402, the two patch helpers after its sys.path insert).
     # S144-P-1264: -1 ops/loop/loop_controller.py (meter's per-file handler is a typed OSError, no BLE001 noqa).
-    assert sum(_CENSUS.values()) == 2395  # s201 landing merge (+1 gated_lx02 E402 import): re-measured on the merged tree of the seven s144 lanes; was s185 C45b: +2 tools/build_shell.py (re-derived)
+    assert sum(_CENSUS.values()) == 2396  # s201 landing merge (+1 gated_lx02 E402 import): re-measured on the merged tree of the seven s144 lanes; was s185 C45b: +2 tools/build_shell.py (re-derived)
     assert len(_CENSUS) == 605
-    assert sum(_CODES.values()) == 2395 + _TWO_CODE_DIRECTIVES  # s201: +1 gated_lx02 E402
+    assert sum(_CODES.values()) == 2396 + _TWO_CODE_DIRECTIVES  # s201: +1 gated_lx02 E402
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

@@ -24,7 +24,7 @@ import sqlite3
 from core.match_db import league_rows_sql
 from dashboard._context import (
     APP_DIR as _APP_DIR,
-    DB_CONN_LOCAL as _DB_CONN_LOCAL,
+    evict_conn as _evict_conn,
     ro_conn as _ro_conn,
 )
 from dashboard.builders_lcu_enrich import detail_is_later_game
@@ -433,7 +433,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         out["this_week"] = week_rows[:3]
     except sqlite3.Error:
         # Evict poisoned conn so the next call reopens cleanly.
-        getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)
+        _evict_conn(db_path)
         raise
 
     # -- V3 home extras (2026-04-30): tonight_pick, trends, streaks --
@@ -604,7 +604,7 @@ def _home_trends_14d(db_path, mode_filter: str | None = None) -> dict:
             kda_v = (int(_num(k)) + int(_num(a))) / max(int(_num(d)), 1)
             by_day_kda[day].append(kda_v)
     except sqlite3.Error:
-        getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)
+        _evict_conn(db_path)
         return out
     for d in days:
         out["cs_per_min"].append(
@@ -677,5 +677,5 @@ def _home_streaks(db_path, mode_filter: str | None = None) -> dict:
                 break
         out["good_grades"] = good
     except sqlite3.Error:
-        getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)
+        _evict_conn(db_path)
     return out

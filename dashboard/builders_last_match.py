@@ -14,7 +14,8 @@ import sqlite3
 
 from dashboard._context import (
     APP_DIR as _APP_DIR,
-    DB_CONN_LOCAL as _DB_CONN_LOCAL,
+    DB_CONN_LOCAL as _DB_CONN_LOCAL,  # noqa: F401 - read by tests/snapshot_panels
+    evict_conn as _evict_conn,
     log as _log,
     ro_conn as _ro_conn,
 )
@@ -1085,7 +1086,7 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
         # call reopens cleanly (mirrors builders.py / builders_home.py).
         _log.warning("_build_last_match: %s", exc)
         out["error"] = "internal error - see logs"
-        getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db_path), None)
+        _evict_conn(db_path)
     except Exception as exc:  # noqa: BLE001
         _log.warning("_build_last_match: %s", exc)
         # Raw exception text can carry file paths - log it, never render it.

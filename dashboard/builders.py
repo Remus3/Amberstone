@@ -39,7 +39,7 @@ from core.runtime_paths import logs_dir
 from core.tls_policy import client_context_noverify
 from dashboard._context import (
     APP_DIR as _APP_DIR,
-    DB_CONN_LOCAL as _DB_CONN_LOCAL,
+    evict_conn as _evict_conn,
     log as _log,
     read_json as _read_json,
     ro_conn as _ro_conn,
@@ -153,7 +153,7 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
             sql += f" LIMIT {int(limit)}"
         rows = [_match_row(cells) for cells in conn.execute(sql)]
     except sqlite3.Error:
-        getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db), None)
+        _evict_conn(db)
         return []
     return rows
 
@@ -363,7 +363,7 @@ def _build_history(scope: str) -> dict:
             # Last 20 decided matches, newest-first, as a W/L pip trail.
             last20 = _compute_last20(rconn)
         except sqlite3.Error as exc:
-            getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(rdb), None)
+            _evict_conn(rdb)
             _log.debug("history season stats: %s", exc)
     return {"scope": scope, "sessions": sessions_out,
             "season_stats": season_stats, "last20": last20}
