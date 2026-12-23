@@ -762,13 +762,14 @@ OWN_HP_PLACES = 8
 # other rows show at that spot is 9 at most (677 recorded frames). In pixels of
 # the upscaled crop, so the same for every frame size:
 OWN_HP_GLYPH_MIN = 39
+OWN_HP_MINUS_MIN = 8  # width of a minus sign; specks of the row's frame are 2 wide
 
 
 def _has_minus(ink: list, first: tuple) -> bool:
     """Whether a minus sign stands left of the ``first`` digit: an eliminated player's HP."""
     # "-12" in a recorded combat recap: the bar is 15 x 6 px beside digits 42 px tall
     third = (first[3] - first[1]) / 3
-    return any(b[2] <= first[0] and b[2] - b[0] >= 8 and b[3] - b[1] <= third
+    return any(b[2] <= first[0] and b[2] - b[0] >= OWN_HP_MINUS_MIN and b[3] - b[1] <= third
                and first[1] + third <= (b[1] + b[3]) / 2 <= first[3] - third for b in ink)
 
 
