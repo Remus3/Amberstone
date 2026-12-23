@@ -86,7 +86,7 @@ _NOT_A_PY_COUNT = {
     "test_no_production_caller_claims_s144p1073.py": "the list is files of a made-up tree",
     "test_notice_asset_dirs_rm2231.py": "the counts are of image files: it has a _PATH_PINS row",
     "test_pgr_reframe_s2_doc_claims_s144p1011.py": "the list is the modules a page names",
-    "test_pins_for_whole_tree_guards_rm2277.py": "the lists are the test files its own scan finds: it has a _SOURCE_PINS row",
+    "test_pins_for_whole_tree_guards_rm2277.py": "the list is the guards that open nothing: it has a _SOURCE_PINS row",
     "test_planner_beam_search.py": "_FAKE_CATALOG is a made-up item list",
     "test_py_source_ascii_rm300.py": "the lists are files of a made-up tree",
     "test_pytest_guard.py": "the list is the paths of a made-up payload",

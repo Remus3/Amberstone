@@ -37,7 +37,7 @@ def test_every_store_is_covered_here() -> None:
 
 def test_an_edited_style_sheet_names_the_guard_that_pins_it() -> None:
     picked = cpf.select(["web/css/panels/home.css"], root=REPO, base="HEAD")
-    assert picked[_SWEEP] == ["loads tests/guard_data/web_live_half, which holds web/css/panels/home.css"]
+    assert "loads tests/guard_data/web_live_half, which holds web/css/panels/home.css" in picked[_SWEEP]
 
 
 @pytest.mark.parametrize("store", sorted(_STORES))

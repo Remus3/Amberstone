@@ -30,11 +30,11 @@ _WALKS = re.compile(
 # ... and one that asks ruff, so the RULE test covers it.
 _ASKS_RUFF = re.compile(r"""["']ruff["']|_ruff|run_ruff""")
 
-# Names ruff as a package in a requirements file or in the name of a test file, and runs no rule of it.
+# Names ruff in a requirements file, in the name of a test file or in a made-up command, and runs no rule of it.
 _RUFF_IS_A_PACKAGE = {
     "test_ci_docs_guard_coverage.py",
     "test_dependabot_config_covers_every_manifest_s144p897.py",
-    "test_pins_for_whole_tree_guards_rm2277.py",
+    "test_text_mode_subprocess_stdin_lf_s144p1076.py",
 }
 
 # Walks the tree but reads no .py, so a .py edit cannot move it.

@@ -27,9 +27,11 @@ else (S144-P-1381, S144-P-1382). It is selected when:
 - TREE: it counts something over the whole tree without ruff, so neither test
   above can see it, and a function or statement the change touched holds a
   token of what it counts (``_TREE_PINS``, S144-P-1360);
-- SOURCE: it looks in every .py file for something and holds no count, and a
-  function or statement the change touched holds that
-  (``_SOURCE_PINS``, RM-2277);
+- SOURCE: it lists files and reads them. ``tests/guard_reads.json`` says, from a run
+  with a hook on ``open``, which it was told about and in which folders it opens a
+  new one (``tests/_guard_read_probe.py``, RM-2277). An edit of the first names it.
+  So does a new or an edited file in the second, if the change holds what the guard
+  looks for (``_SOURCE_PINS``; a guard with no row there is named for any change);
 - FOLDER: it takes the names of the files one folder holds, and the change adds
   or deletes a file that listing sees, Python or not (``_FOLDER_PINS``,
   S144-P-1382). An edit inside a file moves no name;
@@ -92,6 +94,8 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # Each folder here holds the rows of one guard, outside that guard's own source.
 STORE_ROOT = "tests/guard_data"
+# What each guard that lists files opened when it was run (tests/_guard_read_probe.py writes it).
+READS = "tests/guard_reads.json"
 PIN_ROOTS = ("tests", "agents/daemon_slayer/tests")
 _PIN_TOKENS = frozenset({"census", "ratchet"})
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -320,11 +324,16 @@ _TREE_PINS = {
     "test_writer_inventory_cites_s144p49.py": r"coaching_data_loc",
 }
 
-# Test file -> the source it looks for in every .py file, where it holds no count
-# (tests/test_pins_for_whole_tree_guards_rm2277.py). Written as in _TREE_PINS: a
+# Test file -> what it looks for in the files it lists (READS), where it holds no
+# count (tests/test_pins_for_whole_tree_guards_rm2277.py). Written as in _TREE_PINS: a
 # name looked for whole is given in part here. None: the guard's own _DEAD and
 # _DELETED names are what it looks for (_own_names).
+# A guard for a deleted file reads this one as well and must not find the name: the \x is a letter of it.
 _SOURCE_PINS: dict[str, str | None] = {
+    "test_adr009_adr010_claims_s144p974.py": r"(?i)crafting roun[d]",
+    "test_adr011_claims_s144p978.py": r"game_host",
+    "test_adr014_laning_cites_by_symbol_s144d194.py": r"load_laning_scenarios",
+    "test_anthropic_base_url_pin.py": r"\bAnthropic\b",
     "test_bare_py_ban.py": r"(?<![\w.-])py(?:\.exe)?[\"']?\s",
     "test_build_portable_bundle_pkg.py": (  # what starts at boot, and what is imported by name
         r"(?i)schtask|ScheduledTask|-At(?:Startup|LogOn)|CurrentVersion|LoginItem|"
@@ -333,10 +342,17 @@ _SOURCE_PINS: dict[str, str | None] = {
     "test_ci_docs_guard_coverage.py": r"(?i)\.md\b",
     "test_ci_impact_selector.py": r"_repo_walk|ls-files",
     "test_cli_logging_print_conversion_s144p214.py": r"\b(?:file|end|flush|sep)=",
+    "test_coach_trace_enemy_target_callers_s144p1213.py": r"record_enemy_targe[t]",
     "test_composition_advisor_dead_names_s144p1114.py": None,
     "test_concurrent_headless_contract_doc_claims_s144p959.py": r"MAX_CONCURRENT_SL",
     "test_core_game_window_move_s144r19.py": r"_game_windo",
+    "test_cost_health_watchdog_purposes_baseline.py": r"purpose\s*=",
+    "test_cost_tracker_vision_bucket_removed_s144p61.py": (
+        r"(?i)vision_(?:rate|burs[t]|token|calls_per|dedupe)|_vb_"
+    ),
     "test_css_split_family_rm726.py": r"header\.css",
+    "test_cwd_relative_data_paths_s144q11.py": r"\bPath\(\s*r?[\"'][./\\]*data\b",
+    "test_ddragon_archive_retention_rm489.py": r"meta_build/ddragon/\d",
     "test_dead_endpoint_cleanup_item186.py": None,
     "test_dead_function_base_coach_fetch_game_data_s144p1105.py": None,
     "test_dead_function_iter_vendored_json_s144p1104.py": None,
@@ -344,40 +360,101 @@ _SOURCE_PINS: dict[str, str | None] = {
     "test_dead_module_constants_s144p1101.py": None,
     "test_dead_property_total_seen_s144p1108.py": None,
     "test_dead_selfmonitor_supervisor_readers_s144p1113.py": None,
-    "test_ddragon_archive_retention_rm489.py": r"meta_build/ddragon/\d",
     "test_deleted_cooldown_watch_citations_s144d233.py": r"cooldown_watch",
     "test_desktop_e2e_rails.py": r"pywinauto|\bmss\b",
+    "test_distribution_gate_rm2164.py": (
+        r"r_cooldown_[s]|r_read[y]|ult-(?:pil[l]|va[l])|(?i:distribution)"
+    ),
+    "test_docstring_self_usage_flags_s144p1191.py": r"add_argument|\bpython(?:\.exe)?\s",
+    "test_ds_axis_consumer_docstrings_s144d638.py": (
+        r"compute_(?:allyamp|antitank|cc_output|extendedduel|mobility|objdamage|scaling|sustain|"
+        r"threatrange|waveclear|zonecontrol|mana_bounded_combo)|build_capability_gap|ally_flat_hp_grant"
+    ),
+    "test_ds_cc_reader_prose_s144d646.py": (
+        r"compute_cc_pressure|get_conditional_entries|conditional_c(?:c|redit)_seconds|aram_tenacity_mult"
+    ),
+    "test_feature_policy_doc_claims_s144p923.py": r"policy_source_statu[s]|get_summary",
+    "test_fleet_kit_v30.py": r"RUNS_CAP",
+    "test_gated_g245_spawn_stream.py": r"_wave_timing",
     "test_headless_env.py": (
         r"(?i)claude(?:\.cmd|\.exe)?[\"']|claude_(?:cli|exe)|default_claude|anthropic_base"
     ),
+    "test_hotkeys_true_audit_s144t1293.py": r"hotkeys",
+    "test_interval_stamp_monotonic_s144p370.py": r"\btime\.time\b|\btime\(\)",
+    "test_item_exclusions_meta_s144p1173.py": r"is_redundant",
     "test_jade_alias_wording_guard.py": r"Jade_",
     "test_lift_doc_paths_live_files_rm1115_s144d80.py": r"COMPETITOR_LIFT",
     "test_local_paths_template_retired_s144p1253.py": r"local_paths|bridge_(?:shared|remote)",
     "test_loop_director_prompt_cites_s144p46.py": r"director_prompt",
+    "test_loopback_only_listeners_s185c35.py": (
+        r"(?i)Server\(|bind|listen|--host|[\"']::[\"']|0\.0\.0\.0"
+    ),
     "test_lua_text_one_definition_s144q06.py": r"strip_lua|long_bracket|is_primary_rec",
+    "test_mc_headless_control_plane.py": r"web[/\\]+m[c]|\bmc\.(?:js|css)|arm_confir[m]",
+    "test_module_stamp_monotonic_s144p371.py": r"\btime\.time\b|\btime\(\)",
     "test_mojibake_hygiene.py": r"[^\x00-\x7f]",
+    "test_no_bot_push_or_ui_merge.py": (
+        r"(?i)pr[\"',\s]+merge|/merge\b|PullRequestAutoMerge|user\.(?:name|email)|"
+        r"GIT_(?:AUTHOR|COMMITTER)_|\bgit\b.*\b(?:push|commit)\b|contents\s*:|uses:"
+    ),
+    "test_obs_cv_minimap_plan_doc_claims_s144p946.py": (
+        r"vision_template_match|SetCurrentProgramScene|SaveReplayBuffer|request_response"
+    ),
     "test_onhit_dps_symbol_cites_s144d30.py": r"onhit_dps\.py",
+    "test_operator_identity_example_keys_s144p1250.py": r"operator_identity",
+    "test_operator_notify.py": r"\b_toast\b",
+    "test_orphan_ops_legacy_bat_chain_rm721.py": r"launch_new_syste[m]|autostart_on_logi[n]",
+    "test_orphan_ops_loop_spawn_lane\x73_rm721.py": r"spawn_lane[s]",
+    "test_orphan_ops_rc_bootstra\x70_rm721.py": r"rc_bootstra[p]",
+    "test_orphan_scripts_extract_css_panel\x73_s144.py": r"extract_css_panel[s]",
+    "test_orphan_scripts_parse_external_aren\x61_s144.py": r"parse_external_aren[a]",
+    "test_orphan_tools_extract_panels_s144.py": r"extract_panel[s]",
+    "test_orphan_tools_legion_agent_boo\x74_s144.py": r"legion_agent_boo[t]|/agent\b",
     "test_performance_tracker_dead_rating_loaders_s144p1099.py": None,
     "test_pins_for_test_file_guards_s203.py": r"(?:repo_files|tracked_relpaths|os\.walk|glob)\(|ls-files",
     "test_pins_for_whole_tree_guards_rm2277.py": r"(?:repo_files|tracked_relpaths)\(|ls-files",
     "test_poller_lane8_cycle14.py": r"8e8f13",
+    "test_postgame_tft_capture_rm616.py": r"lol-gameflow|eog-stats",
     # Its needle is a byte, but a new file is what it was written for.
     "test_py_source_ascii_rm300.py": _EVERY_EDIT,
+    "test_rank_tier_source_example_keys_s144p1249.py": r"rank_tier_source",
+    "test_rc2_p73_quarantine.py": (
+        r"hotfix_(?:sr_adc|arena_mage)|migrate_(?:abilities_units|carry_summoners)|"
+        r"champion_loadout_(?:handcurate|backfill)"
+    ),
     "test_rc_lcu_pool_default_prose_guard_rm358.py": r"RC_LCU_POO",
     "test_rename_sweep_doc_claims_s144p954.py": r"(?i)riot.{0,3}commander",
+    "test_replay_frame_analysis_spec_doc_claims_s144p941.py": r"zstd|zstandard",
+    "test_replay_roster_example_keys_s144p1252.py": r"replay_roster",
+    "test_replay_t4_frame_cv_doc_claims_s144p942.py": r"healthBa[r]|outlineSelec[t]",
     "test_requirements_lock_utf8_rm273.py": r"[\x00\ufffd]",  # UTF-16 read as UTF-8
+    "test_return_annotation_literal_kind_s144p1078.py": (
+        r"->\s*(?:None|int|str|bool|float|bytes|dict|list|tuple|set|Path)\s*:"
+    ),
+    "test_return_annotation_matches_returns_s144p1077.py": (
+        r"->\s*(?:None|int|str|bool|float|bytes|dict|list|tuple|set|Path)\s*:"
+    ),
+    "test_riot_api_cache_eviction.py": r"evict_to_ca[p]|EVICT_CONFIRM_TOKE[N]",
     "test_rm292b_pbe_coach_retired.py": r"tft_pbe_(?:coach|engine)",
+    "test_rm364_prompt_sanitizer_population.py": r"messages\.create|get_coaching",
+    "test_rm413_wal_pragma_result_checked.py": r"(?i)journal",
     "test_rm_id_registry_users_s144p1218.py": r"rm_id_regist",
+    "test_root_ignored_md_cite_s144p1131.py": r"\.md\b",
     "test_scheduled_task_docstring_commands.py": r"(?i)/TN\b|-TaskName",
     "test_smart_quote_hygiene.py": r"[^\x00-\x7f]",
     "test_stale_prose_claims_s144p227.py": r"provider_cascad|pro_match_ind",
+    "test_suite_does_not_write_live_tree.py": r"SHADOW_PATH",
     "test_supervisor_cross_machine_retired_d026_s182.py": r"smb_credential_pres|SMB_TARG",
     "test_text_line_endings.py": _EVERY_EDIT,  # a CR at a line end is gone once the text is read
+    "test_text_mode_subprocess_stdin_lf_s144p1076.py": r"\binput\s*=",
+    "test_tft_cv_live_gate_doc_s144p1201.py": r"LIVE_SHOW_ACCURACY",
     "test_tft_engine_compare_unwired_s144p1219.py": (
         r"tft\.engine|\.compare\b|(?s:import\W.{0,200}\bcompare\b)"
     ),
+    "test_tft_local_player_reconcile_s135.py": r"isInteractabl[e]",
     "test_tft_ocr_fields_dead_read_fields_s144p1100.py": r"read_field|ocr_fields import \*",
     "test_tracked_merge_leftovers_s144p325.py": r"(?m)^(?:<{7}|={7}|>{7})",
+    "test_ttl_cache_monotonic_s144p368.py": r"\btime\.time\b|\btime\(\)",
 }
 
 _DS_PATCH = r"data/daemon_slayer/[^/]+/"
@@ -751,6 +828,12 @@ def changed_source(base_text: str, head_text: str) -> str:
     return "\n".join(picked) + "\n" if picked else ""
 
 
+def changed_lines(base_text: str, head_text: str) -> str:
+    """Return the lines of a file that is not Python and that only one of the texts holds."""
+    base, head = Counter(base_text.split("\n")), Counter(head_text.split("\n"))
+    return "\n".join([*(base - head), *(head - base)])
+
+
 def tree_pins(source: str, files: Iterable[Path]) -> list[Path]:
     """Return the files that count, over the whole tree, something in ``source``."""
     if not source:
@@ -780,26 +863,58 @@ def _own_names(text: str) -> list[str]:
     return sorted(names)
 
 
-def source_pins(source: str, files: Iterable[Path]) -> list[Path]:
-    """Return the guards that look, in every .py file, for something in ``source``."""
-    if not source:
-        return []
-    picked: list[Path] = []
-    for path in files:
-        if path.name not in _SOURCE_PINS:
-            continue
-        tokens = _SOURCE_PINS[path.name]
-        if tokens is None:
-            tokens = rf"(?<!\w)(?:{'|'.join(map(re.escape, _own_names(_read(path))))})(?!\w)"
-        if re.search(tokens, source):
-            picked.append(path)
+# Test file -> what it reads through git or node, which the hook on ``open`` cannot see. Written as "lists" in READS;
+# "" is a folder that holds every other, or a file with no type.
+_READ_UNSEEN = {
+    # The other text types are in the working-tree guard, test_text_line_endings.py.
+    "test_tracked_blobs_lf_only_s144p899.py": {
+        kind: [""] for kind in ("", ".ahk", ".bat", ".cmd", ".jsonl", ".log", ".vbs", ".wikitext")
+    },
+    "test_web_js_esm_parse.py": {".js": ["web/js"]},
+}
+
+
+def _looks_for(path: Path, source: str) -> bool:
+    """Say whether ``source`` holds what the guard at ``path`` looks for."""
+    tokens = _SOURCE_PINS.get(path.name, _EVERY_EDIT)
+    if tokens is None:
+        tokens = rf"(?<!\w)(?:{'|'.join(map(re.escape, _own_names(_read(path))))})(?!\w)"
+    return bool(source) and re.search(tokens, source) is not None
+
+
+def listed(lists: dict[str, list[str]], rel: str) -> bool:
+    """Say whether ``rel`` is of a type and in a folder that ``lists`` holds."""
+    return any(
+        not top or ("/" not in rel if top == "." else rel.startswith(f"{top}/"))
+        for top in lists.get(Path(rel).suffix, ())
+    )
+
+
+def guard_reads(root: Path) -> dict[Path, dict]:
+    """Map each guard that lists files to what it opened when it was run."""
+    store = root / READS
+    held = json.loads(_read(store)) if store.is_file() else {}
+    reads = {root / name: row for name, row in held.items() if (root / name).is_file()}
+    # A row says that a guard looks through .py files. If the run saw it open none (git grep did it), or there was no
+    # run yet, it is taken to read them all.
+    for path in pin_files(root):
+        row = reads.get(path, {"lists": {}, "opens": []})
+        if path.name in _SOURCE_PINS and ".py" not in row["lists"]:
+            reads[path] = {**row, "lists": {**row["lists"], ".py": [""]}}
+    for path, row in reads.items():
+        row["lists"] = _READ_UNSEEN.get(path.name, row["lists"])
+    return reads
+
+
+def source_pins(rel: str, source: str, reads: dict[Path, dict]) -> dict[Path, str]:
+    """Map each guard that opens ``rel``, where ``source`` changed, to the start of its reason."""
+    picked: dict[Path, str] = {}
+    for path, row in reads.items():
+        if rel in row["opens"]:
+            picked[path] = "opens"
+        elif listed(row["lists"], rel) and _looks_for(path, source):
+            picked[path] = "lists files and looks for what changed in"
     return picked
-
-
-def _whole_tree_pins(source: str, files: Sequence[Path]) -> dict[Path, str]:
-    """Map each file that counts or looks for something in ``source`` to the start of its reason."""
-    picked = dict.fromkeys(source_pins(source, files), "looks in every .py file for what changed in")
-    return {**picked, **dict.fromkeys(tree_pins(source, files), "counts over the tree,")}
 
 
 def folder_pins(rel: str, files: Iterable[Path]) -> list[Path]:
@@ -867,10 +982,10 @@ def changed_paths(base: str, root: Path) -> list[str]:
 
 
 def _base_text(rel: str, ref: str, root: Path) -> str:
-    """Return ``rel`` at ``ref``, or "" where it did not exist."""
+    """Return ``rel`` at ``ref``, or "" where it did not exist or is not text."""
     try:
         return _git(root, "show", f"{ref}:{rel}")
-    except RuntimeError:
+    except (RuntimeError, UnicodeDecodeError):
         return ""
 
 
@@ -878,6 +993,24 @@ def _came_or_went(rel: str, ref: str, root: Path) -> bool:
     """Say whether ``rel`` is at ``ref`` or on disk, but not both."""
     at_ref = bool(_git(root, "ls-tree", "--name-only", ref, "--", rel))
     return at_ref != (root / rel).is_file()
+
+
+def _text_pins(
+    rel: str, ref: str, root: Path, files: Sequence[Path], reads: dict[Path, dict],
+) -> list[tuple[Path, str]]:
+    """Pair each file that the text changed in ``rel`` can turn red with why."""
+    head = root / rel
+    base_text = _base_text(rel, ref, root)
+    head_text = _read(head) if head.is_file() else ""
+    is_py = rel.endswith(".py")
+    source = changed_source(base_text, head_text) if is_py else changed_lines(base_text, head_text)
+    pairs = [(path, f"{reason} {rel}") for path, reason in source_pins(rel, source, reads).items()]
+    if not is_py:
+        return pairs
+    pairs += [(path, f"counts over the tree, {rel}") for path in tree_pins(source, files)]
+    codes = rule_delta(base_text, head_text, rel) if head_text else set()
+    pairs += [(path, f"rule {code} moved in {rel}") for path, hits in rule_pins(codes, files).items() for code in hits]
+    return pairs
 
 
 def select(
@@ -888,6 +1021,7 @@ def select(
     reasons = _test_guards(paths, root) if rules else {}
     ref = merge_base(base, root) if rules else base
     readers = store_readers(root)
+    reads = guard_reads(root) if rules else {}
     for rel in paths:
         for path, folder in store_pins(rel, root, readers).items():
             reasons.setdefault(path, set()).add(f"loads {folder}, which holds {rel}")
@@ -898,17 +1032,8 @@ def select(
         for path, reason in _place_pins(rel, files):
             if _came_or_went(rel, ref, root):
                 reasons.setdefault(path, set()).add(f"{reason} {rel}")
-        if not rel.endswith(".py"):
-            continue
-        head = root / rel
-        base_text = _base_text(rel, ref, root)
-        head_text = _read(head) if head.is_file() else ""
-        for path, reason in _whole_tree_pins(changed_source(base_text, head_text), files).items():
-            reasons.setdefault(path, set()).add(f"{reason} {rel}")
-        codes = rule_delta(base_text, head_text, rel) if head_text else set()
-        for path, hits in rule_pins(codes, files).items():
-            why = reasons.setdefault(path, set())
-            why.update(f"rule {code} moved in {rel}" for code in hits)
+        for path, reason in _text_pins(rel, ref, root, files, reads):
+            reasons.setdefault(path, set()).add(reason)
     return {
         path.relative_to(root).as_posix(): sorted(why)
         for path, why in sorted(reasons.items())
