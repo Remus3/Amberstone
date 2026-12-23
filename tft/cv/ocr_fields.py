@@ -43,12 +43,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
-from typing import Any, Callable, Iterable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Protocol
 
 from tft.cv import EXTRACTOR_VERSION
 from tft.cv.layout import Layout, classify
 from tft.cv.profile import Profile, load_profile
 from tft.tft_data import xp_to_next_level
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 _log = logging.getLogger("rc.tft.cv.ocr")
 
@@ -561,7 +564,7 @@ XP_MAX_KNOWN = (2, 6, 10, 20, 36, 56, 68, 80, 84)
 # (measured on the HUD, see XP_TO_NEXT_SET18). L2 showed 2 under that opener and
 # its base is not known, so the table has no L2 row and 2 is added here.
 XP_OPENER_DISCOUNT = 2
-XP_MAX_L2 = 2
+L2, XP_MAX_L2 = 2, 2
 PLAYER_LEVELS = range(1, 12)
 
 
@@ -602,6 +605,21 @@ def parse_xp(
     if len(splits) == 1:
         return splits[0], True
     return None, False
+
+
+def xp_problem(xp: tuple[int, int], level: int | None, last: tuple[int, int, int] | None = None,
+               set_number: int | None = None) -> str | None:
+    """Why ``xp`` cannot be right beside the level and the ``last`` (level, cur, max), or None."""
+    # Any rise is let through: XP is bought in any amount, and some augments
+    # give odd amounts (+3 and +11 in one recorded game).
+    if level is None:
+        return None
+    cap = XP_MAX_L2 if level == L2 else xp_to_next_level(level, set_number)
+    if cap and xp[1] not in {cap, cap - XP_OPENER_DISCOUNT}:
+        return "xp_not_of_level"
+    if last and (level < last[0] or (level == last[0] and (xp[1] != last[2] or xp[0] < last[1]))):
+        return "xp_went_back"
+    return None
 
 
 def _norm(text: str) -> str:
@@ -834,19 +852,60 @@ def read_stage(ctx: _Ctx) -> FieldValue:
     return _ocr_value(sr, FIELD_CONF["stage"] * ctx.factor)
 
 
+# How far the top quarter of a glyph stands right of its bottom quarter, as a
+# share of its height: 0.20 to 0.22 for the "/" of the XP text and at most 0.14
+# for a digit (the 7) on the labelled frames of three recorded games.
+SLASH_LEAN_MIN = 0.17
+
+
+def _lean(bw: Image.Image, box: tuple[int, int, int, int]) -> float:
+    x0, y0, x1, y1 = box
+    px, quarter = bw.load(), max(1, (y1 - y0) // 4)
+
+    def middle(top: int, bottom: int) -> float:
+        xs = [x for y in range(top, bottom) for x in range(x0, x1) if px[x, y] == 0]
+        return sum(xs) / len(xs) if xs else x0
+    return (middle(y0, y0 + quarter) - middle(y1 - quarter, y1)) / max(1, y1 - y0)
+
+
+def restore_slash(text: str, leans: list) -> str:
+    """``text`` with the "/" Tesseract lost or read as a digit, when one inner glyph leans."""
+    s = re.sub(r"[^0-9/]", "", text or "")
+    at = [i for i, lean in enumerate(leans) if lean >= SLASH_LEAN_MIN]
+    if "/" in s or len(at) != 1 or not 0 < at[0] < len(leans) - 1:
+        return s
+    if len(s) == len(leans):
+        return s[:at[0]] + "/" + s[at[0] + 1:]
+    return s[:at[0]] + "/" + s[at[0]:] if len(s) == len(leans) - 1 else s
+
+
 def read_xp(ctx: _Ctx) -> FieldValue:
     crop = ctx.crop(ctx.prof.box("xp", ctx.size))
     if not has_text_signal(crop):
         return absent("no_text")
-    xp, recovered = parse_xp(ctx.ocr(crop, "xp", DIGITS + "/"), ctx.set_number)
-    if xp is None:
-        # the thin separator survives a thinner, height-normalised binarisation more often
-        xp, recovered = parse_xp(ctx.ocr(crop, "xp", DIGITS + "/", Prep(k=0.3, height=40)),
-                                 ctx.set_number)
-    if xp is None:
-        return absent("unparsed")
-    conf = FIELD_CONF["xp"] * ctx.factor * (0.7 if recovered else 1.0)
-    return _ocr_value(xp, conf)
+    bw = binarize(crop, scale=ctx.s())
+    leans = [_lean(bw, box) for box in glyph_boxes(bw)]
+    reason = "unparsed"
+    # the thin separator survives a thinner, height-normalised binarisation more often
+    for prep in (PREP_DEFAULT, Prep(k=0.3, height=40)):
+        raw = ctx.ocr(crop, "xp", DIGITS + "/", prep)
+        text = restore_slash(raw, leans)
+        xp, split = parse_xp(text, ctx.set_number)
+        if xp is None:
+            continue
+        if split and re.search(r"\d1$", str(xp[0])):
+            # "4156" is 41/56, or 4/56 with the "/" read as a 1; no glyph tells
+            reason = "separator_unclear"
+            continue
+        conf = FIELD_CONF["xp"] * ctx.factor * (1.0 if "/" in raw else 0.7)
+        return _ocr_value(xp, conf)
+    return absent(reason)
+
+
+def _checked_xp(xp: FieldValue, level: int | None, last: tuple[int, int, int] | None,
+                set_number: int | None) -> FieldValue:
+    problem = xp_problem(xp.value, level, last, set_number) if xp.present else None
+    return absent(problem) if problem else xp
 
 
 def streak_sign(icon) -> int | None:
@@ -880,12 +939,14 @@ def read_streak(ctx: _Ctx) -> FieldValue:
     n = None if text is None else parse_int(text, 0, 99)
     if n is None:
         return absent("unparsed")
-    sign = streak_sign(ctx.crop(ctx.prof.box("streak_icon", ctx.size)))
+    # A flame is orange for wins and blue for losses, and grey at 0. Hand-labelled
+    # frames of seven recorded games: 129 of 129 loss streaks that were answered are
+    # right (63 of 63 on the four games no reader was tuned on), so both ways carry
+    # the field's confidence.
+    sign = streak_sign(ctx.crop(ctx.prof.box("streak_icon", ctx.size))) if n else 0
     if sign is None:
         return absent("streak_icon_unknown")
-    # the loss-streak icon colour is unverified on a real frame (no loss in the corpus)
-    conf = FIELD_CONF["streak"] * ctx.factor * (1.0 if sign > 0 else 0.6)
-    return _ocr_value(sign * n, conf)
+    return _ocr_value(sign * n, FIELD_CONF["streak"] * ctx.factor)
 
 
 def solve_odds(cands: list) -> tuple[list | None, bool]:
@@ -1178,8 +1239,10 @@ _FAILED = object()   # sentinel: a field task raised
 def read_frame(img, *, profile: Profile | None = None, engine: OcrEngine | None = None,
                layout: Layout | None = None, fields: Iterable[str] | None = None,
                vocab: Vocab | None = None, set_number: int | None = None,
-               workers: int = MAX_WORKERS) -> FrameRead:
+               workers: int = MAX_WORKERS,
+               last_xp: tuple[int, int, int] | None = None) -> FrameRead:
     """Read the requested HUD fields from one frame (PIL image, any 16:9 size)."""
+    # last_xp: the (level, xp_cur, xp_max) of an earlier frame of the same game
     want = tuple(fields) if fields is not None else FIELDS
     bad = [f for f in want if f not in FIELDS]
     if bad:
@@ -1282,7 +1345,7 @@ def read_frame(img, *, profile: Profile | None = None, engine: OcrEngine | None 
     if g is not None:
         out["xp_cur"] = out["xp_max"] = g
     else:
-        xp = results[("xp", 0)]
+        xp = _checked_xp(results[("xp", 0)], out["level"].value, last_xp, set_number)
         if xp.present:
             cur, mx = xp.value
             out["xp_cur"] = FieldValue(cur, xp.conf, xp.src)

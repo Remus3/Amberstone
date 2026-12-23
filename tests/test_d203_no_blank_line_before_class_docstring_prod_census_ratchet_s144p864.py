@@ -353,11 +353,12 @@ _CENSUS = {
     'tft/cv/ocr_memory.py': 1,  # RM-2244: new file, class OcrMemory
     'tft/cv/profile.py': 1,
     'tft/engine/comps.py': 1,
-    'tft/hud/publish.py': 1,
+    'tft/hud/publish.py': 2,  # TFT-2 s205: +1, class ScreenRead
     'tft/rounds/store.py': 5,
     'tft/setdata_infer.py': 1,
     'tft/sources/eog_file.py': 2,
     'tft/sources/recorder.py': 1,  # RM-2241: +1, class RoundRecorder
+    'tft/sources/round_facts.py': 1,  # TFT-2 s205: new file, class RoundFacts
     'tft/sources/tft_log.py': 2,
     'tft/tft_ocr_reader.py': 1,
     'tft/tft_prompt.py': 1,
@@ -456,9 +457,9 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-# s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 662
-_FILES = 388
+# s205 landing (S144-R-250 plus the TFT-2 slice): re-measured on the merged tree
+_TOTAL = 664
+_FILES = 389
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -474,12 +475,12 @@ _TOP_DIRS = {
     'modes': 1,
     'ops': 56,
     'scripts': 15,
-    'tft': 28,
+    'tft': 30,
     'tools': 152,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 662, "multi_line": 365, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 241,
+    "class_docstring": 664, "multi_line": 365, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 241,
     "nested": 2,
 }
 

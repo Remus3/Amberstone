@@ -1,8 +1,10 @@
 """Records each TFT round while the game runs (RM-2241)."""
 # The file half of slice TFT-07: one background thread, owned by
 # `core.tft_worker.TftWorker`, polls the client's two passive files through the
-# sources beside it and writes the per-round store under `data/tft/`. No screen
-# read, no model call, and nothing is ever written to a Riot process or folder.
+# sources beside it and writes the per-round store under `data/tft/`. What the
+# files leave out (stage, level, gold, verdict) is added by `round_facts` from
+# the values RC's screen reader has already published. No screen read of its own,
+# no model call, and nothing is ever written to a Riot process or folder.
 #
 #   * THE WORKER NEVER WAITS. `start()` spawns the thread and `stop()` sets a
 #     flag; file reads, SQLite and its 5 s busy waits all stay on this thread and
@@ -38,6 +40,7 @@ from tft import tft_standalone as p0
 from tft.local_player import summoner_id_of
 from tft.rounds.store import RoundStore, default_db_path, load_salt
 from tft.sources.eog_file import MAX_WAITING, EogFileSource, EogIngest, EogSnapshot
+from tft.sources.round_facts import RoundFacts
 from tft.sources.tft_log import ABSENT, BEHIND, LogIngest, TftLogTail
 
 log = logging.getLogger("rc.tft.rounds")
@@ -101,6 +104,7 @@ class RoundRecorder:
         self._source: EogFileSource | None = None
         self._ingest: EogIngest | None = None
         self._events: LogIngest | None = None
+        self._facts = RoundFacts(clock)
         self._early: deque = deque(maxlen=MAX_WAITING)  # rewrites read before the store opened
         self._open_at = 0.0  # monotonic time of the next open attempt
         self._unconfirmed: tuple | None = None  # (write errors before, rewrites)
@@ -195,6 +199,7 @@ class RoundRecorder:
         self.stats["passes"] += 1
         if not self._pass_allowed():
             return
+        self._facts.collect()
         if self._ingest is None:
             self._read_early()
             if not self._early or not self._open():
@@ -212,7 +217,8 @@ class RoundRecorder:
             self._events.place()
         left = {id(s) for s in ingest.waiting}
         self._unconfirmed = (before, [s for s in waiting if id(s) not in left])
-        self._confirmed()
+        if self._confirmed() and ingest.newest[0]:
+            self._facts.write(store, ingest.match_id, ingest.newest)
 
     def _last_pass(self) -> None:
         """Take what the game wrote last, and give held writes one more chance."""
@@ -297,6 +303,9 @@ class RoundRecorder:
         if self._store is None or not self._pass_allowed():
             return
         ended = self._ingest.finish()
+        # the last round is decided only now that the match has its end
+        if self._ingest.newest[0] and self._store.flush(FLUSH_S):
+            self._facts.write(self._store, self._ingest.match_id, self._ingest.newest, last=True)
         stopped = self._store.close(CLOSE_S)
         log.info("tft rounds: recorder stopped - %d new round(s), match %s, %d refused row(s), "
                   "%d rewrite(s) written again%s", self._ingest.stats["rounds"],

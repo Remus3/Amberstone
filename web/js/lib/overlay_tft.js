@@ -16,9 +16,9 @@
 // Three built-in panels, all display-only (the drag handle overlay_layout adds
 // is the only interactive part, so the body stays click-through):
 //   w-tft-hud    vitals: HP / PLACE / ALIVE, then STAGE / LEVEL / GOLD, with
-//                the game clock and the feed kind in the head row. Stage, level
-//                and gold come from the state's tft_hud block (RM-2244), else
-//                the coach copy, and are null until the screen is read; every cell
+//                the game clock and the feed kind in the head row. Stage, level,
+//                gold and own HP come from the state's tft_hud block (RM-2244),
+//                else (HP: live client, then) the coach copy; every cell
 //                renders "-" in a fixed grid, so data arriving changes text,
 //                never geometry (feedback_no_reflow_on_data_absence).
 //   w-tft-board  the local board: up to 12 fixed unit slots (name + star pips).
@@ -312,6 +312,18 @@ function _hudField(s, key) {
   return "value" in f ? { value: f.value, stale: f.stale !== false } : null;
 }
 
+// TFT-2 (s205): the tft_hud own HP to show, or null to use the live client and
+// coach copies. The screen has an HP a second after it changes; those copies are
+// the per-round file, written as a combat starts, so a screen value that has gone
+// old is still the later one and is shown marked. An old file value here adds
+// nothing to the same file in the live client, and the live API is current.
+function _hudHp(s, lc) {
+  const f = _hudField(s, "hp");
+  if (!f || (f.value !== null && intIn(f.value, 0, 100) === null)) return null;
+  const fromFile = _obj(s.tft_hud.fields.hp).src === "eog";
+  return f.stale && (fromFile || lc.live_api === true) ? null : f;
+}
+
 export function isTftState(st) {
   return String(_obj(st).mode_key || "").trim().toLowerCase() === "tft";
 }
@@ -344,10 +356,12 @@ export function tftOverlayModel(st) {
   // first), so a liveclient placeholder never joins the coach's placement.
   const paired = [lc, c].find((o) => typeof o.hp === "number" && Number.isFinite(o.hp)
     && firstIn([o.standing], 1, 8) !== null);
-  const out = paired !== undefined && paired.hp <= 0;
-  const hp = out ? null : firstIn([lc.hp, c.hp, c.health], 1, 100);
+  const hudHp = _hudHp(s, lc);
+  const out = (paired !== undefined && paired.hp <= 0) || (hudHp !== null && hudHp.value === 0);
+  const hp = out ? null : firstIn(hudHp ? [hudHp.value] : [lc.hp, c.hp, c.health], 1, 100);
   const alive = firstIn([lc.players_alive, c.players_alive], 1, 8);
-  const hud = { stage: _hudField(s, "stage"), level: _hudField(s, "level"), gold: _hudField(s, "gold") };
+  const hud = { stage: _hudField(s, "stage"), level: _hudField(s, "level"), gold: _hudField(s, "gold"),
+    hp: out ? null : hudHp };
   const stage = hud.stage ? stageOf({ stage_round: hud.stage.value })
     : stageOf({ stage_round: lc.stage_round }) || stageOf(c);
   const level = firstIn(hud.level ? [hud.level.value] : [c.level, lc.level], 1, 10);
