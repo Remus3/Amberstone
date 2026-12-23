@@ -9292,6 +9292,47 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `launcher_status.json` top `state` reads `halted` (`updated` 2026-12-14T04:54:18Z). So tonight's
   `restart` PASS is again the last run's start, not a live RC; the precondition above (launcher
   `running` + `:8888` 200 before the game) is the only guard, and it is unchanged.
+  **RE-CHECK (lane 9 PREP s144 cycle 320, 2026-12-22, source read at `e04f35c661`; NOT a tick).**
+  The cycle-275 base `e00fdafa7c` is NOT an ancestor of HEAD (the s202 one-commit landing
+  `3f492fbe60` replaced it), so drift was measured by content, `git diff e00fdafa7c HEAD`: 7 of the
+  row's sources changed (252 lines in, 252 out). Verdict and evidence predicates HOLD; one trap is
+  GONE and one precondition is refined. (1) **THE STRING-COMPARE TRAP IS FIXED IN THE REPORT TOO**
+  (S144-P-1307, landed inside `3f492fbe60`; pinned by
+  `tests/test_arena_shadow_report_since_time_s144p1307.py`). `_since_filter`
+  `tools/arena_shadow_report.py:558` now parses both sides with `parse_since` `:519` (naive = UTC)
+  and keeps a row only via `_at_or_after` `:548`; an unreadable `--since` exits 2 instead of
+  emptying the cohort. So the cycle-7 "give the report a UTC cutoff only" and the cycle-100 / 275
+  "still a plain string compare" lines are stale: a local-offset cutoff now cuts the same cohort as
+  this tool (`tests/test_gated_g717_arena_readback.py`
+  `test_shadow_report_and_this_tool_cut_the_same_cohort` replaced the old trap pin). A UTC cutoff
+  stays the safe spelling for the tick line. (2) Still HOLD: `FLIP_GATE = 0.70` `:106` (was 97);
+  `_ARENA_PLACEHOLDER_ROUNDS = (0, "", None)` `dashboard/_deterministic_coaching.py:1461`,
+  `_arena_artifact_is_blank` `:1464` (was 1484); rule 1 `core/arena_action_rule.py:109-110`
+  (`camp_phase is True`); `USE_RELAY = False` `coaches/arena_coach.py:1208` (was 1203);
+  `_VISION_INTERVAL = 20.0` `:442`; the writer `core/arena_coach_shadow.py` `log_arena_coach` now
+  appends through `core.jsonl_append.append_lines` (same UTC `ts`); the read-back's cutoff
+  comparison is unchanged (UTC, as a time); its changes are fail-soft hardening (`parse_utc` now
+  returns None on an `OverflowError` offset instead of raising; `snapshot_coach` and
+  `resolve_cutoff` catch `RecursionError`), a shared `tools/shadow_jsonl.load_jsonl` and
+  BOM-tolerant reads. (3) **PRECONDITION WIDENED BY ONE STATE, with the binding half kept:**
+  `_top_state`
+  `ops/launcher/service_host.py:1940` (was 1897) returns `running` at `:1953` only past its
+  `attach` / `blocked` branches; when the host ATTACHES to a supervisor that already holds the port
+  (`Probe("attach", ...)` `:1306`), every service reads `idle` (`:1467`) and the top state is
+  `idle` with `healthy` true (`:1945-1946`). So a live RC can fail the "top `state` reads
+  `running`" half. Accept `running` (mode `owned`) or `idle` (mode `attach`); `curl -sk
+  https://127.0.0.1:8888/api/state` 200 before the game stays the binding half, and record mode +
+  state + both times in the tick.
+  Idle re-run (2026-12-23 ~02:01Z = 2026-12-22 20:01 local, no game; `:8888` /api/state, `:2999`
+  and DS `:8860` all curl 000; no `League of Legends.exe` / `LeagueClient.exe` process): `python
+  tools/gated_g717_arena_readback.py --samples 1 --interval 0` exit 1 INCOMPLETE; restart PASS
+  (cutoff 2026-12-21T00:46:41Z); camp NOT_SEEN (0/1; the coaching file is still the
+  2026-07-21T03:17:31Z one, `mode` arena, `camp_phase` false); cohort 0; report NO_DATA
+  `awaiting_accrual`, 617 left out; anvil NO_ROW (`data/anvil_shadow.jsonl` still ABSENT).
+  `data/arena_coach_shadow.jsonl` still 617 rows: zero post-fix Arena rows, still. **The DEAD-RC TRAP
+  REPRODUCES a third time:** `health.json` `alive` true, `pid` 40068 (not running), `started_at`
+  2026-12-21T00:46:41Z, file mtime 2026-12-21T00:53:32Z; `launcher_status.json` `state` `halted`,
+  mode `owned`, `updated` 2026-12-21T00:53:33Z.
 - **G7-18** (was G18) ORUN5 grade-fold refinement (`assume_carry_share_grade` default-OFF at
   `core/post_game_rubric.py:410`, OR-gated with the existing carry_efficiency fold). Shipped headless
   byte-identical OFF (full-dict equality across 7 role/stat fixtures). The live default-ON flip = pass
