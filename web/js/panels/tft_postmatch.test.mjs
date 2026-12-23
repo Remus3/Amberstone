@@ -119,6 +119,19 @@ test("recorded rounds draw the timeline, the gold and the level", () => {
   assert.doesNotMatch(block(box, "accuracy").textContent, /constructor/);
 });
 
+// RM-2242: a game recorded from the client's files alone holds the HP each fight
+// began with, no stage, and hp_end only as the 0 of an elimination.
+test("rounds recorded from the client's files alone still draw the timeline", () => {
+  const raw = (seq, hp, end) => ({ round_seq: seq, stage: null, round: null, label: null,
+    verdict: null, hp_start: hp, hp_end: end, gold_start: null, level: null });
+  const box = painted({ ...FULL, rounds_db: { ...FULL.rounds_db,
+    rounds: [raw(1, null, null), raw(2, 100, null), raw(3, 8, 0)] } });
+  const rounds = walk(block(box, "timeline")).filter((e) => e.className === "tftpm-round");
+  assert.deepEqual(rounds.map((r) => r.textContent), ["2 - HP 100", "3 - HP 8"]);
+  assert.match(block(box, "timeline").textContent, /HP as each fight begins/);
+  assert.doesNotMatch(block(painted(FULL), "timeline").textContent, /HP as each fight begins/);
+});
+
 test("milestones sit next to the usual ones; a thin sample is greyed with its count", () => {
   const lines = walk(block(painted(FULL), "milestones")).filter((e) => e.className === "tftpm-line");
   assert.deepEqual(lines.map((l) => [l.dataset.thin, l.textContent]), [

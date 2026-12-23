@@ -122,6 +122,7 @@ import { renderTftOverlay } from './lib/overlay_tft.js';
 import { noteLiveFeed, liveFeedBlock, liveMatchPhase, holdTftRound } from './lib/live_directive_gate.js';
 // RM-2238: a TFT match the Riot Client launched has no League gameflow phase.
 import { newTftViewMemo, tftMatchUnnamed, tftViewLcu } from './lib/tft_view_phase.js';
+import { syncTftLobby } from './panels/tft_lobby.js';  // RM-2242
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -1000,6 +1001,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // no mutation. Guard: tests/snapshot_panels/
     // test_header_on_view_change_s144u1000.py.
     try { if (_hdrLastPayload) renderHeader(_hdrLastPayload); } catch (_) {}
+    try { syncTftLobby(viewId, state.latest); } catch (_) {}  // RM-2242
     // Lazy-fetch view content (wire-once + fetch on first activate)
     if (viewId === "lobby")       { _lobbyViewWireOnce(); _lobbyViewRefresh(); }
     // Home: re-fetch on activation so a #home nav repaints the panel. The
@@ -8156,6 +8158,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     _syncAutoAcceptFromConfig(lcu);  // reflect agent CONFIG -> both controls
     renderHomePanel(lcu);       // home-view phase chip
     _viewResolveAndApply(lcu);  // re-derive view based on new phase
+    try { syncTftLobby(_VIEW.current, state.latest); } catch (_) {}  // RM-2242
     _maybeRefreshLobbyView();   // re-render view-lobby if it's the active surface
     if (_VIEW.current === "champ-select") renderChampSelectView(_csResolveLcu(lcu));  // s164
   }

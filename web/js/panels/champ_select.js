@@ -16,6 +16,7 @@ import { dedupFetch } from '../lib/dedup_fetch.js';
 import { queueLabel, queueIdOf, queueName, isDraftQueue } from '../lib/queue_names.js';
 import { CS_ADAPT_MODE } from '../lib/cs_adaptation.js';
 import { findLocalCell } from '../lib/local_cell.js';
+import { isTftLobby } from '../lib/tft_view_phase.js';
 import {
   fetchCcBlendedEhpThreat, getCachedCcBlendedEhpThreat,
   getCcBlendedEhpThreatCacheCount,
@@ -924,6 +925,13 @@ export function renderChampSelectView(lcu) {
   const section = document.getElementById("view-champ-select");
   const grid = section && section.querySelector(".csv-grid");
   if (!grid) return;
+  // RM-2242: a TFT queue has no draft. tft_lobby.js owns the page; the next
+  // League draft renders from scratch.
+  if (isTftLobby(state.latest)) {
+    delete section.dataset.csvSig;
+    _csvSetText("csv-sub", "TFT - waiting for the match to start");
+    return;
+  }
   // s213: warm the DDragon item + rune description caches on first
   // mount so the first hover already has tooltip content ready.
   // Idempotent - subsequent calls are no-ops once cache is ready.

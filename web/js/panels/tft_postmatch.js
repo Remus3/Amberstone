@@ -10,6 +10,7 @@
  * under the floor is greyed with its game count, never hidden or re-ranked.
  */
 import { releaseUnlessOk } from '../lib/helpers.js';
+import { tftRounds } from '../lib/tft_rounds.js';
 
 const _PAIRS_SHOWN = 8;
 const _WARM_ASKS = 4;          // the server builds its table after the first ask
@@ -75,15 +76,13 @@ function _section(host, key, title, ...kids) {
 /* -- rounds --------------------------------------------------------- */
 
 // The rounds in play order as plain values; a field nothing read is null.
+// One reading of HP for the whole game: after each round where that was read,
+// else as each fight began (RM-2242: all a client-file recording holds).
 function _roundsOf(doc) {
-  return _rows(doc && doc.rounds).map((r) => ({
-    label: _text(r.label)
-      || (Number.isInteger(r.stage) && Number.isInteger(r.round) ? `${r.stage}-${r.round}` : "?"),
-    verdict: Object.hasOwn(_VERDICTS, r.verdict) ? _VERDICTS[r.verdict] : null,
-    hp: _num(r.hp_end),
-    gold: _num(r.gold_start),
-    level: _num(r.level),
-  }));
+  const rows = tftRounds(doc && doc.rounds);
+  const after = rows.some((r) => r.hpEnd);
+  return rows.map((r) => ({ ...r, hp: after ? r.hpEnd : r.hpStart ?? r.hpEnd, after,
+    verdict: Object.hasOwn(_VERDICTS, r.verdict) ? _VERDICTS[r.verdict] : null }));
 }
 
 function _timeline(host, rounds) {
@@ -98,7 +97,9 @@ function _timeline(host, rounds) {
       _el("span", "tftpm-round-hp", r.hp === null ? "HP -" : `HP ${r.hp}`));
     ol.append(li);
   });
-  return _section(host, "timeline", "Round timeline", ol);
+  const starts = known.some((r) => r.hp !== null) && !known[0].after;
+  return _section(host, "timeline", "Round timeline",
+    ...(starts ? [_note("HP as each fight begins.")] : []), ol);
 }
 
 // One column per round, gold at the start of its planning; a level is written
@@ -267,7 +268,9 @@ export function paintTftPostmatch(box, host, detail, pairs, board) {
   box.replaceChildren(...kids);
   const curve = host.querySelector('[data-note="hp"]');
   if (curve && rounds.some((r) => r.hp !== null)) {
-    curve.textContent = "The round timeline below shows HP after each round.";
+    curve.textContent = rounds[0].after
+      ? "The round timeline below shows HP after each round."
+      : "The round timeline below shows HP as each fight begins.";
   }
 }
 

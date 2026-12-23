@@ -120,3 +120,9 @@ export function tftViewLcu(memo, lcu, latest, mode, nowMs = Date.now()) {
   memo.aborted = !played;
   return played ? { ...lcu, phase: "EndOfGame" } : lcu;
 }
+
+/** Is the League client in a TFT lobby (or queue)? `latest` = state.latest. */
+export function isTftLobby(latest) {
+  const c = latest && latest.tft_context;
+  return !!c && typeof c === "object" && c.active === true && c.phase === "lobby";
+}

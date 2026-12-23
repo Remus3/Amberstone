@@ -3,7 +3,8 @@
  * A static reference list of comps to build: source badge + label + sample,
  * carry + three items, early / mid / late boards, trait targets, and the
  * operator's own selection. Mounted by active_match.js into #am-tft-compbook,
- * the last child of the MAP pane (the tall column; it holds the lobby in TFT).
+ * a pane of the TFT match page (tft_match.css), and by tft_lobby.js into the
+ * TFT lobby (tft_lobby.css); each sizes its own host.
  * Tokens only: every var() below is defined in tokens.css / base.css
  * (an undefined var fails silently - tests/ web test greps each one).
  *
@@ -19,23 +20,33 @@
  * card (overlay_tft_comps.js), so the dashboard card is hidden there. */
 
 .tft-compbook-host {
-  flex: none;
-  margin: 0 14px 14px;
   min-width: 0;
 }
-/* The host is the last child of the MAP pane. While it shows, the pane scrolls
- * as a whole and the lobby body keeps its natural height (the RM-1770 pattern
- * the BUILD pane uses), so the card never squeezes the lobby. Not the overlay
- * shell: it hides the host entirely (below). */
-body:not([data-shell="overlay"]) #view-active-match
-  .am-pane-map:has(> .tft-compbook-host:not([hidden])) {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+/* RM-2242: a page that gives the card one fixed box (tft_match.css,
+ * tft_lobby.css) marks the host .is-boxed. The host adds no height of its own
+ * (0, then the grid area's) and scrolls. With room to spare the list scrolls
+ * inside the card instead, so its title and filters stay on screen. In a
+ * one-column page the card is as tall as its list. */
+@media (min-width: 720.02px) and (min-height: 560.02px) {
+  .tft-compbook-host.is-boxed {
+    height: 0;
+    min-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
-body:not([data-shell="overlay"]) #view-active-match
-  .am-pane-map:has(> .tft-compbook-host:not([hidden])) > .am-pane-body {
-  flex: 0 0 auto;
-  overflow-y: visible;
+@media (min-width: 1200.02px) and (min-height: 760.02px) {
+  .tft-compbook-host.is-boxed > .tft-compbook {
+    box-sizing: border-box;
+    height: 100%;
+  }
+  .tft-compbook-host.is-boxed > .tft-compbook > * { flex: none; }
+  .tft-compbook-host.is-boxed > .tft-compbook > .tcb-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 .tft-compbook-host[hidden] {
   display: none;

@@ -109,10 +109,11 @@ def test_baseline_columns_unchanged(mock_server, pw_browser):
     m = _measure(pw_browser, mock_server, 1920, 920)
     cols = [float(c.rstrip("px")) for c in m["cols"].split()]
     assert len(cols) == 4, m["cols"]
-    for got, want in zip(cols, [57.6, 108.0, 504.0, 54.0]):
+    # RM-2242: the lobby is the right column of the TFT page at this size.
+    for got, want in zip(cols, [57.6, 108.0, 152.3, 54.0]):
         assert abs(got - want) < 0.5, m["cols"]
     for r in m["rows"]:
-        assert r["bar"]["display"] == "block" and r["bar"]["width"] > 400, r
+        assert r["bar"]["display"] == "block" and r["bar"]["width"] > 150, r
     assert m["wrapScrollW"] <= m["wrapW"], m
     assert m["wrapScrollH"] <= m["wrapH"], m
 
