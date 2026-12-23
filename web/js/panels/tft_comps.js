@@ -871,6 +871,7 @@ function _refresh(ctl) {
         data.book.selected_comp_id = ctl.mockSelected;
       }
       ctl.stale = false;
+      if (ctl.onPayload) ctl.onPayload(data);
     })
     .catch((e) => {
       // Raw error to the console only; the panel draws a friendly line.
@@ -938,7 +939,8 @@ function _pick(ctl, compId) {
  * (a phase change refetches) and repaint when something changed.
  * @param {HTMLElement} containerEl
  * @param {{tft_context?: {phase?: string}}} state  phase = state.tft_context.phase
- * @param {object} [opts] test seams: doc, fetchImpl, timers, mock
+ * @param {object} [opts] test seams: doc, fetchImpl, timers, mock; and
+ *   onPayload(payload), called with each route answer the card draws
  */
 export function mountTftCompBook(containerEl, state, opts) {
   if (!containerEl) return null;
@@ -962,7 +964,7 @@ export function mountTftCompBook(containerEl, state, opts) {
       timers, timer: null, activeId: null,
       mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
       fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),
-      onPick: null, onToggle: null,
+      onPick: null, onToggle: null, onPayload: (opts && opts.onPayload) || null,
     };
     ctl.onPick = (id) => { _pick(ctl, id); };
     // S144-U-861: "Hide" on the picked row hides it. It used to add the

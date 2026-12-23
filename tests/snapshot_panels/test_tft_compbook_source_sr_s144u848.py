@@ -159,6 +159,9 @@ def painted(mock_server, pw_browser):
             got[case] = {"geom": page.evaluate(_GEOM), "ax": _buttons(cdp)}
             if case == "recorded":
                 got["aria_row"] = page.locator(_row(_HOVER_ID) + " .tcb-top").aria_snapshot()
+                # RM-2242: the list scrolls, and a scroll hides the tooltip: scroll first.
+                page.locator(_row(_HOVER_ID) + " .tcb-badge").scroll_into_view_if_needed()
+                page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
                 page.hover(_row(_HOVER_ID) + " .tcb-badge")
                 page.wait_for_function(
                     "() => document.querySelector('.app-tooltip')"

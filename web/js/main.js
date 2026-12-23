@@ -65,7 +65,7 @@ import { renderObjectiveChips } from './panels/objective_chips.js';
 // SR mode; a cheap no-op on the 1920 dashboard.
 import { renderObjectiveGauges } from './panels/objective_gauges.js';
 import { renderNextBuy } from './panels/next_buy.js';
-import { wireLastMatchOnce, fetchAndRenderLastMatch as _fetchLastMatchNow } from './panels/last_match.js';
+import { wireLastMatchOnce, syncTftReview, fetchAndRenderLastMatch as _fetchLastMatchNow } from './panels/last_match.js';
 // RM-2253: the game-end edge in _viewAutoDerive asks for the review and the
 // same pass then switches to last-match, whose applyView asks again: two
 // /api/last-match requests for one game end. Calls made in one synchronous
@@ -122,6 +122,7 @@ import { renderTftOverlay } from './lib/overlay_tft.js';
 import { noteLiveFeed, liveFeedBlock, liveMatchPhase, holdTftRound } from './lib/live_directive_gate.js';
 // RM-2238: a TFT match the Riot Client launched has no League gameflow phase.
 import { newTftViewMemo, tftMatchUnnamed, tftViewLcu } from './lib/tft_view_phase.js';
+import { syncTftLobby } from './panels/tft_lobby.js';  // RM-2242
 // s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
@@ -1000,6 +1001,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     // no mutation. Guard: tests/snapshot_panels/
     // test_header_on_view_change_s144u1000.py.
     try { if (_hdrLastPayload) renderHeader(_hdrLastPayload); } catch (_) {}
+    try { syncTftReview(state.latest); syncTftLobby(viewId, state.latest); } catch (_) {}  // RM-2242
     // Lazy-fetch view content (wire-once + fetch on first activate)
     if (viewId === "lobby")       { _lobbyViewWireOnce(); _lobbyViewRefresh(); }
     // Home: re-fetch on activation so a #home nav repaints the panel. The
@@ -8156,6 +8158,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     _syncAutoAcceptFromConfig(lcu);  // reflect agent CONFIG -> both controls
     renderHomePanel(lcu);       // home-view phase chip
     _viewResolveAndApply(lcu);  // re-derive view based on new phase
+    try { syncTftReview(state.latest); syncTftLobby(_VIEW.current, state.latest); } catch (_) {}  // RM-2242
     _maybeRefreshLobbyView();   // re-render view-lobby if it's the active surface
     if (_VIEW.current === "champ-select") renderChampSelectView(_csResolveLcu(lcu));  // s164
   }
@@ -10305,8 +10308,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     function nudgeFor(ar, h) {
       const vh = window.innerHeight;
       if (ar.bottom - ar.top + OFFSET + h + 2 * MARGIN > vh) return false;
-      const down = ar.bottom + OFFSET + h - (vh - MARGIN);  // room below
-      const up = ar.top - OFFSET - h - MARGIN;              // room above (< 0)
+      // Whole pixels, away from zero (RM-2292): the browser drops the fraction,
+      // and a tip 0.39 px short of room stayed hidden.
+      const down = Math.ceil(ar.bottom + OFFSET + h - (vh - MARGIN));  // room below
+      const up = Math.floor(ar.top - OFFSET - h - MARGIN);  // room above (< 0)
       const before = window.scrollY;
       window.scrollBy({ top: Math.abs(up) < down ? up : down, behavior: "instant" });
       return window.scrollY !== before;

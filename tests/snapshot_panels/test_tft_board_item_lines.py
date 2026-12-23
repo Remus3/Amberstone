@@ -179,7 +179,8 @@ def _assert_whole(u: dict, where: str) -> None:
 
 def _assert_baseline_geometry(m: dict) -> None:
     assert m["cols"] == 5, m["cols"]
-    assert m["buildPane"] == [37, 496, 855, 379], m["buildPane"]
+    # RM-2242: the middle column of the TFT page; the width is the one it had.
+    assert m["buildPane"] == [566, 226, 855, 322], m["buildPane"]
     assert m["wrapH"] <= m["bodyH"], (m["wrapH"], m["bodyH"])
     assert m["docH"] == m["vh"] == 920, (m["docH"], m["vh"])
 

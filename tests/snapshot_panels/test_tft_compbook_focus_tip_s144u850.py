@@ -190,6 +190,10 @@ def walked(mock_server, pw_browser):
         # mouse hover on a Select: the same words
         page.keyboard.press("Escape")
         hover_id = next(i for i in order if _CODE[i] == "CLUSTER")
+        # RM-2242: the list scrolls in its card, and a scroll hides a hover
+        # tip; let the scroll that brings the row in end before the hover.
+        page.locator(_row(hover_id) + " .tcb-pick").scroll_into_view_if_needed()
+        page.wait_for_timeout(100)
         page.locator(_row(hover_id) + " .tcb-pick").hover()
         # read after a settle, never wait on the words, so a missing tip
         # fails its own test and not the whole fixture

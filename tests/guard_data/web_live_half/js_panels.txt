@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-d1f4f556d975c1ddebd256ead2870f09236a17e6162ef5fe506673c32c4ced34  web/js/panels/active_match.js
+75ddfd1259ed8089ed602cde5cc160de2ea23e69e46583d622929bed30db94de  web/js/panels/active_match.js
 
 e499fb6d6548b41597d8e246b10d4bc6db3483245ce4e4732691b90d1b25bc8c  web/js/panels/aram_balance.js
 
@@ -57,7 +57,7 @@ a1c966c86e29c3c8e6002294c96dc6e267339a9eea2f4d3ef0af5f3f2d2725ee  web/js/panels/
 
 6467e2723896943d467f900bc7d92737b5183cc4860b6d500436b537dfa783f3  web/js/panels/item_build.js
 
-58e0340a683dfe2d7c664c0e3bc30ec0d36d2bbb4abc1e939eeaffb71fe4f20f  web/js/panels/last_match.js
+3307998e238284eccf828f68b1ef3d3d77c7f8913aee6c1a4f08d81db0960864  web/js/panels/last_match.js
 
 bf22f2e47c371d035163e971027df35028ffb4add4cab253d15020c241acd3c0  web/js/panels/lobby_duo_synergy.js
 
@@ -129,11 +129,15 @@ c0e354f54b666dabe1eb448883b6724c27c852b44138d73863546d8d67bd29ec  web/js/panels/
 
 0539166379903194e30951462cb37ee88f6f1331bae860b4e2da7f405a84eb93  web/js/panels/team_context.js
 
-33b61b710b340b93d1acec79622a11fb2d957dd887483b2c595633e0b449136d  web/js/panels/tft_comps.js
+9ced8240e7e96b922e78efcea2af980c43ceea27f868030616675a60c41cf647  web/js/panels/tft_comps.js
 
-ef5f38c62e455743c880901a567b52cee9c3bab1eb75e0efdc0595b0c6dde672  web/js/panels/tft_history.js
+7a37eb63cc32f0a6e180482b1c858bfa826f8d9d0dcba99749449bcb7b483e18  web/js/panels/tft_history.js
 
-1f72430cb4e7cc611ad29ba9c363c25fb720ee3744cb0520fa931f00b295ed90  web/js/panels/tft_postmatch.js
+9fb2ea7f52090ee45acf740ede8eff06c0e9c0a7bda963f8dfcd73f8a370e007  web/js/panels/tft_lobby.js
+
+edd54ebddc122a5587b5aee45376c22e717694ec37769f3da36479c926e65081  web/js/panels/tft_match.js
+
+c005f7bcdf39fdd943078267bc6598678ba6949d76d710900fd3a29d43d1d8b2  web/js/panels/tft_postmatch.js
 
 aa752e3b79ba23b57aa5eda31082e141fa6f7bced192db7ac5e53a9d508f967f  web/js/panels/threat_donut.js
 

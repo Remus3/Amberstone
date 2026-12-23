@@ -59,6 +59,7 @@ import { renderPgrLoadout, waitPgrLoadout } from './pgr_loadout.js';
 import { renderPlayerSnapshot } from './player_snapshot.js';
 import { releaseBody } from '../lib/helpers.js';
 import { mountTftPostmatch } from './tft_postmatch.js';
+import { isTftPost } from '../lib/tft_view_phase.js';
 // S144-U-825: the benchmark cohort in words on the Gold% / KP% / Damage tooltips.
 import { setCellCohortTooltip } from '../lib/bench_cohort.js';
 // S144-U-895: a folded game (URF, ARAM Mayhem) named by its own name.
@@ -577,6 +578,7 @@ function _showWaiting() {
   // S144-U-1101: and the two panels above the AI Analysis lists.
   waitPhases();
   waitWinprob();
+  _tftEmpty("waiting");
 }
 
 function _renderAnswer(data, gen) {
@@ -607,7 +609,7 @@ function _liveFetch(_b, gen) {
       // review (historical_pgr.js) paints on the same failure. Guard:
       // tests/snapshot_panels/test_last_match_fetch_failed_s144u944.py.
       try { console.warn("[last-match] fetch failed:", err); } catch (_) {}
-      if (!_lmPainted) _setEmptyState("fetch failed");
+      if (!_lmPainted) { _setEmptyState("fetch failed"); _tftEmpty("failed"); }
     });
 }
 
@@ -617,6 +619,7 @@ function renderLastMatch(data) {
   _gradeGen += 1;
   // RM-616 / s134 QA D4: the newest game was TFT - render its own card and
   // hide the LoL body, instead of a stale other-mode match.
+  _noGame = "";
   if (data && data.found && data.kind === "tft") {
     _renderTftLastMatch(data);
     return;
@@ -624,6 +627,7 @@ function renderLastMatch(data) {
   _showTftMount(false);
   if (!data || !data.found) {
     _setEmptyState(data && data.error);
+    _tftEmpty(data && data.error ? "failed" : "none");
     return;
   }
   const m = data.match || {};
@@ -2090,6 +2094,51 @@ function _showTftMount(on) {
   if (body) body.hidden = !!on;
 }
 
+// RM-2242: while the page has no game to show and the last one played was TFT,
+// it is the TFT card, empty, with the room of its full self - never the League
+// body. _noGame says why it is empty ("" = a game is on the page); the League
+// empty state is always painted underneath, so it is there when TFT is over.
+const _TFT_NO_GAME = {
+  waiting: "loading...",
+  none: "The finished game shows here once it is stored.",
+  failed: "The review did not load.",
+};
+let _noGame = "";
+let _tftPost = false;
+
+function _tftEmpty(why) {
+  _noGame = why;
+  if (_tftPost) {
+    _renderTftLastMatch({ match: { missing_note: _TFT_NO_GAME[why] }, empty: true });
+  }
+}
+
+// RM-2242: a repaint of the same game leaves its round-by-round blocks
+// (tft_postmatch.js) where they are: they hold the card's only controls.
+function _setTftCard(host, m, html) {
+  const box = host.querySelector(".tftpm");
+  if (!box || box.dataset.game !== String(m.game_id)) {
+    host.innerHTML = html;
+    return;
+  }
+  [...host.children].forEach((n) => { if (n !== box) n.remove(); });
+  box.insertAdjacentHTML("beforebegin", html);
+}
+
+/** Follow /api/state's tft_context; a no-op while it says the same. */
+export function syncTftReview(latest) {
+  const on = isTftPost(latest);
+  if (on === _tftPost) return;
+  _tftPost = on;
+  if (!_noGame) return;
+  if (on) { _tftEmpty(_noGame); return; }
+  _showTftMount(false);
+  const meta = document.getElementById("lm-meta");
+  if (meta && _noGame === "waiting") meta.textContent = "loading...";
+  else if (_noGame !== "waiting") _setEmptyState((_lastData && _lastData.error)
+    || (_noGame === "failed" ? "fetch failed" : ""));
+}
+
 function _ordinal(n) {
   const v = Number(n) || 0;
   const t = v % 100;
@@ -2314,8 +2363,11 @@ function _renderTftLastMatch(data) {
   // S144-U-452: the board is read one row at a time; a row that is not a
   // unit is skipped, never the end of the whole review.
   // RM-2240: why level, gold left and last round read "-", when they do.
+  // RM-2242: it sits in the head line, so it takes no room of its own.
   const missing = _tftText(m.missing_note);
   const missingHtml = missing ? `<p class="lm-tft-note" data-note="missing">${_escHtml(missing)}</p>` : "";
+  // An empty card (_tftEmpty) claims nothing about a game it does not have.
+  const none = (words) => (data.empty ? "-" : words);
   const board = (Array.isArray(m.board) ? m.board : []).filter(_tftIsRow);
   const boardHtml = board.length ? board.map((u) => {
     const items = (Array.isArray(u.items) ? u.items : []).filter(_tftIsRow)
@@ -2327,7 +2379,7 @@ function _renderTftLastMatch(data) {
         <span class="lm-tft-unit-meta">${_escHtml(bits || "-")}</span>
         <span class="lm-tft-unit-items">${_escHtml(items || "no items")}</span>
       </li>`;
-  }).join("") : `<li class="lm-tft-note">no board recorded</li>`;
+  }).join("") : `<li class="lm-tft-note">${none("no board recorded")}</li>`;
   // S144-U-453: trait rows, lobby rows and augments are read one at a time;
   // one that is not a row (or not text) is skipped, never the end of the
   // whole review.
@@ -2338,14 +2390,14 @@ function _renderTftLastMatch(data) {
     const act = t.active === true ? "1" : (t.active === false ? "0" : "");
     const n = _tftWholeOrNull(t.units, _TFT_TRAIT_UNITS);
     return `<li class="lm-tft-trait" data-active="${act}">${_escHtml(_tftTraitName(t))} ${_escHtml(n === null ? "-" : String(n))}</li>`;
-  }).join("") : `<li class="lm-tft-note">no traits recorded</li>`;
+  }).join("") : `<li class="lm-tft-note">${none("no traits recorded")}</li>`;
   // The count is only as full as the set's own data; the payload says when not.
   const gap = _tftText(m.traits_note);
   const gapHtml = gap ? `<p class="lm-tft-note" data-note="traits">${_escHtml(gap)}</p>` : "";
   const augs = (Array.isArray(m.augments) ? m.augments : []).map(_tftText).filter(Boolean);
   const augHtml = (m.augments_recorded && augs.length)
     ? `<ul class="lm-tft-traits" aria-labelledby="lm-tft-h-augments">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
-    : `<p class="lm-tft-note">Not recorded by the client for this game.</p>`;
+    : `<p class="lm-tft-note">${none("Not recorded by the client for this game.")}</p>`;
   const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).filter(_tftIsRow).map((p) => {
     const units = (Array.isArray(p.units) ? p.units : []).filter(_tftIsRow)
       .map((u) => _tftText(u.name)).filter(Boolean).join(", ");
@@ -2364,19 +2416,19 @@ function _renderTftLastMatch(data) {
   // A head names a list only when its section holds one: Augments only when
   // the client recorded augments (its id is set on the DOM below), HP curve
   // never. Ids only; no CSS reads them.
-  host.innerHTML = `
-    <div class="lm-tft-hero" data-top="${top ? "1" : "0"}">
-      <span class="lm-tft-place">${_escHtml(placeTxt)}</span>
+  _setTftCard(host, m, `
+    <div class="lm-tft-hero"${data.empty ? "" : ` data-top="${top ? "1" : "0"}"`}>
+      <span class="lm-tft-place">${_escHtml(data.empty ? "No game yet" : placeTxt)}</span>
       <span class="lm-tft-sub">${_escHtml(["TFT", setTxt].filter(Boolean).join(" - "))}</span>
+      ${missingHtml}
     </div>
     <dl class="lm-tft-facts" aria-label="Match facts">${factsHtml}</dl>
-    ${missingHtml}
     <section class="lm-tft-section">
       <h3 id="lm-tft-h-board">Final board</h3>
       <ul class="lm-tft-board" aria-labelledby="lm-tft-h-board">${boardHtml}</ul>
     </section>
     <section class="lm-tft-section">
-      <h3 id="lm-tft-h-traits">${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
+      <h3 id="lm-tft-h-traits">${tiersKnown || data.empty ? "Traits" : "Traits (unit counts)"}</h3>
       <ul class="lm-tft-traits" data-list="traits" aria-labelledby="lm-tft-h-traits">${traitsHtml}</ul>
       ${gapHtml}
     </section>
@@ -2386,12 +2438,12 @@ function _renderTftLastMatch(data) {
     </section>
     <section class="lm-tft-section">
       <h3>HP curve</h3>
-      <p class="lm-tft-note" data-note="hp">Not recorded yet - per-round history is not captured.</p>
+      <p class="lm-tft-note" data-note="hp">${none("Not recorded yet - per-round history is not captured.")}</p>
     </section>
     <section class="lm-tft-section">
       <h3 id="lm-tft-h-lobby">Lobby</h3>
-      <ul class="lm-tft-lobby" aria-labelledby="lm-tft-h-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
-    </section>`;
+      <ul class="lm-tft-lobby" aria-labelledby="lm-tft-h-lobby">${lobbyRows || `<li class="lm-tft-note">${none("no lobby recorded")}</li>`}</ul>
+    </section>`);
   const augList = host.querySelector('ul[aria-labelledby="lm-tft-h-augments"]');
   const augH3 = augList ? augList.closest(".lm-tft-section").querySelector("h3") : null;
   if (augH3) augH3.id = "lm-tft-h-augments";
@@ -2403,7 +2455,7 @@ function _renderTftLastMatch(data) {
     dash.textContent = "-";
     const words = document.createElement("span");
     words.className = "lm-tft-sr";
-    words.textContent = "not recorded";
+    words.textContent = data.empty ? "no game yet" : "not recorded";
     dd.replaceChildren(dash, words);
   });
   // S144-U-381: a trait's active / inactive state is drawn only as style
@@ -2422,7 +2474,7 @@ function _renderTftLastMatch(data) {
   if (traitsHead && counted) traitsHead.textContent = gap
     ? "Traits (partial count from the final board)" : "Traits (counted from the final board)";
   if (data.mount) _ownTftIds(host);
-  mountTftPostmatch(host, m, data.detail);
+  if (!data.empty) mountTftPostmatch(host, m, data.detail);
   return metaTxt;
 }
 

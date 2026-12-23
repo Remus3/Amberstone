@@ -1,0 +1,117 @@
+/* RM-2242: the TFT half of the Pre-Game Lobby and Champ Select
+ * (web/js/panels/tft_lobby.js). While a TFT lobby is up both sections carry
+ * data-game="tft"; the League cards are hidden here, never removed, so a League
+ * lobby finds them as they were.
+ *
+ * The lobby keeps QUEUE and PARTY on top; the block below fills the view: the
+ * Comp Book left, the set and the last games right, on the two columns the
+ * cards above use. The Comp Book's list scrolls inside its card (tft_comps.css
+ * .is-boxed). Tokens only. */
+
+#view-lobby[data-game="tft"] :is(.lobby-view-card-mainchamps, .lobby-view-card-friends, #lv-duo-synergy),
+#view-champ-select[data-game="tft"] :is(.csv-grid, #cs-team-context-block) {
+  display: none;
+}
+
+/* A party row is the name and its actions: lanes, League role, League rank and
+ * League champions say nothing about TFT. */
+#view-lobby[data-game="tft"] :is(.lv-party-section-prefs, .lv-party-section-peak,
+  .lv-party-section-rank, .lv-party-section-topchamps) {
+  display: none;
+}
+#view-lobby[data-game="tft"] .lobby-member-row {
+  grid-template-columns: minmax(0, 1fr) 120px;
+}
+
+body[data-view="lobby"] #view-lobby[data-game="tft"],
+body[data-view="champ-select"] #view-champ-select[data-game="tft"] {
+  display: flex;
+  flex-direction: column;
+}
+:is(#view-lobby, #view-champ-select)[data-game="tft"] > .view-section-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+#view-lobby[data-game="tft"] .lobby-view-grid {
+  flex: 1 0 auto;
+  grid-template-rows: auto minmax(440px, 1fr);
+}
+
+.tftl {
+  grid-column: 1 / -1;
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(440px, 1fr);
+  gap: var(--space-2) 14px;
+  min-width: 0;
+}
+.tftl-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.tftl-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.tftl-title {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--info);
+}
+.tftl-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+.tftl-fact {
+  display: flex;
+  flex-direction: column;
+  min-width: 6rem;
+}
+.tftl-fact dt {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.tftl-fact dd {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.tftl-recent {
+  flex: 1 1 0;
+  min-height: 300px;
+}
+.tftl-games {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 1200px) {
+  #view-lobby[data-game="tft"] .lobby-view-grid {
+    grid-template-rows: none;
+  }
+  .tftl {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(560px, 1fr);
+  }
+  .tftl-side { order: -1; }
+}
+@media (max-width: 720px), (max-height: 560px) {
+  .tftl { grid-template-rows: none; }
+}

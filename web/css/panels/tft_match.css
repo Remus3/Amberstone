@@ -1,0 +1,210 @@
+/* RM-2242: the TFT match page. active_match.js stamps data-game="tft" on the
+ * Active Match grid during a TFT game and mounts the rounds pane
+ * (web/js/panels/tft_match.js); every other game keeps the League grid.
+ *
+ * From 1700px, the size this page is designed at (1920x920): one header strip
+ * (state line + STAGE / LEVEL / HP / GOLD), then Comp Book, own board and lobby
+ * HP side by side, with HP and gold per round in a row of its own under the
+ * board. The board column keeps the width it has always had there, so its five
+ * unit columns are the same. Narrower windows keep the two League columns, and
+ * one column at the League grid's own line (active_match.css, RM-1772).
+ *
+ * The view never scrolls above that line (RM-1770): a row gives way and its
+ * pane scrolls. So where the rounds row has no room, tft_match.js mounts the
+ * pane inside the BOARD pane, under the units (ROUNDS_ROW there is the media
+ * query below). Not the overlay shell: it places the panes itself. Tokens
+ * only. */
+
+body:not([data-shell="overlay"]) #view-active-match .am-grid[data-game="tft"] {
+  grid-template-rows: auto auto minmax(140px, 1fr);
+  grid-template-areas:
+    "call  map"
+    "build map"
+    "build book";
+}
+#view-active-match .am-grid[data-game="tft"] > .tft-compbook-host {
+  grid-area: book;
+}
+#view-active-match .am-grid[data-game="tft"] > .am-pane-tftrounds {
+  grid-area: rounds;
+}
+
+@media (min-width: 1700px) {
+  body:not([data-shell="overlay"]) #view-active-match .am-grid[data-game="tft"] {
+    grid-template-columns: minmax(0, 1.15fr) calc((100% - 14px) * 1.4 / 3) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "call call  call"
+      "book build map";
+  }
+  /* The strip: the state line left, the four values right. */
+  body:not([data-shell="overlay"]) #view-active-match
+    .am-grid[data-game="tft"] #am-call-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 14px;
+  }
+}
+@media (min-width: 1700px) and (min-height: 860px) {
+  body:not([data-shell="overlay"]) #view-active-match .am-grid[data-game="tft"] {
+    grid-template-rows: auto auto minmax(260px, 1fr);
+    grid-template-areas:
+      "call call   call"
+      "book build  map"
+      "book rounds rounds";
+  }
+}
+
+@media (max-width: 720px), (max-height: 560px) {
+  body:not([data-shell="overlay"]) #view-active-match .am-grid[data-game="tft"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "call"
+      "build"
+      "map"
+      "book";
+  }
+}
+
+/* -- the rounds pane -------------------------------------------------- */
+
+/* In the BOARD pane: its own block under the units, no second frame. */
+#view-active-match .am-pane-build > .am-pane-tftrounds {
+  flex: none;
+  height: 260px;
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0;
+}
+
+/* The head is one line whatever the key says, so a landing round moves
+ * nothing; a narrow pane wraps it once and for all states alike. */
+#view-active-match .tftr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+#view-active-match .tftr-key {
+  flex: 1 1 0;
+  min-width: 12rem;
+  min-height: 1.2em;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+}
+#view-active-match .tftr-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2) 14px;
+}
+#view-active-match .tftr-empty {
+  margin: 0;
+}
+#view-active-match .tftr-names[hidden] {
+  display: none;
+}
+/* HP sits over the upper plot, GOLD under the lower one. */
+#view-active-match .tftr-names {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--text-dim);
+}
+#view-active-match .tftr-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+#view-active-match .tftr-scroll:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+/* A column holds "100" or "3-2" in the numbers' own size; 40 rounds, longer
+ * than any game, fit the pane at 1920. */
+#view-active-match .tftr-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(30px, 48px);
+  gap: 2px;
+  width: max-content;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#view-active-match .tftr-col {
+  display: grid;
+  grid-template-rows: auto minmax(0, 3fr) auto minmax(0, 2fr) auto;
+  row-gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#view-active-match .tftr-n {
+  color: var(--text);
+}
+#view-active-match .tftr-label {
+  color: var(--text-dim);
+}
+#view-active-match .tftr-plot {
+  display: flex;
+  background: var(--canvas);
+}
+#view-active-match .tftr-hp {
+  align-items: flex-end;
+}
+#view-active-match .tftr-gold {
+  align-items: flex-start;
+}
+#view-active-match .tftr-bar {
+  flex: 1 1 auto;
+}
+#view-active-match .tftr-hp > .tftr-bar {
+  background: var(--signal-good);
+}
+#view-active-match .tftr-hp > .tftr-bar[data-band="low"] {
+  background: var(--signal-warn);
+}
+#view-active-match .tftr-hp > .tftr-bar[data-band="crit"] {
+  background: var(--signal-bad);
+}
+#view-active-match .tftr-gold > .tftr-bar {
+  background: var(--info);
+}
+
+/* High Contrast paints every fill in the page's own colour (base.css,
+ * S144-U-1048): a plot is an empty outline and a bar solid text colour. What
+ * hue told apart, pattern does: low HP is striped, critical HP is hollow. */
+@media (forced-colors: active) {
+  #view-active-match .tftr-plot {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  #view-active-match .tftr-plot > .tftr-bar {
+    background: CanvasText;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  #view-active-match .tftr-hp > .tftr-bar[data-band="low"] {
+    forced-color-adjust: none;   /* a gradient is dropped without it */
+    background: repeating-linear-gradient(45deg, CanvasText 0 3px, Canvas 3px 7px);
+  }
+  #view-active-match .tftr-hp > .tftr-bar[data-band="crit"] {
+    background: Canvas;
+    outline-width: 2px;
+    outline-offset: -2px;
+  }
+}

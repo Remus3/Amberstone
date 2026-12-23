@@ -23,6 +23,7 @@ import { installItemTooltip, itemTipKey, syncItemTipAnchor } from '../lib/overla
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
 import { tftHpBand, stageOf as tftStageOf, intIn as tftIntIn } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
+import { mountTftRounds, unmountTftRounds } from './tft_match.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides, noteCompletedItems } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
 import { classifyAction, escHtml, safe, releaseBody } from '../lib/helpers.js';
@@ -1817,10 +1818,11 @@ function _amRenderLiveFallback(fb, p, ctx) {
   if (wh && wh.style.display !== "none") wh.style.display = "none";
   _amRenderDsCluster(p, ctx, false);
 
-  // s182 S5: the static Comp Book (panels/tft_comps.js) rides at the end of the
-  // MAP pane (under the lobby) in a TFT game only. The fallback paints during InProgress, so the
-  // phase is "match": the card draws the static list + selection, no fit (R1).
+  // s182 S5: the static Comp Book (panels/tft_comps.js), in a TFT game only.
+  // The fallback paints during InProgress, so the phase is "match": the card
+  // draws the static list + selection, no fit (R1).
   _amCompBookSync(fb.kind === "tft");
+  _amTftLayout(fb.kind === "tft");
 
   // The static pane head reads BUILD; in TFT that pane holds the board.
   const head = _amBuildHead();
@@ -1883,9 +1885,25 @@ function _amBuildHead() {
   return document.querySelector("#view-active-match .am-pane-build .am-pane-head");
 }
 
-// s182 S5: mount / hide the Comp Book host (created on first use as the last child
-// of the MAP pane, which holds the lobby in TFT and is the tall column; outside
-// every node this module wipes with innerHTML = "").
+// RM-2242: the TFT page is this view's grid in its own layout
+// (panels/tft_match.css) plus the rounds pane. The overlay HUD places the panes
+// itself and has its own TFT widgets, so it gets neither.
+function _amTftLayout(on) {
+  const call = document.querySelector("#view-active-match .am-pane-call");
+  const grid = call && call.parentNode;
+  if (!grid) return;
+  if (on && document.body.dataset.shell !== "overlay") {
+    if (grid.dataset.game !== "tft") grid.dataset.game = "tft";
+    mountTftRounds(grid);
+  } else if (grid.dataset.game) {
+    delete grid.dataset.game;
+    unmountTftRounds();
+  }
+}
+
+// s182 S5: mount / hide the Comp Book host. RM-2242: created on first use as a
+// pane of its own right after the CALL pane, the reading order of the TFT page;
+// outside every node this module wipes with innerHTML = "".
 function _amCompBookSync(show) {
   try {
     let host = document.getElementById("am-tft-compbook");
@@ -1894,14 +1912,13 @@ function _amCompBookSync(show) {
       return;
     }
     if (!host) {
-      const body = _AM.mapBody();
-      const pane = body && body.parentNode;
-      if (!pane) return;
+      const call = document.querySelector("#view-active-match .am-pane-call");
+      if (!call) return;
       host = document.createElement("div");
       host.id = "am-tft-compbook";
-      host.className = "tft-compbook-host";
+      host.className = "tft-compbook-host is-boxed";
       host.hidden = true;
-      pane.appendChild(host);
+      call.after(host);
     }
     mountTftCompBook(host, { tft_context: { phase: "match" } });
   } catch (e) {
@@ -2214,6 +2231,7 @@ export function renderActiveMatch(payload, ctx) {
   }
   _amTftStopMore();
   _amCompBookSync(false);
+  _amTftLayout(false);
   // The TFT fallback renames the BUILD pane head to BOARD; put it back.
   const _bh = _amBuildHead();
   if (_bh && _bh.textContent !== "BUILD") _bh.textContent = "BUILD";

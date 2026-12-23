@@ -143,6 +143,13 @@ def test_a_left_out_tooltip_comes_back_when_its_control_gets_room(
     ctx, page = _open(pw_browser, mock_server, "settings", 480, 230)
     try:
         _focus(page, "#set-theme")
+        # RM-2292: the focus itself now finds this tip room, so scroll its
+        # row to mid window, where neither side has any.
+        page.evaluate("() => { const b = document.querySelector('#set-theme').closest('label')"
+                      ".getBoundingClientRect(); window.scrollBy(0, Math.round("
+                      "b.top - (innerHeight - b.height) / 2)); }")
+        page.wait_for_function("() => getComputedStyle(document.querySelector("
+                               "'.app-tooltip')).visibility === 'hidden'", timeout=5_000)
         r = page.evaluate(_READ)
         assert r["open"] and not r["seen"], r
         # Scroll the page so the control sits at the window's top edge.

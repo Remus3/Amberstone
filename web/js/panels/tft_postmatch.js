@@ -10,6 +10,7 @@
  * under the floor is greyed with its game count, never hidden or re-ranked.
  */
 import { releaseUnlessOk } from '../lib/helpers.js';
+import { tftRounds } from '../lib/tft_rounds.js';
 
 const _PAIRS_SHOWN = 8;
 const _WARM_ASKS = 4;          // the server builds its table after the first ask
@@ -75,15 +76,13 @@ function _section(host, key, title, ...kids) {
 /* -- rounds --------------------------------------------------------- */
 
 // The rounds in play order as plain values; a field nothing read is null.
+// One reading of HP for the whole game: after each round where that was read,
+// else as each fight began (RM-2242: all a client-file recording holds).
 function _roundsOf(doc) {
-  return _rows(doc && doc.rounds).map((r) => ({
-    label: _text(r.label)
-      || (Number.isInteger(r.stage) && Number.isInteger(r.round) ? `${r.stage}-${r.round}` : "?"),
-    verdict: Object.hasOwn(_VERDICTS, r.verdict) ? _VERDICTS[r.verdict] : null,
-    hp: _num(r.hp_end),
-    gold: _num(r.gold_start),
-    level: _num(r.level),
-  }));
+  const rows = tftRounds(doc && doc.rounds);
+  const after = rows.some((r) => r.hpEnd);
+  return rows.map((r) => ({ ...r, hp: after ? r.hpEnd : r.hpStart ?? r.hpEnd, after,
+    verdict: Object.hasOwn(_VERDICTS, r.verdict) ? _VERDICTS[r.verdict] : null }));
 }
 
 function _timeline(host, rounds) {
@@ -98,7 +97,9 @@ function _timeline(host, rounds) {
       _el("span", "tftpm-round-hp", r.hp === null ? "HP -" : `HP ${r.hp}`));
     ol.append(li);
   });
-  return _section(host, "timeline", "Round timeline", ol);
+  const starts = known.some((r) => r.hp !== null) && !known[0].after;
+  return _section(host, "timeline", "Round timeline",
+    ...(starts ? [_note("HP as each fight begins.")] : []), ol);
 }
 
 // One column per round, gold at the start of its planning; a level is written
@@ -256,18 +257,48 @@ function _pairs(host, body, board) {
 
 /* -- the mount ------------------------------------------------------ */
 
+// RM-2242: box -> {key: {sig, node}}. A re-ask rebuilds only the blocks whose
+// data changed and never moves one that stays, so the focused control, an open
+// pair list and a scrolled one keep their place.
+const _drawn = new WeakMap();
+
+function _paintBlocks(box, want) {
+  const old = _drawn.get(box) || {};
+  const now = {};
+  want.forEach(([key, data, make]) => {
+    const sig = JSON.stringify(data) || "";
+    now[key] = old[key] && old[key].sig === sig ? old[key] : { sig, node: make() };
+  });
+  _drawn.set(box, now);
+  const nodes = want.map(([key]) => now[key].node);
+  if (!want.some(([key]) => now[key] === old[key])) {
+    box.replaceChildren(...nodes);
+    return;
+  }
+  [...box.children].filter((n) => !nodes.includes(n)).forEach((n) => n.remove());
+  nodes.forEach((n, i) => {
+    if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null);
+  });
+}
+
 /** Paint the blocks of one `/api/tft/match/<id>` payload into `box`. */
 export function paintTftPostmatch(box, host, detail, pairs, board) {
   const doc = _isObj(detail.rounds_db) ? detail.rounds_db : null;
   const rounds = _roundsOf(doc);
-  const kids = [_timeline(host, rounds), _econ(host, rounds),
-    _milestones(host, detail.engine, !!doc), _accuracy(host, doc)];
-  if (pairs !== undefined) kids.push(_pairs(host, pairs, board));
-  if (doc && _text(detail.id)) kids.push(_export(host, detail.id));
-  box.replaceChildren(...kids);
+  const want = [["timeline", rounds, () => _timeline(host, rounds)],
+    ["econ", rounds, () => _econ(host, rounds)],
+    ["milestones", [detail.engine, !!doc], () => _milestones(host, detail.engine, !!doc)],
+    ["accuracy", doc, () => _accuracy(host, doc)]];
+  if (pairs !== undefined) want.push(["pairs", [pairs, board], () => _pairs(host, pairs, board)]);
+  if (doc && _text(detail.id)) {
+    want.push(["export", detail.id, () => _export(host, detail.id)]);
+  }
+  _paintBlocks(box, want);
   const curve = host.querySelector('[data-note="hp"]');
   if (curve && rounds.some((r) => r.hp !== null)) {
-    curve.textContent = "The round timeline below shows HP after each round.";
+    curve.textContent = rounds[0].after
+      ? "The round timeline below shows HP after each round."
+      : "The round timeline below shows HP as each fight begins.";
   }
 }
 
@@ -287,12 +318,15 @@ function _warming(got) {
   return [got.detail.engine, got.pairs].some((x) => _isObj(x) && x.status === "warming");
 }
 
-function _load(box, host, match, id, given, left) {
+// box -> its newest run of asks: a kept box has one, not one per repaint.
+const _run = new WeakMap();
+
+function _load(box, host, match, id, given, left, run) {
   const ask = given ? Promise.resolve(given)
     : fetch(`/api/tft/match/${encodeURIComponent(id)}`, { cache: "no-store" }).then(_json);
   return Promise.all([ask, _askPairs(match.set_number).catch(() => null)])
     .then(([detail, pairs]) => {
-      if (!box.isConnected) return;
+      if (!box.isConnected || _run.get(box) !== run) return;
       if (!_isObj(detail) || detail.found !== true) throw new Error("no such game");
       const got = { id, detail, pairs };
       // An unchanged answer leaves the open list and the focus where they are.
@@ -302,7 +336,9 @@ function _load(box, host, match, id, given, left) {
       _held = got;
       if (left > 0 && _warming(got)) {
         setTimeout(() => {
-          if (box.isConnected) _load(box, host, match, id, null, left - 1);
+          if (box.isConnected && _run.get(box) === run) {
+            _load(box, host, match, id, null, left - 1, run);
+          }
         }, _WARM_WAIT_MS);
       }
     })
@@ -319,10 +355,17 @@ export function mountTftPostmatch(host, match, detail) {
   const id = _isObj(detail) ? _text(detail.id)
     : (Number.isInteger(match.game_id) && match.game_id > 0 ? String(match.game_id) : "");
   if (!id) return Promise.resolve();
-  const box = _el("div", "tftpm");
-  host.append(box);
+  // last_match.js leaves the blocks of the same game in place on a repaint.
+  let box = host.querySelector(".tftpm");
+  if (!box) {
+    box = _el("div", "tftpm");
+    host.append(box);
+  }
+  box.dataset.game = id;
   const held = _held && _held.id === id ? _held : null;
   if (_isObj(detail)) _held = { id, detail, pairs: held ? held.pairs : undefined };
   if (_isObj(detail) || held) paintTftPostmatch(box, host, _held.detail, _held.pairs, match.board);
-  return _load(box, host, match, id, detail || null, _WARM_ASKS);
+  const run = {};
+  _run.set(box, run);
+  return _load(box, host, match, id, detail || null, _WARM_ASKS, run);
 }

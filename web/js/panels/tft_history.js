@@ -74,7 +74,8 @@ function _finished(d) {
     && m.in_progress !== true);
 }
 
-function _fetchGames(limit) {
+/** The finished stored games, newest first; null when they did not load. */
+export function fetchTftGames(limit) {
   const url = _isMock() ? "/data/ui_mock/tft_matches.json" : `/api/tft/matches?limit=${limit}`;
   return fetch(url, { cache: "no-store" })
     .then(releaseUnlessOk)
@@ -170,7 +171,7 @@ function _listNote(text) {
 }
 
 // The <li> stays a list item and holds the control (S144-U-778).
-function _row(m) {
+export function tftMatchRow(m) {
   const row = document.createElement("div");
   row.className = "history-match-row history-match-row-clickable tft-match-row";
   row.dataset.tftId = m.id;
@@ -194,7 +195,7 @@ function _row(m) {
 
 export function refreshTftHistory() {
   const seq = ++_listSeq;
-  return _fetchGames(_LIST_LIMIT).then((rows) => {
+  return fetchTftGames(_LIST_LIMIT).then((rows) => {
     const ul = document.getElementById("history-tft-list");
     const count = document.getElementById("history-tft-count");
     if (seq !== _listSeq || !ul) return;
@@ -219,7 +220,7 @@ export function refreshTftHistory() {
     }
     const held = ul.contains(document.activeElement)
       ? document.activeElement.dataset.tftId : null;
-    ul.replaceChildren(...rows.map(_row));
+    ul.replaceChildren(...rows.map(tftMatchRow));
     if (held) {
       const back = [...ul.querySelectorAll(".tft-match-row")]
         .find((r) => r.dataset.tftId === held);
@@ -259,7 +260,7 @@ function _chip(m) {
 export function refreshTftStrip() {
   if (!document.getElementById("home-tft-list")) return Promise.resolve();
   const seq = ++_stripSeq;
-  return _fetchGames(_STRIP_ASK).then((all) => {
+  return fetchTftGames(_STRIP_ASK).then((all) => {
     const ul = document.getElementById("home-tft-list");
     if (seq !== _stripSeq || !ul) return;
     if (!all) {

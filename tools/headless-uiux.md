@@ -57,8 +57,9 @@ mutual-exclusion lock live in `ops/loop/lanes.py:136-137` (`LANES = ("upgrade", 
 
 Four sources, newest ruling wins. Read all four before picking.
 
-1. `docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md` - the MASTER ruling ledger (the operator's four asks, the F1-F4
-   framing rulings, the PHASE 0-3 plan). Every ruling this lane makes is appended here.
+1. `docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md` - the INDEX of the MASTER ruling ledger, one file per date,
+   `docs/qa/<yyyy-mm-dd>.md` (the operator's four asks, the F1-F4 framing rulings and the PHASE 0-3 plan are in
+   `docs/qa/2026-07-22.md`). Every ruling this lane makes is appended to the file of its date.
 2. `docs/qa/UI_UX_QUEUE_2026-07-21.md` - the source brief. Section A is the operator's own framing (do not
    narrow it), section B is ~20 already-diagnosed defects across Home / PGR / Replay / Settings / global /
    in-game overlay, section D is the method.
@@ -252,7 +253,8 @@ Also: fix any section-B defect, add fixtures, add snapshot tests, restructure pa
    own tool call, read back with `git diff --cached --stat` before the commit - RM-2118).
 6. **Append the per-item entry to `docs/LEDGER.md`** (append-only, newest-first). **NEVER to `CLAUDE.md`** -
    it is CI size-budgeted under 60KB and is touched only for rule / frozen-list / Settled changes. Append
-   every ruling to `docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md` too; that is this program's memory.
+   every ruling to `docs/qa/<yyyy-mm-dd>.md` too (a new date gets a line in the index,
+   `docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md`); that is this program's memory.
 7. Update `WAKEUP_NOTES.md`, prune with `scripts/wakeup_prune.py --keep 3`, confirm CI green via `gh run
    list --limit 4`, clean worktree artifacts, then run `/done`.
 
