@@ -5023,6 +5023,36 @@ survivability flips below cannot roll otherwise.
   makes a DARK or wrong glance and the whole flip half NO_RESULT (re-run on the next Mayhem game,
   never FAIL or PASS on it); a matching `PICK NOW` glance stands. Both before / after pairs go into
   the tick line.
+  **RE-CHECK (lane 9 PREP s144 cycle 318, 2026-12-22, source read at `e04f35c661`; NOT a tick; no
+  game up: `:8888` and `:2999` both refused at 18:59 local).** The row was last read at `f073b1ca1`
+  (cycle 8; `f073b1ca1` is the pre-rewrite twin of `44532fe1cd`, which is on main) and got its
+  reload trap at c21. 34 commits in `44532fe1cd..e04f35c661` touched its six sources
+  (`coaches/aram_coach.py`, `web/js/panels/augment_reco.js`, `core/augment_recommender.py`,
+  `core/mayhem_detect.py`, the tool and its test). Three results:
+  (1) THE DRAIN CARD STILL HOLDS. `_run_vision` still latches and calls `_handle_augment_select`
+  before the artifact load; the handler still stamps `augment_select`, `augment_choices` and the
+  `_AUG_RECO_KEYS` only with a ranking, and drops the old ranking when nothing resolves.
+  `renderAugmentReco` still shows `#ib-aug-reco-block` only for a non-empty `aug_reco`, with the cue
+  `PICK NOW` / `TOP PICK`, and its `_lastSig` still holds `augment_select`, so the flip repaints. The
+  two reload routes are still in `_SUPPRESS_LOG_PATHS`. The tool's field paths still match:
+  `liveclient.game_mode` and `liveclient.game_time_s` (`dashboard/_liveclient.py`), and
+  `/latest-frame/meta` `ts`. `is_mayhem` now matches whole tokens (`45621bdc08`); on a bare string it
+  still gives KIWI, KIWI_JADE and ARAM_MAYHEM true and ARAM false, so the grader's `mayhem` check and
+  its plain-ARAM control are unchanged. `tests/test_gated_g313_mayhem_aug.py`: 36 passed.
+  (2) A CARD THAT DOES NOT RESOLVE IS LEFT OUT OF THE RANKING. `_mayhem_augment_recommendation`
+  ranks only the offered names that `resolve_id` finds. With 2 of 3 cards resolved the block shows
+  2 rows, and its top pick can never be the third card, even if that card is the best one. That is
+  not a FAIL of this row: the pick on screen is still an offered card. Write
+  `len(coach.aug_reco)` and `len(coach.augment_choices)` into the tick line; a shorter `aug_reco`
+  means a name did not resolve, and that is a separate alias filing.
+  (3) THE EXTERNAL PRIOR IS SEVEN MONTHS OLD. Measured 2026-12-22 in this worktree: a
+  `recommend(mode="mayhem")` call logged `mayhem refresh failed (payload yielded zero usable augment
+  rows); degrading`. The DS patch is 16.24.1 (`data/daemon_slayer/current.txt`). The main checkout
+  has no `16.24.1/mayhem_augment_stats.json`; the only copies are in 16.10.1 to 16.15.1, each with
+  199 rows and `fetched_at` 2026-05-18. So `core.augment_external_source._load_degraded` serves the
+  May prior, and the block's meta line can still read `external prior`. The row's predicates do not
+  grade how good the pick is, so a PASS here says nothing about that. Write `aug_reco_external` and
+  `aug_reco_conf` into the tick line. Filed S144-G-231 (lane report).
   **SUPERSEDED HISTORY (kept as written; the blocker it describes is fixed):** **WHY THE ON-SCREEN HALF CANNOT PASS AT HEAD (lane 9 PREP s133 cycle 4,
   source read at `af8c28fc8`, independent adversarial pass CONFIRMED 9 / 9 claims; NOT a tick): the
   Mayhem augment reco has NO render surface.** KIWI maps to ARAM (`core/game_snapshot.py:118`) and one
