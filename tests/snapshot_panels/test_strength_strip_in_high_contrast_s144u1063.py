@@ -115,7 +115,8 @@ def test_the_words_are_painted_in_the_page_ink(palette, mock_server, pw_browser)
         cells = page.locator("#am-spike-curve .spk-phase")
         ink = []
         for i in range(6):
-            im = Image.open(io.BytesIO(cells.nth(i).screenshot())).convert("L")
+            im = Image.open(io.BytesIO(cells.nth(i).screenshot(
+                animations="disabled"))).convert("L")
             px = list(im.getdata())
             assert max(px) - min(px) > 200, (i, "no contrast")
             paper = 0 if palette == "dark" else 255

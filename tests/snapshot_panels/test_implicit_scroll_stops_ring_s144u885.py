@@ -244,7 +244,7 @@ def test_reader_finds_the_measured_stops_and_tab_agrees(
                     break
                 page.keyboard.press("Tab")
             edges = page.evaluate(_EDGES)
-            shot = page.screenshot()
+            shot = page.screenshot(animations="disabled")
             edges["got"] = _pixels(shot, edges["pts"])
         cands, m = _read(page)
     finally:

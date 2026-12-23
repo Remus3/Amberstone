@@ -97,7 +97,8 @@ def pw_browser_scrollbars(pw_browser):
 
 
 def _gold_px(page, x, y, accent):
-    png = page.screenshot(clip={"x": x, "y": y, "width": _SQ, "height": _SQ})
+    png = page.screenshot(animations="disabled", clip={
+        "x": x, "y": y, "width": _SQ, "height": _SQ})
     img = Image.open(io.BytesIO(png)).convert("RGB")
     n = 0
     for px in img.getdata():
@@ -143,7 +144,8 @@ def test_main_pane_brackets_stay_on_visible_corners(
 
 
 def _square(page, x, y):
-    png = page.screenshot(clip={"x": x, "y": y, "width": _SQ, "height": _SQ})
+    png = page.screenshot(animations="disabled", clip={
+        "x": x, "y": y, "width": _SQ, "height": _SQ})
     return Image.open(io.BytesIO(png)).convert("RGB")
 
 

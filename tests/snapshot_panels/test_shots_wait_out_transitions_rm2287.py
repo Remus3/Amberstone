@@ -10,7 +10,14 @@ shot taken in that gap shows the old page, or something between the two.
 Here the browser plays transitions 100000 times slower, so one that nobody
 waits out is still running at the read. Each test below was red that way
 before its file ended the transitions first.
+
+The last tests read the source: a shot whose bytes a test uses, or any shot in
+a file that opens images, is taken with animations="disabled". A shot that is
+only saved to a file for a person to look at is left alone.
 """
+import ast
+from pathlib import Path
+
 import pytest
 
 from tests.snapshot_panels import (
@@ -84,3 +91,42 @@ def test_the_transitions_really_are_held(mock_server, pw_browser):
           document.getElementById('home-overlay')).visibility""") == "visible"
     finally:
         ctx.close()
+
+
+def _shots(source):
+    """[(line, ended)] for every shot in `source` whose pixels are read."""
+    tree = ast.parse(source)
+    saved = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute)]
+    opens = any(ast.unparse(c.func).endswith("Image.open") for c in calls)
+    out = []
+    for c in calls:
+        if c.func.attr != "screenshot" or (id(c) in saved and not opens):
+            continue
+        out.append((c.lineno, any(
+            k.arg == "animations" and isinstance(k.value, ast.Constant)
+            and k.value.value == "disabled" for k in c.keywords)))
+    return out
+
+
+def test_every_shot_whose_pixels_are_read_ends_the_transitions():
+    found = {p.name: _shots(p.read_text(encoding="utf-8"))
+             for p in sorted(Path(__file__).parent.glob("*.py"))}
+    readers = {name: shots for name, shots in found.items() if shots}
+    # Never vacuous: 14 files read pixels when this was written.
+    assert len(readers) >= 14, sorted(readers)
+    bad = [f"{name}:{line}" for name, shots in readers.items()
+           for line, ended in shots if not ended]
+    assert not bad, f'take these with animations="disabled": {bad}'
+
+
+@pytest.mark.parametrize(("source", "want"), [
+    ("im = page.screenshot(clip=c)", [(1, False)]),
+    ("im = page.screenshot(animations='allow')", [(1, False)]),
+    ("im = page.screenshot(animations='disabled')", [(1, True)]),
+    ("page.screenshot(path=p)", []),
+    ("page.screenshot(path=p)\nImage.open(p)", [(1, False)]),
+])
+def test_the_source_check_tells_them_apart(source, want):
+    assert _shots(source) == want
