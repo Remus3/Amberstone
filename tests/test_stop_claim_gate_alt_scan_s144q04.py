@@ -120,8 +120,10 @@ def test_each_pattern_keeps_its_authority():
         assert isinstance(scan, gate._AltScan)
         assert scan.regex.pattern == old.pattern
         assert scan.regex.flags == old.flags
-    # CLAIM_COUNT is the one rewritten pattern: the same text plus one `\b`.
-    assert gate.CLAIM_COUNT.pattern == OLD_COUNT.pattern.replace("(?:(", r"(?:\b(", 1)
+    # CLAIM_COUNT is the one rewritten pattern: the same text plus one `\b`, and
+    # the lookbehinds that keep a row id from being a count (RM-2039).
+    want = OLD_COUNT.pattern.replace("(?:(", r"(?:\b(", 1).replace(r"\b(\d", r"\b(?<!\bRM-)(?<!\b(?-i:LEDGER)\s)(\d", 1)
+    assert gate.CLAIM_COUNT.pattern == want
     assert gate.CLAIM_COUNT.flags == OLD_COUNT.flags
 
 

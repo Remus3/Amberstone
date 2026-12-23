@@ -381,13 +381,25 @@ def test_a_long_condition_full_of_groups_stays_cheap():
 def test_nested_condition_heads_stay_cheap(head):
     """Verifier round 1: a pipeline that opens with a statement keyword runs
     nothing and is not read, so condition heads nested 32 deep with a long
-    tail are not re-walked at every level (2 s before that, 0.02 s on HEAD)."""
-    command = head * 32 + "git log -n 1 " + "x" * 17000 + ")" * 32
-    assert len(command) <= gate.COMMAND_PARSE_MAX
+    tail are not re-walked at every level. Read as the time ratio of 8
+    levels to 1 over the same tail (RM-2217: 0.7 and 1.4 for the two heads,
+    5.4 and 3.9 with the re-walk back), not as seconds: the old 1.0 s bar
+    failed at 2.3 s on a loaded box with no slowdown in the gate. The ceiling
+    on 32 levels, under the Stop hook's 30 s, holds what the ratio cannot see."""
+    def run(depth):
+        command = head * depth + "git log -n 1 " + "x" * 17000 + ")" * depth
+        assert len(command) <= gate.COMMAND_PARSE_MAX
+
+        def walk():
+            assert gate._has_bypass(command) is False
+            assert gate._bypass_targets(command, ".") == []
+        return walk
+
     start = time.perf_counter()
-    assert gate._has_bypass(command) is False
-    assert gate._bypass_targets(command, ".") == []
-    assert time.perf_counter() - start < fleet_test_guard.budget(1.0)
+    run(32)()
+    assert time.perf_counter() - start < min(fleet_test_guard.budget(15.0), 25.0)
+    t_small, t_big = best_pair(run(1), run(8))
+    assert scaling_ratio(t_small, t_big) < 2.5, (t_small, t_big)
 
 
 def _nested(head, tail, depth):

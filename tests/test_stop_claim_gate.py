@@ -741,6 +741,48 @@ def test_a_real_count_claim_next_to_a_noun_still_flags(tmp_path):
     assert "count_mismatch" in _checks(_run_gate(tmp_path, rows))
 
 
+# ---------------------------- a row id is a name, not a count (RM-2039)
+
+@pytest.mark.parametrize("sentence", [
+    "RM-2036 passed its verifier, and the suite shows 1397 passed.",
+    "Suite: 1397 passed. rm-2036 passed too.",
+    "RM-2036, RM-2037 passed review.",
+    "LEDGER 2149 passed the docs guard beside 1397 passed.",
+    "LEDGER 431 passed review.",
+])
+def test_a_row_id_is_not_read_as_a_test_count(tmp_path, sentence):
+    rows = [
+        _assistant(_tool_use("Bash", command="python -m pytest -q")),
+        _tool_result(PYTEST_GREEN),
+        _assistant(_text(sentence)),
+    ]
+    assert "count_mismatch" not in _checks(_run_gate(tmp_path, rows))
+
+
+@pytest.mark.parametrize(("sentence", "claimed"), [
+    ("RM-2036 is in and 1500 passed.", "1500"),
+    ("RM-2036 1500 passed.", "1500"),         # the id, then a real count
+    ("RM-2036: 1500 passed.", "1500"),
+    ("FARM-1500 passed.", "1500"),            # only the whole prefix RM
+    ("RM 1500 passed.", "1500"),
+    ("The suite reports -1500 passed.", "1500"),
+    ("the ledger 1500 passed", "1500"),       # the word alone is no id
+    ("The ledger 431 passed.", "431"),
+    ("Ledger 1500 passed.", "1500"),
+    ("LEDGER: 1500 passed.", "1500"),
+    ("LEDGER 2149 1500 passed.", "1500"),     # the id, then a real count
+    ("SUBLEDGER 1500 passed.", "1500"),       # only the whole word LEDGER
+])
+def test_a_false_count_beside_a_row_id_still_flags(tmp_path, sentence, claimed):
+    rows = [
+        _assistant(_tool_use("Bash", command="python -m pytest -q")),
+        _tool_result(PYTEST_GREEN),
+        _assistant(_text(sentence)),
+    ]
+    report = _run_gate(tmp_path, rows)
+    assert [f["claimed"] for f in report["findings"] if f["check"] == "count_mismatch"] == [claimed]
+
+
 # --------------------------- space-grouped thousands are ONE number (RM-398)
 # Same family as the ordinal narrowing above, different separator. MEASURED
 # 2026-09-10 against the prose "10 856 passed": CLAIM_COUNT.findall returns

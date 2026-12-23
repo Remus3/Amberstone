@@ -218,39 +218,43 @@ def _string_literals(text: str) -> List[str]:
     return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
 
 
-_WALK_VIA_REPO_WALK = "walks the git index (imports tests._repo_walk, ADR-015)"
+# The helpers in tests/ that list the git index for the module that imports them.
+_WALK_HELPERS = ("_repo_walk", "_prod_census")
+_WALK_VIA_HELPER = "walks the git index (imports tests.{}, ADR-015)"
 _WALK_VIA_LS_FILES = "walks the git index (runs git ls-files)"
 # The unparseable fallback only: a module pytest cannot import fails on its
 # own, so erring wide here costs nothing.
 _WALK_IMPORT_RX = re.compile(
-    r"^[ \t]*(?:from[ \t]+tests\._repo_walk[ \t]+import|import[ \t]+tests\._repo_walk\b"
-    r"|from[ \t]+tests[ \t]+import[ \t][^\n]*\b_repo_walk\b)", re.MULTILINE)
+    r"^[ \t]*(?:from[ \t]+tests\.|import[ \t]+tests\.|from[ \t]+tests[ \t]+import[ \t](?:[^\n]*\W)?)"
+    rf"({'|'.join(_WALK_HELPERS)})\b", re.MULTILINE)
 _LS_FILES_RX = re.compile(r"(['\"])ls-files\1")
 
 
 def index_walker_reason(source: str) -> Optional[str]:
     """Why this test module walks the git index (RM-734), or None. An import
-    of `tests._repo_walk` or a `"ls-files"` argv literal counts; prose that
-    only mentions either does not."""
-    if "_repo_walk" not in source and "ls-files" not in source:
+    of a `_WALK_HELPERS` module or a `"ls-files"` argv literal counts; prose
+    that only mentions either does not."""
+    if not any(word in source for word in (*_WALK_HELPERS, "ls-files")):
         return None
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
-        if _WALK_IMPORT_RX.search(source):
-            return _WALK_VIA_REPO_WALK
+        found = _WALK_IMPORT_RX.search(source)
+        if found:
+            return _WALK_VIA_HELPER.format(found.group(1))
         return _WALK_VIA_LS_FILES if _LS_FILES_RX.search(source) else None
     lists_files = False
     for node in ast.walk(tree):
+        imported: set[str] = set()
         if isinstance(node, ast.ImportFrom):
-            if node.module == "tests._repo_walk" or (
-                    node.module == "tests" and any(a.name == "_repo_walk" for a in node.names)):
-                return _WALK_VIA_REPO_WALK
+            imported = {node.module or "", *(f"{node.module}.{a.name}" for a in node.names)}
         elif isinstance(node, ast.Import):
-            if any(a.name == "tests._repo_walk" for a in node.names):
-                return _WALK_VIA_REPO_WALK
+            imported = {a.name for a in node.names}
         elif isinstance(node, ast.Constant) and node.value == "ls-files":
             lists_files = True
+        for helper in _WALK_HELPERS:
+            if f"tests.{helper}" in imported:
+                return _WALK_VIA_HELPER.format(helper)
     return _WALK_VIA_LS_FILES if lists_files else None
 
 

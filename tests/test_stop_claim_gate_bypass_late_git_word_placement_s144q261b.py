@@ -18,12 +18,11 @@ check, so the base answer is a prefix of the new one for every command
 """
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; {rc} is the absolute RC path, ../rc the relative one.
@@ -223,10 +222,19 @@ def _guard_placed(real):
                                   "git -C ../other commit -n; "])
 def test_many_git_words_stay_cheap(unit, tmp_path):
     """The late pass is one more placement walk, run only when the base has
-    no None and the command names git twice."""
+    no None and the command names git twice. Read as the time of one
+    19000 character command against eight of 2375 (RM-2217: linear about 1,
+    quadratic about 8), not as seconds: the old 2.0 s bar was 1.3x the third
+    unit's time on a loaded box. Both runs take about as long, so a busy box
+    slows both. The ceiling, under the Stop hook's 30 s, holds what the ratio
+    cannot see."""
     _rc, caller, _rc_common = _repos(tmp_path)
-    command = (unit * (19000 // len(unit)))[:19000]
-    assert len(command) <= gate.COMMAND_PARSE_MAX
-    start = time.perf_counter()
-    gate._bypass_targets(command, caller)
-    assert time.perf_counter() - start < fleet_test_guard.budget(2.0)
+
+    def run(size, times):
+        command = (unit * (size // len(unit)))[:size]
+        assert len(command) <= gate.COMMAND_PARSE_MAX
+        return lambda: [gate._bypass_targets(command, caller) for _ in range(times)]
+
+    t_small, t_big = best_pair(run(2375, 8), run(19000, 1))
+    assert t_big < min(fleet_test_guard.budget(15.0), 25.0), (t_small, t_big)
+    assert scaling_ratio(t_small, t_big) < 2.0, (t_small, t_big)

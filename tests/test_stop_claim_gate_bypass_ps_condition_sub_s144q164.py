@@ -37,12 +37,11 @@ cause) and stays with S144-Q-162.
 """
 from __future__ import annotations
 
-import time
 
 import pytest
 
 from tools import stop_claim_gate as gate
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 
 COUNTED = [
     "foreach ($f in $(bash -c 'git commit -n')) { echo }",
@@ -216,11 +215,24 @@ def test_deep_nesting_neither_raises_nor_reads_past_the_cap():
 
 def test_a_long_condition_stays_cheap():
     """A condition just under COMMAND_PARSE_MAX full of substitutions is
-    scanned once per reading (linear), well inside the RM-829 budget."""
+    scanned once per reading (linear). Read as its time against eight
+    commands an eighth as long (RM-2217: linear about 1, quadratic about 8),
+    not as seconds: the old 2.0 s bar failed at 3.6 s on a loaded box with no
+    slowdown in the gate. Both runs take about as long, so a busy box slows
+    both. The ceiling, under the Stop hook's 30 s, holds what the ratio cannot
+    see."""
     unit = "$(git log -n 1) -and "
-    command = "if (" + unit * ((gate.COMMAND_PARSE_MAX - 40) // len(unit)) + "$x) { }"
-    assert len(command) <= gate.COMMAND_PARSE_MAX
-    start = time.perf_counter()
-    assert gate._has_bypass(command) is False
-    assert gate._bypass_targets(command, ".") == []
-    assert time.perf_counter() - start < fleet_test_guard.budget(2.0)
+
+    def run(size, times):
+        command = "if (" + unit * ((size - 40) // len(unit)) + "$x) { }"
+        assert size // 2 < len(command) <= gate.COMMAND_PARSE_MAX
+
+        def walk():
+            for _ in range(times):
+                assert gate._has_bypass(command) is False
+                assert gate._bypass_targets(command, ".") == []
+        return walk
+
+    t_small, t_big = best_pair(run(gate.COMMAND_PARSE_MAX // 8, 8), run(gate.COMMAND_PARSE_MAX, 1))
+    assert t_big < min(fleet_test_guard.budget(15.0), 25.0), (t_small, t_big)
+    assert scaling_ratio(t_small, t_big) < 2.0, (t_small, t_big)

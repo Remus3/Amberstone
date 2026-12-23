@@ -59,7 +59,8 @@ _MODE_NOTE = "test_mode_provenance_notes_rm329.py"
 _RUNES = "test_rune_procs_prose_live_text_s144d397.py"
 
 _WALKS = re.compile(
-    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|\*\*/|glob\(["']\*\.py|"git", ["']grep["']""")
+    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|\*\*/|glob\(["']\*\.py|"git", ["']grep["']|"""
+    r"""_prod_census\s+import|import\s+_prod_census""")
 
 _INLINE = "<written inside the assert>"
 
@@ -85,6 +86,7 @@ _NOT_A_PY_COUNT = {
     "test_no_production_caller_claims_s144p1073.py": "the list is files of a made-up tree",
     "test_notice_asset_dirs_rm2231.py": "the counts are of image files: it has a _PATH_PINS row",
     "test_pgr_reframe_s2_doc_claims_s144p1011.py": "the list is the modules a page names",
+    "test_pins_for_whole_tree_guards_rm2277.py": "the list is the guards that open nothing: it has a _SOURCE_PINS row",
     "test_planner_beam_search.py": "_FAKE_CATALOG is a made-up item list",
     "test_py_source_ascii_rm300.py": "the lists are files of a made-up tree",
     "test_pytest_guard.py": "the list is the paths of a made-up payload",
@@ -243,6 +245,15 @@ def test_every_count_under_another_name_has_a_row() -> None:
 )
 def test_the_scan_reads_each_shape_of_pin(source: str, names: list[str]) -> None:
     assert _pin_tables(source) == names
+
+
+def test_a_count_that_walks_only_through_the_shared_helper_is_seen() -> None:
+    """RM-2268: tests/_prod_census.py does the walk, so the file itself names no walk."""
+    # "~" is taken out before use: with the whole name here this scan would find its own file.
+    source = "from tests._prod_census ~import held\nSITES_PIN = 5\ndef test():\n    assert len(held()) == SITES_PIN\n"
+    source = source.replace("~", "")
+    assert _WALKS.search(source)
+    assert _pin_tables(source) == ["SITES_PIN"]
 
 
 def test_a_row_makes_its_file_a_candidate_whatever_its_name() -> None:

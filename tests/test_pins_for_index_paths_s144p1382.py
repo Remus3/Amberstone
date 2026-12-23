@@ -34,6 +34,7 @@ _NOTICE = "test_notice_prose_claims_s144p920.py"
 _RASTERS = "test_notice_asset_dirs_rm2231.py"
 _SKIPS = "test_skip_condition_hygiene.py"
 _TFT_ICONS = "test_tft_icon_cache.py"
+_WEB_ROWS = "test_web_ascii_sweep.py"
 
 # The scan finds these, and no file that comes or goes turns them red by its path alone, or another rule lists them.
 _PATHS_MOVE_NOTHING = {
@@ -62,9 +63,12 @@ _SCAN_MISSES = {
     _DDRAGON: "the path is cut up by Path(...).parts",
     _LOOP_CONFIGS: "the pattern sits in the call of the walk",
     _SKIPS: "the helper cuts the file name off and keeps the folder",
+    _WEB_ROWS: "the walk is a method call on a module name, and the rows sit in tests/guard_data (RM-2282)",
 }
 
-_WALKS = re.compile(r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(""")
+_WALKS = re.compile(
+    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|"""
+    r"""_prod_census\s+import|import\s+_prod_census|_prod_census\.held\(""")
 _READS_THE_FILE = re.compile(r"_?read\w*\(|_text\(|open\(|ast\.parse|_load\(|import_module|stat\(")
 _LOOPS = (ast.For, ast.SetComp, ast.ListComp, ast.GeneratorExp, ast.DictComp)
 _PATH_ARGS = frozenset({"paths", "rels", "tracked"})
@@ -126,9 +130,12 @@ def _pins_index_paths(text: str) -> bool:
     """Say whether a test in ``text`` rests on which paths the index or a tree walk holds."""
     if not _WALKS.search(text):
         return False
-    functions = [node for node in ast.parse(text).body if isinstance(node, ast.FunctionDef)]
+    body = ast.parse(text).body
+    functions = [node for node in body if isinstance(node, ast.FunctionDef)]
     helpers = [f for f in functions if not f.name.startswith("test") and not _READS_THE_FILE.search(ast.unparse(f))]
     walkers = {f.name for f in helpers if _WALKS.search(ast.unparse(f))}
+    walkers |= {alias.asname or alias.name for node in body if isinstance(node, ast.ImportFrom)
+                and node.module == "tests._prod_census" for alias in node.names if alias.name == "held"}
     for _ in range(3):  # a helper that hands on what a walker gave it
         walkers |= {f.name for f in helpers if _called(f) & walkers}
     filters = {f.name for f in helpers if _path_filters(f, walkers, {arg.arg for arg in f.args.args} & _PATH_ARGS)}
@@ -178,6 +185,13 @@ def test_every_test_that_filters_the_index_by_path_has_a_row() -> None:
     ("def test():\n    bad = []\n    for p in repo_files():\n        if p.name.endswith('.x'):\n            bad.append(p)\n"
      "    assert bad == []\n", True),
     ("def test():\n    assert sorted(p for p in D.rglob('*') if len(p) > 9) == []\n", True),
+    # RM-2268: the walk is in tests/_prod_census.py, and the source names it by import only.
+    ("from tests._prod_census import held\ndef test():\n    assert not [p for p in held() if p.startswith('a/')]\n", True),
+    ("from tests._prod_census import held as h\ndef test():\n    x = {p.split('/')[0] for p in h()}\n    assert x <= Y\n",
+     True),
+    ("from tests import _prod_census\ndef test():\n    bad = [p for p in _prod_census.held() if p.endswith('.x')]\n"
+     "    assert bad == []\n", True),
+    ("from tests._prod_census import is_prod\ndef test():\n    assert not [p for p in NAMES if p.startswith('a/')]\n", False),
     ("def test():\n    assert any(p.startswith('a/') for p in tracked_relpaths())\n", False),
     ("def test():\n    x = [p for p in tracked_relpaths() if p.startswith('a/')]\n    assert len(x) >= 5\n", False),
     ("def test():\n    assert not [p for p in repo_files() if p.name.endswith('.x') and 'y' in _read(p)]\n", False),
@@ -199,6 +213,8 @@ _COMES = [
     ("docs/BRIDGE.md", "test_adr012_adr013_claims_s144p976.py"),
     ("agents/agent9_x/run.py", "test_agents_doc_claims_s144p922.py"),
     ("web/x.js", "test_asset_fileset_y11.py"),
+    ("web/js/panels/x.js", _WEB_ROWS),
+    ("web/x.html", _WEB_ROWS),
     ("tests/test_ci_watchdog_x.py", "test_ci_watchdog_plan_doc_claims_s144p925.py"),
     ("docs/_archive/2026-01/x.js", _CODEQL),
     ("web/js/x.tsx", _CODEQL),
@@ -272,7 +288,7 @@ def test_a_file_at_a_watched_path_names_the_test_that_watches_it(rel: str, pin: 
 
 
 def test_an_ordinary_new_file_names_none_of_them() -> None:
-    assert _picked("core/x.py", "tests/test_x.py", "docs/X.md", "web/js/panels/x.js", "tools/x.ps1") == set()
+    assert _picked("core/x.py", "tests/test_x.py", "docs/X.md", "web/js/panels/x.json", "tools/x.ps1") == set()
     assert _picked("docs/" + "x" * (MAX_TRACKED_PATH_CHARS - 5)) == set(), "a path at the bound is allowed"
 
 
