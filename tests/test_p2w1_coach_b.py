@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 
@@ -31,7 +32,7 @@ def _init_mode_dbs(tmp_path: Path, monkeypatch, modes=("aram",)):
 
 def _insert_match(db: Path, champ: str, win, duration_sec,
                   started_at: str, k: int = 5, d: int = 5, a: int = 10):
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn:
         conn.execute(
             """INSERT INTO matches
                (started_at, champion, ally_champions, enemy_champions,
@@ -43,7 +44,7 @@ def _insert_match(db: Path, champ: str, win, duration_sec,
 
 
 def _seed_bucket(db: Path, champ: str, games: int = 20, wr: float = 0.55):
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn:
         wins = int(games * wr)
         conn.execute(
             """INSERT INTO adaptation_buckets
@@ -59,7 +60,7 @@ def _seed_matchup(db: Path, champ: str, opp: str, delta, sample: int = 10):
     mj = json.dumps({
         "delta": delta, "observed_wr": 0.7, "baseline_wr": 0.55,
     })
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn:
         conn.execute(
             """INSERT INTO matchup_modifiers
                (champion, opponent_signature, sample_count, activated,

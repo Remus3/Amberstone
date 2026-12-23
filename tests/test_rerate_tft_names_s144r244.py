@@ -28,7 +28,9 @@ def world(root, monkeypatch):  # noqa: F811
     row = pt.plan_tft_rating(root, GID, store_dir=store)["row"]
     row.update(tft_comp="Alune Unique Trait 1", tft_traits=["Alune Unique Trait 1"])
     assert pt._tft_db_write(root, row)
-    return root
+    yield root
+    for db in dbs.values():
+        db.close()
 
 
 def _row(root_dir, col="*"):
