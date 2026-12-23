@@ -73,13 +73,14 @@ def test_every_census_that_counts_for_itself_has_a_row() -> None:
     assert own >= _NOT_PYTHON
 
 
-# Each sample is in two parts, or the scans would take this file for a census of that kind.
+# "~" is taken out before use: with the whole name here the scans would take this file for a census of that kind.
 @pytest.mark.parametrize("source", [
-    "from tests._prod_census " "import held\n\n\ndef test():\n    assert len(held()) == TOTAL\n",
-    "from tests import " "_prod_census\n\n\ndef test():\n    assert len(_prod_census.held()) == TOTAL\n",
+    "from tests._prod_census ~import held\n\n\ndef test():\n    assert len(held()) == TOTAL\n",
+    "from tests import ~_prod_census\n\n\ndef test():\n    assert len(_prod_census.held()) == TOTAL\n",
 ])
 def test_a_census_that_walks_only_through_the_shared_helper_is_seen(source: str) -> None:
     """RM-2268: tests/_prod_census.py does the walk, so the census itself names no walk."""
+    source = source.replace("~", "")
     assert _WALKS.search(source)
     assert not _ASKS_RUFF.search(source)
 

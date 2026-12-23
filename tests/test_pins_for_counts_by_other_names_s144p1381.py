@@ -248,8 +248,9 @@ def test_the_scan_reads_each_shape_of_pin(source: str, names: list[str]) -> None
 
 def test_a_count_that_walks_only_through_the_shared_helper_is_seen() -> None:
     """RM-2268: tests/_prod_census.py does the walk, so the file itself names no walk."""
-    # In two parts, or this scan would find its own file.
-    source = "from tests._prod_census " "import held\nSITES_PIN = 5\ndef test():\n    assert len(held()) == SITES_PIN\n"
+    # "~" is taken out before use: with the whole name here this scan would find its own file.
+    source = "from tests._prod_census ~import held\nSITES_PIN = 5\ndef test():\n    assert len(held()) == SITES_PIN\n"
+    source = source.replace("~", "")
     assert _WALKS.search(source)
     assert _pin_tables(source) == ["SITES_PIN"]
 
