@@ -2,8 +2,8 @@
 
 A game recorded from the client's files had only `hp_start` per round, so the
 review page showed "-" for the gold of every round. The files do not carry the
-rest; the screen reader does, and the verdict follows from the HP of two rounds
-in a row. A field that nothing measured has to stay null.
+rest; the screen reader does, and the verdict needs the HP of two rounds in a row
+and the client's own victory cue. A field that nothing measured has to stay null.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from tests._tft_round_replay import LOCAL_ID, LOCAL_ROW, T0, Game, Step, _doc
+from tests._tft_round_replay import LOCAL_ID, LOCAL_ROW, T0, Game, Step, _doc, _log_line
 from tests.test_tft_ocr_read_memory_rm2244 import QA_ROOT
 from tests.test_tft_round_recorder_rm2241 import Rig
 from tft.hud import publish as hud_mod
@@ -31,8 +31,11 @@ GAME = [
     ("2-7", 455, [90, 92, 85, 90, 85, 85, 80, 90]),  # lost 2-6
     ("3-1", 515, [90, 92, 85, 90, 85, 85, 80, 90]),
 ]
-WANT = ["loss", "win", "win", "loss", "pve_win", None]
-FACTS = ("label", "stage", "round", "level", "gold_start", "verdict")
+# A lost HP is a loss or a draw, so 2-2 and 2-6 stay open.
+WANT = [None, "win", "win", None, "pve_win", None]
+FACTS = ("label", "stage", "round", "level", "gold_start", "hp_end", "verdict")
+CUE = ("TFT: [Client] TFTAudioEventSubsystem: Trigger[Audio.Event.VO.Army.Round.UnitCombatVictory] "
+       "Actor[TFTCharacter_7 {DA_18_Yorick}] Plays Event[A_VO_Yorick] with Interrupt Channel [AC_VO_Unit]")
 
 
 def _game(rows=GAME, core="TFTSet18") -> Game:
@@ -41,7 +44,18 @@ def _game(rows=GAME, core="TFTSet18") -> Game:
         doc = _doc(5_000_000_801, length, hp, [], IDS)
         doc["statsBlock"]["setCoreName"] = core
         game.steps.append(Step(length, doc, seq))
+        game.log.append((length + 40, "CombatDeparture"))
     return game
+
+
+def _log(game, until, won):
+    """The client's log at game clock ``until``: every combat's end, and a cue before it if won."""
+    lines = []
+    for step, (at, phase) in zip(game.steps, game.log, strict=True):
+        end = _log_line(game.zero + at, phase)
+        cue = _log_line(game.zero + at - 10, phase).split("TFT: ")[0] + CUE + "\r\n"
+        lines += [(at - 10, cue)] * (step.round_seq in won) + [(at, end)]
+    return "".join(line for at, line in lines if at <= until).encode("ascii")
 
 
 def _screen(rows=GAME, every=2.5):
@@ -56,7 +70,8 @@ def _screen(rows=GAME, every=2.5):
         if n == 0 and t < 60:
             label = "2-1"
         spent = t - max(turned, 60) > 10
-        out.append((t, {"stage": label, "level": 4 + n // 2, "gold": 10 * (n + 1) - 7 * spent}))
+        out.append((t, {"stage": label, "level": 4 + n // 2, "gold": 10 * (n + 1) - 7 * spent,
+                        "hp": rows[n][2][LOCAL_ROW]}))
         t += every
     return out
 
@@ -74,14 +89,14 @@ def rig(tmp_path, monkeypatch):
         r.stop()
 
 
-def _play(rig, game, screen, src="ocr", after_step=lambda: None):
+def _play(rig, game, screen, src="ocr", after_step=lambda: None, won=(2, 3, 5)):
     """Play the reads and the rewrites in time order; the recorder looks as it does live."""
     todo = [(t, None, values) for t, values in screen]
     todo += [(step.length, step, None) for step in game.steps]
     for t, step, values in sorted(todo, key=lambda x: x[0]):
         rig.now = game.zero + t
         if step is not None:
-            rig.show(game, step)
+            rig.show(game, step, _log(game, step.length + 4, won))
             after_step()
         else:
             rig.hud.publish(rig.token, src, values,
@@ -106,6 +121,7 @@ def test_a_recorded_game_has_its_stage_level_gold_and_verdict(rig):
     assert [(r["stage"], r["round"]) for r in rounds] == [(2, 2), (2, 3), (2, 5), (2, 6), (2, 7), (3, 1)]
     assert _column(rounds, "level") == [4, 4, 5, 5, 6, 6]
     assert _column(rounds, "gold_start") == [10, 20, 30, 40, 50, 60]
+    assert _column(rounds, "hp_end") == [94, 94, 94, 85, 85, None]
     assert _column(rounds, "verdict") == WANT
 
 
@@ -115,6 +131,7 @@ def test_every_value_says_where_it_came_from(rig):
     for r in _stored(rig):
         for name in ("stage", "round", "level", "gold_start"):
             assert (r[name + "_src"], r[name + "_conf"]) == ("ocr", 0.97)
+        assert r["hp_end_src"] == ("absent" if r["hp_end"] is None else "ocr")
         assert r["verdict_src"] == ("derived" if r["verdict"] else "absent")
 
 
@@ -125,9 +142,8 @@ def test_without_a_screen_reader_nothing_is_made_up(rig):
     assert [r["hp_start"] for r in rounds] == [row[2][LOCAL_ROW] for row in GAME]
     for name in FACTS[:-1]:
         assert _column(rounds, name) == [None] * len(GAME)
-    # a win and a loss could be a fight with monsters; a round where nobody of
-    # eight lost HP can be nothing else
-    assert _column(rounds, "verdict") == [None, None, None, None, "pve_win", None]
+    # the round's kind is not known, so neither is the kind of its win
+    assert _column(rounds, "verdict") == [None] * len(GAME)
 
 
 def test_an_event_feed_value_is_not_stored_as_a_screen_read(rig):
@@ -153,7 +169,7 @@ def test_a_stored_value_is_never_replaced(rig):
     rig.show(game, game.steps[0])
     mid = rig.rec._ingest.match_id
     assert rig.rec._store.upsert_round(mid, 1, gold_start=st.Env(33, 1.0, "manual_label"))
-    _play(rig, Game(T0, game.steps[1:]), _screen())
+    _play(rig, Game(T0, game.steps[1:], game.log[1:]), _screen())
     rig.stop()
     first = _stored(rig)[0]
     assert (first["gold_start"], first["gold_start_src"], first["level"]) == (33, "manual_label", 4)
@@ -163,15 +179,22 @@ def test_a_missed_rewrite_leaves_the_verdict_open(rig):
     game = _game([GAME[0], ("2-6", 375, GAME[3][2]), *GAME[4:]])
     _play(rig, game, _screen())
     rig.stop()
-    assert _column(_stored(rig), "verdict") == [None, "loss", "pve_win", None]
+    assert _column(_stored(rig), "verdict") == [None, None, "pve_win", None]
 
 
-def test_a_set_without_a_known_schedule_gets_only_what_the_hp_proves(rig):
+def test_without_the_victory_cue_kept_hp_is_not_a_win(rig):
+    """A lost fight that cost no HP looks the same in the file."""
+    _play(rig, _game(), _screen(), won=())
+    rig.stop()
+    assert _column(_stored(rig), "verdict") == [None] * len(GAME)
+
+
+def test_a_set_without_a_known_schedule_gets_no_verdict(rig):
     _play(rig, _game(core="TFTSet99"), _screen())
     rig.stop()
     rounds = _stored(rig)
     assert _column(rounds, "label") == [row[0] for row in GAME]
-    assert _column(rounds, "verdict") == [None, None, None, None, "pve_win", None]
+    assert _column(rounds, "verdict") == [None] * len(GAME)
 
 
 # ---------------------------------------------------------------- what the screen says
@@ -238,44 +261,82 @@ def _round(seq, hp, label=None, **more):
             "gold_start": None, **more}
 
 
-def _verdict(label, before, after, out=(), **more):
+def _verdict(label, before, after, *, cue=None, ended=30, **more):
+    """The verdict of round 7, begun at T0; ``cue`` and ``ended`` are seconds into it."""
     doc = {"match": {"set_id": 18},
            "players": [{"player_key": f"p{i}", "is_local": int(i == 0),
-                        "eliminated_round_seq": 7 if i in out else None} for i in range(len(before))]}
+                        "eliminated_round_seq": None} for i in range(len(before))]}
     following = None if after is None else _round(8, after)
-    return rf.verdict(_round(7, before, label, **more), following, doc)
+    events = [{"kind": "victory_vo", "ts": T0 + cue, "payload": {}}] if cue is not None else []
+    if ended is not None:
+        events.append({"kind": "phase", "ts": T0 + ended, "payload": {"phase": "CombatDeparture"}})
+    return rf.verdict(_round(7, before, label, events=events, combat_ts=T0, **more), following, doc)
 
 
-@pytest.mark.parametrize(("label", "before", "after", "want"), [
-    ("3-1", [50, 50, 50, 50], [50, 40, 50, 40], "win"),
-    ("3-1", [50, 50, 50, 50], [40, 50, 50, 40], "loss"),
-    ("3-7", [50, 50, 50, 50], [40, 50, 50, 50], "pve_loss"),
-    ("3-7", [50, 50, 50, 50], [50, 50, 50, 40], "pve_win"),
-    (None, [50, 50, 50, 50], [50, 50, 50, 50], "pve_win"),
-    ("3-1", [50, 50, 50, 50], [50, 50, 50, 50], None),  # a fight has a loser
-    ("3-1", [50, 50, 50, 50], [40, 40, 50, 40], None),  # a draw somewhere
-    ("3-1", [50, 50, 50, 50], [50, 50, 50, 40], None),  # somebody lost for free
-    ("3-1", [50, 50, 50, 50], [55, 50, 40, 40], None),  # healed: the HP says nothing
-    ("3-1", [50, 50, 50, None], [50, 40, 50, 40], None),
-    ("3-1", [None, 50, 50, 50], [50, 40, 50, 40], None),
-    (None, [50, 50, 50, 50], [40, 50, 50, 40], None),
-    ("3-1", [50, 50, 50], [40, 40, 50], "loss"),  # three left: one fought a ghost
+EVEN = [50] * 8
+
+
+@pytest.mark.parametrize(("label", "before", "after", "cue", "want"), [
+    # our draw (2 fall), a loser who keeps his HP (0), two normal fights (1 each)
+    ("3-1", EVEN, [40, 40, 50, 50, 50, 40, 50, 40], None, None),
+    # our loss that costs nothing (0), a draw elsewhere (2), two normal fights
+    ("3-1", EVEN, [50, 50, 40, 40, 50, 40, 50, 40], None, None),
+    ("3-1", EVEN, [50, 40, 50, 40, 50, 40, 50, 40], 25, "win"),
+    ("3-1", EVEN, [40, 50, 50, 40, 50, 40, 50, 40], None, None),  # a loss or a draw
+    ("3-1", EVEN, [40, 50, 50, 40, 50, 40, 50, 40], 25, None),  # the two contradict each other
+    ("3-7", EVEN, [40, *EVEN[1:]], None, "pve_loss"),  # monsters: a draw is a loss
+    ("3-7", EVEN, EVEN, 12, "pve_win"),
+    ("3-7", EVEN, EVEN, None, None),
+    (None, EVEN, EVEN, 12, None),  # a win, of a round whose kind is not known
+    ("2-4", EVEN, EVEN, 12, None),  # a carousel
+    ("6-1", [50, 50, 0], [40, 50, 0], None, "loss"),  # two are left: one of them lost
+    ("6-1", [50, 50, 0], [50, 40, 0], None, "win"),
+    ("6-1", [50, 50, 0], [40, 40, 0], None, None),
+    ("6-1", [50, 50, 0], [50, 50, 0], None, None),
+    ("6-1", [50, 50, None], [40, 50, None], None, None),  # is a third still in?
+    ("3-1", EVEN, [55, *EVEN[1:]], 25, None),  # healed: the HP says nothing
+    ("3-1", [None, *EVEN[1:]], EVEN, 25, None),
 ])
-def test_the_verdict_follows_from_the_hp(label, before, after, want):
-    assert _verdict(label, before, after) == want
+def test_the_verdict_is_told_only_when_one_result_fits(label, before, after, cue, want):
+    assert _verdict(label, before, after, cue=cue) == want
+
+
+@pytest.mark.parametrize(("cue", "ended", "want"), [
+    (25, 30, "win"), (63, 30, None), (25, None, None), (-5, 30, None)],
+    ids=["in the combat", "in the next, unrecorded one", "no end in the log", "before it"])
+def test_the_cue_has_to_be_of_this_combat(cue, ended, want):
+    assert _verdict("3-1", EVEN, EVEN, cue=cue, ended=ended) == want
 
 
 def test_the_round_that_ends_the_game():
-    assert _verdict("6-1", [0, 20, 30], None) == "loss"
+    assert _verdict("6-1", [0, 20, 30], None) is None  # a loss or a draw
     assert _verdict("6-7", [0, 20, 30], None) == "pve_loss"
-    assert _verdict("6-1", [12, 0, 0], None) == "win"
-    assert _verdict("6-1", [12, 0, 30], None) is None
+    assert _verdict("6-1", [12, 0, 0], None, cue=20) == "win"
+    assert _verdict("6-1", [12, 0, 0], None) is None
+    assert _verdict("6-1", [12, 0, 30], None, cue=20) is None
     assert _verdict(None, [0, 20, 30], None) is None
-    assert _verdict("6-1", [12, 0, 0], None, capture="partial") is None
+    assert _verdict("6-1", [12, 0, 0], None, cue=20, capture="partial") is None
 
 
-def test_an_opponent_who_went_out_counts_as_one_who_fell():
-    assert _verdict("5-1", [50, 50, 0, 30], [50, 40, 0, 30], out={2}) == "win"
+# -- the HP a round left the player with
+
+
+def _hp_end(*rows, label="3-1", until=100):
+    got = rf.hp_after(label, T0, T0 + until, _reads(*rows))
+    return got and got.value
+
+
+def test_the_hp_after_a_round_is_what_the_next_planning_shows():
+    combat = [(t, {"stage": "3-1", "hp": 87}) for t in range(2, 40, 3)]
+    after = [(t, {"stage": "3-2", "hp": 81}) for t in range(41, 100, 3)]
+    assert _hp_end(*combat, *after) == 81
+    assert _hp_end(*combat) is None, "the combat still runs"
+    assert _hp_end(*combat, after[0]) is None, "one read can be a misread"
+    assert _hp_end(*combat, (41, {"stage": "3-2", "hp": 31}), *after[1:]) == 81
+    assert _hp_end(*combat, *[(t, {"stage": "3-2"}) for t in range(41, 100, 3)]) is None
+    assert _hp_end(*combat, *after, label=None) is None
+    assert _hp_end(*combat, *[(t + 70, v) for t, v in after]) is None, "after the next combat began"
+    assert _hp_end(*combat, *[(t, {"stage": "3-2", "hp": 0}) for t in (41, 44)]) is None
 
 
 # ---------------------------------------------------------------- recorded games

@@ -2,13 +2,22 @@
 """Fills in what the client's files leave out of a recorded TFT round."""
 # The per-round file has the HP and the boards of every player, and no stage,
 # level, gold or result. Three of the four are on the screen, and RC's own
-# screen reader has them (tft/hud/publish.py); the fourth follows from the HP.
+# screen reader has them (tft/hud/publish.py); the fourth takes the HP and the
+# client's log.
 #
 #   stage, round, label   what the screen showed as the combat began (src ocr)
 #   level                 the last level on the screen before the combat (ocr)
 #   gold_start            the first gold on the screen in the round (ocr)
-#   verdict               the local HP from this combat start to the next one
-#                         (src derived)
+#   hp_end                the local HP on the screen in the next planning (ocr);
+#                         an elimination's 0 is the file's own
+#   verdict               the local HP from this combat start to the next one,
+#                         and the victory cue in the client's log (src derived)
+#
+# THE VERDICT IS TOLD ONLY WHEN ONE RESULT FITS. HP alone rarely does it: a draw
+# costs HP as a loss does, and some lost fights cost none (with all eight in, three
+# or five lost HP in 6 of 26 rounds of the games below, not four). So a lost HP
+# stays open, except against monsters or with two players left. A kept HP is a
+# win only when a unit of ours also spoke its victory line in that combat.
 #
 # NOTHING IS FILLED IN BY GUESS. A field stays null when the screen was hidden
 # or covered at the moment that counts, when two reads disagree, when a rewrite
@@ -20,7 +29,11 @@
 #     when that combat is over: 21-58 s later in 48 rounds;
 #   * the first frame with the new label already has the round's income in its
 #     gold. An augment choice hides the gold for several reads and can pay
-#     gold, so only one of the round's first two frames counts as its start.
+#     gold, so only one of the round's first two frames counts as its start;
+#   * the HP on the screen after the label changed is the HP the next combat
+#     starts with, from the first second on (80 of 80 frames);
+#   * the victory line was spoken in 29 of the 34 combats that cost the player no
+#     HP, and in none of the 19 that did.
 #
 # Everything is worked out again from the store and the reads at hand, and only
 # what the store lacks is written: a restart, or a row lost to a lock, costs
@@ -30,6 +43,7 @@ from __future__ import annotations
 import re
 from collections import Counter, deque
 from collections.abc import Callable, Sequence
+from itertools import pairwise
 from typing import Any
 
 from tft.hud.publish import HUD, HudPublisher, ScreenRead
@@ -39,12 +53,14 @@ from tft.tft_state_reader import SCHEDULE_NEUTRAL, round_schedule
 
 SRC_SCREEN = "ocr"
 SRC_DERIVED = "derived"
-VERDICT_CONF = 0.9  # a draw also costs HP, and can look like a loss
+VERDICT_CONF = 0.9
 
 READS_KEPT = 256
 VOTES_MIN = 2  # one read alone can be a misread
 BEFORE_S, AFTER_S = 20.0, 10.0  # the reads around a combat start that name its stage
 SETTLE_S = 15.0  # after a combat start: those reads are in by then
+DUEL = 2
+COMBAT_END = "CombatDeparture"  # the log's name for it
 START_S = 1.0  # a frame this much after the rewrite is still the planning's last
 GOLD_LATE_S = 10.0  # gold first seen this long after the round before is not its start
 
@@ -79,6 +95,18 @@ def _level(reads: Sequence[ScreenRead], combat_ts: float) -> ScreenRead | None:
     beside = seen[max(0, last - 1):last] + seen[last + 1:last + 2]
     level = seen[last].values["level"]
     return seen[last] if any(r.values["level"] == level for r in beside) else None
+
+
+def hp_after(label: object, combat_ts: float, until: float, reads: Sequence[ScreenRead]) -> Env | None:
+    """Return the HP on the screen between the end of the round ``label`` and ``until``."""
+    # The label turns when the combat is over. Two reads in a row have to agree.
+    spot = _spot(label)
+    seen = [r for r in reads if spot is not None and combat_ts < r.at <= until and r.values.get("hp")
+            and (_spot(r.values.get("stage")) or spot) > spot]
+    for read, following in pairwise(seen):
+        if read.values["hp"] == following.values["hp"]:
+            return _env(read, "hp", read.values["hp"])
+    return None
 
 
 def screen_fields(combat_ts: float, reads: Sequence[ScreenRead]) -> dict[str, Any]:
@@ -120,64 +148,58 @@ def _kind(label: object, set_id: object) -> str | None:
     return "pve" if spot in schedule.pve else "pvp"
 
 
-def _fallen(rnd: dict, after: dict, out_in: dict) -> tuple[int, int] | None:
-    """Return (players who fought, players who lost HP), None when one is not known."""
+def _won_aloud(rnd: dict) -> bool:
+    """Tell whether one of our units spoke its victory line before this combat ended."""
+    # An event after that end belongs to a later combat, which may have no
+    # rewrite of its own; without the end in the log nothing tells them apart.
+    began, events = rnd["combat_ts"], rnd["events"]
+    if began is None:
+        return False
+    end = min((e["ts"] for e in events if e["kind"] == "phase" and e["ts"] > began
+               and e["payload"].get("phase") == COMBAT_END), default=began)
+    return any(e["kind"] == "victory_vo" and began <= e["ts"] <= end for e in events)
+
+
+def _duel(rnd: dict, after: dict, local_key: object) -> str | None:
+    """Return who won when only two players were left and only one of them lost HP."""
+    left = [p for p in rnd["players"] if p["alive"] != 0]
     later = {p["player_key"]: p["hp"] for p in after["players"]}
-    fought = fell = 0
-    for p in rnd["players"]:
-        key = p["player_key"]
-        if out_in.get(key) == rnd["round_seq"]:
-            fought, fell = fought + 1, fell + 1
-            continue
-        if p["alive"] == 0:
-            continue
-        if p["alive"] is None or p["hp"] is None or later.get(key) is None:
-            return None
-        fought, fell = fought + 1, fell + (later[key] < p["hp"])
-    return (fought, fell) if fought > 1 else None
+    if len(left) != DUEL or any(p["hp"] is None or later.get(p["player_key"]) is None for p in left):
+        return None
+    fell = [p["player_key"] for p in left if later[p["player_key"]] < p["hp"]]
+    if len(fell) != 1:
+        return None
+    return "loss" if fell[0] == local_key else "win"
 
 
-def _last_verdict(rnd: dict, kind: str | None, local_key: object) -> str | None:
+def _last_verdict(rnd: dict, kind: str, local_key: object) -> str | None:
     """Return the verdict of the round that ended the game for the local player."""
     alive = {p["player_key"]: p["alive"] for p in rnd["players"]}
-    if kind is None or local_key not in alive:
-        return None
-    if alive.pop(local_key) == 0:
-        return "loss" if kind == "pvp" else "pve_loss"
-    if alive and all(a == 0 for a in alive.values()):
-        return "win" if kind == "pvp" else "pve_win"
+    if alive.pop(local_key, None) == 0:
+        return "pve_loss" if kind == "pve" else None  # else a loss or a draw
+    if alive and all(a == 0 for a in alive.values()) and _won_aloud(rnd):
+        return "pve_win" if kind == "pve" else "win"
     return None
-
-
-def _told(kind: str | None, fought: int, fell: int, *, lost: bool) -> str | None:
-    """Return the verdict of a round from who fought, who fell and whether we did."""
-    if not fell:  # somebody always loses a fight between players
-        return None if kind == "pvp" else "pve_win"
-    if kind == "pve":
-        return "pve_loss" if lost else "pve_win"
-    # One loser a pair, and with an odd lobby perhaps one more against a ghost.
-    # Fewer: somebody lost and kept their HP, perhaps the local player. More: a
-    # draw somewhere, or HP paid for an augment.
-    if kind is None or (fell > (fought + 1) // 2 if lost else fell < fought // 2):
-        return None
-    return "loss" if lost else "win"
 
 
 def verdict(rnd: dict, after: dict | None, doc: dict) -> str | None:
     """Return the local player's result in ``rnd``; ``after`` is the round that follows it."""
     local_key = next((p["player_key"] for p in doc["players"] if p["is_local"]), None)
-    if rnd["capture"] != COMPLETE or local_key is None:
-        return None
     kind = _kind(rnd["label"], doc["match"]["set_id"])
+    if rnd["capture"] != COMPLETE or local_key is None or kind is None:
+        return None
     if after is None or any(p["player_key"] == local_key and p["alive"] == 0
                             for p in rnd["players"]):
         return _last_verdict(rnd, kind, local_key)
     start, end = rnd["hp_start"], after["hp_start"]
-    counts = _fallen(rnd, after, {p["player_key"]: p["eliminated_round_seq"]
-                                  for p in doc["players"]})
-    if start is None or end is None or counts is None or start <= 0 or end > start:
+    if start is None or end is None or start <= 0 or end > start:
         return None
-    return _told(kind, *counts, lost=end < start)
+    if kind == "pve":
+        kept = "pve_win" if _won_aloud(rnd) else None
+        return kept if end == start else "pve_loss"
+    if end == start and _won_aloud(rnd):
+        return "win"
+    return _duel(rnd, after, local_key)
 
 
 # -- a match
@@ -203,9 +225,13 @@ def missing_fields(doc: dict, reads: Sequence[ScreenRead], until: float) -> dict
         place = stored or seen or place
         found = {k: v for k, v in found.items() if rnd[k] is None}
         level = rnd["level"] or (found["level"].value if "level" in found else level)
+        after = rounds[i + 1] if i + 1 < len(rounds) else None
+        now = {**rnd, "label": rnd["label"] or found.get("label")}
+        if rnd["hp_end"] is None and ts is not None and after and after["combat_ts"] is not None:
+            hp = hp_after(now["label"], ts, min(after["combat_ts"], ts + ROUND_MAX_S), reads)
+            found.update({} if hp is None else {"hp_end": hp})
         if rnd["verdict"] is None:
-            now = {**rnd, "label": rnd["label"] or found.get("label")}
-            said = verdict(now, rounds[i + 1] if i + 1 < len(rounds) else None, doc)
+            said = verdict(now, after, doc)
             if said is not None:
                 found["verdict"] = Env(said, VERDICT_CONF, SRC_DERIVED)
         if found:
