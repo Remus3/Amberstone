@@ -7874,6 +7874,86 @@ waits on the RM-875 wiring.)
   with no capture again printed INCOMPLETE (subteams, roster and shadow each NO_RESULT) and exited 1;
   `tests/test_gated_g5_focus_layout.py` 23 passed. Predicate, drain steps and substitution check
   unchanged; nothing ticked; no count moved.
+  **RE-CHECK (lane 9 PREP s144 cycles 322-323, 2026-12-22, S144-G-233, source read at `a6f822c985`;
+  NOT a tick).** `5ef570a56` is NOT an ancestor of HEAD (the s202 one-commit landing `3f492fbe60`), but
+  its objects are present, so drift was read with `git diff 5ef570a56 HEAD`: 7 of the row's 8
+  sources changed (702 insertions, 275 deletions; the test file did not change). Every cite was
+  re-read by symbol at HEAD. MOVED: `core/arena_coach_shadow.py` `_focus_board_column` `:140` ->
+  `:231`, `_safe_focus_board_column` `:193` -> `:284` (called `:390`, `:399`), the `enemy_team` read
+  `:267` -> `:364` (`_enemy_comp(lc.get("enemy_team"))`); `core/focus_board_live.py` `roster_from_lc`
+  `:283` -> `:329` (`my_team` `:344`, the `team == my_team` split `:366`), `KILL_SWITCH_ENV` `:108` ->
+  `:124`, `enabled()` `:150` -> `:166` (the only-`0` test `:168`); `dashboard/_liveclient.py` the
+  `team != my_team` enemy rule `:388-390` -> `:426-428`; `lcu/champ_select_shape.py` the "Arena 3x6"
+  comment `:62` -> `:63`, `arena_teams` `:181` -> `:295` (`additionalSubteamData` read `:307`);
+  `core/queue_modes.py` 1750 `:107` -> `:137` (still `arena`, still "Arena 3x6");
+  `coaches/arena_coach.py` `is_partner` `:1305` -> `:1303` (same `team` equality, now guarded by
+  `bool(my_team)`). HOLD: the TEAMS heading `core/focus_board_live.py:32`, and its text `:33-37` still
+  says "my partner the one ally" and "the 2v2 team TTK", so the docstring fix is STILL OWED.
+  WHAT CHANGED THAT A DRAINER MUST KNOW (no predicate change; (a) and (e) can also let a capture
+  that used to give NO RESULT or a wrong-row FAIL now reach a true answer, PASS included): (a)
+  `6d0e3a935a` (S144-T-799..801): `_find_me` (`:284`) now finds me by a FULL Riot id from
+  `activePlayer` first, then by a game name that matches exactly ONE row, then by a champion name held
+  by exactly one row; an ambiguous match decides nothing, so a capture where no pass is unique gives
+  roster NO RESULT ("my player not found"). The old first pass also matched a bare game name, so an
+  enemy sharing my game name could be taken as me (sides swapped, a false FAIL); that case now
+  resolves. (b) Column statuses: the full set is the nine `STATUS_*` constants
+  (`core/focus_board_live.py:129-137`: `ok`, `no_roster`, `no_board`, `warming`, `unavailable`,
+  `throttled`, `disabled`, `error`, `pending`; the same nine at `5ef570a56`, `:113-121`), and only
+  `warming` / `throttled` / `pending` are transient (`TRANSIENT_STATUSES`, `:140`). SIX non-`ok`
+  statuses can reach the shadow column, because the shadow reads `board_for_lc(..., background=True)`
+  (`core/arena_coach_shadow.py:252`) and that path returns a `_prepare` result, a cache hit or
+  `pending` (`_background_board`, `core/focus_board_live.py:748-769`): `no_roster` (no players
+  `:604`, or `roster_from_lc` returns None, including the ambiguous `_find_me` case in (a), `:614`);
+  `warming` (the engine still loading at cold start, `_prepare` `:606-610` from `:477` / `:479`);
+  `unavailable` (the DS engine failed to load and its retry is not yet due, `:462`, via `:610`; the
+  `:487` return is the `wait=True` path only, which the background read never takes; or the adapter
+  import fails, `core/arena_coach_shadow.py:245`); `no_board` (a cached compute where the engine
+  raised or gave no board, `:549`, `:560`); `error` (a cached worker failure `:708`, the adapter catch `:794`, and in
+  the shadow `:255`, `:258`, `:297-299`); `pending` (the roster handed to the worker, `:768`). Two
+  are NOT expected in a row: `disabled` (`:598-600`), because the shadow first checks `enabled()`
+  itself (`core/arena_coach_shadow.py:249`) and then writes no column at all; and `throttled`
+  (`:651`), because only `_board_for_roster` makes it, it is never cached, the worker consumes it
+  (`:712`), and the background read reaches `_board_for_roster` only through the test seam
+  `_WORKER_INLINE` (`:757-758`, set by `_set_engine_for_tests`, `:819`).
+  `6c46850310` (S144-T-1603) added only one case: a column that is not strict JSON now becomes
+  `error`. The tool counts every non-`ok` column as not-ok, so a window with no `ok` column reads
+  shadow NO RESULT, whatever the other statuses are. That is "the board did not compute", never a
+  FAIL: read the shadow line's `status {...}` counts in the printout (the `column_status` key under
+  `--json`, `tools/gated_g5_focus_layout.py:245`, `:317`) and the RC log before suspecting the kill
+  switch. The
+  predicate's parenthetical "(only `warming` / `pending` / `throttled`, or no rows)" was incomplete
+  from cycle 11 on: read it as "no `ok` column, or no rows". (c) `4c0d522c25` (S144-Q-481): the
+  board cache is keyed by the DS patch and a patch flip rebuilds the engine off the caller; while it
+  rebuilds, `_engine(wait=False)` keeps answering with the held engine (`held or ...`, `:477`,
+  `:479`), so a DS extract during the window can add `pending` rows after the rebuild but not
+  `warming`; no predicate change. (d) `747c4a7f6b`: the subteam id is now coerced by `_subteam_id`
+  (cell ids already went through `_as_int` at `5ef570a56`); `is_me` still comes from a member
+  `cellId` equal to `localPlayerCellId` (default -1, no subteam), so a capture taken before the local
+  cell is known gives subteams NO RESULT ("0 is_me subteams"), the existing first NO RESULT. (e) the
+  tool: `b408f402b4` (S144-Q-488) reads the DS patch pointer BOM-tolerant and requires
+  `is_patch_name`, else the champion table is empty; the hand-saved capture reader
+  (`tools/hand_saved_text.read_hand_saved`, a BOM or PowerShell-redirected file still parses) and the
+  `unreadable` line (an unreadable capture counts as no capture) came from `8ae7521aa4`
+  (S144-P-1313), which is not an ancestor of HEAD and arrived inside `3f492fbe60`;
+  `3521049ee8` / `f496578ef2` changed the docstring only. Measured this cycle:
+  `load_champions` gives 173 champions and 173 key-index rows at patch 16.24.1, from the worktree
+  and from the main checkout's `data/`. BASELINE (idle, read-only, 2026-12-22 about 21:05 local):
+  :8888 `/api/state` and :2999 gave curl 000 (no game, RC down); `health.json` still says
+  `alive` true with `started_at` 2026-12-21T00:46:41Z, but its pid is not running (the dead-RC trap
+  of the G5-05 and G7-17 re-checks again), so add a DRAIN PRECONDITION: :8888 answers 200 before the
+  game loads, or no shadow row can be written and the window reads NO RESULT for a reason that is
+  not the board. That start is after RM-854, so no restart is owed for the column itself.
+  `data/arena_coach_shadow.jsonl` in the main checkout: 617 rows, 0 unparsable, 2026-07-05..07-21,
+  0 with a `focus_board` column, file last written 2026-07-20, so still no Arena game since RM-844.
+  `RC_FOCUS_BOARD_SHADOW` is unset in HKCU and HKLM, so the column stays ON by default. The tool with
+  no capture printed INCOMPLETE (subteams, roster and shadow each NO_RESULT) and exited 1; with
+  `--since 2026-07-01T00:00:00` and no capture, also exit 1 (shadow rows 0, because with no in-game
+  `--lc` capture there is no champion of mine to match rows against: `report()` takes `me_id` from
+  `roster_from_lc` over that capture, `tools/gated_g5_focus_layout.py:276-286`, never from the
+  champ-select `is_me` flag). `tests/test_gated_g5_focus_layout.py` 23 passed. Drain
+  steps and substitution check unchanged apart from the precondition above; nothing ticked; no count
+  moved. Cycle 323 re-probe (2026-12-22T21:31-06:00): :8888 and :2999 still curl 000, and no
+  `League of Legends.exe` or `LeagueClient.exe` process was running.
 
 ---
 
