@@ -7199,6 +7199,9 @@ waits on the RM-875 wiring.)
   time>` explicitly. SUBSTITUTION CHECK unchanged: an `engine 1.294.0` in the tool's output is the
   on-disk stamp, not proof the running RC loaded it. Both predicates stand; CHECK B still owes a
   merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
+  **ENGINE 1.295.0 (s205 merger, 2026-12-22).** The s205 item-engine batch (`b617917c3e`) moves the
+  engine once more, so after that landing a CHECK B row must carry `1.295.0`, not `1.294.0`. The rule
+  above is the same: the authority is `current_engine_version` on the checkout RC was started from.
 - **G5-06** (was D5) `RC_ARENA_STATE_DEBOUNCE` default-ON flip validation. **TRY THE REPLAY
   ALTERNATIVE FIRST to dodge the Arena game entirely.** NOT attempted 2026-07-04.
   **PREP 2026-10-25 (lane 9 s133 cycle 6, source read at `6af9f081f`; NOT a tick).**
