@@ -66,7 +66,9 @@ _SCAN_MISSES = {
     _WEB_ROWS: "the walk is a method call on a module name, and the rows sit in tests/guard_data (RM-2282)",
 }
 
-_WALKS = re.compile(r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(""")
+_WALKS = re.compile(
+    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|"""
+    r"""_prod_census\s+import|import\s+_prod_census|_prod_census\.held\(""")
 _READS_THE_FILE = re.compile(r"_?read\w*\(|_text\(|open\(|ast\.parse|_load\(|import_module|stat\(")
 _LOOPS = (ast.For, ast.SetComp, ast.ListComp, ast.GeneratorExp, ast.DictComp)
 _PATH_ARGS = frozenset({"paths", "rels", "tracked"})
@@ -128,9 +130,12 @@ def _pins_index_paths(text: str) -> bool:
     """Say whether a test in ``text`` rests on which paths the index or a tree walk holds."""
     if not _WALKS.search(text):
         return False
-    functions = [node for node in ast.parse(text).body if isinstance(node, ast.FunctionDef)]
+    body = ast.parse(text).body
+    functions = [node for node in body if isinstance(node, ast.FunctionDef)]
     helpers = [f for f in functions if not f.name.startswith("test") and not _READS_THE_FILE.search(ast.unparse(f))]
     walkers = {f.name for f in helpers if _WALKS.search(ast.unparse(f))}
+    walkers |= {alias.asname or alias.name for node in body if isinstance(node, ast.ImportFrom)
+                and node.module == "tests._prod_census" for alias in node.names if alias.name == "held"}
     for _ in range(3):  # a helper that hands on what a walker gave it
         walkers |= {f.name for f in helpers if _called(f) & walkers}
     filters = {f.name for f in helpers if _path_filters(f, walkers, {arg.arg for arg in f.args.args} & _PATH_ARGS)}
@@ -180,6 +185,13 @@ def test_every_test_that_filters_the_index_by_path_has_a_row() -> None:
     ("def test():\n    bad = []\n    for p in repo_files():\n        if p.name.endswith('.x'):\n            bad.append(p)\n"
      "    assert bad == []\n", True),
     ("def test():\n    assert sorted(p for p in D.rglob('*') if len(p) > 9) == []\n", True),
+    # RM-2268: the walk is in tests/_prod_census.py, and the source names it by import only.
+    ("from tests._prod_census import held\ndef test():\n    assert not [p for p in held() if p.startswith('a/')]\n", True),
+    ("from tests._prod_census import held as h\ndef test():\n    x = {p.split('/')[0] for p in h()}\n    assert x <= Y\n",
+     True),
+    ("from tests import _prod_census\ndef test():\n    bad = [p for p in _prod_census.held() if p.endswith('.x')]\n"
+     "    assert bad == []\n", True),
+    ("from tests._prod_census import is_prod\ndef test():\n    assert not [p for p in NAMES if p.startswith('a/')]\n", False),
     ("def test():\n    assert any(p.startswith('a/') for p in tracked_relpaths())\n", False),
     ("def test():\n    x = [p for p in tracked_relpaths() if p.startswith('a/')]\n    assert len(x) >= 5\n", False),
     ("def test():\n    assert not [p for p in repo_files() if p.name.endswith('.x') and 'y' in _read(p)]\n", False),

@@ -59,7 +59,8 @@ _MODE_NOTE = "test_mode_provenance_notes_rm329.py"
 _RUNES = "test_rune_procs_prose_live_text_s144d397.py"
 
 _WALKS = re.compile(
-    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|\*\*/|glob\(["']\*\.py|"git", ["']grep["']""")
+    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|\*\*/|glob\(["']\*\.py|"git", ["']grep["']|"""
+    r"""_prod_census\s+import|import\s+_prod_census""")
 
 _INLINE = "<written inside the assert>"
 
@@ -243,6 +244,14 @@ def test_every_count_under_another_name_has_a_row() -> None:
 )
 def test_the_scan_reads_each_shape_of_pin(source: str, names: list[str]) -> None:
     assert _pin_tables(source) == names
+
+
+def test_a_count_that_walks_only_through_the_shared_helper_is_seen() -> None:
+    """RM-2268: tests/_prod_census.py does the walk, so the file itself names no walk."""
+    # In two parts, or this scan would find its own file.
+    source = "from tests._prod_census " "import held\nSITES_PIN = 5\ndef test():\n    assert len(held()) == SITES_PIN\n"
+    assert _WALKS.search(source)
+    assert _pin_tables(source) == ["SITES_PIN"]
 
 
 def test_a_row_makes_its_file_a_candidate_whatever_its_name() -> None:

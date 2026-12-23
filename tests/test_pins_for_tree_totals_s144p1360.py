@@ -23,8 +23,10 @@ from tools import census_pins_for as cpf
 
 _FILE_OPENS = "test_file_open_lifetime_census_s144p355.py"
 
-# A pin file that reads the git index (through _repo_walk or git itself) or walks a folder tree ...
-_WALKS = re.compile(r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|\*\*/""")
+# A pin file that reads the git index (through _repo_walk, _prod_census or git itself) or walks a folder tree ...
+_WALKS = re.compile(
+    r"""repo_files\(|tracked_relpaths\(|["']ls-files["']|rglob\(|os\.walk\(|\*\*/|"""
+    r"""_prod_census\s+import|import\s+_prod_census""")
 # ... and one that asks ruff, so the RULE test covers it.
 _ASKS_RUFF = re.compile(r"""["']ruff["']|_ruff|run_ruff""")
 
@@ -69,6 +71,17 @@ def test_every_census_that_counts_for_itself_has_a_row() -> None:
         "a census that walks the tree without ruff needs a row in tools/census_pins_for.py _TREE_PINS naming the "
         "source tokens it counts (or a place in _NOT_PYTHON here if it reads no .py); a row whose census is gone goes")
     assert own >= _NOT_PYTHON
+
+
+# Each sample is in two parts, or the scans would take this file for a census of that kind.
+@pytest.mark.parametrize("source", [
+    "from tests._prod_census " "import held\n\n\ndef test():\n    assert len(held()) == TOTAL\n",
+    "from tests import " "_prod_census\n\n\ndef test():\n    assert len(_prod_census.held()) == TOTAL\n",
+])
+def test_a_census_that_walks_only_through_the_shared_helper_is_seen(source: str) -> None:
+    """RM-2268: tests/_prod_census.py does the walk, so the census itself names no walk."""
+    assert _WALKS.search(source)
+    assert not _ASKS_RUFF.search(source)
 
 
 def test_each_row_matches_the_source_its_census_tests_itself_with() -> None:
