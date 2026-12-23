@@ -8,18 +8,24 @@
 #   stage, round, label   what the screen showed as the combat began (src ocr)
 #   level                 the last level on the screen before the combat (ocr)
 #   gold_start            the first gold on the screen in the round (ocr)
-#   hp_end                the local HP on the screen in the next planning (ocr);
-#                         an elimination's 0 is the file's own
-#   verdict               the local HP from this combat start to the next one,
-#                         and the victory cue in the client's log (src derived)
+#   hp_end                the local HP on the screen in the next planning, if the
+#                         next combat began with it (ocr); an elimination's 0 is
+#                         the file's own
+#   verdict               every player's HP from this combat start to the next
+#                         one, and the victory cue in the client's log (src derived)
 #
-# THE VERDICT IS TOLD ONLY WHEN ONE RESULT FITS. HP alone rarely does it: a draw
-# costs HP as a loss does, and some lost fights cost none (with all eight in, three
-# or five lost HP in 6 of 26 rounds of the games below, not four). So a lost HP
-# stays open, except against monsters or with two players left. A kept HP is a
-# win only when a unit of ours also spoke its victory line in that combat.
+# THE VERDICT of a fight between players, with n of them in and f who lost HP:
+#   our HP kept   win if a unit of ours spoke its victory line, or f = ceil(n/2)
+#   our HP lost   loss if none did, and f <= floor(n/2)
+#   else          null, as it is when an HP that has to be counted is not known
+# It answers 31 of the 34 rounds of the games below whose streak was read off a
+# frame, all 31 right. ACCEPTED: a draw and a lost fight that cost no HP, both in
+# one round, look like four normal fights and can be told wrong. That is an
+# estimated 0.5 percent of rounds or fewer.
+# Reverses if: one wrong verdict in a labelled game, or a measured
+# free-loss-plus-draw rate above 1 percent.
 #
-# NOTHING IS FILLED IN BY GUESS. A field stays null when the screen was hidden
+# NOTHING ELSE IS INFERRED. A field stays null when the screen was hidden
 # or covered at the moment that counts, when two reads disagree, when a rewrite
 # between two rounds was missed, or when the round's kind is not known. The live
 # client API has no part in this: the standalone client does not serve it.
@@ -59,7 +65,6 @@ READS_KEPT = 256
 VOTES_MIN = 2  # one read alone can be a misread
 BEFORE_S, AFTER_S = 20.0, 10.0  # the reads around a combat start that name its stage
 SETTLE_S = 15.0  # after a combat start: those reads are in by then
-DUEL = 2
 COMBAT_END = "CombatDeparture"  # the log's name for it
 START_S = 1.0  # a frame this much after the rewrite is still the planning's last
 GOLD_LATE_S = 10.0  # gold first seen this long after the round before is not its start
@@ -97,16 +102,20 @@ def _level(reads: Sequence[ScreenRead], combat_ts: float) -> ScreenRead | None:
     return seen[last] if any(r.values["level"] == level for r in beside) else None
 
 
-def hp_after(label: object, combat_ts: float, until: float, reads: Sequence[ScreenRead]) -> Env | None:
-    """Return the HP on the screen between the end of the round ``label`` and ``until``."""
-    # The label turns when the combat is over. Two reads in a row have to agree.
-    spot = _spot(label)
-    seen = [r for r in reads if spot is not None and combat_ts < r.at <= until and r.values.get("hp")
+def _hp_after(rnd: dict, after: dict | None, reads: Sequence[ScreenRead]) -> Env | None:
+    """Return the local HP the screen showed between the end of ``rnd`` and the next combat."""
+    spot, began = _spot(rnd["label"]), rnd["combat_ts"]
+    if rnd["capture"] != COMPLETE or after is None or spot is None:
+        return None
+    if began is None or after["combat_ts"] is None:
+        return None
+    # The label turns when the combat is over, and the HP beside it can still be
+    # the old one: two reads in a row have to show what the next combat began with.
+    until = min(after["combat_ts"], began + ROUND_MAX_S)
+    seen = [r for r in reads if began < r.at <= until and r.values.get("hp")
             and (_spot(r.values.get("stage")) or spot) > spot]
-    for read, following in pairwise(seen):
-        if read.values["hp"] == following.values["hp"]:
-            return _env(read, "hp", read.values["hp"])
-    return None
+    return next((_env(read, "hp", read.values["hp"]) for read, following in pairwise(seen)
+                 if read.values["hp"] == following.values["hp"] == after["hp_start"]), None)
 
 
 def screen_fields(combat_ts: float, reads: Sequence[ScreenRead]) -> dict[str, Any]:
@@ -160,16 +169,31 @@ def _won_aloud(rnd: dict) -> bool:
     return any(e["kind"] == "victory_vo" and began <= e["ts"] <= end for e in events)
 
 
-def _duel(rnd: dict, after: dict, local_key: object) -> str | None:
-    """Return who won when only two players were left and only one of them lost HP."""
-    left = [p for p in rnd["players"] if p["alive"] != 0]
+def _fell(rnd: dict, after: dict, out_in: dict) -> tuple[int, int] | None:
+    """Return (players who fought, players who lost HP), None when one is not known."""
     later = {p["player_key"]: p["hp"] for p in after["players"]}
-    if len(left) != DUEL or any(p["hp"] is None or later.get(p["player_key"]) is None for p in left):
+    fought = fell = 0
+    for p in rnd["players"]:
+        key = p["player_key"]
+        out = out_in.get(key) == rnd["round_seq"]  # his row says so in this very round
+        if p["alive"] == 0 and not out:
+            continue
+        if not out and (p["hp"] is None or later.get(key) is None):
+            return None
+        fought, fell = fought + 1, fell + (out or later[key] < p["hp"])
+    return fought, fell
+
+
+def _fight(counts: tuple[int, int] | None, *, kept: bool, aloud: bool) -> str | None:
+    """Return the verdict of a fight between players; the rule is at the top of this file."""
+    if kept and aloud:
+        return "win"
+    if counts is None or aloud:
         return None
-    fell = [p["player_key"] for p in left if later[p["player_key"]] < p["hp"]]
-    if len(fell) != 1:
-        return None
-    return "loss" if fell[0] == local_key else "win"
+    fought, fell = counts
+    if kept:
+        return "win" if fell == (fought + 1) // 2 else None
+    return "loss" if fell <= fought // 2 else None
 
 
 def _last_verdict(rnd: dict, kind: str, local_key: object) -> str | None:
@@ -194,12 +218,12 @@ def verdict(rnd: dict, after: dict | None, doc: dict) -> str | None:
     start, end = rnd["hp_start"], after["hp_start"]
     if start is None or end is None or start <= 0 or end > start:
         return None
+    aloud = _won_aloud(rnd)
     if kind == "pve":
-        kept = "pve_win" if _won_aloud(rnd) else None
+        kept = "pve_win" if aloud else None
         return kept if end == start else "pve_loss"
-    if end == start and _won_aloud(rnd):
-        return "win"
-    return _duel(rnd, after, local_key)
+    out_in = {p["player_key"]: p["eliminated_round_seq"] for p in doc["players"]}
+    return _fight(_fell(rnd, after, out_in), kept=end == start, aloud=aloud)
 
 
 # -- a match
@@ -227,9 +251,9 @@ def missing_fields(doc: dict, reads: Sequence[ScreenRead], until: float) -> dict
         level = rnd["level"] or (found["level"].value if "level" in found else level)
         after = rounds[i + 1] if i + 1 < len(rounds) else None
         now = {**rnd, "label": rnd["label"] or found.get("label")}
-        if rnd["hp_end"] is None and ts is not None and after and after["combat_ts"] is not None:
-            hp = hp_after(now["label"], ts, min(after["combat_ts"], ts + ROUND_MAX_S), reads)
-            found.update({} if hp is None else {"hp_end": hp})
+        hp = _hp_after(now, after, reads) if rnd["hp_end"] is None else None
+        if hp is not None:
+            found["hp_end"] = hp
         if rnd["verdict"] is None:
             said = verdict(now, after, doc)
             if said is not None:

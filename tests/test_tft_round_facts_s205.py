@@ -31,8 +31,7 @@ GAME = [
     ("2-7", 455, [90, 92, 85, 90, 85, 85, 80, 90]),  # lost 2-6
     ("3-1", 515, [90, 92, 85, 90, 85, 85, 80, 90]),
 ]
-# A lost HP is a loss or a draw, so 2-2 and 2-6 stay open.
-WANT = [None, "win", "win", None, "pve_win", None]
+WANT = ["loss", "win", "win", "loss", "pve_win", None]
 FACTS = ("label", "stage", "round", "level", "gold_start", "hp_end", "verdict")
 CUE = ("TFT: [Client] TFTAudioEventSubsystem: Trigger[Audio.Event.VO.Army.Round.UnitCombatVictory] "
        "Actor[TFTCharacter_7 {DA_18_Yorick}] Plays Event[A_VO_Yorick] with Interrupt Channel [AC_VO_Unit]")
@@ -182,11 +181,11 @@ def test_a_missed_rewrite_leaves_the_verdict_open(rig):
     assert _column(_stored(rig), "verdict") == [None, None, "pve_win", None]
 
 
-def test_without_the_victory_cue_kept_hp_is_not_a_win(rig):
-    """A lost fight that cost no HP looks the same in the file."""
+def test_without_the_victory_cue_four_of_eight_who_fell_still_tell_a_win(rig):
+    """Four fell in 2-3 and in 2-5. A fight with monsters has no such count, so 2-7 stays open."""
     _play(rig, _game(), _screen(), won=())
     rig.stop()
-    assert _column(_stored(rig), "verdict") == [None] * len(GAME)
+    assert _column(_stored(rig), "verdict") == ["loss", "win", "win", "loss", None, None]
 
 
 def test_a_set_without_a_known_schedule_gets_no_verdict(rig):
@@ -261,11 +260,11 @@ def _round(seq, hp, label=None, **more):
             "gold_start": None, **more}
 
 
-def _verdict(label, before, after, *, cue=None, ended=30, **more):
+def _verdict(label, before, after, *, cue=None, ended=30, out=(), **more):
     """The verdict of round 7, begun at T0; ``cue`` and ``ended`` are seconds into it."""
     doc = {"match": {"set_id": 18},
            "players": [{"player_key": f"p{i}", "is_local": int(i == 0),
-                        "eliminated_round_seq": None} for i in range(len(before))]}
+                        "eliminated_round_seq": 7 if i in out else None} for i in range(len(before))]}
     following = None if after is None else _round(8, after)
     events = [{"kind": "victory_vo", "ts": T0 + cue, "payload": {}}] if cue is not None else []
     if ended is not None:
@@ -273,32 +272,76 @@ def _verdict(label, before, after, *, cue=None, ended=30, **more):
     return rf.verdict(_round(7, before, label, events=events, combat_ts=T0, **more), following, doc)
 
 
-EVEN = [50] * 8
+EVEN, ODD = [50] * 8, [50] * 7 + [0]
 
 
-@pytest.mark.parametrize(("label", "before", "after", "cue", "want"), [
-    # our draw (2 fall), a loser who keeps his HP (0), two normal fights (1 each)
-    ("3-1", EVEN, [40, 40, 50, 50, 50, 40, 50, 40], None, None),
-    # our loss that costs nothing (0), a draw elsewhere (2), two normal fights
-    ("3-1", EVEN, [50, 50, 40, 40, 50, 40, 50, 40], None, None),
-    ("3-1", EVEN, [50, 40, 50, 40, 50, 40, 50, 40], 25, "win"),
-    ("3-1", EVEN, [40, 50, 50, 40, 50, 40, 50, 40], None, None),  # a loss or a draw
-    ("3-1", EVEN, [40, 50, 50, 40, 50, 40, 50, 40], 25, None),  # the two contradict each other
-    ("3-7", EVEN, [40, *EVEN[1:]], None, "pve_loss"),  # monsters: a draw is a loss
-    ("3-7", EVEN, EVEN, 12, "pve_win"),
-    ("3-7", EVEN, EVEN, None, None),
-    (None, EVEN, EVEN, 12, None),  # a win, of a round whose kind is not known
-    ("2-4", EVEN, EVEN, 12, None),  # a carousel
-    ("6-1", [50, 50, 0], [40, 50, 0], None, "loss"),  # two are left: one of them lost
-    ("6-1", [50, 50, 0], [50, 40, 0], None, "win"),
-    ("6-1", [50, 50, 0], [40, 40, 0], None, None),
-    ("6-1", [50, 50, 0], [50, 50, 0], None, None),
-    ("6-1", [50, 50, None], [40, 50, None], None, None),  # is a third still in?
-    ("3-1", EVEN, [55, *EVEN[1:]], 25, None),  # healed: the HP says nothing
-    ("3-1", [None, *EVEN[1:]], EVEN, 25, None),
+def _hit(lobby, *who, unknown=()):
+    """``lobby`` with 10 HP less for each of ``who``."""
+    return [None if i in unknown else hp - 10 * (i in who) for i, hp in enumerate(lobby)]
+
+
+@pytest.mark.parametrize(("before", "after", "cue", "want"), [
+    (EVEN, _hit(EVEN, 1, 2, 3, 4), None, "win"),
+    (EVEN, _hit(EVEN, 1, 2, 3), None, None),  # somebody lost for free: we may have
+    (EVEN, _hit(EVEN, 1, 2, 3, 4, 5), None, None),  # a draw somewhere
+    (EVEN, _hit(EVEN, 1, 2, 3), 25, "win"),
+    (EVEN, _hit(EVEN, 1, 2, 3, 4, 5), 25, "win"),
+    (EVEN, EVEN, None, None),
+    (EVEN, _hit(EVEN, 0, 1, 2, 3), None, "loss"),
+    (EVEN, _hit(EVEN, 0, 1, 2), None, "loss"),
+    (EVEN, _hit(EVEN, 0, 1, 2, 3, 4), None, None),  # a draw somewhere, perhaps ours
+    # seven left: three pairs, and one player against a ghost who may lose too
+    (ODD, _hit(ODD, 1, 2, 3, 4), None, "win"),
+    (ODD, _hit(ODD, 1, 2, 3), None, None),
+    (ODD, _hit(ODD, 0, 1, 2), None, "loss"),
+    (ODD, _hit(ODD, 0, 1, 2, 3), None, None),
+    # the cue and our lost HP contradict each other
+    (EVEN, _hit(EVEN, 0, 1, 2, 3), 25, None),
+    (ODD, _hit(ODD, 0, 1, 2), 25, None),
+    # two left
+    ([50, 50, 0], [40, 50, 0], None, "loss"),
+    ([50, 50, 0], [50, 40, 0], None, "win"),
+    ([50, 50, 0], [40, 40, 0], None, None),
+    ([50, 50, 0], [50, 50, 0], None, None),
+    # an HP that could not be read is not a kept one, before or after the combat
+    (EVEN, _hit(EVEN, 0, 1, 2, 3, unknown=[7]), None, None),
+    (EVEN, _hit(EVEN, 1, 2, 3, 4, unknown=[7]), None, None),
+    (_hit(EVEN, unknown=[7]), _hit(EVEN, 0, 1, 2, 3), None, None),
+    (_hit(EVEN, unknown=[7]), _hit(EVEN, 1, 2, 3, 4), None, None),
+    (EVEN, _hit(EVEN, 1, 2, 3, unknown=[7]), 25, "win"),  # the cue needs no count
+    (_hit(EVEN, unknown=[0]), EVEN, 25, None),  # but our own HP has to be known
+    (EVEN, _hit(EVEN, unknown=[0]), 25, None),
+    ([50, *EVEN[1:]], [55, *EVEN[1:]], 25, None),  # healed: the HP says nothing
 ])
-def test_the_verdict_is_told_only_when_one_result_fits(label, before, after, cue, want):
-    assert _verdict(label, before, after, cue=cue) == want
+def test_the_verdict_of_a_fight_between_players(before, after, cue, want):
+    assert _verdict("3-1", before, after, cue=cue) == want
+
+
+def test_a_draw_beside_a_loss_that_costs_nothing_is_accepted_as_a_wrong_answer():
+    """Both in one round look like four normal fights. round_facts.py says what reverses this."""
+    # we draw with p1, p2 loses to p3 and keeps his HP: "loss"
+    assert _verdict("3-1", EVEN, _hit(EVEN, 0, 1, 5, 7)) == "loss"
+    # we lose to p1 and keep our HP, p2 draws with p3: "win"
+    assert _verdict("3-1", EVEN, _hit(EVEN, 2, 3, 5, 7)) == "win"
+
+
+def test_a_player_who_went_out_in_the_round_fought_and_fell():
+    """The file marks him as out in the very round he lost."""
+    before = [50, 0, 50, 50, 50, 50, 50, 50]
+    assert _verdict("5-1", before, _hit(before, 2, 3, 4), out=[1]) == "win"
+    assert _verdict("5-1", before, _hit(before, 0, 3, 4), out=[1]) == "loss"
+    assert _verdict("5-1", before, _hit(before, 2, 3, 4)) is None, "out before: 3 of 7 fell"
+
+
+@pytest.mark.parametrize(("label", "after", "cue", "want"), [
+    ("3-7", _hit(EVEN, 0), None, "pve_loss"),  # monsters: a draw is a loss
+    ("3-7", EVEN, 12, "pve_win"),
+    ("3-7", EVEN, None, None),
+    (None, EVEN, 12, None),  # a win, of a round whose kind is not known
+    ("2-4", EVEN, 12, None),  # a carousel
+])
+def test_the_verdict_of_a_round_that_is_no_fight_between_players(label, after, cue, want):
+    assert _verdict(label, EVEN, after, cue=cue) == want
 
 
 @pytest.mark.parametrize(("cue", "ended", "want"), [
@@ -321,22 +364,44 @@ def test_the_round_that_ends_the_game():
 # -- the HP a round left the player with
 
 
-def _hp_end(*rows, label="3-1", until=100):
-    got = rf.hp_after(label, T0, T0 + until, _reads(*rows))
-    return got and got.value
+def _hp_end(*rows, label="3-1", after=81, until=100, capture="complete"):
+    """The hp_end of a round begun at T0, with the next recorded combat ``until`` s later."""
+    more = {"events": [], "hp_end": None}
+    rounds = [_round(7, [87, 50], label, combat_ts=T0, capture=capture, **more),
+              _round(8, [after, 50], combat_ts=T0 + until, **more)]
+    doc = {"match": {"set_id": 18}, "rounds": rounds,
+           "players": [{"player_key": f"p{i}", "is_local": int(i == 0),
+                        "eliminated_round_seq": None} for i in range(2)]}
+    got = rf.missing_fields(doc, _reads(*rows), T0 + 500).get(7, {}).get("hp_end")
+    return got and (got.value, got.src)
+
+
+COMBAT = [(t, {"stage": "3-1", "hp": 87}) for t in range(2, 40, 3)]
+AFTER = [(t, {"stage": "3-2", "hp": 81}) for t in range(41, 100, 3)]
 
 
 def test_the_hp_after_a_round_is_what_the_next_planning_shows():
-    combat = [(t, {"stage": "3-1", "hp": 87}) for t in range(2, 40, 3)]
-    after = [(t, {"stage": "3-2", "hp": 81}) for t in range(41, 100, 3)]
-    assert _hp_end(*combat, *after) == 81
-    assert _hp_end(*combat) is None, "the combat still runs"
-    assert _hp_end(*combat, after[0]) is None, "one read can be a misread"
-    assert _hp_end(*combat, (41, {"stage": "3-2", "hp": 31}), *after[1:]) == 81
-    assert _hp_end(*combat, *[(t, {"stage": "3-2"}) for t in range(41, 100, 3)]) is None
-    assert _hp_end(*combat, *after, label=None) is None
-    assert _hp_end(*combat, *[(t + 70, v) for t, v in after]) is None, "after the next combat began"
-    assert _hp_end(*combat, *[(t, {"stage": "3-2", "hp": 0}) for t in (41, 44)]) is None
+    assert _hp_end(*COMBAT, *AFTER) == (81, "ocr")
+    assert _hp_end(*COMBAT) is None, "the combat still runs"
+    assert _hp_end(*COMBAT, AFTER[0]) is None, "one read can be a misread"
+    assert _hp_end(*COMBAT, (41, {"stage": "3-2", "hp": 31}), *AFTER[1:]) == (81, "ocr")
+    assert _hp_end(*COMBAT, *[(t, {"stage": "3-2"}) for t in range(41, 100, 3)]) is None
+    assert _hp_end(*COMBAT, *[(t + 70, v) for t, v in AFTER]) is None, "after the next combat began"
+    assert _hp_end(*COMBAT, *[(t, {"stage": "3-2", "hp": 0}) for t in (41, 44)], after=0) is None
+
+
+def test_old_hp_under_the_new_label_is_not_the_hp_after_the_round():
+    old = [(t, {"stage": "3-2", "hp": 87}) for t in (41, 44)]
+    assert _hp_end(*COMBAT, *old) is None
+    assert _hp_end(*COMBAT, *old, AFTER[2]) is None
+    assert _hp_end(*COMBAT, *old, *AFTER[2:]) == (81, "ocr")
+
+
+def test_a_missed_combat_start_leaves_the_hp_after_the_round_open():
+    """3-2 was fought unseen, so the next HP on record is the one 3-3 began with."""
+    late = [(t, {"stage": "3-3", "hp": 70}) for t in range(95, 130, 3)]
+    assert _hp_end(*COMBAT, *late, after=70, until=135) == (70, "ocr"), "the control: nothing missed"
+    assert _hp_end(*COMBAT, *late, after=70, until=135, capture="partial") is None
 
 
 # ---------------------------------------------------------------- recorded games
