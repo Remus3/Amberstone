@@ -119,16 +119,29 @@ _PAINT_AND_READ_LONG = """async (p) => {
 
 # Renders champ select as soon as the long payload is on the page, the way
 # any card's answer does: the module's own re-render event, with its frame
-# wait run at once.
-_REPAINT_AFTER_LONG = """addEventListener('DOMContentLoaded', () => {
+# wait run at once. The module keeps ONE frame pending and drops an event that
+# comes while it waits, so the waiting frames are run, whoever asked for them
+# (RM-2218: with only the event's own frame run, a render the page had already
+# asked for left this control with nothing to see).
+_REPAINT_AFTER_LONG = """const frames = new Map();
+const ask = window.requestAnimationFrame.bind(window);
+const drop = window.cancelAnimationFrame.bind(window);
+window.requestAnimationFrame = (f) => {
+  const id = ask((t) => { frames.delete(id); f(t); });
+  frames.set(id, f);
+  return id;
+};
+window.cancelAnimationFrame = (id) => { frames.delete(id); drop(id); };
+addEventListener('DOMContentLoaded', () => {
   const b = document.getElementById('csv-personal-build');
   const mo = new MutationObserver(() => {
     if (!b.textContent.includes('Bloodthirster')) return;
     mo.disconnect();
-    const raf = window.requestAnimationFrame;
-    window.requestAnimationFrame = (f) => { f(performance.now()); return 0; };
     document.dispatchEvent(new Event('rc:champion-tags-ready'));
-    window.requestAnimationFrame = raf;
+    for (const [id, f] of [...frames]) {
+      window.cancelAnimationFrame(id);
+      f(performance.now());
+    }
     // Hidden (the card keeps its markup) or redrawn as the waiting room.
     window.__longUndoneByRepaint = b.hidden
       || !b.textContent.includes('Bloodthirster');
@@ -235,6 +248,7 @@ def test_a_page_render_after_the_paint_does_not_reach_the_read(
     got = out["long"]
     assert not got["hidden"]
     assert len(got["rows"]) == _ROWS["long"], got["rows"]
+    assert " ".join(got["usual"].split()) == _USUAL["long"], got["usual"]
     assert {round(r["bar"]) for r in got["rows"]} == {72}, got["rows"]
 
 
@@ -249,5 +263,6 @@ def test_personal_build_card_read_survives_a_live_rerender(
     got = _measure(mock_server, pw_browser, (1280, 720), churn_ms=20)["long"]
     assert not got["hidden"]
     assert len(got["rows"]) == _ROWS["long"], got["rows"]
+    assert " ".join(got["usual"].split()) == _USUAL["long"], got["usual"]
     assert {round(r["bar"]) for r in got["rows"]} == {72}, got["rows"]
     assert {round(r["lift"]) for r in got["rows"]} == {32}, got["rows"]
