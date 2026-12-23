@@ -247,13 +247,19 @@ def test_a_request_open_across_a_short_away_settles_the_return(
     ctx, page, errors = _open(pw_browser, mock_server, feed)
     try:
         feed.kind = "hold"
-        # R1 sent at once and timed out at about 5 s; R2 open from about 6 s.
+        # Page time from the last live answer (_open returns with it landed):
+        # R1 sent at 0.5 s, given up at 5.5 s; R2 sent at 6 s.
         assert _tick(page, 7_000) == _FRESH
+        sent = page.evaluate("() => window.__amVs.started")
         _away(page, 1_000)
         _go(page, "active-match")
         assert page.evaluate(_STATUS_JS) == _FRESH
-        # R2 times out at 10.5 to 11 s, on the view.
-        got = _tick(page, 2_500)
+        # Premise: the request open now is R2, sent before the away.
+        assert page.evaluate(
+            "() => [window.__amVs.open, window.__amVs.started]") == [1, sent]
+        # R2 is given up at 11 s, on the view. The read is at 11.5 s; the
+        # next request could not settle before 16 s.
+        got = _tick(page, 3_500)
         m = _STALLED.match(got)
         assert m, got
         assert int(m.group(1)) >= 10, got
