@@ -98,14 +98,15 @@ def _values(state: dict) -> dict:
 def test_a_get_inside_the_cache_ttl_carries_a_new_read(hud, clock):
     token = hud.open_session()
     assert "tft_hud" not in _get_state(), "nothing read yet"
+    clock.mono += 0.4
     hud.publish(token, "ocr", {"stage": "3-2", "level": 6, "gold": 41},
-                hud_mod.ReadInfo(clock.time() - 0.7, conf={"gold": 0.96789}))
+                hud_mod.ReadInfo(clock.time() - 0.4, conf={"gold": 0.96789}))
     state = _get_state()
     assert _values(state) == {"stage": "3-2", "level": 6, "gold": 41}
     assert state["coach"] == TFT_STATE["coach"], "the coach copy is left as served"
     assert state["tft_hud"]["fields"]["gold"] == {
         "value": 41, "src": "ocr", "stale": False, "conf": 0.968,
-        "captured_at": pytest.approx(clock.time() - 0.7, abs=0.01)}
+        "captured_at": pytest.approx(clock.time() - 0.4, abs=0.01)}
     assert state["tft_hud"]["fresh"] is True
     hud.publish(token, "ocr", {"gold": 9})
     assert _values(_get_state())["gold"] == 9
@@ -236,6 +237,7 @@ def _reader(monkeypatch, hud, clock, data, **attrs) -> tsr.TftStateReader:
     rdr = tsr.TftStateReader()  # the suite's guard keeps the real OCR thread off
     for name, value in attrs.items():
         setattr(rdr, name, value)
+    clock.mono += 0.5  # the frame is one of this game
     ocr = _FakeOcr()
     ocr.owner, ocr.data, ocr.captured_at = rdr, data, clock.time() - 0.5
     rdr._ocr, rdr._ocr_running = ocr, True
@@ -362,11 +364,61 @@ def test_hp_seen_after_the_round_file_is_not_replaced_by_the_file(hud, clock):
     old_file = hud_mod.ReadInfo(clock.time() - 30.0, holds_now=True)
     hud.publish(token, "eog", {"hp": 87}, old_file)
     hud.publish(token, "ocr", {"hp": 81}, hud_mod.ReadInfo(clock.time()))
-    for wait, value, stale in ((5.0, 81, False), (15.0, 81, True), (hud_mod.HUD_HOLD_S, 87, False)):
+    seen_at = clock.time()
+    for wait, stale in ((5.0, False), (15.0, True), (hud_mod.HUD_HOLD_S, True), (300.0, True)):
         clock.mono += wait
         hud.publish(token, "eog", {"hp": 87}, old_file)
         row = hud.block()["fields"]["hp"]
-        assert (row["value"], row["stale"]) == (value, stale), wait
+        assert (row["value"], row["src"], row["stale"]) == (81, "ocr", stale), wait
+        assert row["captured_at"] == pytest.approx(seen_at, abs=0.01), "its true age"
+    hud.publish(token, "eog", {"hp": 74}, hud_mod.ReadInfo(clock.time() - 1.0, holds_now=True))
+    row = hud.block()["fields"]["hp"]
+    assert (row["value"], row["src"], row["stale"]) == (74, "eog", False), "the next round's file"
+    assert hud.open_session() != token
+    assert hud.block() is None, "a new game starts without an HP"
+
+
+def test_an_eliminated_player_does_not_get_his_hp_back_from_the_file(hud, clock):
+    token = hud.open_session()
+    old_file = hud_mod.ReadInfo(clock.time() - 30.0, holds_now=True)
+    hud.publish(token, "eog", {"hp": 9}, old_file)
+    hud.publish(token, "ocr", {"hp": 0})
+    for _ in range(12):
+        clock.mono += 10.0
+        hud.publish(token, "eog", {"hp": 9}, old_file)
+        row = hud.block()["fields"]["hp"]
+        assert (row["value"], row["src"]) == (0, "ocr")
+    assert row["stale"] is True
+
+
+def test_the_screens_hp_is_dropped_once_nobody_confirms_the_round(hud, clock):
+    """The file still being the older one is what says that no new combat has begun."""
+    token = hud.open_session()
+    hud.publish(token, "eog", {"hp": 87}, hud_mod.ReadInfo(clock.time() - 30.0, holds_now=True))
+    hud.publish(token, "ocr", {"hp": 81})
+    clock.mono += hud_mod.HUD_HOLD_S + 1
+    row = hud.block()["fields"]["hp"]
+    assert (row["value"], row["src"], row["stale"]) == (None, "ocr", True)
+
+
+def test_an_event_older_than_a_differing_screen_read_is_not_current(hud, clock):
+    token = hud.open_session()
+    hud.publish_event({"gold": 30, "level": 7}, captured_at=clock.time())
+    clock.mono += hud_mod.HUD_STALE_S + 1
+    hud.publish(token, "ocr", {"gold": 34, "level": 7})
+    clock.mono += hud_mod.HUD_STALE_S + 1
+    fields = hud.block()["fields"]
+    assert (fields["gold"]["value"], fields["gold"]["stale"]) == (34, True)
+    assert (fields["level"]["value"], fields["level"]["stale"]) == (7, False), "the screen agreed"
+
+
+@pytest.mark.parametrize("src", ["ocr", "gep"])
+def test_a_frame_from_before_the_game_opened_is_refused(hud, clock, src):
+    token = hud.open_session()
+    clock.mono += 3.0
+    assert hud.publish(token, src, {"hp": 12}, hud_mod.ReadInfo(clock.time() - 3.2)) is False
+    assert hud.block() is None
+    assert hud.publish(token, src, {"hp": 100}, hud_mod.ReadInfo(clock.time() - 2.8)) is True
 
 
 def test_a_round_file_newer_than_the_last_screen_read_is_served(hud, clock):
