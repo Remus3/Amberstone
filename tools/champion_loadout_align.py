@@ -81,6 +81,7 @@ _KEYSTONE_TO_ARCH: dict[str, str] = {
     "First Strike":         "mage",
     "Unsealed Spellbook":   "enchanter",
     "Glacial Augment":      "enchanter",
+    "Deathfire Touch":      "mage",
 }
 
 _VALID_ARCHES = {"carry", "bruiser", "tank", "mage", "assassin", "enchanter"}
