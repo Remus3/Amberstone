@@ -21,16 +21,21 @@ import sys
 MEASURED_RUFF = (0, 17)
 
 
-def ruff_minor() -> tuple[int, int]:
-    """(major, minor) of the ruff this interpreter runs."""
+def ruff_version() -> tuple[int, int, int]:
+    """(major, minor, patch) of the ruff this interpreter runs."""
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     proc = subprocess.run([sys.executable, "-m", "ruff", "--version"],
                           capture_output=True, text=True, timeout=60, check=False, **kwargs)
-    m = re.search(r"(\d+)\.(\d+)\.", proc.stdout)
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", proc.stdout)
     assert m, f"no version in {proc.stdout!r} {proc.stderr[-200:]!r}"
-    return int(m.group(1)), int(m.group(2))
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def ruff_minor() -> tuple[int, int]:
+    """(major, minor) of the ruff this interpreter runs."""
+    return ruff_version()[:2]
 
 
 def fail_if_the_landing_box_moved(minor: tuple[int, int]) -> None:

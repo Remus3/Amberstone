@@ -19,6 +19,7 @@ Every test is synthetic (no network, no live-tree write).
 """
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import sys
@@ -204,3 +205,33 @@ def test_main_skips_an_already_extracted_patch_before_the_gate(monkeypatch, tmp_
     (data_root / "99.1.1" / "manifest.json").write_text("{}", encoding="utf-8")
     assert dse.main() == 0
     assert calls == []
+
+
+# --- RM-2293: the Meraki per-level overlay in build_champions_payload ------------
+
+def test_the_perlevel_overlay_writes_only_a_zero_or_absent_stat():
+    champions = {"Jhin": {"key": "202", "name": "Jhin", "stats": {"hp": 655, "attackspeedperlevel": 0}}}
+    lolmath = dse.LolmathExtract(
+        cooldowns={}, roles={}, ratings={}, lane_positions=[], scenarios={}, chunk_url="", chunk_bytes=0,
+        aram_modifiers={}, damage_distribution={}, skill_orders={}, data_chunk_url="", data_chunk_bytes=0)
+    overlay = {"Jhin": {"hp": 1.0, "attackspeedperlevel": 3.0, "armorperlevel": 4.7}}
+    out = dse.build_champions_payload(lolmath, _dd(champions, {}), perlevel_overlay=overlay)
+    assert out["data"]["Jhin"]["stats"] == {"hp": 655, "attackspeedperlevel": 3.0, "armorperlevel": 4.7}
+    assert champions["Jhin"]["stats"] == {"hp": 655, "attackspeedperlevel": 0}
+
+
+def _loop_targets_that_shadow_an_import(source: str) -> list[tuple[int, str]]:
+    """``(line, name)`` of every ``for`` target that rebinds an imported name (ruff F402)."""
+    tree = ast.parse(source)
+    imported = {(a.asname or a.name).split(".")[0] for node in ast.walk(tree)
+                if isinstance(node, (ast.Import, ast.ImportFrom)) for a in node.names}
+    return sorted({(t.lineno, t.id) for node in ast.walk(tree) if isinstance(node, (ast.For, ast.AsyncFor))
+                   for t in ast.walk(node.target) if isinstance(t, ast.Name) and t.id in imported})
+
+
+def test_no_loop_variable_in_the_extractor_shadows_an_import():
+    # The ruff here does not report this shape; 0.17.7 and 0.17.8 do (RM-2293).
+    bad = "from dataclasses import field\nfor field, value in {}.items():\n    pass\n"
+    assert _loop_targets_that_shadow_an_import(bad) == [(2, "field")]
+    source = (ROOT / "tools" / "daemon_slayer_extract.py").read_text(encoding="utf-8")
+    assert _loop_targets_that_shadow_an_import(source) == []

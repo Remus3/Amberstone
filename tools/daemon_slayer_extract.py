@@ -1830,9 +1830,9 @@ def build_champions_payload(
     for champ_id, dd_record in dd_champions.items():
         stats = dict(dd_record.get("stats", {}))
         if perlevel_overlay:
-            for field, value in perlevel_overlay.get(champ_id, {}).items():
-                if stats.get(field, 0) == 0:
-                    stats[field] = value
+            for stat_name, value in perlevel_overlay.get(champ_id, {}).items():
+                if stats.get(stat_name, 0) == 0:
+                    stats[stat_name] = value
         out["data"][champ_id] = {
             "id": champ_id,
             "key": dd_record.get("key"),
