@@ -380,8 +380,8 @@ def test_frontend_tft_markup_escapes_every_interpolated_value():
                   "x = `<ul>${augs.map((a) => a.name)}</ul>`;",
                   "\n  const nameHtml = u.name;\n  x = `<li>${nameHtml}</li>`;",
                   "x = `<li>${none(u.name)}</li>`;",
-                  "x = `<li>${none(\"a\") + u.name}</li>`;",
-                  "x = `<li${data.empty ? \"\" : ` data-top=\"${u.name}\"`}></li>`;",
+                  'x = `<li>${none("a") + u.name}</li>`;',
+                  'x = `<li${data.empty ? "" : ` data-top="${u.name}"`}></li>`;',
                   "\n  const okRows = `<b></b>`;\n  x = `<ul>${okRows || `<li>${u.name}</li>`}</ul>`;",
                   "\n  const okRows = `<b></b>`;\n  x = `<ul>${okRows || `<b>` + u.name + `</b>`}</ul>`;"):
         assert _unsafe(probe), probe
