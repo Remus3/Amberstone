@@ -69,7 +69,7 @@ def _ratio(a, b):
 
 
 def _shot(page, clip):
-    return Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+    return Image.open(io.BytesIO(page.screenshot(clip=clip, animations="disabled"))).convert("RGB")
 
 
 @pytest.fixture(scope="module")

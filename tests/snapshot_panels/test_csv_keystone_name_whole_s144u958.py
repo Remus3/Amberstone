@@ -118,7 +118,7 @@ def _shot(page, i, below=30):
         [_ROW, i],
     )
     clip = {"x": r["x"], "y": max(0, r["y"] - 4), "width": r["w"], "height": r["h"] + 4 + below}
-    return Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+    return Image.open(io.BytesIO(page.screenshot(clip=clip, animations="disabled"))).convert("RGB")
 
 
 def _diff_px(a, b):

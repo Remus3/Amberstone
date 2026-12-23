@@ -173,7 +173,7 @@ def _share(page, sel):
     inset = 1 if f["w"] < 12 else 2
     clip = {"x": f["x"] + inset, "y": f["y"] + inset,
             "width": max(1, f["w"] - 2 * inset), "height": max(1, f["h"] - 2 * inset)}
-    im = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+    im = Image.open(io.BytesIO(page.screenshot(clip=clip, animations="disabled"))).convert("RGB")
     w, h = im.size
     pts = [im.getpixel((x, h // 2)) for x in range(w // 4, max(w // 4 + 1, w * 3 // 4))]
 
@@ -225,7 +225,7 @@ def test_a_number_on_a_chart_bar_is_readable(mock_server, pw_browser):
               r.selectNodeContents(e.querySelector('.lm-chart-bar-value'));
               const b = r.getBoundingClientRect();
               return {x: b.left, y: b.top, width: b.width, height: b.height}; }""")
-            im = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("L")
+            im = Image.open(io.BytesIO(page.screenshot(clip=clip, animations="disabled"))).convert("L")
             px = list(im.tobytes())
             dark, light = sum(p < 60 for p in px) / len(px), sum(p > 195 for p in px) / len(px)
             assert min(dark, light) >= 0.08, (clip, dark, light)

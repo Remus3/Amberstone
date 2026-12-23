@@ -256,7 +256,7 @@ def _swatch(page, item):
       e.scrollIntoView({block: 'center', behavior: 'instant'});
       const b = e.getBoundingClientRect();
       return {x: b.left, y: b.top, width: 18, height: b.height}; }""")
-    im = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("L")
+    im = Image.open(io.BytesIO(page.screenshot(clip=box, animations="disabled"))).convert("L")
     w, h = im.size
     row = max(([im.getpixel((x, y)) < 100 for x in range(w)] for y in range(h)), key=sum)
     runs = sum(1 for i, on in enumerate(row) if on and (i == 0 or not row[i - 1]))

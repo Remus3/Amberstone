@@ -75,11 +75,28 @@ _CELLS_JS = r"""
 """
 
 
-def _open(pw_browser, mock_server, mode, urls=None, doc=None):
+# RM-2280: hands the draft fixture to the page `ms` late.
+_LATE_DRAFT_JS = """
+(() => {
+  const f = window.fetch.bind(window);
+  window.fetch = async (u, o) => {
+    const r = await f(u, o);
+    if (String((u && u.url) || u).includes('/data/ui_mock/champ_select_')) {
+      await new Promise((done) => setTimeout(done, %d));
+    }
+    return r;
+  };
+})();
+"""
+
+
+def _open(pw_browser, mock_server, mode, urls=None, doc=None, late_ms=0):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    if late_ms:
+        page.add_init_script(_LATE_DRAFT_JS % late_ms)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
@@ -98,8 +115,10 @@ def _open(pw_browser, mock_server, mode, urls=None, doc=None):
                                        content_type="application/json"))
     page.goto(mock_server.url + f"/?ui_mock=1&mode={mode}#champ-select",
               wait_until="domcontentloaded", timeout=15_000)
+    # RM-2280: until the draft fixture lands the list holds five empty cells,
+    # so the wait is for cells with a champion in them.
     page.wait_for_function(
-        "document.querySelectorAll('#csv-enemies-list li.csv-team-cell')"
+        "document.querySelectorAll('#csv-enemies-list li.csv-team-cell:not(.empty)')"
         ".length > 0", timeout=12_000)
     page.wait_for_timeout(500)
     return ctx, page, errors
@@ -140,16 +159,20 @@ def _hover_last_enemy(doc):
     return doc
 
 
-@pytest.mark.parametrize("mode,hover", [("sr", False), ("sr", True),
-                                        ("aram", False)])
+@pytest.mark.parametrize("mode,hover,late_ms", [
+    pytest.param("sr", False, 0, id="sr-False"),
+    pytest.param("sr", True, 0, id="sr-True"),
+    pytest.param("aram", False, 0, id="aram-False"),
+    pytest.param("sr", True, 900, id="sr-True-late-draft"),
+])
 def test_mock_enemy_cells_paint_lock_from_champion_locked(
-        mode, hover, mock_server, pw_browser):
+        mode, hover, late_ms, mock_server, pw_browser):
     doc = _doc(mode)
     if hover:
         doc = _hover_last_enemy(doc)
     team = doc["champ_select"]["their_team"]
     ctx, page, errors = _open(pw_browser, mock_server, mode,
-                              doc=doc if hover else None)
+                              doc=doc if hover else None, late_ms=late_ms)
     try:
         rows = page.evaluate(_CELLS_JS, "csv-enemies-list")
     finally:

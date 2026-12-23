@@ -47,7 +47,10 @@ _READ = """() => Object.fromEntries(
 
 
 def _shots(page, dials):
-    return {k: page.locator(f"#am-obj-gauges .og-dial[data-obj={k}]").screenshot()
+    # RM-2287: hiding an arc is a 0.01 ms transition under reduced motion; the
+    # shot is of the dial once it has ended.
+    return {k: page.locator(f"#am-obj-gauges .og-dial[data-obj={k}]").screenshot(
+                animations="disabled")
             for k in dials}
 
 
