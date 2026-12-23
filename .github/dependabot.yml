@@ -92,18 +92,16 @@ updates:
       # pin to 2.14.2, a security release; the range sat below the pin.)
       - dependency-name: "json5"
         versions: [">0.15.0,<=0.17.3"]
-      # PR #39 (ruff 0.17.7, declined 2026-12-17, its playwright 1.66.0 bump
-      # applied): under 0.17.7 `ruff check .` gains F402 at
-      # tools/daemon_slayer_extract.py and six ratchet tests go red (AIR003
-      # preview warning in test_ratchet_rules_union_s144q238, the RUF050 /
-      # RUF070 baseline, the ARG001/ARG002, PLR0913 and PLR0917 census
-      # ratchets). Held until those are re-measured on one tree and the F402
-      # loop variable is renamed. Drop the entry when that lands.
-      # PR #43 (s204 re-apply): ruff 0.17.8 measured the same F402
-      # (`ruff check .` red, 1 error), so its ruff half is declined too
-      # and the range widens to 0.17.8; the rest of #43 is applied.
+      # ruff is held at the release this box runs (RM-2281): 0.17.6, which
+      # Dependabot landed, reported SIM102 where the box's 0.17.3 did not, so
+      # only the hosted run saw it. tests/test_running_ruff_is_the_ci_pin_s144q239.py
+      # now fails a local ruff that is not exactly the CI pin, so a ruff bump
+      # lands only after the operator upgrades the box; raise this range's
+      # lower end with it, or drop the entry. PR #39 (0.17.7) and PR #43
+      # (0.17.8) were declined: both add F402 (renamed since, RM-2293) and
+      # 0.17.7 also turned six ratchet tests red, not re-measured.
       - dependency-name: "ruff"
-        versions: [">0.17.6,<=0.17.8"]
+        versions: [">0.17.3,<=0.17.8"]
 
   # npm: every tracked package.json that declares dependencies.
   # package-lock.json is gitignored repo-wide EXCEPT rc-shell/package-lock.json,
