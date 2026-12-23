@@ -100,6 +100,7 @@ _KEYSTONES = (
     "Summon Aery", "Arcane Comet", "Stormraider's Surge",
     "Grasp of the Undying", "Aftershock", "Guardian",
     "Glacial Augment", "Unsealed Spellbook", "First Strike",
+    "Deathfire Touch",
 )
 _TREES = ("Precision", "Domination", "Sorcery", "Inspiration", "Resolve")
 # A keystone lives in exactly one tree, and that tree IS the page's primary
@@ -115,6 +116,7 @@ _KEYSTONE_TREE = {
     "Grasp of the Undying": "Resolve", "Aftershock": "Resolve", "Guardian": "Resolve",
     "Glacial Augment": "Inspiration", "Unsealed Spellbook": "Inspiration",
     "First Strike": "Inspiration",
+    "Deathfire Touch": "Sorcery",
 }
 _SUMMONERS = {
     "flash": 4, "snowball": 32, "mark": 32, "heal": 7, "ignite": 14,
@@ -145,7 +147,7 @@ If prior attempts are listed with their results:
 Output EXACTLY 7 labelled lines, no markdown, no extras:
 Label: <short build name, e.g. "On-Hit Tank Hybrid">
 Rationale: <one short sentence on the premise>
-Keystone: <one from the allowed list>
+Keystone: <one of: """ + ", ".join(_KEYSTONES) + """>
 Primary: <one tree from Precision|Domination|Sorcery|Inspiration|Resolve>
 Secondary: <one tree, different from Primary>
 Summoners: <D, F - two names from: Flash, Snowball, Heal, Ignite, Exhaust, Cleanse, Ghost, Barrier, Teleport>

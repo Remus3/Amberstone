@@ -621,6 +621,31 @@ def parse_event(ev: dict, match_id: str) -> dict:
 
 # -- DB helpers -----------------------------------------------------------------
 
+TRACKED_ALIASES = ("sampleplayer", "moonbeam")
+
+
+def find_tracked_player(participants: list[dict], hist_entry: dict) -> dict | None:
+    """Return the tracked player's participant dict, or None.
+
+    First by Riot ID. Some payloads carry no Riot ID at all (the stored
+    ones are games of June to November 2023, S144-R-250); then the one
+    player whose champion id, kills, deaths and assists equal the history
+    entry's is the tracked player. None when nobody or several players fit:
+    a champion id alone can fit a player on each team.
+    """
+    for p in participants:
+        name = str(p.get("riotIdGameName") or "").lower()
+        if name and any(alias in name for alias in TRACKED_ALIASES):
+            return p
+    line = tuple(hist_entry.get(key) for key in ("cid", "K", "D", "A"))
+    if any(v is None for v in line):
+        return None
+    fits = [p for p in participants
+            if (p.get("championId"), p.get("kills"), p.get("deaths"),
+                p.get("assists")) == line]
+    return fits[0] if len(fits) == 1 else None
+
+
 def insert_rows(conn: sqlite3.Connection, table: str, rows: list[dict]):
     if not rows:
         return
@@ -737,9 +762,8 @@ def main():
             info = stats.get("info", {})
 
             # Determine the tracked player's team
-            tracked = next((p for p in (info.get("participants") or [])
-                           if any(alias in p.get("riotIdGameName", "").lower()
-                                  for alias in ["sampleplayer", "moonbeam"])), None)
+            tracked = find_tracked_player(info.get("participants") or [],
+                                          hist_entry)
 
             # Side and result from history
             side       = hist_entry.get("side", "1")

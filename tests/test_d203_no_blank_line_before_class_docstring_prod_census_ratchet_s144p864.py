@@ -38,6 +38,8 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 634 findings in 370 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-R-250: the new ``scripts/repair_rewind_tracked_seat.py`` adds two ``@dataclass`` class docstrings: 662
+findings in 388 files (the lane base measured 660 in 387).
 """
 from __future__ import annotations
 
@@ -341,6 +343,7 @@ _CENSUS = {
     'scripts/patch_champion.py': 1,
     'scripts/precommit_pycompile.py': 1,
     'scripts/probe_missing_codes.py': 1,
+    'scripts/repair_rewind_tracked_seat.py': 2,
     'scripts/retrofill_match_metrics.py': 1,
     'scripts/rewind_catchup.py': 3,
     'scripts/validate_build_data.py': 1,
@@ -454,8 +457,8 @@ _CENSUS = {
 }
 
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 660
-_FILES = 387
+_TOTAL = 662
+_FILES = 388
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -470,13 +473,13 @@ _TOP_DIRS = {
     'mc': 3,
     'modes': 1,
     'ops': 56,
-    'scripts': 13,
+    'scripts': 15,
     'tft': 28,
     'tools': 152,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 660, "multi_line": 365, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 239,
+    "class_docstring": 662, "multi_line": 365, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 241,
     "nested": 2,
 }
 
