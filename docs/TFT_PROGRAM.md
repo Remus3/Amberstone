@@ -698,8 +698,8 @@ slice each.
     Up also carries `assetMutator` TFT_PAIRS). Double Up boards and the shared-HP model
     are not specified here; a Double Up match is stored with `queue_kind = double_up` and
     its team-level fields stay `absent` until a slice specifies them.
-11. The bottom-right HUD counter box (read 6 at both Lv6 and Lv8) and the flame counter's
-    loss-streak rendering are unidentified; both stay `?` until labelled live.
+11. The bottom-right HUD counter box (read 6 at both Lv6 and Lv8) is unidentified and
+    stays `?` until labelled live. The flame counter shows a loss streak in blue (10.5).
 12. In-game LCU contents are UNVERIFIED (the inventory probed Lobby and post-game only);
     its passive listener (`ops/runtime/tft_qa/lcu_events.jsonl`) answers them in the next
     match, notably whether `gameflow/session` lists all 8 players in game (a scrubbed
@@ -948,8 +948,11 @@ and gold now leave it after step 2: the OCR thread publishes to `tft/hud/publish
 
 **Streak and round verdict (HUD-06).**
 - The count comes from the digit templates. The sign comes from the flame icon colour,
-  measured on the labelled frames: blue = win streak, orange = loss streak, a larger red
-  disc at 3 or more.
+  measured on the labelled frames: orange = win streak, blue = loss streak, larger and
+  brighter in the same colour at 3 or more. `streak_sign` in `tft/cv/ocr_fields.py` has
+  this right. The s136 label files have it the wrong way round (they write `W` for blue),
+  so swap their letters before grading. Own HP settles it: where the label changes to `W`
+  it fell 16 times of 19, where it changes to `L` it held 22 of 23.
 - The verdict comes from the own-HP delta at round end, cross-checked with the streak
   change.
 
