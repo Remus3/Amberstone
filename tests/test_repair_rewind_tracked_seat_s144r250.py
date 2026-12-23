@@ -90,7 +90,7 @@ def _add_game(path: Path, mid: str, players: list[dict], *, team=0, name="",
             "participant_id, total_gold, minions_killed, jungle_minions) "
             "VALUES (?,?,?,?,?,?)",
             [(mid, minute * 60_000, p["participantId"], 500 * minute,
-              8 * minute, 0) for p in players for minute in range(0, 4)])
+              8 * minute, 0) for p in players for minute in range(4)])
     conn.commit()
     conn.close()
 

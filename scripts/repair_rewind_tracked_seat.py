@@ -128,6 +128,7 @@ def _backup(db_path: Path, backup_dir: Path, n_fixes: int) -> Path:
 
     Raises:
         RuntimeError: the copy holds another number of games than the store.
+
     """
     dest = backup_dir / f"rewind-seat-{datetime.now(UTC):%Y%m%d-%H%M%S-%f}"
     dest.mkdir(parents=True, exist_ok=False)
@@ -157,6 +158,7 @@ def _replan(conn: sqlite3.Connection, planned: RepairPlan) -> RepairPlan:
 
     Raises:
         RuntimeError: the fixes differ from the planned ones.
+
     """
     live = plan_repair(conn)
     if live.fixes != planned.fixes:
