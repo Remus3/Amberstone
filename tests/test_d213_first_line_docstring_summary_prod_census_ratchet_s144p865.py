@@ -764,7 +764,7 @@ _CENSUS = {
     'scripts/repair_match_db_column_types.py': 1,
     'scripts/repair_tft_match_rows.py': 14,
     'scripts/retrofill_match_metrics.py': 9,
-    'scripts/rewind_catchup.py': 19,
+    'scripts/rewind_catchup.py': 21,
     'scripts/rewind_dedup_children.py': 6,
     'scripts/rewind_scraper.py': 2,
     'scripts/rewind_timeline_backfill.py': 4,
@@ -1118,13 +1118,15 @@ _FROZEN_ROWS = {
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
 # S144-R-176 / S144-R-192: +2 modules (two new files), -3 functions at column 4.
 # s204 RM-2271 squash landing: re-measured on the merged tree.
-_OWNERS = {'Module': 944, 'FunctionDef': 6556, 'ClassDef': 337, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7772, 'r"""': 88}
+_OWNERS = {'Module': 944, 'FunctionDef': 6558, 'ClassDef': 337, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7774, 'r"""': 88}
 # s144 S144-T-2703: +1 (tools/perf/process_inventory.py parse_ports, a plain
 # FunctionDef docstring at column 4).
 # S144-T-2899: +1 (tools/build_installer_license.py main gained a second
 # paragraph, a plain FunctionDef docstring at column 4).
-_COLUMNS = {0: 944, 4: 6466, 8: 450}
+# S144-P-1398: +2 (scripts/rewind_catchup.py, two plain FunctionDef docstrings
+# at column 4).
+_COLUMNS = {0: 944, 4: 6468, 8: 450}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1277,7 +1279,8 @@ def test_census_totals():
     # S144-R-176 / S144-R-192: +2, the module docstrings of two new files (agents/daemon_slayer/_item_variants.py,
     # core/measured_enemy_stats.py; repo style D212), and -3 in _effects_data.py and core/ds_burst_target.py.
     # s204 RM-2271 squash landing: re-measured on the merged tree.
-    assert sum(_CENSUS.values()) == 7860
+    # S144-P-1398: +2, scripts/rewind_catchup.py _refetch_parked and the longer _drain_and_report docstring.
+    assert sum(_CENSUS.values()) == 7862
     assert len(_CENSUS) == 1043
     assert sum(1 for n in _CENSUS.values() if n == 1) == 147
     assert max(_CENSUS.values()) == 522
@@ -1341,7 +1344,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7860
+    assert total == 7862
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

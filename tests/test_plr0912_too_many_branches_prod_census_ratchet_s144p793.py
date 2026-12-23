@@ -36,6 +36,8 @@ Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s197 true-audit landing to the merged tree: 430 findings in 292 files (counts quoted above are
 earlier measurements; the pinned constants below are authoritative).
+S144-P-1398: ``scripts/rewind_catchup.py`` 2 -> 1 (``drain_retry_queue`` 15 -> 7 branches, its fetch and write moved
+to ``_refetch_parked``), 416 findings.
 """
 from __future__ import annotations
 
@@ -228,7 +230,7 @@ _CENSUS = {
     'scripts/discover_champion_codes.py': 1,
     'scripts/patch_champion.py': 1,
     'scripts/repair_tft_match_rows.py': 1,
-    'scripts/rewind_catchup.py': 2,
+    'scripts/rewind_catchup.py': 1,
     'scripts/rewind_scraper.py': 1,
     'scripts/team_planner_sync.py': 1,
     'tft/assets/icon_cache.py': 2,
@@ -374,7 +376,7 @@ _CENSUS = {
 # RM-2249: agents/supervisor.py Supervisor._auto_analyze_after_idle left the list (13), under the limit (its steps moved out);
 #   agents/_supervisor_ephemeral.py spawn_ephemeral_llm 20 -> 19 (the time limit moved to _spawn_timeout).
 _SIZES = {
-    13: 76, 14: 57, 15: 47, 16: 42, 17: 36, 18: 17, 19: 24, 20: 17, 21: 12, 22: 12, 23: 9, 24: 13, 25: 5, 26: 7, 27:
+    13: 76, 14: 57, 15: 46, 16: 42, 17: 36, 18: 17, 19: 24, 20: 17, 21: 12, 22: 12, 23: 9, 24: 13, 25: 5, 26: 7, 27:
     4, 28: 6, 29: 2, 30: 4, 31: 3, 32: 2, 34: 2, 36: 2, 37: 3, 38: 2, 39: 1, 40: 2, 41: 1, 42: 1, 49: 2, 50: 1,
     51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
@@ -468,9 +470,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 417
+    assert sum(_CENSUS.values()) == 416
     assert len(_CENSUS) == 285
-    assert sum(_SIZES.values()) == 417
+    assert sum(_SIZES.values()) == 416
 
 
 def test_every_finding_is_a_branchy_def_and_shape_split_holds():
@@ -494,9 +496,9 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 363, "method": 53, "async method": 1}
+    assert kinds == {"function": 362, "method": 53, "async method": 1}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 417
+    assert len(positions) == 416
     assert mains == 50
     assert sum(1 for n in sizes.elements() if n < 15) == 133
     assert sum(1 for n in sizes.elements() if n >= 50) == 6

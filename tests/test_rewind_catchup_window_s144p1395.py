@@ -10,6 +10,10 @@ S144-P-1396: a dropped connection, a 5xx reply or a missing key was read as
 "Riot has no such match": a timeline stayed at has_timeline=0, a detail was
 dropped, and a parked match left the retry queue.
 
+S144-P-1398: a parked match whose reply could not be read raised out of the
+retry drain. The run was not recorded, the matches after it in the queue were
+not handled, and the same entry raised again in every later run.
+
 Offline: the Riot helpers are faked and publish their outcome through
 ``riot_api._record_outcome``, the seam the script reads.
 """
@@ -312,3 +316,59 @@ def test_one_failing_match_does_not_hold_the_queue(box):
     rc.drain_retry_queue(conn, backoff_s=())
     conn.close()
     assert _stored(box) == ["NA1_2"]
+
+
+# --- S144-P-1398: a malformed reply in the retry drain ----------------------
+
+_BAD_DETAIL = {"info": ["not", "an", "object"]}
+
+
+def _park(box, *mids: str, kind: str = "match") -> None:
+    conn = sqlite3.connect(str(box.db))
+    for mid in mids:
+        rc.enqueue_retry(conn, mid, kind, "test")
+    conn.commit()
+    conn.close()
+
+
+def test_a_parked_match_with_a_malformed_reply_leaves_the_queue(box, caplog):
+    _park(box, "NA1_1", "NA1_2")
+    box.riot.payload["NA1_1"] = _BAD_DETAIL
+    conn = sqlite3.connect(str(box.db))
+    with caplog.at_level("WARNING", logger="rc.scripts.rewind_catchup"):
+        counts = rc.drain_retry_queue(conn, backoff_s=())
+    conn.close()
+    assert (counts["malformed"], counts["recovered"]) == (1, 1)
+    assert _stored(box) == ["NA1_2"], "the entry after it is still handled"
+    assert _rows(box, "SELECT * FROM fetch_retry") == []
+    assert any("NA1_1" in r.getMessage() and "malformed" in r.getMessage()
+               for r in caplog.records)
+
+
+def test_a_malformed_late_timeline_leaves_the_queue_and_the_row(box, monkeypatch):
+    _store(box, "NA1_1", _T0)
+    conn = sqlite3.connect(str(box.db))
+    conn.execute("UPDATE matches SET has_timeline = 0")
+    conn.execute("INSERT INTO timeline_frames (match_id) VALUES ('NA1_1')")
+    conn.commit()
+    conn.close()
+    _park(box, "NA1_1", kind="timeline")
+    monkeypatch.setattr(riot_api, "get_match_timeline",
+                        lambda *_a, **_k: {"info": {"frames": ["not a frame"]}})
+    conn = sqlite3.connect(str(box.db))
+    counts = rc.drain_retry_queue(conn, backoff_s=())
+    conn.close()
+    assert counts["malformed"] == 1
+    assert _rows(box, "SELECT has_timeline FROM matches") == [(0,)]
+    assert _rows(box, "SELECT COUNT(*) FROM timeline_frames") == [(1,)], \
+        "the half-done replace is rolled back"
+    assert _rows(box, "SELECT * FROM fetch_retry") == []
+
+
+def test_a_malformed_reply_in_the_drain_is_reported_once_and_recorded(box):
+    _park(box, "NA1_1")
+    box.riot.payload["NA1_1"] = _BAD_DETAIL
+    assert _run("--retry-only") == 1
+    state = json.loads(box.state.read_bytes())
+    assert (state["last_run_outcome"], state["last_run_rc"]) == (rc.RUN_RETRY_ONLY, 1)
+    assert _run("--retry-only") == 0

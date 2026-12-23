@@ -47,6 +47,10 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # Make `core` importable when run as a script.
 ROOT = Path(__file__).resolve().parent.parent
@@ -108,6 +112,11 @@ FETCH_FAILED = "failed"
 
 # Riot gave no answer about the match, so it is asked again by a later run.
 RETRY_LATER = frozenset({FETCH_RATE_LIMITED, FETCH_FAILED})
+
+# What the parsers raise on a reply that is not shaped like Match-V5. The
+# reply is cached for good, so asking again would raise again: the match is
+# logged and not stored, by the catch-up loop and by the retry drain alike.
+MALFORMED_REPLY = (AttributeError, KeyError, TypeError, ValueError)
 
 # core.riot_api outcomes that say nothing about the match: no reply, a 5xx or
 # 401 reply, a body that is no JSON, or no key to ask with (S144-P-1396).
@@ -713,6 +722,48 @@ def record_hydrated(
         enqueue_retry(conn, match_id, "timeline", f"timeline {timeline_status}")
 
 
+def _refetch_parked(
+    conn: sqlite3.Connection,
+    match_id: str,
+    kind: str,
+    *,
+    backoff_s: tuple[float, ...],
+    sleep: Callable[[float], object],
+) -> str:
+    """Ask Riot again for one parked entry and write what came back.
+
+    Returns "recovered", "permanent" (Riot answered 404 / 403), "owed" (the
+    match landed but its timeline is still owed), "no_answer" (still 429, or
+    the call failed) or "malformed": the parsers could not read the reply, so
+    this entry's writes are rolled back. Its reply is cached for good, so a
+    later run would raise on it again (S144-P-1398). The caller commits.
+    """
+    def fetch(get: Callable[..., dict | None]) -> tuple[dict | None, str]:
+        return fetch_with_rate_limit_retry(
+            lambda: get(match_id, region=REGION_REGIONAL),
+            backoff_s=backoff_s, sleep=sleep)
+
+    if kind == "match":
+        detail, d_status = fetch(riot_api.get_match)
+        if d_status != FETCH_OK:
+            return "permanent" if d_status == FETCH_ABSENT else "no_answer"
+        timeline, t_status = fetch(riot_api.get_match_timeline)
+        store, args = write_match, (conn, match_id, detail, timeline)
+    else:
+        timeline, t_status = fetch(riot_api.get_match_timeline)
+        if t_status != FETCH_OK:
+            return "permanent" if t_status == FETCH_ABSENT else "no_answer"
+        store, args = apply_timeline, (conn, match_id, timeline)
+    try:
+        store(*args)
+    except MALFORMED_REPLY as exc:
+        conn.rollback()
+        _log.warning("rewind_catchup: %s has a malformed reply; it leaves the "
+                     "retry queue and is not stored: %r", match_id, exc)
+        return "malformed"
+    return "owed" if t_status in RETRY_LATER else "recovered"
+
+
 def drain_retry_queue(
     conn: sqlite3.Connection,
     *,
@@ -727,12 +778,15 @@ def drain_retry_queue(
     404/403 -> dequeue, has_timeline stays 0 ("permanent" - the event-mode
     case); still 429, or the call failed -> attempts += 1 and stop draining
     this run, because the next call would go the same way ("deferred"), or
-    dequeue once attempts reaches ``max_runs`` ("abandoned"). The entries with
-    the fewest attempts go first, so one bad match cannot hold up the rest.
+    dequeue once attempts reaches ``max_runs`` ("abandoned"); a reply the
+    parsers cannot read -> its writes are rolled back, dequeue and go on
+    ("malformed", S144-P-1398). The entries with the fewest attempts go first,
+    so one bad match cannot hold up the rest.
     """
     ensure_retry_table(conn)
     conn.commit()
-    counts = {"recovered": 0, "permanent": 0, "deferred": 0, "abandoned": 0}
+    counts = {"recovered": 0, "permanent": 0, "deferred": 0, "abandoned": 0,
+              "malformed": 0}
     sql = ("SELECT match_id, kind, attempts FROM fetch_retry "
            "ORDER BY attempts, enqueued_at, match_id")
     if limit:
@@ -745,45 +799,18 @@ def drain_retry_queue(
         ).fetchone() is None:
             kind = "match"
 
-        no_answer = False
-        if kind == "match":
-            detail, d_status = fetch_with_rate_limit_retry(
-                lambda m=match_id: riot_api.get_match(m, region=REGION_REGIONAL),
-                backoff_s=backoff_s, sleep=sleep)
-            if d_status == FETCH_OK:
-                timeline, t_status = fetch_with_rate_limit_retry(
-                    lambda m=match_id: riot_api.get_match_timeline(
-                        m, region=REGION_REGIONAL),
-                    backoff_s=backoff_s, sleep=sleep)
-                write_match(conn, match_id, detail, timeline)
-                if t_status in RETRY_LATER:
-                    # Detail landed; only the timeline is still owed.
-                    conn.execute(
-                        "UPDATE fetch_retry SET kind='timeline', "
-                        "attempts=attempts+1, last_attempt_at=? WHERE match_id=?",
-                        (_now_iso(), match_id))
-                    conn.commit()
-                    counts["deferred"] += 1
-                    break
-                outcome = "recovered"
-            elif d_status == FETCH_ABSENT:
-                outcome = "permanent"
-            else:
-                no_answer = True
-        else:
-            timeline, t_status = fetch_with_rate_limit_retry(
-                lambda m=match_id: riot_api.get_match_timeline(
-                    m, region=REGION_REGIONAL),
-                backoff_s=backoff_s, sleep=sleep)
-            if t_status == FETCH_OK:
-                apply_timeline(conn, match_id, timeline)
-                outcome = "recovered"
-            elif t_status == FETCH_ABSENT:
-                outcome = "permanent"
-            else:
-                no_answer = True
-
-        if no_answer:
+        outcome = _refetch_parked(conn, match_id, kind,
+                                  backoff_s=backoff_s, sleep=sleep)
+        if outcome == "owed":
+            # Detail landed; only the timeline is still owed.
+            conn.execute(
+                "UPDATE fetch_retry SET kind='timeline', "
+                "attempts=attempts+1, last_attempt_at=? WHERE match_id=?",
+                (_now_iso(), match_id))
+            conn.commit()
+            counts["deferred"] += 1
+            break
+        if outcome == "no_answer":
             if attempts + 1 >= max_runs:
                 conn.execute("DELETE FROM fetch_retry WHERE match_id=?", (match_id,))
                 _log.warning("rewind_catchup: %s still not fetched after %d runs; "
@@ -1074,7 +1101,7 @@ def main(argv: list[str] | None = None) -> int:
             complete = False  # listed again by the next run
             print(f"  [{i}/{len(new_ids)}] {mid}: write failed: {e}")
             conn.rollback()
-        except (AttributeError, KeyError, TypeError, ValueError) as e:
+        except MALFORMED_REPLY as e:
             # The reply is cached for good, so a later run would raise on it
             # again, before it got to the older matches.
             errs += 1
@@ -1113,7 +1140,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _drain_and_report(conn: sqlite3.Connection) -> int:
-    """Drain the 429 retry queue, print the tally, close ``conn``."""
+    """Drain the 429 retry queue, print the tally, close ``conn``.
+
+    Returns 1 when the drain failed or dropped a malformed reply (reported in
+    the run that drops it, as the catch-up loop does), else 0.
+    """
     try:
         counts = drain_retry_queue(conn)
     except sqlite3.Error as e:
@@ -1124,7 +1155,7 @@ def _drain_and_report(conn: sqlite3.Connection) -> int:
     pending = conn.execute("SELECT COUNT(*) FROM fetch_retry").fetchone()[0]
     conn.close()
     print(f"fetch_retry drain: {counts}  (still pending: {pending})")
-    return 0
+    return 1 if counts.get("malformed") else 0
 
 
 if __name__ == "__main__":
