@@ -129,7 +129,7 @@ aedbc79bd1c19dec36d2a19f1c297c630fcca4d9cc8e14d8cd1f4bffad8fa166  web/css/panels
 
 5198e3f9e177ffa9ff6e6b0f4dd78750d9f8d1c33282a7c2af82ad83dc0572db  web/css/panels/tft_lobby.css
 
-a80228919bf0d3f3228e255f539a809b10937269469ca823429da9c34af1d9f2  web/css/panels/tft_match.css
+4bebe34327796a2154fa81f3674d7d6ffe7c626844a1386eb34583d46e1c5ccf  web/css/panels/tft_match.css
 
 96b5864e4ec3c99713fcff03e39410bbcc4bb5a28a48a3d46be89f104015f153  web/css/panels/tft_postmatch.css
 

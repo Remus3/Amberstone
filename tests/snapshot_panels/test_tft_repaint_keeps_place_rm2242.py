@@ -12,6 +12,7 @@ the room of its full self. A League one is as it was.
 from __future__ import annotations
 
 import copy
+import io
 
 import pytest
 
@@ -28,6 +29,8 @@ from tests.snapshot_panels.test_tft_layout_rm2242 import (
     _match_state,
     _post_state,
 )
+
+Image = pytest.importorskip("PIL.Image")
 
 SIZES = [(1920, 920), (1280, 720), (360, 740)]
 _AT = """() => { const b = document.querySelector('.tftr-scroll');
@@ -81,6 +84,129 @@ def test_the_rounds_pane_moves_with_its_focus_and_place(mock_server, pw_browser)
         page.wait_for_selector(".am-grid > .am-pane-tftrounds", timeout=_WAIT)
         got = page.evaluate(_AT)
     assert got["focus"] and got["left"] == 40
+
+
+RESIZES = [((1920, 920), (1280, 720)), ((1280, 720), (1920, 920)), ((1280, 720), (1000, 720))]
+
+
+def _resize(p, size):
+    p.page.set_viewport_size({"width": size[0], "height": size[1]})
+    p.page.wait_for_function("(w) => innerWidth === w", arg=size[0], timeout=_WAIT)
+    p.page.wait_for_timeout(200)   # the frame that lays it out
+    return p.page.evaluate(_AT)
+
+
+def _back_to(page, left):
+    page.evaluate("(x) => { document.querySelector('.tftr-scroll').scrollLeft = x; }", left)
+    page.wait_for_timeout(100)
+
+
+@pytest.mark.parametrize(("size", "then"), RESIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_a_resize_keeps_following_the_newest_round(size, then, mock_server, pw_browser):
+    with _rounds_page(pw_browser, mock_server, size, 44) as p:
+        p.open("active-match", _MATCH_READY)
+        for n, to in enumerate((then, size, then), 45):
+            got = _resize(p, to)
+            assert got["end"] > 100 and got["left"] == got["end"], (to, got)
+            _land(p, n)
+            got = p.page.evaluate(_AT)
+            assert got["left"] == got["end"], (to, got)
+
+
+@pytest.mark.parametrize(("size", "then"), RESIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+def test_a_resize_keeps_the_place_scrolled_back_to(size, then, mock_server, pw_browser):
+    with _rounds_page(pw_browser, mock_server, size, 44) as p:
+        page = p.open("active-match", _MATCH_READY)
+        _back_to(page, 40)
+        for n, to in enumerate((then, size, then), 45):
+            assert _resize(p, to)["left"] == 40, to
+            _land(p, n)
+            assert page.evaluate(_AT)["left"] == 40, to
+
+
+def test_a_place_a_wide_window_cannot_show_comes_back(mock_server, pw_browser):
+    """The wide window ends before the place; that end is not the user's choice."""
+    with _rounds_page(pw_browser, mock_server, (1280, 720), 44) as p:
+        page = p.open("active-match", _MATCH_READY)
+        place = page.evaluate(_AT)["end"] - 60
+        _back_to(page, place)
+        assert _resize(p, (1920, 920))["end"] < place
+        _land(p, 45)
+        assert _resize(p, (1280, 720))["left"] == place
+
+
+@pytest.mark.parametrize("left", [None, 40], ids=["following", "scrolled-back"])
+def test_a_page_hidden_and_shown_again_keeps_the_choice(left, mock_server, pw_browser):
+    show = "(v) => { document.querySelector('#view-active-match .am-grid').style.display = v; }"
+    with _rounds_page(pw_browser, mock_server, (1280, 720), 44) as p:
+        page = p.open("active-match", _MATCH_READY)
+        if left is not None:
+            _back_to(page, left)
+        page.evaluate(show, "none")
+        page.wait_for_timeout(200)
+        _land(p, 45)
+        page.evaluate(show, "")
+        page.wait_for_timeout(200)
+        got = page.evaluate(_AT)
+    assert got["end"] > 100 and got["left"] == (got["end"] if left is None else left)
+
+
+def test_focus_stays_when_the_window_grows_past_the_list(mock_server, pw_browser):
+    with _rounds_page(pw_browser, mock_server, (1280, 720), 20) as p:
+        page = p.open("active-match", _MATCH_READY)
+        page.locator(".tftr-scroll").focus()
+        assert page.evaluate(_AT)["end"] > 0
+        got = _resize(p, (1920, 920))
+        assert got["end"] == 0 and got["focus"]
+        page.keyboard.press("Tab")
+        assert not page.evaluate(_AT)["focus"]
+        assert page.get_attribute(".tftr-scroll", "tabindex") is None
+
+
+def test_the_scroller_and_its_focus_outlive_the_game(mock_server, pw_browser):
+    with _rounds_page(pw_browser, mock_server, (1280, 720), 44) as p:
+        page = p.open("active-match", _MATCH_READY)
+        page.locator(".tftr-scroll").focus()
+        page.evaluate("() => { window._box = document.querySelector('.tftr-scroll'); }")
+        _back_to(page, 40)
+        p.answers["live"] = {**LIVE, "match": None, "series": []}
+        page.clock.run_for(10_500)
+        page.wait_for_selector(".tftr-empty", timeout=_WAIT)
+        page.wait_for_timeout(200)
+        assert page.evaluate("() => document.activeElement === window._box")
+        assert "first round" in page.locator(".tftr-scroll").inner_text()
+        assert page.locator(".tftr-names").is_hidden()
+        # The next game starts at its newest round again.
+        _land(p, 44)
+        got = page.evaluate(_AT)
+        assert page.evaluate("() => document.activeElement === window._box")
+        assert got["left"] == got["end"] > 100
+        assert page.locator(".tftr-names").is_visible() and not page.locator(".tftr-empty").count()
+
+
+@pytest.mark.parametrize("size", SIZES[:2], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_high_contrast_tells_the_hp_bands_apart(size, mock_server, pw_browser):
+    """Seen, tracks included, and a healthy, a low and a critical bar differ."""
+    live = _live(12)
+    for row, hp in zip(live["series"], [90, 35, 15] * 4, strict=True):
+        row.update(hp_start=hp, gold_start=30)
+    with Page(pw_browser, mock_server, _match_state(), size, live=live) as p:
+        p.page.emulate_media(forced_colors="active")
+        page = p.open("active-match", _MATCH_READY)
+        bars = page.locator(".tftr-hp > .tftr-bar")
+        page.locator(".am-pane-tftrounds").scroll_into_view_if_needed()
+        ink = [_ink(bars.nth(n)) for n in (9, 10, 11)]
+        track = page.evaluate("() => getComputedStyle(document.querySelector('.tftr-plot')).outlineStyle")
+    assert track == "solid"
+    healthy, low, critical = ink
+    assert healthy > 0.95 and 0.25 < low < 0.75 and critical < 0.05, ink
+
+
+def _ink(bar):
+    """Return the share of dark pixels inside the bar's outline, as painted."""
+    im = Image.open(io.BytesIO(bar.screenshot())).convert("L")
+    px = im.crop((3, 3, im.width - 3, im.height - 3)).tobytes()
+    return sum(v < 60 for v in px) / len(px)
 
 
 # ---------------------------------------------------------------- the review

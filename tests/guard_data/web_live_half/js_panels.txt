@@ -135,7 +135,7 @@ c0e354f54b666dabe1eb448883b6724c27c852b44138d73863546d8d67bd29ec  web/js/panels/
 
 9fb2ea7f52090ee45acf740ede8eff06c0e9c0a7bda963f8dfcd73f8a370e007  web/js/panels/tft_lobby.js
 
-a5592154cc504863cc2540a39d7efc7c2edaf6f937143fb1d07851d3d96335fa  web/js/panels/tft_match.js
+edd54ebddc122a5587b5aee45376c22e717694ec37769f3da36479c926e65081  web/js/panels/tft_match.js
 
 c005f7bcdf39fdd943078267bc6598678ba6949d76d710900fd3a29d43d1d8b2  web/js/panels/tft_postmatch.js
 

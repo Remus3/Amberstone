@@ -76,45 +76,43 @@ function _column(r) {
   return li;
 }
 
-function _atNewest(box) {
-  return box.scrollLeft + box.clientWidth >= box.scrollWidth - 2;
+// Where the list stands is the user's choice: at the newest round, which it
+// then follows, or at a place scrolled back to. Only a scroll changes it. A
+// resize can shift the list too, but only by cutting its place short at the new
+// end, so any other place is the user's. _settle puts the choice back after a
+// resize, a move of the pane or a landed round.
+function _scrolled(ctl) {
+  const box = ctl.box;
+  if (ctl.at === null || !box.clientWidth) return;
+  const end = box.scrollWidth - box.clientWidth;
+  if (Math.abs(box.scrollLeft - Math.min(ctl.at, end)) < 2) return;
+  ctl.at = ctl.left = box.scrollLeft;
+  ctl.follow = ctl.left >= end - 2;
 }
 
-function _newest(box) {
-  box.scrollLeft = box.scrollWidth;
+function _settle(ctl) {
+  const box = ctl.box;
+  // Off screen it has no place; the next resize, when it is shown, sets one.
+  if (!box.clientWidth) { ctl.at = null; return; }
+  box.scrollLeft = ctl.follow ? box.scrollWidth : ctl.left;
+  ctl.at = box.scrollLeft;
 }
 
 function _paint(ctl, view) {
   const sig = JSON.stringify(view);
   if (sig === ctl.sig) return;
   ctl.sig = sig;
+  _scrolled(ctl);   // a scroll whose event is still to come
   ctl.key.textContent = view.key;
+  ctl.names.hidden = !!view.empty;
   if (view.empty) {
-    ctl.body.replaceChildren(_el("p", "tftr-empty am-empty", view.empty));
+    ctl.box.replaceChildren(_el("p", "tftr-empty am-empty", view.empty));
+    ctl.follow = true;   // the next game starts at its newest round
     return;
   }
-  const held = ctl.body.querySelector(".tftr-scroll");
-  if (held) {
-    // The scroller stays, with its focus and its place. It follows the newest
-    // round only for a user who is at that end.
-    const follow = _atNewest(held);
-    held.firstElementChild.replaceChildren(...view.rounds.map(_column));
-    if (follow) _newest(held);
-    return;
-  }
-  const list = _el("ol", "tftr-cols");
-  list.setAttribute("aria-label", "Rounds played");
-  list.append(...view.rounds.map(_column));
-  const box = _el("div", "tftr-scroll");
-  // Many rounds in a narrow window scroll sideways: a named keyboard stop.
-  box.setAttribute("role", "region");
-  box.setAttribute("aria-label", "HP and gold by round");
-  box.appendChild(list);
-  const names = _el("div", "tftr-names");
-  names.setAttribute("aria-hidden", "true");
-  names.append(_el("span", "tftr-name", "HP"), _el("span", "tftr-name", "GOLD"));
-  ctl.body.replaceChildren(names, box);
-  _newest(box);
+  ctl.list.replaceChildren(...view.rounds.map(_column));
+  if (!ctl.list.isConnected) ctl.box.replaceChildren(ctl.list);
+  _settle(ctl);
 }
 
 function _ask(ctl) {
@@ -142,19 +140,24 @@ function _ask(ctl) {
 
 let _CTL = null;
 
+// The browser gives a box focus only while it has something to scroll. One that
+// has focus keeps it when it stops scrolling, until the user moves on.
+function _hold(box) {
+  box.tabIndex = -1;
+}
+
 // Its own grid row, or the end of the BOARD pane, which scrolls under its own
 // head. A moved node loses its focus and its scroll place: both are set again.
 function _place(ctl) {
   const host = ctl.row.matches ? ctl.grid : ctl.grid.querySelector(".am-pane-build");
   if (!host || ctl.pane.parentNode === host) return;
-  const box = ctl.body.querySelector(".tftr-scroll");
-  const was = box && { left: box.scrollLeft, end: _atNewest(box),
-    focus: document.activeElement === box };
+  _scrolled(ctl);
+  const focused = document.activeElement === ctl.box;
   host.appendChild(ctl.pane);
-  if (!was) return;
-  if (was.end) _newest(box);
-  else box.scrollLeft = was.left;
-  if (was.focus) box.focus({ preventScroll: true });
+  _settle(ctl);
+  if (!focused) return;
+  _hold(ctl.box);
+  ctl.box.focus({ preventScroll: true });
 }
 
 /** Mount the pane in the Active Match grid. Idempotent. */
@@ -170,12 +173,31 @@ export function mountTftRounds(grid) {
   title.setAttribute("aria-hidden", "true");
   head.append(title, key);
   const body = _el("div", "tftr-body");
+  const names = _el("div", "tftr-names");
+  names.setAttribute("aria-hidden", "true");
+  names.append(_el("span", "tftr-name", "HP"), _el("span", "tftr-name", "GOLD"));
+  const list = _el("ol", "tftr-cols");
+  list.setAttribute("aria-label", "Rounds played");
+  // Many rounds in a narrow window scroll sideways: a named keyboard stop. It
+  // is one element for as long as the pane is up, so focus on it stays.
+  const box = _el("div", "tftr-scroll");
+  box.setAttribute("role", "region");
+  box.setAttribute("aria-label", "HP and gold by round");
+  body.append(names, box);
   pane.append(head, body);
-  _CTL = { grid, pane, key, body, row: window.matchMedia(ROUNDS_ROW),
+  _CTL = { grid, pane, key, names, list, box, row: window.matchMedia(ROUNDS_ROW),
+    follow: true, left: 0, at: 0,
     sig: "", busy: false, gone: false, held: false, timer: null };
   const ctl = _CTL;
   ctl.move = () => _place(ctl);
   ctl.row.addEventListener("change", ctl.move);
+  box.addEventListener("scroll", () => _scrolled(ctl));
+  box.addEventListener("focus", () => _hold(box));
+  box.addEventListener("blur", () => {
+    if (document.activeElement !== box) box.removeAttribute("tabindex");
+  });
+  ctl.seen = new ResizeObserver(() => { _scrolled(ctl); _settle(ctl); });
+  ctl.seen.observe(box);
   _place(ctl);
   _paint(ctl, tftRoundsView(null));
   _ask(ctl);
@@ -188,6 +210,7 @@ export function unmountTftRounds() {
   _CTL.gone = true;
   clearInterval(_CTL.timer);
   _CTL.row.removeEventListener("change", _CTL.move);
+  _CTL.seen.disconnect();
   _CTL.pane.remove();
   _CTL = null;
 }

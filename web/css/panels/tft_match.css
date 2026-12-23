@@ -105,6 +105,9 @@ body:not([data-shell="overlay"]) #view-active-match .am-grid[data-game="tft"] {
 #view-active-match .tftr-empty {
   margin: 0;
 }
+#view-active-match .tftr-names[hidden] {
+  display: none;
+}
 /* HP sits over the upper plot, GOLD under the lower one. */
 #view-active-match .tftr-names {
   flex: none;
@@ -180,4 +183,28 @@ body:not([data-shell="overlay"]) #view-active-match .am-grid[data-game="tft"] {
 }
 #view-active-match .tftr-gold > .tftr-bar {
   background: var(--info);
+}
+
+/* High Contrast paints every fill in the page's own colour (base.css,
+ * S144-U-1048): a plot is an empty outline and a bar solid text colour. What
+ * hue told apart, pattern does: low HP is striped, critical HP is hollow. */
+@media (forced-colors: active) {
+  #view-active-match .tftr-plot {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  #view-active-match .tftr-plot > .tftr-bar {
+    background: CanvasText;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  #view-active-match .tftr-hp > .tftr-bar[data-band="low"] {
+    forced-color-adjust: none;   /* a gradient is dropped without it */
+    background: repeating-linear-gradient(45deg, CanvasText 0 3px, Canvas 3px 7px);
+  }
+  #view-active-match .tftr-hp > .tftr-bar[data-band="crit"] {
+    background: Canvas;
+    outline-width: 2px;
+    outline-offset: -2px;
+  }
 }
