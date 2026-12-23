@@ -5023,6 +5023,36 @@ survivability flips below cannot roll otherwise.
   makes a DARK or wrong glance and the whole flip half NO_RESULT (re-run on the next Mayhem game,
   never FAIL or PASS on it); a matching `PICK NOW` glance stands. Both before / after pairs go into
   the tick line.
+  **RE-CHECK (lane 9 PREP s144 cycle 318, 2026-12-22, source read at `e04f35c661`; NOT a tick; no
+  game up: `:8888` and `:2999` both refused at 18:59 local).** The row was last read at `f073b1ca1`
+  (cycle 8; `f073b1ca1` is the pre-rewrite twin of `44532fe1cd`, which is on main) and got its
+  reload trap at c21. 34 commits in `44532fe1cd..e04f35c661` touched its six sources
+  (`coaches/aram_coach.py`, `web/js/panels/augment_reco.js`, `core/augment_recommender.py`,
+  `core/mayhem_detect.py`, the tool and its test). Three results:
+  (1) THE DRAIN CARD STILL HOLDS. `_run_vision` still latches and calls `_handle_augment_select`
+  before the artifact load; the handler still stamps `augment_select`, `augment_choices` and the
+  `_AUG_RECO_KEYS` only with a ranking, and drops the old ranking when nothing resolves.
+  `renderAugmentReco` still shows `#ib-aug-reco-block` only for a non-empty `aug_reco`, with the cue
+  `PICK NOW` / `TOP PICK`, and its `_lastSig` still holds `augment_select`, so the flip repaints. The
+  two reload routes are still in `_SUPPRESS_LOG_PATHS`. The tool's field paths still match:
+  `liveclient.game_mode` and `liveclient.game_time_s` (`dashboard/_liveclient.py`), and
+  `/latest-frame/meta` `ts`. `is_mayhem` now matches whole tokens (`45621bdc08`); on a bare string it
+  still gives KIWI, KIWI_JADE and ARAM_MAYHEM true and ARAM false, so the grader's `mayhem` check and
+  its plain-ARAM control are unchanged. `tests/test_gated_g313_mayhem_aug.py`: 36 passed.
+  (2) A CARD THAT DOES NOT RESOLVE IS LEFT OUT OF THE RANKING. `_mayhem_augment_recommendation`
+  ranks only the offered names that `resolve_id` finds. With 2 of 3 cards resolved the block shows
+  2 rows, and its top pick can never be the third card, even if that card is the best one. That is
+  not a FAIL of this row: the pick on screen is still an offered card. Write
+  `len(coach.aug_reco)` and `len(coach.augment_choices)` into the tick line; a shorter `aug_reco`
+  means a name did not resolve, and that is a separate alias filing.
+  (3) THE EXTERNAL PRIOR IS SEVEN MONTHS OLD. Measured 2026-12-22 in this worktree: a
+  `recommend(mode="mayhem")` call logged `mayhem refresh failed (payload yielded zero usable augment
+  rows); degrading`. The DS patch is 16.24.1 (`data/daemon_slayer/current.txt`). The main checkout
+  has no `16.24.1/mayhem_augment_stats.json`; the only copies are in 16.10.1 to 16.15.1, each with
+  199 rows and `fetched_at` 2026-05-18. So `core.augment_external_source._load_degraded` serves the
+  May prior, and the block's meta line can still read `external prior`. The row's predicates do not
+  grade how good the pick is, so a PASS here says nothing about that. Write `aug_reco_external` and
+  `aug_reco_conf` into the tick line. Filed S144-G-231 (lane report).
   **SUPERSEDED HISTORY (kept as written; the blocker it describes is fixed):** **WHY THE ON-SCREEN HALF CANNOT PASS AT HEAD (lane 9 PREP s133 cycle 4,
   source read at `af8c28fc8`, independent adversarial pass CONFIRMED 9 / 9 claims; NOT a tick): the
   Mayhem augment reco has NO render surface.** KIWI maps to ARAM (`core/game_snapshot.py:118`) and one
@@ -7136,6 +7166,39 @@ waits on the RM-875 wiring.)
   `engine_version` field matches and its ts is after the restart under the flag. Both predicates
   stand; CHECK B still owes a merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an
   Arena game.
+  **AGE RE-CHECK at ENGINE 1.294.0 (lane 9 PREP s144 cycle 321, 2026-12-22, source read at
+  `4fc4688be9`; NOT a tick; S144-G-232).** STALE in the cycle 263 block (kept as its record): "a
+  CHECK B row must now carry `1.293.0`". The RM-2271 item-engine landing (`ccd8db8620`) moved the
+  engine to 1.294.0 at the same DS patch (16.24.1), so a CHECK B row must now carry `1.294.0`;
+  `core/ds_calibration.py:131` `current_engine_version` reads 1.294.0 and the tool prints it, so no
+  code change. The cycle 263 rule stands: at drain time the authority is that function's value on the
+  checkout RC was started from. Seven commits touched the row's sources since `4b5954bd5b` (an
+  ancestor of HEAD). Cites that MOVED: `core/focus_board_live.py:541` (was `:481`, still
+  `apply_mode_modifiers=False`) and `:506` (was `:446`), `coach_integration/archetype_dispatch.py:473-474`
+  (was `:458-459`) and `:505` (was `:490`), `agents/daemon_slayer/engine.py:393-397` (was `:378-382`).
+  Cites that HOLD (re-read at `4fc4688be9`): `coaches/arena_coach.py:87` / `:710` / `:722` / `:753`
+  (61 lines in and 77 out of that file since the base, none on the flag path; the `log_ds_run` call
+  still records `apply_mode_modifiers=_ARENA_MODE_MODIFIERS`), `agents/daemon_slayer/server.py:685`
+  (first of the 19 reads), `core/ds_calibration.py:89` / `:127`, `engine.py:101-108`.
+  `inspect.signature` still finds the flag on `dispatch_for_coach` and on 15 public
+  `core/daemon_slayer_client.py` functions (`rank_for_primary_archetype` among them). TOOL changes
+  since cycle 263 (`55c499c8c2` RM-2215, then the s202 landing): `row_time` returns None for a numeric
+  ts outside 1970 to 3000 UTC, and `stat --lc` reads through `read_capture` and names an unreadable
+  capture in `why`; neither changes a predicate. `tests/test_gated_g505_mode_mods.py` 35 passed.
+  FLAG STATE unchanged: default `"0"`; `git grep` over `ops/` `scripts/` `tools/` `rc-shell/` finds
+  the name only in the G5-05 tool and an old lane report; neither the HKCU nor the HKLM Session
+  Manager `Environment` key holds it. BASELINE at 2026-12-22T20:33-06:00 unchanged: the base file
+  only, 7193805 bytes, 10469 rows, mtime 2026-08-02, 710 ARENA rows, none with the
+  `apply_mode_modifiers` key (no rotation yet; the cycle 167 rotation warning stands).
+  `python tools/gated_g505_mode_mods.py coach --since 2026-07-01 --data-root <repo>` exits 1
+  INCOMPLETE (NO_RESULT): 615 rows, all `pre_rm875`, engine 1.294.0. DRAIN NOTE (updated): RC is
+  DOWN (:8888 `/api/state`, :2999 and DS :8860 `/health` all curl status 000 at
+  2026-12-22T20:33-06:00). `ops/runtime/health.json` was last written 2026-12-21T00:53Z and still
+  reads alive true, pid 40068, `started_at` 2026-12-21T00:46Z, but pid 40068 is not running (the
+  dead-RC trap G7-17 records). So the default `--since` is stale: pass `--since <this game's load
+  time>` explicitly. SUBSTITUTION CHECK unchanged: an `engine 1.294.0` in the tool's output is the
+  on-disk stamp, not proof the running RC loaded it. Both predicates stand; CHECK B still owes a
+  merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
 - **G5-06** (was D5) `RC_ARENA_STATE_DEBOUNCE` default-ON flip validation. **TRY THE REPLAY
   ALTERNATIVE FIRST to dodge the Arena game entirely.** NOT attempted 2026-07-04.
   **PREP 2026-10-25 (lane 9 s133 cycle 6, source read at `6af9f081f`; NOT a tick).**
@@ -7811,6 +7874,86 @@ waits on the RM-875 wiring.)
   with no capture again printed INCOMPLETE (subteams, roster and shadow each NO_RESULT) and exited 1;
   `tests/test_gated_g5_focus_layout.py` 23 passed. Predicate, drain steps and substitution check
   unchanged; nothing ticked; no count moved.
+  **RE-CHECK (lane 9 PREP s144 cycles 322-323, 2026-12-22, S144-G-233, source read at `a6f822c985`;
+  NOT a tick).** `5ef570a56` is NOT an ancestor of HEAD (the s202 one-commit landing `3f492fbe60`), but
+  its objects are present, so drift was read with `git diff 5ef570a56 HEAD`: 7 of the row's 8
+  sources changed (702 insertions, 275 deletions; the test file did not change). Every cite was
+  re-read by symbol at HEAD. MOVED: `core/arena_coach_shadow.py` `_focus_board_column` `:140` ->
+  `:231`, `_safe_focus_board_column` `:193` -> `:284` (called `:390`, `:399`), the `enemy_team` read
+  `:267` -> `:364` (`_enemy_comp(lc.get("enemy_team"))`); `core/focus_board_live.py` `roster_from_lc`
+  `:283` -> `:329` (`my_team` `:344`, the `team == my_team` split `:366`), `KILL_SWITCH_ENV` `:108` ->
+  `:124`, `enabled()` `:150` -> `:166` (the only-`0` test `:168`); `dashboard/_liveclient.py` the
+  `team != my_team` enemy rule `:388-390` -> `:426-428`; `lcu/champ_select_shape.py` the "Arena 3x6"
+  comment `:62` -> `:63`, `arena_teams` `:181` -> `:295` (`additionalSubteamData` read `:307`);
+  `core/queue_modes.py` 1750 `:107` -> `:137` (still `arena`, still "Arena 3x6");
+  `coaches/arena_coach.py` `is_partner` `:1305` -> `:1303` (same `team` equality, now guarded by
+  `bool(my_team)`). HOLD: the TEAMS heading `core/focus_board_live.py:32`, and its text `:33-37` still
+  says "my partner the one ally" and "the 2v2 team TTK", so the docstring fix is STILL OWED.
+  WHAT CHANGED THAT A DRAINER MUST KNOW (no predicate change; (a) and (e) can also let a capture
+  that used to give NO RESULT or a wrong-row FAIL now reach a true answer, PASS included): (a)
+  `6d0e3a935a` (S144-T-799..801): `_find_me` (`:284`) now finds me by a FULL Riot id from
+  `activePlayer` first, then by a game name that matches exactly ONE row, then by a champion name held
+  by exactly one row; an ambiguous match decides nothing, so a capture where no pass is unique gives
+  roster NO RESULT ("my player not found"). The old first pass also matched a bare game name, so an
+  enemy sharing my game name could be taken as me (sides swapped, a false FAIL); that case now
+  resolves. (b) Column statuses: the full set is the nine `STATUS_*` constants
+  (`core/focus_board_live.py:129-137`: `ok`, `no_roster`, `no_board`, `warming`, `unavailable`,
+  `throttled`, `disabled`, `error`, `pending`; the same nine at `5ef570a56`, `:113-121`), and only
+  `warming` / `throttled` / `pending` are transient (`TRANSIENT_STATUSES`, `:140`). SIX non-`ok`
+  statuses can reach the shadow column, because the shadow reads `board_for_lc(..., background=True)`
+  (`core/arena_coach_shadow.py:252`) and that path returns a `_prepare` result, a cache hit or
+  `pending` (`_background_board`, `core/focus_board_live.py:748-769`): `no_roster` (no players
+  `:604`, or `roster_from_lc` returns None, including the ambiguous `_find_me` case in (a), `:614`);
+  `warming` (the engine still loading at cold start, `_prepare` `:606-610` from `:477` / `:479`);
+  `unavailable` (the DS engine failed to load and its retry is not yet due, `:462`, via `:610`; the
+  `:487` return is the `wait=True` path only, which the background read never takes; or the adapter
+  import fails, `core/arena_coach_shadow.py:245`); `no_board` (a cached compute where the engine
+  raised or gave no board, `:549`, `:560`); `error` (a cached worker failure `:708`, the adapter catch `:794`, and in
+  the shadow `:255`, `:258`, `:297-299`); `pending` (the roster handed to the worker, `:768`). Two
+  are NOT expected in a row: `disabled` (`:598-600`), because the shadow first checks `enabled()`
+  itself (`core/arena_coach_shadow.py:249`) and then writes no column at all; and `throttled`
+  (`:651`), because only `_board_for_roster` makes it, it is never cached, the worker consumes it
+  (`:712`), and the background read reaches `_board_for_roster` only through the test seam
+  `_WORKER_INLINE` (`:757-758`, set by `_set_engine_for_tests`, `:819`).
+  `6c46850310` (S144-T-1603) added only one case: a column that is not strict JSON now becomes
+  `error`. The tool counts every non-`ok` column as not-ok, so a window with no `ok` column reads
+  shadow NO RESULT, whatever the other statuses are. That is "the board did not compute", never a
+  FAIL: read the shadow line's `status {...}` counts in the printout (the `column_status` key under
+  `--json`, `tools/gated_g5_focus_layout.py:245`, `:317`) and the RC log before suspecting the kill
+  switch. The
+  predicate's parenthetical "(only `warming` / `pending` / `throttled`, or no rows)" was incomplete
+  from cycle 11 on: read it as "no `ok` column, or no rows". (c) `4c0d522c25` (S144-Q-481): the
+  board cache is keyed by the DS patch and a patch flip rebuilds the engine off the caller; while it
+  rebuilds, `_engine(wait=False)` keeps answering with the held engine (`held or ...`, `:477`,
+  `:479`), so a DS extract during the window can add `pending` rows after the rebuild but not
+  `warming`; no predicate change. (d) `747c4a7f6b`: the subteam id is now coerced by `_subteam_id`
+  (cell ids already went through `_as_int` at `5ef570a56`); `is_me` still comes from a member
+  `cellId` equal to `localPlayerCellId` (default -1, no subteam), so a capture taken before the local
+  cell is known gives subteams NO RESULT ("0 is_me subteams"), the existing first NO RESULT. (e) the
+  tool: `b408f402b4` (S144-Q-488) reads the DS patch pointer BOM-tolerant and requires
+  `is_patch_name`, else the champion table is empty; the hand-saved capture reader
+  (`tools/hand_saved_text.read_hand_saved`, a BOM or PowerShell-redirected file still parses) and the
+  `unreadable` line (an unreadable capture counts as no capture) came from `8ae7521aa4`
+  (S144-P-1313), which is not an ancestor of HEAD and arrived inside `3f492fbe60`;
+  `3521049ee8` / `f496578ef2` changed the docstring only. Measured this cycle:
+  `load_champions` gives 173 champions and 173 key-index rows at patch 16.24.1, from the worktree
+  and from the main checkout's `data/`. BASELINE (idle, read-only, 2026-12-22 about 21:05 local):
+  :8888 `/api/state` and :2999 gave curl 000 (no game, RC down); `health.json` still says
+  `alive` true with `started_at` 2026-12-21T00:46:41Z, but its pid is not running (the dead-RC trap
+  of the G5-05 and G7-17 re-checks again), so add a DRAIN PRECONDITION: :8888 answers 200 before the
+  game loads, or no shadow row can be written and the window reads NO RESULT for a reason that is
+  not the board. That start is after RM-854, so no restart is owed for the column itself.
+  `data/arena_coach_shadow.jsonl` in the main checkout: 617 rows, 0 unparsable, 2026-07-05..07-21,
+  0 with a `focus_board` column, file last written 2026-07-20, so still no Arena game since RM-844.
+  `RC_FOCUS_BOARD_SHADOW` is unset in HKCU and HKLM, so the column stays ON by default. The tool with
+  no capture printed INCOMPLETE (subteams, roster and shadow each NO_RESULT) and exited 1; with
+  `--since 2026-07-01T00:00:00` and no capture, also exit 1 (shadow rows 0, because with no in-game
+  `--lc` capture there is no champion of mine to match rows against: `report()` takes `me_id` from
+  `roster_from_lc` over that capture, `tools/gated_g5_focus_layout.py:276-286`, never from the
+  champ-select `is_me` flag). `tests/test_gated_g5_focus_layout.py` 23 passed. Drain
+  steps and substitution check unchanged apart from the precondition above; nothing ticked; no count
+  moved. Cycle 323 re-probe (2026-12-22T21:31-06:00): :8888 and :2999 still curl 000, and no
+  `League of Legends.exe` or `LeagueClient.exe` process was running.
 
 ---
 
@@ -9262,6 +9405,47 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `launcher_status.json` top `state` reads `halted` (`updated` 2026-12-14T04:54:18Z). So tonight's
   `restart` PASS is again the last run's start, not a live RC; the precondition above (launcher
   `running` + `:8888` 200 before the game) is the only guard, and it is unchanged.
+  **RE-CHECK (lane 9 PREP s144 cycle 320, 2026-12-22, source read at `e04f35c661`; NOT a tick).**
+  The cycle-275 base `e00fdafa7c` is NOT an ancestor of HEAD (the s202 one-commit landing
+  `3f492fbe60` replaced it), so drift was measured by content, `git diff e00fdafa7c HEAD`: 7 of the
+  row's sources changed (252 lines in, 252 out). Verdict and evidence predicates HOLD; one trap is
+  GONE and one precondition is refined. (1) **THE STRING-COMPARE TRAP IS FIXED IN THE REPORT TOO**
+  (S144-P-1307, landed inside `3f492fbe60`; pinned by
+  `tests/test_arena_shadow_report_since_time_s144p1307.py`). `_since_filter`
+  `tools/arena_shadow_report.py:558` now parses both sides with `parse_since` `:519` (naive = UTC)
+  and keeps a row only via `_at_or_after` `:548`; an unreadable `--since` exits 2 instead of
+  emptying the cohort. So the cycle-7 "give the report a UTC cutoff only" and the cycle-100 / 275
+  "still a plain string compare" lines are stale: a local-offset cutoff now cuts the same cohort as
+  this tool (`tests/test_gated_g717_arena_readback.py`
+  `test_shadow_report_and_this_tool_cut_the_same_cohort` replaced the old trap pin). A UTC cutoff
+  stays the safe spelling for the tick line. (2) Still HOLD: `FLIP_GATE = 0.70` `:106` (was 97);
+  `_ARENA_PLACEHOLDER_ROUNDS = (0, "", None)` `dashboard/_deterministic_coaching.py:1461`,
+  `_arena_artifact_is_blank` `:1464` (was 1484); rule 1 `core/arena_action_rule.py:109-110`
+  (`camp_phase is True`); `USE_RELAY = False` `coaches/arena_coach.py:1208` (was 1203);
+  `_VISION_INTERVAL = 20.0` `:442`; the writer `core/arena_coach_shadow.py` `log_arena_coach` now
+  appends through `core.jsonl_append.append_lines` (same UTC `ts`); the read-back's cutoff
+  comparison is unchanged (UTC, as a time); its changes are fail-soft hardening (`parse_utc` now
+  returns None on an `OverflowError` offset instead of raising; `snapshot_coach` and
+  `resolve_cutoff` catch `RecursionError`), a shared `tools/shadow_jsonl.load_jsonl` and
+  BOM-tolerant reads. (3) **PRECONDITION WIDENED BY ONE STATE, with the binding half kept:**
+  `_top_state`
+  `ops/launcher/service_host.py:1940` (was 1897) returns `running` at `:1953` only past its
+  `attach` / `blocked` branches; when the host ATTACHES to a supervisor that already holds the port
+  (`Probe("attach", ...)` `:1306`), every service reads `idle` (`:1467`) and the top state is
+  `idle` with `healthy` true (`:1945-1946`). So a live RC can fail the "top `state` reads
+  `running`" half. Accept `running` (mode `owned`) or `idle` (mode `attach`); `curl -sk
+  https://127.0.0.1:8888/api/state` 200 before the game stays the binding half, and record mode +
+  state + both times in the tick.
+  Idle re-run (2026-12-23 ~02:01Z = 2026-12-22 20:01 local, no game; `:8888` /api/state, `:2999`
+  and DS `:8860` all curl 000; no `League of Legends.exe` / `LeagueClient.exe` process): `python
+  tools/gated_g717_arena_readback.py --samples 1 --interval 0` exit 1 INCOMPLETE; restart PASS
+  (cutoff 2026-12-21T00:46:41Z); camp NOT_SEEN (0/1; the coaching file is still the
+  2026-07-21T03:17:31Z one, `mode` arena, `camp_phase` false); cohort 0; report NO_DATA
+  `awaiting_accrual`, 617 left out; anvil NO_ROW (`data/anvil_shadow.jsonl` still ABSENT).
+  `data/arena_coach_shadow.jsonl` still 617 rows: zero post-fix Arena rows, still. **The DEAD-RC TRAP
+  REPRODUCES a third time:** `health.json` `alive` true, `pid` 40068 (not running), `started_at`
+  2026-12-21T00:46:41Z, file mtime 2026-12-21T00:53:32Z; `launcher_status.json` `state` `halted`,
+  mode `owned`, `updated` 2026-12-21T00:53:33Z.
 - **G7-18** (was G18) ORUN5 grade-fold refinement (`assume_carry_share_grade` default-OFF at
   `core/post_game_rubric.py:410`, OR-gated with the existing carry_efficiency fold). Shipped headless
   byte-identical OFF (full-dict equality across 7 role/stat fixtures). The live default-ON flip = pass
