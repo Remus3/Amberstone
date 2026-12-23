@@ -16,10 +16,12 @@ Run as a scheduled task so the OS owns it, not a chat session. Idempotent by
 construction: it re-enables an already-enabled task never, and only mines when
 the corpus has grown since the last mine.
 
-Exit code: 0 when the pass did its work or had none, 1 when something went wrong
-(a probe with no usable answer, a re-enable that did not take, a miner that
-failed). The task runs under pythonw.exe, so that code is the only thing it
-leaves behind. An ingest can run under either interpreter, so both are asked for.
+Exit code: 0 when the pass did its work or had none, 1 when an act failed (a
+re-enable that did not take, a miner that failed), 3 when a probe gave no usable
+answer, which a busy machine causes and the next pass repairs (RM-2276; 2 is
+argparse's). The task runs under pythonw.exe, so a pass that ends with 3 also
+writes one line with the time and the reason to logs/replay_chain_watch.log. An
+ingest can run under either interpreter, so both are asked for.
 """
 from __future__ import annotations
 
@@ -28,11 +30,12 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core import replay_roster as rr                          # noqa: E402
+from core import log_rotation, replay_roster as rr            # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 TASK = "RC-ReplayRosterPull"
@@ -41,12 +44,16 @@ BUSY_PATTERNS = ("timeline_ingest", "build_rank_baselines",
                  "replay_roster_pull", "ladder_role_scout")
 # The states a task that still fires can be in; anything else is no answer.
 LIVE_STATES = ("Ready", "Running", "Queued")
+LOG = ROOT / "logs" / "replay_chain_watch.log"
+EXIT_FAILED = 1
+EXIT_UNKNOWN = 3
+_PS_LIMIT_S = 60
 
 
 # CREATE_NO_WINDOW: this module runs under a pythonw.exe-hosted scheduled task
 # (RC-ReplayChainWatch, every 15 min). pythonw suppresses ITS OWN console but not
 # a child's, so without this each powershell child allocates a console that
-# flashes onscreen - three per run, since _ps() has three call sites. Same guard
+# flashes onscreen, one per _ps() call. Same guard
 # and same reason as ``_run`` in tools/ci_watchdog.py.
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -54,30 +61,52 @@ _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 def _ps(cmd: str) -> str:
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd],
-                             capture_output=True, text=True, errors="replace", timeout=60,
+                             capture_output=True, text=True, errors="replace", timeout=_PS_LIMIT_S,
                              check=False, creationflags=_NO_WINDOW)
-        return (out.stdout or "").strip()
+    except subprocess.TimeoutExpired:
+        return f"<no answer in {_PS_LIMIT_S} s>"
     except Exception as exc:  # noqa: BLE001 - a probe must never abort the watch
         return f"<error {exc}>"
+    answer = (out.stdout or "").strip()
+    if not answer and out.returncode:
+        return f"<exit {out.returncode}: {(out.stderr or '').strip()[:200]}>"
+    return answer
+
+
+def _ask_busy() -> tuple[list | None, str]:
+    """Return (running ingests, "") or (None, why there is no usable answer)."""
+    # One query for all the names: each query is one more process to start and
+    # one more chance to pass the limit on a loaded machine (RM-2276).
+    # Stop: a failed query would otherwise count no rows and print zeros.
+    names = ", ".join(f"'{pat}'" for pat in BUSY_PATTERNS)
+    answer = _ps("$ErrorActionPreference = 'Stop'; "
+                 "$lines = @(Get-CimInstance Win32_Process -Filter "
+                 "\"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction Stop | "
+                 "ForEach-Object { $_.CommandLine }); "
+                 f"(@({names}) | ForEach-Object {{ $like = '*' + $_ + '*'; "
+                 "@($lines | Where-Object { $_ -like $like }).Count }) -join ' '")
+    counts = answer.split()
+    if len(counts) != len(BUSY_PATTERNS) or not all(n.isdigit() for n in counts):
+        return None, answer or "no answer"
+    return [pat for pat, n in zip(BUSY_PATTERNS, counts, strict=True) if int(n)], ""
 
 
 def busy() -> list | None:
     """Which ingest processes still hold the Riot rate budget; None when unknown."""
-    # One ingest that was seen is an answer. With none seen, a probe that failed
-    # means one may be running unseen, and that is not the same as none.
-    running = []
-    unknown = False
-    for pat in BUSY_PATTERNS:
-        # Stop: a failed query would otherwise count no rows and print 0.
-        n = _ps("(Get-CimInstance Win32_Process -Filter "
-                "\"Name='python.exe' OR Name='pythonw.exe'\" -ErrorAction Stop | "
-                f"Where-Object {{ $_.CommandLine -like '*{pat}*' }} | "
-                "Measure-Object).Count")
-        if not n.isdigit():
-            unknown = True
-        elif int(n) > 0:
-            running.append(pat)
-    return None if unknown and not running else running
+    return _ask_busy()[0]
+
+
+def _log_unknown(reason: str) -> str:
+    """Append one stamped line for a pass that could not tell; return what stopped it, or ""."""
+    line = f"{datetime.now().astimezone().isoformat(timespec='seconds')} cannot tell: {' '.join(reason.split())}\n"
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        log_rotation.rotate_if_oversize(LOG)
+        with LOG.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(line)
+    except OSError as exc:
+        return f" (cannot write {LOG.name}: {exc})"
+    return ""
 
 
 def task_state() -> str:
@@ -137,7 +166,7 @@ def main(argv=None) -> int:
                     help="report only, change nothing")
     args = ap.parse_args(argv)
 
-    running = busy()
+    running, reason = _ask_busy()
     state = task_state()
     n = timelines_count()
     seen = "unknown" if running is None else running or "none"
@@ -147,23 +176,28 @@ def main(argv=None) -> int:
         return 0
 
     if running is None:
-        print("cannot tell whether an ingest is running - nothing changed")
-        return 1
+        unlogged = _log_unknown(f"whether an ingest is running, nothing changed: {reason}")
+        print(f"cannot tell whether an ingest is running - nothing changed{unlogged}")
+        return EXIT_UNKNOWN
     if running:
         print("ingest still running - nothing to do")
         return 0
 
+    state_known = state == "Disabled" or state in LIVE_STATES
     ok, message = _keep_task_enabled(state)
-    print(message)
+    print(message if state_known else message + _log_unknown(message))
 
     if needs_mine():
         print("corpus grew since last mine - running miner")
         mined, message = _run_miner()
-        ok = ok and mined
         print(message)
+        if not mined:
+            return EXIT_FAILED
     else:
         print("miner up to date")
-    return 0 if ok else 1
+    if not state_known:
+        return EXIT_UNKNOWN
+    return 0 if ok else EXIT_FAILED
 
 
 if __name__ == "__main__":

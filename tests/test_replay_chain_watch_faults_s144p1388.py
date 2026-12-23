@@ -8,6 +8,7 @@ RC-ReplayRosterPull, the ingest they name, runs under pythonw.exe.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import uuid
@@ -26,15 +27,17 @@ class _Box:
     """Stands in for ``subprocess`` inside the watchdog only."""
 
     SubprocessError = subprocess.SubprocessError
+    TimeoutExpired = subprocess.TimeoutExpired
 
-    def __init__(self, *, counts="0", states=("Ready",), miner=(0, "mined", "")):
+    def __init__(self, *, counts="0 0 0 0", states=("Ready",), miner=(0, "mined", "")):
         self.counts, self.states, self.miner = counts, list(states), miner
-        self.enabled = self.mined = 0
+        self.enabled = self.mined = self.asked = 0
 
     def run(self, argv, **_kwargs):
         command = argv[-1]
         if "Win32_Process" in command:
-            answer = self.counts(command) if callable(self.counts) else self.counts
+            self.asked += 1
+            answer = self.counts
         elif "Enable-ScheduledTask" in command:
             self.enabled += 1
             answer = ""
@@ -52,7 +55,14 @@ class _Box:
 
 
 @pytest.fixture
-def watch(monkeypatch):
+def log(tmp_path, monkeypatch):
+    path = tmp_path / "logs" / "replay_chain_watch.log"
+    monkeypatch.setattr(replay_chain_watch, "LOG", path)
+    return path
+
+
+@pytest.fixture
+def watch(monkeypatch, log):
     def _watch(*argv, grew=False, **box_args):
         box = _Box(**box_args)
         monkeypatch.setattr(replay_chain_watch, "subprocess", box)
@@ -63,25 +73,46 @@ def watch(monkeypatch):
 
 
 _TIMEOUT = subprocess.TimeoutExpired("powershell", 60)
+_UNKNOWN = 3  # RM-2276: "could not tell", apart from 1 (a failed act) and argparse's 2
 
 
-@pytest.mark.parametrize("answer", [_TIMEOUT, OSError("no powershell"), "", "Get-CimInstance : denied"])
-def test_a_failed_busy_probe_changes_nothing_and_is_reported(watch, capsys, answer):
+@pytest.mark.parametrize(("answer", "reason"), [
+    (_TIMEOUT, "no answer in 60 s"), (OSError("no powershell"), "no powershell"), ("", "no answer"),
+    ("Get-CimInstance : denied", "denied"), ("0 0 0", "0 0 0"), ("0 0 0 x", "0 0 0 x")])
+def test_a_failed_busy_probe_changes_nothing_and_is_logged(watch, log, capsys, answer, reason):
     rc, box = watch(counts=answer, states=["Disabled"], grew=True)
-    assert (rc, box.enabled, box.mined) == (1, 0, 0)
+    assert (rc, box.enabled, box.mined) == (_UNKNOWN, 0, 0)
     assert "cannot tell" in capsys.readouterr().out
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S* cannot tell", lines[0]), lines
+    assert reason in lines[0]
 
 
-def test_one_seen_ingest_is_enough_when_another_probe_fails(watch, capsys):
-    rc, box = watch(counts=lambda c: "1" if "ladder_role_scout" in c else "", states=["Disabled"], grew=True)
-    assert (rc, box.enabled, box.mined) == (0, 0, 0)
-    assert "ladder_role_scout" in capsys.readouterr().out
+def test_one_query_answers_for_every_name(watch, capsys):
+    """RM-2276: four queries were four chances to pass the limit on a busy machine."""
+    rc, box = watch(counts="0 0 0 2", states=["Disabled"], grew=True)
+    assert (rc, box.asked, box.enabled, box.mined) == (0, 1, 0, 0)
+    assert "busy=['ladder_role_scout']" in capsys.readouterr().out
 
 
-def test_status_only_reports_an_unknown_busy_state(watch, capsys):
+def test_status_only_reports_an_unknown_busy_state(watch, log, capsys):
     rc, box = watch("--status", counts="", states=["Disabled"], grew=True)
     assert (rc, box.enabled, box.mined) == (0, 0, 0)
     assert "busy=unknown" in capsys.readouterr().out
+    assert not log.exists()
+
+
+def test_a_pass_that_could_tell_logs_nothing(watch, log):
+    assert watch(states=["Disabled", "Ready"], grew=True)[0] == 0
+    assert not log.exists()
+
+
+def test_a_log_that_cannot_be_written_does_not_change_the_answer(watch, monkeypatch, tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("", encoding="utf-8", newline="\n")
+    monkeypatch.setattr(replay_chain_watch, "LOG", blocker / "watch.log")
+    assert watch(counts="")[0] == _UNKNOWN
 
 
 def test_a_re_enable_that_took_is_a_success(watch, capsys):
@@ -97,10 +128,15 @@ def test_a_re_enable_that_did_not_take_is_reported(watch, after):
 
 
 @pytest.mark.parametrize("state", ["", "Unknown", _TIMEOUT])
-def test_an_unreadable_task_state_is_reported_and_still_mines(watch, capsys, state):
+def test_an_unreadable_task_state_is_logged_and_still_mines(watch, log, capsys, state):
     rc, box = watch(states=[state], grew=True)
-    assert (rc, box.enabled, box.mined) == (1, 0, 1)
+    assert (rc, box.enabled, box.mined) == (_UNKNOWN, 0, 1)
     assert "already" not in capsys.readouterr().out
+    assert len(log.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_a_failed_miner_outranks_an_unreadable_task_state(watch):
+    assert watch(states=[""], grew=True, miner=(3, "", "bad"))[0] == 1
 
 
 @pytest.mark.parametrize("state", ["Ready", "Running", "Queued"])
@@ -151,11 +187,21 @@ def test_every_ingest_probe_asks_for_both_interpreters(monkeypatch, module, prob
 def test_a_failed_process_query_is_no_answer(monkeypatch):
     """Without Stop a failed query counts no rows and prints 0, which reads as not busy."""
     seen = []
-    monkeypatch.setattr(replay_chain_watch, "_ps", lambda cmd: seen.append(cmd) or "0")
+    monkeypatch.setattr(replay_chain_watch, "_ps", lambda cmd: seen.append(cmd) or "0 0 0 0")
     assert replay_chain_watch.busy() == []
-    assert len(seen) == len(replay_chain_watch.BUSY_PATTERNS)
-    for command in seen:
-        assert "-ErrorAction Stop | Where-Object" in command
+    assert len(seen) == 1
+    assert "-ErrorAction Stop" in seen[0]
+    assert seen[0].startswith("$ErrorActionPreference = 'Stop';")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs the real PowerShell query")
+def test_the_real_query_gives_no_answer_when_windows_refuses_it(monkeypatch):
+    real = replay_chain_watch._ps
+    monkeypatch.setattr(replay_chain_watch, "_ps",
+                        lambda cmd: real(cmd.replace("Win32_Process", "Win32_NoSuchClass")))
+    running, reason = replay_chain_watch._ask_busy()
+    assert running is None
+    assert "exit 1" in reason
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="asks the real Windows process list")

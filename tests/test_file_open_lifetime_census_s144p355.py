@@ -62,7 +62,7 @@ _MODE = re.compile(r"^[rwaxbt+U]{1,4}$")
 # S144-P-1380: -13 WITH, nine core/*_shadow.py copies of the append gave way to core/jsonl_append.py.
 # S144-P-1378: -1 WITH, ops/loop/repo_review.py _say now appends through core/jsonl_append.py.
 # S144-P-1391: +1 WITH, scripts/data_pipeline.py _is_stored_image reads the first bytes of a stored icon.
-_MEASURED_TOTAL = 207  # s201 landing merge: re-measured on the merged tree (3 new `with` opens, not-with count unchanged)
+_MEASURED_TOTAL = 208  # s201 landing merge: re-measured on the merged tree (3 new `with` opens, not-with count unchanged)
 _MEASURED_NOT_WITH = 15
 
 _SINK = ("a process-lifetime --log-file sink for a one-shot CLI: it replaces sys.stdout and "
