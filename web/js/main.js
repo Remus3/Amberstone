@@ -10308,8 +10308,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     function nudgeFor(ar, h) {
       const vh = window.innerHeight;
       if (ar.bottom - ar.top + OFFSET + h + 2 * MARGIN > vh) return false;
-      const down = ar.bottom + OFFSET + h - (vh - MARGIN);  // room below
-      const up = ar.top - OFFSET - h - MARGIN;              // room above (< 0)
+      // Whole pixels, away from zero (RM-2292): the browser drops the fraction,
+      // and a tip 0.39 px short of room stayed hidden.
+      const down = Math.ceil(ar.bottom + OFFSET + h - (vh - MARGIN));  // room below
+      const up = Math.floor(ar.top - OFFSET - h - MARGIN);  // room above (< 0)
       const before = window.scrollY;
       window.scrollBy({ top: Math.abs(up) < down ? up : down, behavior: "instant" });
       return window.scrollY !== before;
