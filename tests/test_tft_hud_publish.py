@@ -249,7 +249,7 @@ def test_one_screen_read_shows_with_no_worker_tick_and_no_coach_write(hud, clock
                   _poll_clock=(3, 900.0))
     clock.mono = rs._STATE_CACHE_TS  # still inside the cache TTL after the loop's sleep
     state = _get_state()
-    assert _values(state) == {"stage": "3-2", "level": 6, "gold": 41}, "the top row's HP is not the player's"
+    assert _values(state) == {"stage": "3-2", "level": 6, "gold": 41, "hp": 77}
     fields = state["tft_hud"]["fields"]
     assert (fields["stage"]["conf"], fields["gold"]["conf"]) == (0.9, 0.8)
     assert state["coach"]["gold"] == 5
@@ -354,6 +354,27 @@ def test_a_round_file_older_than_a_round_is_not_the_current_hp(hud, clock, monke
     raw["rc_standalone"]["eog_age_s"] = 34.0
     rdr._publish_round_file(raw)
     assert hud.block()["fields"]["hp"]["stale"] is False
+
+
+def test_hp_seen_after_the_round_file_is_not_replaced_by_the_file(hud, clock):
+    """The file holds HP from the start of the fight; the screen showed the loss since."""
+    token = hud.open_session()
+    old_file = hud_mod.ReadInfo(clock.time() - 30.0, holds_now=True)
+    hud.publish(token, "eog", {"hp": 87}, old_file)
+    hud.publish(token, "ocr", {"hp": 81}, hud_mod.ReadInfo(clock.time()))
+    for wait, value, stale in ((5.0, 81, False), (15.0, 81, True), (hud_mod.HUD_HOLD_S, 87, False)):
+        clock.mono += wait
+        hud.publish(token, "eog", {"hp": 87}, old_file)
+        row = hud.block()["fields"]["hp"]
+        assert (row["value"], row["stale"]) == (value, stale), wait
+
+
+def test_a_round_file_newer_than_the_last_screen_read_is_served(hud, clock):
+    token = hud.open_session()
+    hud.publish(token, "ocr", {"hp": 87}, hud_mod.ReadInfo(clock.time()))
+    clock.mono += hud_mod.HUD_STALE_S + 5
+    hud.publish(token, "eog", {"hp": 81}, hud_mod.ReadInfo(clock.time() - 2.0, holds_now=True))
+    assert _values({"tft_hud": hud.block()}) == {"hp": 81}
 
 
 # -- which source is served ----------------------------------------------------

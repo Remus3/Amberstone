@@ -293,9 +293,8 @@ class TftStateReader:
     def _publish_ocr(self, data: dict) -> None:
         """Put one screen read on /api/state from the OCR thread (TFT-HUD-01)."""
         # Not through the 1.5 s worker poll or the coach file. The stage passes
-        # the same gate the poll applies. hp is left out: its box covers the top
-        # scoreboard row only (TFT-HUD-05).
-        values = {k: data[k] for k in ("level", "gold") if k in data}
+        # the same gate the poll applies.
+        values = {k: data[k] for k in ("level", "gold", "hp") if k in data}
         label = _stage_label(data.get("stage_round"))
         clock = getattr(self, "_poll_clock", None)  # None before the first poll: no gate, no stage
         if label and clock and self._ocr_stage_reject(*label, *clock) is None:

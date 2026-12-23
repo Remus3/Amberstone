@@ -158,6 +158,12 @@ class HudPublisher:
     def _pick(self, field: str, now: float) -> tuple[_Reading, bool] | None:
         """Return the reading to serve for ``field`` and whether it is fresh."""
         have = [r for src in _SOURCES if (r := self._readings.get((field, src)))]
+        # The per-round file is as old as the round. A value seen on the screen or
+        # sent by the feed since it was written is the later one, stale or not.
+        if have and have[-1].src == "eog" and any(
+                r.captured_at > have[-1].captured_at and now - r.seen <= HUD_HOLD_S
+                for r in have[:-1]):
+            have.pop()
         for reading in have:
             if now - reading.seen <= HUD_STALE_S:
                 return reading, True

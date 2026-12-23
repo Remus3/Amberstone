@@ -492,7 +492,7 @@ _CENSUS = {
     'scripts/tft_patch_delta.py': 10,
     'scripts/wakeup_prune.py': 2,
     'tft/assets/icon_cache.py': 5,
-    'tft/cv/ocr_fields.py': 10,
+    'tft/cv/ocr_fields.py': 9,
     'tft/engine/compare.py': 1,
     'tft/engine/comps.py': 5,
     'tft/engine/milestones.py': 7,
@@ -662,7 +662,7 @@ _CENSUS = {
 # S144-P-1380: -5, the five core/*_shadow.py _append_line copies gave way to core/jsonl_append.py.
 # S144-P-1392: -1, scripts/data_pipeline.py cmd_all has a one-line docstring now.
 # s201 landing merge: re-measured on the merged tree of the seven s144 lanes
-_TOTAL = 3070
+_TOTAL = 3069
 _FILES = 593
 _TOP_DIRS = {
     '<root>': 26,
@@ -682,12 +682,12 @@ _TOP_DIRS = {
     'ops': 300,
     'oss': 4,
     'scripts': 80,
-    'tft': 222,
+    'tft': 221,
     'tools': 799,
     'vision_server': 25,
 }
 _SPLITS = {
-    "docstring_node": 3070, "module": 137, "class": 123, "function": 2791, "async_function": 19,
+    "docstring_node": 3069, "module": 137, "class": 123, "function": 2790, "async_function": 19,
     "opens_on_own_line": 141, "raw_prefix": 26,
 }
 

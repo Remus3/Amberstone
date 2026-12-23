@@ -309,7 +309,9 @@ PREP_ODDS = (Prep(scale=8, blur=2.0, height=40, trim=True), Prep(trim=True),
              Prep(height=40, trim=True))
 PREP_SCORE = (Prep(k=0.3, height=96, psm=13), Prep(k=0.3, height=64, psm=13),
               Prep(k=0.3, height=40))
-PREP_OWN_HP = (PREP_DEFAULT, Prep(k=0.3, height=64, psm=13))
+# The own row flares up in gold right beside the number: at the plain threshold
+# that joins the last digit, and "96" was read as "9" (49 of 227 hard crops).
+PREP_OWN_HP = (Prep(k=0.3, height=40), Prep(scale=8, blur=2.0, k=0.3, height=40))
 PREP_STAGE_CHECK = Prep(k=0.3, height=40)
 PREP_TRAIT_COUNT = Prep(k=0.3, height=40, psm=13)
 TRAIT_ONE_ADAPTIVE = (10, 20)
@@ -754,20 +756,53 @@ def _read_int(ctx: _Ctx, name: str, box_name: str, lo: int, hi: int) -> FieldVal
 
 
 OWN_HP_MAX = 200
+OWN_HP_PLACES = 8
+# The scoreboard is sorted by HP and the local player's row is the large one,
+# wherever it stands. Its digits are 11 px tall on a 1280x720 frame; what the
+# other rows show at that spot is 9 at most (677 recorded frames). In pixels of
+# the upscaled crop, so the same for every frame size:
+OWN_HP_GLYPH_MIN = 39
+OWN_HP_MINUS_MIN = 8  # width of a minus sign; specks of the row's frame are 2 wide
+
+
+def _has_minus(ink: list, first: tuple) -> bool:
+    """Whether a minus sign stands left of the ``first`` digit: an eliminated player's HP."""
+    # "-12" in a recorded combat recap: the bar is 15 x 6 px beside digits 42 px tall
+    third = (first[3] - first[1]) / 3
+    return any(b[2] <= first[0] and b[2] - b[0] >= OWN_HP_MINUS_MIN and b[3] - b[1] <= third
+               and first[1] + third <= (b[1] + b[3]) / 2 <= first[3] - third for b in ink)
+
+
+def _own_hp_rows(ctx: _Ctx) -> list:
+    """(crop, glyph boxes, minus sign) of every scoreboard place with a large HP number."""
+    left, top, right, bottom = ctx.prof.boxes["own_hp"]
+    tops = [slot["hp"][1] for slot in ctx.prof.groups.get("scoreboard", ())]
+    pitch = (tops[-1] - tops[0]) / (len(tops) - 1) if len(tops) > 1 else 0
+    found = []
+    for place in range(OWN_HP_PLACES if pitch else 1):
+        down = place * pitch
+        crop = ctx.crop(ctx.prof.scale((left, top + down, right, bottom + down), *ctx.size))
+        if not has_text_signal(crop):
+            continue
+        bw = binarize(crop, scale=ctx.s(), k=PREP_OWN_HP[0].k)
+        glyphs = glyph_boxes(bw)
+        if (1 <= len(glyphs) <= len(str(OWN_HP_MAX))
+                and min(g[3] - g[1] for g in glyphs) >= OWN_HP_GLYPH_MIN):
+            found.append((crop, glyphs, _has_minus(ink_components(bw), glyphs[0])))
+    return found
 
 
 def read_own_hp(ctx: _Ctx) -> FieldValue:
-    """The local player's HP box. Its layout gate is a cover probe only (the box
-    narrows with the digit count), so the read must also agree with the box's
-    glyph count - a stray name-plate digit cannot pass as HP."""
-    crop = ctx.crop(ctx.prof.box("own_hp", ctx.size))
-    if not has_text_signal(crop):
-        return absent("no_text")
-    glyphs = glyph_boxes(binarize(crop, scale=ctx.s()))
-    if len(glyphs) > len(str(OWN_HP_MAX)):
-        # reconcile_digits never answers with fewer digits than glyphs, so no text
-        # Tesseract could give would pass (190 of 677 recorded frames)
-        return absent("unparsed")
+    """The local player's HP, from whichever scoreboard row is theirs (TFT-HUD-05).
+
+    The read must agree with the glyph count of the box, and nothing is sent to
+    Tesseract unless exactly one place shows a number of the local row's size."""
+    rows = _own_hp_rows(ctx)
+    if len(rows) != 1:
+        return absent("rows_unclear" if rows else "no_own_row")
+    crop, glyphs, minus = rows[0]
+    if minus:
+        return absent("below_zero")  # the digits alone would read "-12" as 12
     reads = []
     for prep in PREP_OWN_HP:
         text = reconcile_digits(ctx.ocr(crop, "own_hp", DIGITS, prep), glyphs)

@@ -277,6 +277,9 @@ the `_conf` / `_src` sibling columns of section 1.1.
   under the state root (`core/runtime_paths.py`): the checkout in dev, the per-user
   folder in the packaged app. `tft/rounds/location.py` is the one place that names it, the
   salt and `exports/`; it also copies a store an earlier build left in the install folder.
+  Rows that build writes there after the copy are merged in by `tft/rounds/late_rows.py`; a
+  match both sides changed is kept as it is here, and the other version is put aside beside
+  the store as `tft_rounds.late-<created>.db` (RM-2269).
   Sibling dirs `data/tft/frames/`, `data/tft/icon_cache/`, `data/tft/exports/`,
   `data/tft/exemplars/` are NOT ignored today (`git check-ignore` measured) - TFT-01 adds
   `data/tft/` to `.gitignore` (no tracked file lives there). Note `data/icons/` is
@@ -695,8 +698,8 @@ slice each.
     Up also carries `assetMutator` TFT_PAIRS). Double Up boards and the shared-HP model
     are not specified here; a Double Up match is stored with `queue_kind = double_up` and
     its team-level fields stay `absent` until a slice specifies them.
-11. The bottom-right HUD counter box (read 6 at both Lv6 and Lv8) and the flame counter's
-    loss-streak rendering are unidentified; both stay `?` until labelled live.
+11. The bottom-right HUD counter box (read 6 at both Lv6 and Lv8) is unidentified and
+    stays `?` until labelled live. The flame counter shows a loss streak in blue (10.5).
 12. In-game LCU contents are UNVERIFIED (the inventory probed Lobby and post-game only);
     its passive listener (`ops/runtime/tft_qa/lcu_events.jsonl`) answers them in the next
     match, notably whether `gameflow/session` lists all 8 players in game (a scrubbed
@@ -932,6 +935,11 @@ and gold now leave it after step 2: the OCR thread publishes to `tft/hud/publish
   the enlarged one, found with a probe on its larger ring. Its HP digits are bigger and
   shifted left. This replaces the fixed top-row `own_hp` box, which is right only while
   the player is first.
+- **Own HP is built (s205), with Tesseract.** `read_own_hp` in `tft/cv/ocr_fields.py` finds
+  the row by digit size (11 px at 1280x720; other rows 9 at most) and gives no value unless
+  exactly one row qualifies. `tft_hud.hp` carries it. Measured offline: 65 of 65 labelled
+  frames exact; over all 677 recorded frames 642 reads, never a rise. Row 8 has only a
+  synthetic test. The other seven rows are not built.
 - Digits may be negative: eliminated players show `-5` / `-9` on screen.
 - **Oracle.** Each EoG rewrite (all 8 healths at combat start) is a free per-round ground
   truth for every row.
@@ -940,8 +948,11 @@ and gold now leave it after step 2: the OCR thread publishes to `tft/hud/publish
 
 **Streak and round verdict (HUD-06).**
 - The count comes from the digit templates. The sign comes from the flame icon colour,
-  measured on the labelled frames: blue = win streak, orange = loss streak, a larger red
-  disc at 3 or more.
+  measured on the labelled frames: orange = win streak, blue = loss streak, larger and
+  brighter in the same colour at 3 or more. `streak_sign` in `tft/cv/ocr_fields.py` has
+  this right. The s136 label files have it the wrong way round (they write `W` for blue),
+  so swap their letters before grading. Own HP settles it: where the label changes to `W`
+  it fell 16 times of 19, where it changes to `L` it held 22 of 23.
 - The verdict comes from the own-HP delta at round end, cross-checked with the streak
   change.
 
