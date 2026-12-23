@@ -17,6 +17,11 @@ not repaint, so the icons and donuts do not flicker.
 Headless: a blank same-origin page imports the real module and calls the real
 render with the routes answered here. Date.now is moved past the pane's 4 s
 cooldown, so no test sleeps for it. Names and numbers are made up.
+
+RM-2280: the item name index lands on its own time, and its landing
+(rc:items-ready, S144-U-608) repaints every BUILD pane from the same inputs.
+One that landed between two draws took the nodes a test had just kept, so no
+test draws before the index is in.
 """
 import json
 
@@ -87,6 +92,39 @@ _COUNT_ANSWERS = """
 }
 """
 
+# RM-2280: nothing is drawn before the item index is in (see above).
+_INDEX_IN = """
+async () => {
+  const { ITEMS } = await import('/js/lib/items_index.js');
+  const t0 = performance.now();
+  while (!ITEMS.ready) {
+    if (performance.now() - t0 > 10000) throw new Error('no item index');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+"""
+
+# Holds the item index back until the page's second /api/ds-preview request,
+# the second draw, or for 500 ms when no draw comes first.
+_LATE_INDEX = """
+() => {
+  const f = window.fetch.bind(window);
+  let asked = 0;
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  window.fetch = async (u, o) => {
+    const url = String((u && u.url) || u);
+    if (url.includes('/api/ds-preview') && (asked += 1) === 2) open();
+    const r = await f(u, o);
+    if (url.includes('/data/items_index.json')) {
+      setTimeout(open, 500);
+      await gate;
+    }
+    return r;
+  };
+}
+"""
+
 
 def _preview():
     return {
@@ -136,7 +174,7 @@ def _lc():
 class _Pane:
     """The pane on a blank page, with the answers the test can change."""
 
-    def __init__(self, page, url):
+    def __init__(self, page, url, late_index=False):
         self.page = page
         self.preview, self.plan, self.lc = _preview(), _plan(), _lc()
         self.mix_asks = []
@@ -151,6 +189,9 @@ class _Pane:
                   timeout=15_000)
         page.evaluate(_HOOKS)
         page.evaluate(_COUNT_ANSWERS)
+        if late_index:
+            page.evaluate(_LATE_INDEX)
+        page.evaluate(_INDEX_IN)
 
     @staticmethod
     def _json(route, body):
@@ -170,14 +211,15 @@ class _Pane:
 
 
 @pytest.fixture
-def pane(mock_server, pw_browser):
+def pane(request, mock_server, pw_browser):
     ctx = pw_browser.new_context(ignore_https_errors=True,
                                  viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     try:
-        yield _Pane(page, mock_server.url)
+        yield _Pane(page, mock_server.url,
+                    late_index=getattr(request, "param", False))
     finally:
         page.close()
         ctx.close()
@@ -192,6 +234,12 @@ def test_the_same_inputs_keep_the_same_nodes(pane):
     assert first["threats"] == ["Zed", "Ahri"], first
     assert first["defense"] == [
         "Guardian Angel, lifeline, Zed can burst you"], first
+    assert pane.draw()["kept"] is True
+
+
+@pytest.mark.parametrize("pane", [True], ids=["late-index"], indirect=True)
+def test_a_late_item_index_does_not_take_the_nodes(pane):
+    pane.draw()
     assert pane.draw()["kept"] is True
 
 
