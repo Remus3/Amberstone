@@ -4,7 +4,7 @@ STATUS: **PREPARED, NOT DECIDED.** This document exists so an operator-present
 session can pick a variant in minutes. It does not close DS3, and no variant is
 wired on anywhere. `web/css/overlay.css` is untouched by this work.
 
-The ruling being prepared, verbatim from `docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md:72`:
+The ruling being prepared, verbatim from `docs/qa/2026-07-22.md:72`:
 
 > DS3 | Overlay theme target | **Share the chosen palette, keep a documented
 > in-game legibility variant** (stronger border/backing over game pixels)

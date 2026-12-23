@@ -1,6 +1,6 @@
 """Guard: the DS3 legibility harness and its spec cannot drift apart.
 
-DS3 (`docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md:72`) asks for a DOCUMENTED in-game
+DS3 (`docs/qa/2026-07-22.md:72`) asks for a DOCUMENTED in-game
 legibility variant. A variant that exists only in the render harness, or only in
 the prose, is not documented - so this pins the two registries to the spec in
 BOTH directions: a variant added to the tool and not the doc fails, and a
