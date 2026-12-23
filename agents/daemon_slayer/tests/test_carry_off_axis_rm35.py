@@ -13,7 +13,7 @@ target, each champion at its own shipped SR build depth:
   #10 and Rabadon's Deathcap 3089 #11 on ``delta_dps`` 0.000 - the entire
   score is burst term.
 
-Up to ENGINE 1.294.0 Lich Bane stood at #7 and #6, above part of the crit core,
+Up to ENGINE 1.294.0 Lich Bane stood at #4 for both, above part of the crit core,
 because a combo paid two Spellblade hits inside the 1.5 s cooldown (RM-2273).
 
 RM-41 already built the symmetric gate for ``ds.burst``

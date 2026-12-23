@@ -49,6 +49,15 @@
 
 ---
 
+# 2026-12-20 - session 202: held push landed as a partial squash, kit v39, watcher fix, TFT order filed (LEDGER 2147)
+
+- Landed 92305ea0b3..3e7b1cf732 (427 commits, partial squash 3f492fbe60; history in refs/backup/s202/*, never push). Kit v39 adopted (b3517ca929), watcher fix ea322d288f (frozen edit approved), SMB dead export removed, RM-2132 heap-walk fix. Tail suite 16618 passed exit 0 (837 s timing bound).
+- Operator order filed FIRST: RM-2237..RM-2245 (TFT in the dashboard app, faster TFT overlay refresh), supervisor follow-ups RM-2246..RM-2249, RM-2250 suite time.
+- What's next: read CI of 3e7b1cf732 (runs 50702599554 / 568 / 594 / 576), then build RM-2238 + RM-2244 offline.
+- Do NOT redo: the partial squash, the tail suite run, the kit v39 adoption. lane/queue and lane/repo are behind the squash: never plain-merge them.
+
+---
+
 # 2026-12-20 - session 201: seven lanes wound down and landed, landing repaired, push HELD (LEDGER 2146)
 
 - All 7 lanes stopped via stop files and are on main (ds tree-identical; true-audit squash a375082337); repairs 8cf4d6b609..cc0de205a3, record f3f33072c8. Two gated whole suites red (41, then 3; the 3 fixed, slice-verified); no third run, main is NOT whole-suite green.

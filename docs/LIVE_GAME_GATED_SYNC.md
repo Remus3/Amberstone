@@ -3754,6 +3754,7 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   shown. SOURCE: agents/daemon_slayer/CHANGELOG.md 1.240.0 + ROADMAP RM-41.
   **READY (lane 9 PREP s144 cycle 48; NOT a tick):** see the shared DS-flag eyeball READY block
   under G2-44 (one tool, `tools/gated_ds_flag_eyeball.py --row G2-43`).
+- **G2-44 note (s205, 2026-12-23):** since ENGINE 1.295.0 the flag no longer lifts the crit core for Miss Fortune and Twitch (the core already stands above the stripped items with it off), which weakens the case for the flip; see RM-2323.
 - **G2-44** RM-35 clause 2 `exclude_off_axis_items` on the CARRY route default-ON flip (ENGINE
   1.247.0, `rank.rank_items` + `/rank`). Same seam and same gate as G2-43, now extended from
   `ds.burst` to the carry scorer. Headless is DONE: Miss Fortune Lich Bane #6 and Rabadon's #14
