@@ -460,7 +460,7 @@ class EngineVersionCurrentTests(unittest.TestCase):
     """
 
     def test_engine_version_pin(self) -> None:
-        self.assertEqual(ENGINE_VERSION, "1.294.0")
+        self.assertEqual(ENGINE_VERSION, "1.295.0")
 
 
 # ---------------- 5. AsciiHygieneTests ----------------
