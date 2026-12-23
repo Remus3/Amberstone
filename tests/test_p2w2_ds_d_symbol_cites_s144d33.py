@@ -148,7 +148,8 @@ def test_botrk_entry_still_carries_the_target_max_hp_lambda():
     )
     seg = ast.get_source_segment(_source("_effects_data"), entry) or ""
     assert "* c.target_max_hp" in seg
-    assert "bonus_damage=lambda c: c.pick(0.09, 0.06" in seg
+    # without whitespace: the call wraps since it carries in_mayhem (RM-2272)
+    assert "bonus_damage=lambdac:c.pick(0.09,0.06," in "".join(seg.split())
 
 
 def test_resolve_damage_drops_non_finite_to_zero():

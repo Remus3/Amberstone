@@ -143,7 +143,7 @@ def test_build_champion_holds_both_mode_lanes_and_the_note():
         "if apply_mode_modifiers else None"
     ) in body
     assert "final, mode_notes = _apply_mode_modifiers(final, raw_base, mode, champ)" in body
-    assert "if mode not in ('SR', 'ARAM'):" in body
+    assert "if mode != 'SR' and (not is_aram_family(mode)):" in body
     assert "modifier table not plugged in for this mode" in body
 
 
@@ -151,7 +151,7 @@ def test_apply_mode_modifiers_early_returns_off_aram():
     func = _top(ENGINE, "_apply_mode_modifiers")
     guards = [
         n for n in ast.walk(func)
-        if isinstance(n, ast.If) and ast.unparse(n.test) == "mode != 'ARAM'"
+        if isinstance(n, ast.If) and ast.unparse(n.test) == "not is_aram_family(mode)"
     ]
     assert len(guards) == 1
     assert isinstance(guards[0].body[0], ast.Return)
