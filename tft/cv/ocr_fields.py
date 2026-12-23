@@ -43,12 +43,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
-from typing import Any, Callable, Iterable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Protocol
 
 from tft.cv import EXTRACTOR_VERSION
 from tft.cv.layout import Layout, classify
 from tft.cv.profile import Profile, load_profile
 from tft.tft_data import xp_to_next_level
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 _log = logging.getLogger("rc.tft.cv.ocr")
 
@@ -855,7 +858,7 @@ def read_stage(ctx: _Ctx) -> FieldValue:
 SLASH_LEAN_MIN = 0.17
 
 
-def _lean(bw: Any, box: tuple[int, int, int, int]) -> float:
+def _lean(bw: Image.Image, box: tuple[int, int, int, int]) -> float:
     x0, y0, x1, y1 = box
     px, quarter = bw.load(), max(1, (y1 - y0) // 4)
 

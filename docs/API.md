@@ -153,7 +153,10 @@ path. It is joined to the cached payload at serve time, and a new read is pushed
   per-round file, own HP only, written about once a round).
 - `stale: true` = nothing has confirmed the value for `stale_after_s`. A client may
   show it only marked as old. After 45 s (`HUD_HOLD_S`, one carousel) `value` is
-  `null`: show no number, and never the older `coach` copy in its place.
+  `null`: show no number, and never the older `coach` copy in its place. Exception:
+  an `hp` read after the per-round file was written keeps its value, `stale: true`,
+  for as long as that older file is still being confirmed; the next combat's file
+  replaces it.
 
 ---
 
