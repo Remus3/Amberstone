@@ -63,8 +63,9 @@ test("a malformed HUD value is never painted, and a missing stale flag is not fr
   assert.deepEqual(marks(state({ gold: { value: 40 } })), ["gold"]);
 });
 
-test("HP, placement and alive stay on the round file", () => {
+test("a HUD HP read wins over the round file, and placement stays on the file", () => {
   const c = cells(state({ hp: field(20) }));
-  assert.equal(c.hp, "61");
+  assert.equal(c.hp, "20");
   assert.equal(c.place, "#2");
+  assert.equal(cells(state({ stage: field("3-2") })).hp, "61", "with no HP read the file is all there is");
 });

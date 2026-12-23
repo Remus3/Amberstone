@@ -8,10 +8,13 @@ sold dead AP gold. MEASURED on this snapshot at level 13 against the tanky
 target, each champion at its own shipped SR build depth:
 
 * Twitch (FL 0.5, IN the shipped allow-map, so this is LIVE today) ranks
-  Lich Bane 3100 at #7 - ``delta_dps`` 22.86 against ``effective_score`` 251.00.
+  Lich Bane 3100 at #14.
 * Miss Fortune (the RM-35 GAP champion, counterfactual FL 0.5) ranks Lich Bane
-  #6 and Rabadon's Deathcap 3089 #14 on ``delta_dps`` 0.000 - the entire
-  176.21 score is burst term.
+  #10 and Rabadon's Deathcap 3089 #11 on ``delta_dps`` 0.000 - the entire
+  score is burst term.
+
+Up to ENGINE 1.294.0 Lich Bane stood at #7 and #6, above part of the crit core,
+because a combo paid two Spellblade hits inside the 1.5 s cooldown (RM-2273).
 
 RM-41 already built the symmetric gate for ``ds.burst``
 (``agents/daemon_slayer/_burst_off_axis.py``); this seam is its carry-route
@@ -24,7 +27,8 @@ Contract pinned here:
 
 * DEFAULT-OFF is byte-identical: omitting the flag equals passing False, on
   every RankedItem field, both with and without ``fight_length``.
-* ON strips pure-AP offense from an AD marksman's pool and lifts the crit core.
+* ON strips pure-AP offense from an AD marksman's pool, lifts what stood
+  below it and leaves the crit core on top.
 * CONTROL: a champion with no decisive damage split (Shaco) is a no-op flag-ON.
 * CONTROL: hybrid items survive by construction (Hextech Gunblade 80 AP+40 AD).
 * The delta comes from the NEW path - proven by a call counter on
@@ -131,7 +135,7 @@ class DefaultOffIsByteIdenticalTests(unittest.TestCase):
 
 
 class OffAxisStripMovesTheGapChampionTests(unittest.TestCase):
-    """ON removes dead AP gold and lifts the lethality-crit core."""
+    """ON removes dead AP gold, lifts what stood below it and keeps the crit core on top."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -154,8 +158,8 @@ class OffAxisStripMovesTheGapChampionTests(unittest.TestCase):
                 ids = _ids(self.off[champ])
                 self.assertIn(_LICH_BANE, ids)
                 self.assertLessEqual(
-                    ids.index(_LICH_BANE) + 1, 8,
-                    "Lich Bane should sit in the polluted top-8 baseline")
+                    ids.index(_LICH_BANE) + 1, 15,
+                    "Lich Bane should sit in the polluted top-15 baseline")
 
     def test_zero_dps_ap_item_scores_entirely_off_the_burst_term(self) -> None:
         """The mechanism behind the defect, asserted as a computed quantity."""
@@ -182,18 +186,16 @@ class OffAxisStripMovesTheGapChampionTests(unittest.TestCase):
                 kept = [i for i in _ids(self.off[champ]) if i in set(on_ids)]
                 self.assertEqual(on_ids, kept)
 
-    def test_on_lifts_the_crit_core(self) -> None:
+    def test_on_lifts_the_items_below_and_keeps_the_crit_core_on_top(self) -> None:
         for champ in (_GAP, _MAPPED_LIVE):
             with self.subTest(champ=champ):
-                # Ranks, not a count: since S144-R-176 four of the five already
-                # stand in Twitch's top eight with the flag off.
+                # Since RM-2273 the crit core stands above every stripped item
+                # with the flag off as well; the hybrid below them moves up.
                 off, on = _ids(self.off[champ]), _ids(self.on[champ])
                 for item_id in _CRIT_CORE:
                     self.assertLessEqual(on.index(item_id), off.index(item_id))
                 self.assertGreaterEqual(len(_CRIT_CORE & set(on[:8])), 4)
-                self.assertLess(
-                    sum(map(on.index, _CRIT_CORE)), sum(map(off.index, _CRIT_CORE)),
-                )
+                self.assertLess(on.index(_GUNBLADE), off.index(_GUNBLADE))
 
     def test_new_path_executed(self) -> None:
         """The delta came through the new gate - counted, not inferred."""

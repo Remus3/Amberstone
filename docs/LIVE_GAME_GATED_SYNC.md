@@ -10778,15 +10778,26 @@ stays playable beside it, so record which set the game ran).
   says `dirty_shape: unrecognised` otherwise, so the first drain records the real shape. Reverses
   if: the legacy probe's `code[2:5]` read changes (the source pin fails first), a fresh match's
   TFT.log scan finds no `data_received` (the line wording moved), or TFT-14 lands.
-- **LT-05** (filed s205, RM-2241 / RM-2242; NOT ticked) One full TFT game, any set, started with RC up.
-  Record the set and the queue. Three readings, each against the game's own screen:
+- **LT-05** (filed s205, RM-2241 / RM-2242, also RM-2238, RM-2243, RM-2244 and S144-R-243; NOT ticked)
+  One full TFT game, any set, started with RC up.
+  Record the set and the queue. Eight readings, each against the game's own screen:
   (1) RECORDING: `data/tft/tft_rounds.db` holds one row per round with stage, round, level,
   `gold_start` and `hp_end` (source `ocr`) and a verdict (source `derived`); compare at least ten
   rounds with frames of the same game. The four opening rounds have no stage read (RM-2311).
   (2) OVERLAY HP: the overlay shows the HP of the screen through one combat and through the player's
   elimination, and marks a value STALE when it is old, never a wrong one as fresh.
   (3) LAST ROUND: the round the player goes out in has its verdict, or has none; a wrong one fails.
-  The same game closes the live half of RM-2242 if the lobby, match and review pages were looked at.
+  PRECONDITION: before the lobby opens, `https://127.0.0.1:8888/api/state` answers 200 and the Daemon Slayer
+  `/health` reports the engine version of this checkout. `health.json` alone is no proof, it can name a dead process.
+  (4) PAGES (RM-2242): in lobby, match and review no League panel is visible; lobby and match fit 1920x920 without
+  scrolling; a missing value keeps its slot. The review may scroll. Save one screenshot of each.
+  (5) ROUTER (RM-2238): the game opens Active Match and its end opens the review exactly once. Note whether the League
+  client was idle or closed; the other state needs a second game.
+  (6) SCREEN READS (RM-2243): `/api/state` carries gold and level during the game. If either is missing for 60 s, keep
+  one native frame. RM-2243 closes on its own acceptance of 20 labelled frames, not on this reading.
+  (7) SPEED (RM-2244): stage, level and gold are right within 3 s of the screen at the 90th percentile.
+  (8) NAMES (S144-R-243, Set 19 only): the ids in the round file are read back and the board shows names, no raw id.
+  Each reading passes or fails alone; a failed one does not void the others.
   SUBSTITUTION check (answer it in the tick line): the offline grading ran on recorded frames, so a
   replay of a recording does not count. Reverses if: the recorder stops writing these fields.
 
