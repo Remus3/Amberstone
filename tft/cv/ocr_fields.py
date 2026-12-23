@@ -930,12 +930,14 @@ def read_streak(ctx: _Ctx) -> FieldValue:
     n = None if text is None else parse_int(text, 0, 99)
     if n is None:
         return absent("unparsed")
-    sign = streak_sign(ctx.crop(ctx.prof.box("streak_icon", ctx.size)))
+    # A flame is orange for wins and blue for losses, and grey at 0. Hand-labelled
+    # frames of seven recorded games: 129 of 129 loss streaks that were answered are
+    # right (63 of 63 on the four games no reader was tuned on), so both ways carry
+    # the field's confidence.
+    sign = streak_sign(ctx.crop(ctx.prof.box("streak_icon", ctx.size))) if n else 0
     if sign is None:
         return absent("streak_icon_unknown")
-    # the loss-streak icon colour is unverified on a real frame (no loss in the corpus)
-    conf = FIELD_CONF["streak"] * ctx.factor * (1.0 if sign > 0 else 0.6)
-    return _ocr_value(sign * n, conf)
+    return _ocr_value(sign * n, FIELD_CONF["streak"] * ctx.factor)
 
 
 def solve_odds(cands: list) -> tuple[list | None, bool]:

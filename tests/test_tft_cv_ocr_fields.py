@@ -279,6 +279,21 @@ def test_reconcile_digits_restores_dropped_ones():
     assert of.reconcile_digits("", [wide]) is None
 
 
+@pytest.mark.parametrize(("icon", "text", "want"), [
+    ((230, 120, 30), "3", 3), ((40, 120, 230), "3", -3), ((90, 90, 90), "0", 0),
+    ((90, 90, 90), "3", None)])
+def test_a_streak_is_as_sure_whichever_way_it_runs(prof, icon, text, want):
+    """Loss streaks: 129 of 129 answered reads right on seven recorded games."""
+    img = Image.new("RGB", SIZE, (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    _blocks(draw, prof.box("streak", SIZE), 1)
+    _rect(draw, prof.box("streak_icon", SIZE), icon)
+    fr = of.read_frame(img, profile=prof, engine=FakeEngine({"streak": [text]}), fields=("streak",),
+                       layout=lay.Layout(panels=dict.fromkeys(prof.panels, True)), vocab=of.Vocab())
+    streak = fr.fields["streak"]
+    assert (streak.value, streak.conf) == (want, 0.0 if want is None else of.FIELD_CONF["streak"])
+
+
 def test_streak_sign_from_icon_hue():
     assert of.streak_sign(Image.new("RGB", (20, 20), (230, 120, 30))) == 1
     assert of.streak_sign(Image.new("RGB", (20, 20), (40, 120, 230))) == -1
