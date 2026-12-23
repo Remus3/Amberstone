@@ -204,7 +204,7 @@ def test_high_contrast_tells_the_hp_bands_apart(size, mock_server, pw_browser):
 
 def _ink(bar):
     """Return the share of dark pixels inside the bar's outline, as painted."""
-    im = Image.open(io.BytesIO(bar.screenshot())).convert("L")
+    im = Image.open(io.BytesIO(bar.screenshot(animations="disabled"))).convert("L")
     px = im.crop((3, 3, im.width - 3, im.height - 3)).tobytes()
     return sum(v < 60 for v in px) / len(px)
 

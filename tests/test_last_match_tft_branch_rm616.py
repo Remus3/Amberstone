@@ -245,7 +245,9 @@ def test_frontend_has_a_tft_branch_before_the_lol_renderers():
     assert "function _renderTftLastMatch(data)" in js
     j = js.find("function _renderTftLastMatch(data)")
     seg = js[j:js.find("\n}\n", j)]
-    assert "innerHTML" in seg
+    assert "_setTftCard(host, m, `" in seg
+    k = js.find("function _setTftCard(host, m, html)")
+    assert "host.innerHTML = html;" in js[k:js.find("\n}\n", k)]
 
 
 def _templates(src: str):
@@ -325,9 +327,13 @@ def _whole_call(expr: str, name: str) -> bool:
 
 
 _CONST_EXPR = (
-    re.compile(r"^[\w.]+ \? \"[^\"]*\" : \"[^\"]*\"$"),   # literal ternary
+    re.compile(r"^[\w.]+(?: \|\| [\w.]+)* \? \"[^\"]*\" : \"[^\"]*\"$"),   # literal ternary
     re.compile(r"^act$"),                                 # "1" / "0" / "" only
+    # RM-2242, the empty card: one literal through _NONE_DEF, and the hero's mark.
+    re.compile(r"^none\(\"[^\"]*\"\)$"),
+    re.compile(r"^data\.empty \? \"\" : ` data-top=\"\$\{top \? \"1\" : \"0\"\}\"`$"),
 )
+_NONE_DEF = 'const none = (words) => (data.empty ? "-" : words);'
 
 
 def _composed_vars_ok(seg: str, name: str) -> bool:
@@ -342,7 +348,8 @@ def _composed_vars_ok(seg: str, name: str) -> bool:
 def _expr_ok(seg: str, expr: str) -> bool:
     if _whole_call(expr, "_escHtml") or any(p.match(expr) for p in _CONST_EXPR):
         return True
-    m = re.match(r"^(\w+(?:Html|Rows))(?: \|\| '[^'$]*')?$", expr)
+    # The fallback is a literal, or one template (scanned like every other).
+    m = re.match(r"^(\w+(?:Html|Rows))(?: \|\| (?:'[^'$]*'|`<[^`]*`))?$", expr)
     if m:
         return _composed_vars_ok(seg, m.group(1))
     # x.map((v) => `<markup ${...}>`).join("") - the inner template is scanned.
@@ -364,13 +371,19 @@ def test_frontend_tft_markup_escapes_every_interpolated_value():
     seg = js[j:js.find("\n}\n", j)]
     assert len([t for t in _templates(seg) if "<" in t[0]]) >= 6
     assert _unsafe(seg) == []
+    assert _NONE_DEF in seg
     assert not re.search(r"""["']<[^"']*["']\s*\+|\+\s*["']<""", seg), \
         "markup built by string concatenation"
     # Positive controls - each bypass the s134 verifier constructed is caught.
     for probe in ("x = `<li>${u.name}</li>`;",
                   "x = `<li>${_escHtml(a) + u.name}</li>`;",
                   "x = `<ul>${augs.map((a) => a.name)}</ul>`;",
-                  "\n  const nameHtml = u.name;\n  x = `<li>${nameHtml}</li>`;"):
+                  "\n  const nameHtml = u.name;\n  x = `<li>${nameHtml}</li>`;",
+                  "x = `<li>${none(u.name)}</li>`;",
+                  "x = `<li>${none(\"a\") + u.name}</li>`;",
+                  "x = `<li${data.empty ? \"\" : ` data-top=\"${u.name}\"`}></li>`;",
+                  "\n  const okRows = `<b></b>`;\n  x = `<ul>${okRows || `<li>${u.name}</li>`}</ul>`;",
+                  "\n  const okRows = `<b></b>`;\n  x = `<ul>${okRows || `<b>` + u.name + `</b>`}</ul>`;"):
         assert _unsafe(probe), probe
     # ...and the composed-fragment rule does accept a template-built one.
     assert _unsafe("\n  const okHtml = `<b>${_escHtml(v)}</b>`;\n"
