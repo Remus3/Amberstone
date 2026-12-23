@@ -525,6 +525,44 @@ test("model: OUT pairs hp with its own source's placement, never a placeholder w
   assert.strictEqual(vit(coachPaired).hp, "OUT", "a paired coach read <= 0 is still the elimination");
 });
 
+// TFT-2 (s205): own HP is read off the screen a second after it changes, while
+// the live client's copy is the per-round file, written as the combat starts.
+function withHudHp(row, liveclient = {}) {
+  const st = fixture("tft_overlay_live");
+  st.liveclient = { ...st.liveclient, hp: 87, standing: 3, ...liveclient };
+  st.coach = { ...st.coach, hp: 87, health: 90, standing: 3 };
+  if (row) {
+    st.tft_hud = { fresh: !row.stale, captured_at: 1.0, stale_after_s: 15.0,
+      fields: { hp: { src: "ocr", captured_at: 1.0, stale: false, ...row } } };
+  }
+  const cell = tft.tftOverlayModel(st).vitals[0];
+  return [cell.text, cell.band, cell.stale];
+}
+
+test("model: a fresh HP off the screen wins over the round file and the coach copy", () => {
+  assert.deepStrictEqual(withHudHp(null), ["87", "", false], "no screen value: as before");
+  assert.deepStrictEqual(withHudHp({ value: 81 }), ["81", "", false]);
+  assert.deepStrictEqual(withHudHp({ value: 18 }), ["18", "crit", false], "the band is of the HP shown");
+  assert.deepStrictEqual(withHudHp({ value: 74, src: "eog" }), ["74", "", false], "the next round's file");
+});
+
+test("model: an old HP off the screen is shown as old, never replaced by the older file", () => {
+  assert.deepStrictEqual(withHudHp({ value: 81, stale: true }), ["81", "", true]);
+  assert.deepStrictEqual(withHudHp({ value: null, stale: true }), ["-", "", false]);
+  assert.deepStrictEqual(withHudHp({ value: 81, stale: true }, { live_api: true, hp: 74 }),
+    ["74", "", false], "the live client's own API is current");
+  assert.deepStrictEqual(withHudHp({ value: 80, src: "eog", stale: true }), ["87", "", false],
+    "an old file value says nothing against the present sources");
+  assert.deepStrictEqual(withHudHp({ value: "81" }), ["87", "", false], "junk is no read");
+  assert.deepStrictEqual(withHudHp({ value: 250 }), ["87", "", false]);
+});
+
+test("model: the screen's 0 HP is OUT, and an elimination in the file outranks the screen", () => {
+  assert.deepStrictEqual(withHudHp({ value: 0 }), ["OUT", "", false]);
+  assert.deepStrictEqual(withHudHp({ value: 0, stale: true }), ["OUT", "", false], "out does not age");
+  assert.deepStrictEqual(withHudHp({ value: 12 }, { hp: -9, standing: 8 }), ["OUT", "", false]);
+});
+
 // S136 T11: the coach payload carries null for an UNKNOWN health / level / gold
 // (tft/tft_coach_engine.py _write_fields; it used to write the placeholders
 // health 100, level 1, gold 0). null is the no-data "-" (plain ASCII hyphen);
