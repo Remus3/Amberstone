@@ -277,6 +277,9 @@ the `_conf` / `_src` sibling columns of section 1.1.
   under the state root (`core/runtime_paths.py`): the checkout in dev, the per-user
   folder in the packaged app. `tft/rounds/location.py` is the one place that names it, the
   salt and `exports/`; it also copies a store an earlier build left in the install folder.
+  Rows that build writes there after the copy are merged in by `tft/rounds/late_rows.py`; a
+  match both sides changed is kept as it is here, and the other version is put aside beside
+  the store as `tft_rounds.late-<created>.db` (RM-2269).
   Sibling dirs `data/tft/frames/`, `data/tft/icon_cache/`, `data/tft/exports/`,
   `data/tft/exemplars/` are NOT ignored today (`git check-ignore` measured) - TFT-01 adds
   `data/tft/` to `.gitignore` (no tracked file lives there). Note `data/icons/` is

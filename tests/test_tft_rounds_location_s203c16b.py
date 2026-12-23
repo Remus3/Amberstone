@@ -7,11 +7,15 @@ folder is copied over once, with its salt.
 """
 from __future__ import annotations
 
+import os
 import queue
 import shutil
 import sqlite3
+import subprocess
+import sys
 import time
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -222,3 +226,259 @@ def test_the_copy_is_a_whole_database(app):
         assert conn.execute("PRAGMA quick_check").fetchone() == ("ok",)
         assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
     assert time.monotonic() >= location._OLD._retry_at
+
+
+# ------------------------------------------------------------ an old build that still writes (RM-2269)
+
+
+def _restart():
+    location._OLD = location._OldStore()
+
+
+def _hold_open(monkeypatch):
+    """Refuse the rename, as Windows does while the old build has the file open."""
+    def refuse(_path):
+        raise PermissionError(32, "in use")
+
+    monkeypatch.setattr(location, "_retire", refuse)
+
+
+def _add_round(store, seq, match_id="old-match", **fields):
+    assert store.upsert_round(match_id, seq, label=f"r{seq}", **fields)
+    assert store.put_event(match_id, "phase", {"seq": seq}, ts=2000.0 + seq, round_seq=seq, src="tft_log")
+    assert store.flush()
+
+
+def _match(path, match_id="old-match"):
+    return st.RoundStore.open(path, readonly=True).get_match(match_id, strict=True)
+
+
+def _labels(path, match_id="old-match"):
+    return [r["label"] for r in _match(path, match_id)["rounds"]]
+
+
+def _writes_while_copied(monkeypatch, store, times):
+    """Let the old build write and fold its log between the two halves of the db's copy."""
+    copyfile, left = shutil.copyfile, [times]
+
+    def torn(src, dst, **kw):
+        if Path(src).name != "tft_rounds.db" or not left[0]:
+            return copyfile(src, dst, **kw)
+        left[0] -= 1
+        raw = Path(src).read_bytes()
+        with Path(dst).open("wb") as fh:
+            fh.write(raw[:len(raw) // 2])
+            for seq in range(1, 120):
+                assert store.upsert_round("old-match", seq, label=f"r{seq}-{left[0]}")
+                assert store.put_event("old-match", "phase", {"pad": "x " * 200}, ts=1.0, src="tft_log")
+            assert store.flush()
+            with closing(sqlite3.connect(src)) as conn:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            fh.write(Path(src).read_bytes()[len(raw) // 2:])
+        return dst
+
+    monkeypatch.setattr(location.shutil, "copyfile", torn)
+
+
+def test_a_copy_torn_by_a_live_writer_is_taken_again_at_once(app, monkeypatch):
+    old, _new = app
+    live = _make_store(old)
+    try:
+        _writes_while_copied(monkeypatch, live, times=1)
+        here = st.default_db_path()
+        assert _labels(here) == [f"r{seq}-0" for seq in range(1, 120)]
+    finally:
+        live.close()
+
+
+def test_a_copy_that_stays_torn_is_tried_again_later_and_never_final(app, monkeypatch, caplog):
+    old, new = app
+    live = _make_store(old)
+    try:
+        with monkeypatch.context() as m:
+            _writes_while_copied(m, live, times=99)
+            assert not st.default_db_path().exists()
+            assert "cannot be read" not in caplog.text
+            store = st.RoundStore.open()  # no new store may start in its place
+            assert not store.ok
+            store.close()
+            assert not (new / "tft_rounds.db").exists()
+    finally:
+        live.close()
+    _restart()
+    assert _ids(st.default_db_path()) == ["old-match"]
+
+
+@pytest.mark.parametrize(("offset", "value"), [(18, 9), (47, 9), (100, 0)])
+def test_a_store_that_is_damaged_at_rest_lets_a_new_one_start(app, offset, value):
+    # (18) and (47) make SQLite answer OperationalError, not "malformed"
+    old, new = app
+    _old_store(old)
+    raw = bytearray((old / "tft_rounds.db").read_bytes())
+    raw[offset] = value
+    (old / "tft_rounds.db").write_bytes(raw)
+    before = _files(old)
+    _make_store(st.default_db_path().parent, "new-match").close()
+    assert _ids(new / "tft_rounds.db") == ["new-match"]
+    assert _files(old) == before
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_rows_written_to_the_old_place_after_the_move_are_brought_over(app, monkeypatch, restart):
+    old, new = app
+    live = _make_store(old)
+    (old / ".salt").write_bytes(OLD_SALT)
+    try:
+        _add_round(live, 1)
+        with monkeypatch.context() as m:
+            _hold_open(m)
+            assert _labels(st.default_db_path()) == ["r1"]
+            _make_store(new, "new-match").close()
+            _add_round(live, 2)
+            assert live.begin_match({"match_id": "late-match", "started_at": 3000.0})
+            _add_round(live, 1, "late-match")
+            assert live.end_match("old-match", ended_at=2500.0)
+            assert live.flush()
+            if restart:
+                _restart()
+            here = st.default_db_path()
+        assert sorted(_ids(here)) == ["late-match", "new-match", "old-match"]
+        assert _labels(here) == ["r1", "r2"]
+        assert _match(here)["match"]["ended_at"] == 2500.0
+        assert [[e["payload"]["seq"] for e in r["events"]] for r in _match(here)["rounds"]] == [[1], [2]]
+        assert _labels(here, "late-match") == ["r1"]
+    finally:
+        live.close()
+    # the old build is gone: its file is put aside, and nothing is brought twice
+    before = _match(here)
+    st.default_db_path()
+    assert not (old / "tft_rounds.db").exists()
+    assert _match(here) == before
+
+
+def test_an_old_build_started_again_after_the_move_loses_nothing(app):
+    # its file was renamed, so it makes a new one: the same game goes on there
+    # without its first rounds, which must not replace the ones already moved
+    old, new = app
+    live = _make_store(old)
+    _add_round(live, 1)
+    live.close()
+    (old / ".salt").write_bytes(OLD_SALT)
+    here = st.default_db_path()
+    assert not (old / "tft_rounds.db").exists()
+    again = _make_store(old)
+    _add_round(again, 2)
+    assert again.begin_match({"match_id": "late-match", "started_at": 3000.0})
+    again.close()
+    assert st.default_db_path() == here
+    assert sorted(_ids(here)) == ["late-match", "old-match"]
+    assert _labels(here) == ["r1"]
+    (aside,) = new.glob("tft_rounds.late-*.db")
+    assert _labels(aside) == ["r2"]
+
+
+def test_a_match_both_builds_changed_is_kept_reported_and_put_aside(app, monkeypatch, caplog):
+    old, new = app
+    live = _make_store(old)
+    try:
+        with monkeypatch.context() as m:
+            _hold_open(m)
+            here = st.default_db_path()
+            mine = st.RoundStore.open(here)
+            _add_round(mine, 1)
+            mine.close()
+            _add_round(live, 2)
+            assert st.default_db_path() == here
+        assert _labels(here) == ["r1"]
+        (aside,) = new.glob("tft_rounds.late-*.db")
+        assert _labels(aside) == ["r2"]
+        assert "1 match(es)" in caplog.text
+    finally:
+        live.close()
+
+
+def test_late_rows_under_another_salt_are_reported_not_mixed_in(app, monkeypatch, caplog):
+    old, _new = app
+    _old_store(old)
+    with monkeypatch.context() as m:
+        _hold_open(m)
+        here = st.default_db_path()
+    _make_store(old, "late-match").close()
+    (old / ".salt").write_bytes(b"x" * 32)
+    before = _files(old)
+    st.default_db_path()
+    assert _ids(here) == ["old-match"]
+    assert _files(old) == before
+    assert "another salt" in caplog.text
+
+
+class _KilledError(BaseException):
+    pass
+
+
+@pytest.mark.parametrize("where", ["copy", "salt", "rename", "retire"])
+def test_a_move_killed_at_any_step_is_finished_by_the_next_start(app, monkeypatch, where):
+    old, _new = app
+    _old_store(old)
+
+    def die(*_args, **_kw):
+        raise _KilledError
+
+    with monkeypatch.context() as m:
+        target = {"copy": (location.shutil, "copyfile"), "salt": (location, "atomic_write_bytes"),
+                  "rename": (location, "_install"), "retire": (location, "_retire")}[where]
+        m.setattr(*target, die)
+        with pytest.raises(_KilledError):
+            st.default_db_path()
+    _restart()
+    here = st.default_db_path()
+    assert _ids(here) == ["old-match"]
+    assert st.load_salt() == OLD_SALT
+    assert (old / "tft_rounds.db.moved").is_file()
+    assert not (old / "tft_rounds.db").exists()
+
+
+def test_a_merge_killed_before_it_commits_changes_nothing_and_is_done_again(app, monkeypatch):
+    old, _new = app
+    _old_store(old)
+    with monkeypatch.context() as m:
+        _hold_open(m)
+        here = st.default_db_path()
+    _make_store(old, "late-match").close()
+
+    def die(*_args, **_kw):
+        raise _KilledError
+
+    with monkeypatch.context() as m:
+        m.setattr("tft.rounds.late_rows.write_note", die)
+        with pytest.raises(_KilledError):
+            st.default_db_path()
+    assert _ids(here) == ["old-match"]
+    _restart()
+    assert sorted(_ids(st.default_db_path())) == ["late-match", "old-match"]
+
+
+def test_no_round_is_lost_while_another_process_keeps_writing(app):
+    # the real thing: a second process writes to the old place during the move
+    old, _new = app
+    _old_store(old)
+    code = ("import sys, time\n"
+            "from tft.rounds import store as st\n"
+            "s = st.RoundStore.open(sys.argv[1])\n"
+            "for seq in range(1, 151):\n"
+            "    s.upsert_round('old-match', seq, label=f'r{seq}')\n"
+            "    s.flush()\n"
+            "    if seq == 5: print('go', flush=True)\n"
+            "    time.sleep(0.005)\n"
+            "sys.exit(not s.close())\n")
+    env = {k: v for k, v in os.environ.items() if k != rp.STATE_ROOT_ENV}
+    with subprocess.Popen([sys.executable, "-c", code, str(old / "tft_rounds.db")], text=True,
+                          cwd=Path(__file__).parents[1], env=env, stdout=subprocess.PIPE) as proc:
+        assert proc.stdout.readline().strip() == "go"
+        while proc.poll() is None:
+            location._OLD._retry_at = 0.0
+            st.default_db_path()
+        assert proc.returncode == 0
+    location._OLD._retry_at = 0.0
+    assert _labels(st.default_db_path()) == [f"r{seq}" for seq in range(1, 151)]
+    assert not (old / "tft_rounds.db").exists()

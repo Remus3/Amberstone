@@ -74,6 +74,7 @@ _DYNAMIC_SITES = {
     "scripts/repair_tft_match_rows.py": 6,
     "scripts/rewind_dedup_children.py": 6,
     "scripts/rewind_scraper.py": 1,
+    "tft/rounds/late_rows.py": 3,  # RM-2269: table and column names of tft/rounds/schema.py only
     "tft/rounds/store.py": 7,
     "tools/backup_irreplaceable.py": 1,
     "tools/ds_cross_eval/probe_champion.py": 2,

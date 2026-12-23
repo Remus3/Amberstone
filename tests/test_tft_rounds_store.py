@@ -1027,7 +1027,8 @@ def test_package_is_stdlib_only_llm_free_ascii_lf():
     package, and stdlib plus HOP_ALLOWED in the two TFT-08 hop modules."""
     files = sorted(PKG.glob("*.py"))
     assert {p.name for p in files} == {"__init__.py", "schema.py", "store.py", "capture.py",
-                                       "ground_truth.py", "accuracy.py", "location.py"}
+                                       "ground_truth.py", "accuracy.py", "location.py",
+                                       "late_rows.py"}
     for rel in HOP_MODULES:
         p = ROOT / rel
         assert _disallowed(p.read_text(encoding="utf-8"), HOP_ALLOWED) == [], p
