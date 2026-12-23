@@ -13,6 +13,9 @@ else (S144-P-1381, S144-P-1382). It is selected when:
 
 - NAMED: it carries a touched path as a whole quoted literal
   (``"tools/build_shell.py"``), the row that moves when that file's count moves;
+- STORE: a data folder of ``tests/guard_data/`` holds the touched path as a row,
+  or is where it lies, and the file loads that folder. Any test file counts
+  here, whatever its name (``store_pins``, RM-2282);
 - RULE: the touched path is Python and a ruff code's count in it moved
   against the merge base (``ruff check --isolated --preview --select ALL``,
   plus a ``D203,D213`` pass for the rules ALL drops as incompatible),
@@ -83,6 +86,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+# Each folder here holds the rows of one guard, outside that guard's own source.
+STORE_ROOT = "tests/guard_data"
 PIN_ROOTS = ("tests", "agents/daemon_slayer/tests")
 _PIN_TOKENS = frozenset({"census", "ratchet"})
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -457,6 +462,7 @@ _PATH_PINS: dict[str, tuple[str, ...]] = {
         r".*(?:\.(?:orig|rej|bak|swp|swo)|~)",
         r"(?:.+/)?(?:\.DS_Store|Thumbs\.db|desktop\.ini)",
     ),
+    "test_web_ascii_sweep.py": (r"web/.*\.(?:js|css|html)",),  # each needs a row
     # One over MAX_TRACKED_PATH_CHARS: the tests of this table hold it to that name.
     "test_tracked_path_length_rm422.py": (r"(?s:.{130,})",),
 }
@@ -562,6 +568,44 @@ def named_pins(rel: str, files: Iterable[Path]) -> list[Path]:
     """Return the files carrying ``rel`` as a whole quoted literal."""
     pattern = re.compile(r"""(["'])""" + re.escape(rel) + r"\1")
     return [path for path in files if pattern.search(_read(path))]
+
+
+def store_readers(root: Path) -> dict[str, list[Path]]:
+    """Map each data folder under ``tests/guard_data/`` to the test files that load it."""
+    base = root / STORE_ROOT
+    folders = sorted(d.name for d in base.iterdir() if (d / "__init__.py").is_file()) if base.is_dir() else []
+    readers: dict[str, list[Path]] = {name: [] for name in folders}
+    if not folders:
+        return readers
+    for path in sorted(p for sub in PIN_ROOTS for p in (root / sub).glob("test_*.py")):
+        text = _read(path)
+        if "guard_data" not in text:
+            continue
+        loaded: set[str] = set()
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                loaded.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                loaded.update({node.module or "", *(f"{node.module}.{a.name}" for a in node.names)})
+        for name in folders:
+            if f"{STORE_ROOT.replace('/', '.')}.{name}" in loaded:
+                readers[name].append(path)
+    return readers
+
+
+def store_pins(rel: str, root: Path, readers: dict[str, list[Path]]) -> dict[Path, str]:
+    """Map each file that loads a data folder with ``rel`` in it to that folder."""
+    # A row is a quoted literal in a .py file, and the end of a line in a .txt file.
+    row = re.compile(r"""(["'])""" + re.escape(rel) + r"\1|^(?!#).*\s" + re.escape(rel) + "$", re.MULTILINE)
+    picked: dict[Path, str] = {}
+    for name, files in readers.items():
+        folder = f"{STORE_ROOT}/{name}"
+        if rel.startswith(f"{folder}/") or any(
+            row.search(_read(data)) for data in sorted((root / folder).iterdir())
+            if data.is_file() and data.name != "__init__.py"  # the loader names areas, not rows
+        ):
+            picked.update(dict.fromkeys(files, folder))
+    return picked
 
 
 def rule_pins(codes: set[str], files: Iterable[Path]) -> dict[Path, set[str]]:
@@ -732,7 +776,10 @@ def select(
     files = pin_files(root)
     reasons = _test_guards(paths, root) if rules else {}
     ref = merge_base(base, root) if rules else base
+    readers = store_readers(root)
     for rel in paths:
+        for path, folder in store_pins(rel, root, readers).items():
+            reasons.setdefault(path, set()).add(f"loads {folder}, which holds {rel}")
         for path in named_pins(rel, files):
             reasons.setdefault(path, set()).add(f"named {rel}")
         if not rules:

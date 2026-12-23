@@ -139,7 +139,10 @@ def test_real_tree_names_the_stop_claim_gate_census_files() -> None:
     # q487 counted 51 census / ratchet files pinning it; more is fine, few is a broken match.
     assert len(picked) >= 40
     assert all(cpf.is_pin_file(Path(rel)) for rel in picked)
-    assert all(reasons == ["named tools/stop_claim_gate.py"] for reasons in picked.values())
+    # It is a row of a tests/guard_data store as well, so two files load it there (RM-2282).
+    loads = "loads tests/guard_data/atomic_write, which holds tools/stop_claim_gate.py"
+    assert all(set(reasons) <= {"named tools/stop_claim_gate.py", loads} for reasons in picked.values())
+    assert sum(loads in reasons for reasons in picked.values()) == 2
 
 
 def test_main_prints_one_path_per_line(capsys: pytest.CaptureFixture[str]) -> None:
@@ -151,7 +154,7 @@ def test_main_prints_one_path_per_line(capsys: pytest.CaptureFixture[str]) -> No
     rc = cpf.main(["--no-rules", "--why", "--root", str(REPO), "tools/stop_claim_gate.py"])
     why = capsys.readouterr().out.splitlines()
     assert rc == 0
-    assert all(line.endswith("  # named tools/stop_claim_gate.py") for line in why)
+    assert all(line.endswith(" named tools/stop_claim_gate.py") or "  # loads tests/guard_data/" in line for line in why)
 
 
 def test_cli_output_is_lf_only_for_shell_consumption() -> None:
