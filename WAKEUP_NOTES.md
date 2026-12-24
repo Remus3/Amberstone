@@ -6,7 +6,7 @@
 
 - Pushed e04f35c661..612ea844c6 (76 commits), then the /done push. Graded whole run on d5b44551f6: 9 failed, 152556 passed, exit 1 (-n 3 departure); fixed or marked after; push CI is the first whole run on the tip.
 - S144-R-250 applied (112 fixed, verifier-confirmed; row closed). RM-2320 is a one-cell strict xfail. RM-2321..RM-2323 filed. Rulings: docs/rulings/2026-12-23-s205-rulings.md.
-- What's next: read the CI; land lane/queue 216792f56f and lane/repo a4c3c2322d, then restart the lanes; RM-2272 caller half; RM-2320; RM-2304 with RM-2277 and RM-2317; TFT HUD-03/04; S144-R-251.
+- CI on 612ea844c6 red (4 tests; one fixed). What's next: verify and land s205-ci-tft-rounds, s205-ci-keystone, s205-ci-tooltip, push, get a green full run; then land lane/queue 216792f56f and lane/repo a4c3c2322d, then restart the lanes; RM-2272 caller half; RM-2320; RM-2304 with RM-2277 and RM-2317; TFT HUD-03/04; S144-R-251.
 - At the next RC launch: DS /health must report ENGINE 1.295.0; personal-build champion 114 sr reports 56 games.
 - Do NOT redo: the rewind repair, the prune, the RM-2316 race fix, the Fizz xfail.
 
