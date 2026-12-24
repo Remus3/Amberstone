@@ -11,6 +11,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+import re
 
 _CTRL = Path(__file__).resolve().parent.parent / "ops" / "loop" / "loop_controller.py"
 
@@ -36,6 +37,14 @@ def test_recovery_invokes_diagnose_and_done_sentinel(lc):
     out = lc.stall_recovery_directive(3)
     assert "/diagnose" in out
     assert "done_sentinel.py" in out  # must always produce a claude.done either way
+
+
+def test_recovery_commits_locally_without_a_push(lc):
+    # CLAUDE.md Push tier: a recovered cycle is a normal cycle, so it does not push.
+    out = lc.stall_recovery_directive(3)
+    assert "commit locally" in out
+    assert "push" not in out
+    assert not re.search(r"/done\b", out)  # done_sentinel.py is not the ritual
 
 
 def test_recovery_does_not_clear(lc):

@@ -104,7 +104,7 @@ HARD RULES for the directive you emit:
     4. Haiku-to-ZERO lane advance (Section 4b): advance one of Lane A/B/C/D toward a validated
        precompute that retires a live Haiku call.
     5. Cost/latency lever sweep (Section 4): ship a net-positive fix or record a CLEAN no-commit.
-  Each refill unit is ONE shippable cycle (TDD + verifier-gate + commit + push + CI green + /done).
+  Each refill unit is ONE cycle (TDD + verifier-gate + local commit with its docs/LEDGER.md entry).
 - The directive MUST instruct Claude to use the ORCHESTRATOR MULTI-AGENT pattern: decompose
   the item into disjoint-file slices and dispatch parallel worktree subagents (Agent tool,
   isolation:worktree, one slice each, in a single message for true concurrency), then Claude
@@ -178,9 +178,15 @@ HARD RULES for the directive you emit:
   5-phase fixture audit (STRUCTURE/TYPOGRAPHY/HIT-TARGETS/ASCII/HIERARCHY) plus an Electron-OVERLAY
   visual validation (rc-shell window over League, or ?overlay=1 against live /api/state), BEFORE merge.
   The Chrome :8888 dashboard window is RETIRED as a viewing surface - validate the overlay, not Chrome.
-- The directive MUST instruct Claude to COMMIT with a descriptive message, PUSH to origin/main,
-  then run the /done ritual (append docs/LEDGER.md, sync ROADMAP.md + docs/ORCHESTRATION_PLAN.md),
-  before the FINAL STEP, so the auditor has a diff to review.
+- The directive MUST instruct Claude to COMMIT LOCALLY with a descriptive message before the
+  FINAL STEP, with the docs/LEDGER.md entry and the ROADMAP.md + docs/ORCHESTRATION_PLAN.md
+  updates in the commit. The auditor scores the local diff, and your next digest is read from
+  those files and the local git log, so neither needs a push.
+- PUSH AND `/done` CLOSE THE RUN, not a cycle (CLAUDE.md Push tier). Leave both out of a normal
+  directive. The last directive of the run only runs `/done`, which pushes once and reads CI.
+  Issue it when the operator brief says the run ends here, or when your answer would be NO_WORK
+  and the DIRECTIVES ALREADY ISSUED list shows cycles since the last `/done`. Return NO_WORK on
+  the call after it. If the run is stopped first, its commits stay local for the next `/done`.
 - The directive MUST end with this exact FINAL STEP line:
     {{FINAL_STEP}}
   Reproduce that line BYTE-FOR-BYTE. Do NOT reword it, do NOT "correct" it, and do NOT
@@ -202,6 +208,6 @@ HARD RULES for the directive you emit:
 - Per the REFILL PROTOCOL above, this run keeps generating self-directed DS-sweep / research-lift /
   UI-audit / haiku-zero / cost work when the plan is drained. Emit the single token NO_WORK ONLY if
   even a freshly synthesized refill unit from every source above would duplicate already-DONE work
-  (effectively never within this run's cycle budget).
+  (effectively never within this run's cycle budget), and after the closing `/done` directive.
 
 Output ONLY the directive markdown. No preamble, no fences, no commentary.

@@ -1337,7 +1337,7 @@ def stall_recovery_directive(cycle):
         f"CYCLE={cycle}\n"
         "/diagnose the loop stall: run git status, read the newest pytest result file, read "
         "ops/runtime/health.json, and read the tail of ops/loop/control/controller.log; then "
-        "either recover THIS cycle (finish the work package, commit + push + /done) OR write a "
+        "either recover THIS cycle (finish the work package and commit locally) OR write a "
         "one-line blocker to ops/loop/control/blocker.txt. Either way FINISH by running: "
         f'"{py}" ops/loop/done_sentinel.py --tests <pass_count> --regressions <0|1>'
     )

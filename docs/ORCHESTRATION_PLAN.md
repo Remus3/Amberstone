@@ -19,9 +19,9 @@ orchestrator multi-agent fanout (disjoint-file worktree subagents, sole merger,
 verifier-gate each slice before merge) -> TDD (failing test first) -> py_compile
 before any restart -> full pytest suite green -> UI sessions also pass the 5-phase
 fixture audit (STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY) + a
-overlay visual check via the Playwright ui_recon harness + :8810 static preview (NOT Claude_Preview vs :8888, cannot attach per R2) -> commit with a descriptive message ->
-push to origin/main -> /done ritual (append docs/LEDGER.md, sync ROADMAP + this
-file) -> "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" ops/loop/done_sentinel.py. No AskUserQuestion; auto-pick safest option.
+overlay visual check via the Playwright ui_recon harness + :8810 static preview (NOT Claude_Preview vs :8888, cannot attach per R2) -> commit locally with a
+descriptive message (docs/LEDGER.md entry, ROADMAP and this file in the commit; `/done`, which
+pushes once, only at the end of the run) -> "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" ops/loop/done_sentinel.py. No AskUserQuestion; auto-pick safest option.
 
 ASCII only. No em-dashes, en-dashes, or smart quotes.
 

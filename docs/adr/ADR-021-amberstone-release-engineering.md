@@ -288,7 +288,11 @@ performance expectations".
   install dir, the uninstall key and the shortcuts are gone, the login item is removed,
   no scheduled task exists, and userData is kept or removed per the prompt choice.
   This keeps installs OFF the operator's machine: local installs on the operator's PC
-  are not part of automated QA (CLAUDE.md halt boundary). Windows Sandbox may be an
+  are not part of automated QA (CLAUDE.md halt boundary). [2026-12-24: that boundary no
+  longer covers local installs, see
+  `docs/rulings/2026-12-24-session-does-the-work-grant.md`; a fresh VM stays the
+  test bed for the second reason under "Install-testing on the operator's own PC"
+  below.] Windows Sandbox may be an
   optional, documented-only local path: `C:\Windows\System32\WindowsSandbox.exe` is
   present (read-only file check, s185), which suggests the optional feature is
   enabled; it was not launched, and nothing ever enables the feature (an admin and
@@ -353,7 +357,8 @@ adjudicator ruling; measurement in `tools/perf/budgets.json` `budget_resets`.
   task writes are operator territory.
 - **Install-testing on the operator's own PC.** Rejected: an install is a write
   outside the repo (halt boundary), and a dirty dev box hides missing-dependency
-  bugs that a fresh VM exposes.
+  bugs that a fresh VM exposes. [2026-12-24: the first reason is superseded by
+  `docs/rulings/2026-12-24-session-does-the-work-grant.md`; the second stands.]
 - **A WMI `Win32_ProcessStartTrace` subscription for the watcher.** Documented by
   Microsoft as needing elevation (UNVERIFIED here), which a per-user app does not
   have; `__InstanceCreationEvent ... WITHIN n` is itself a WMI poll. REL-7 measures

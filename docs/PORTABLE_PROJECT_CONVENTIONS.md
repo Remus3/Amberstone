@@ -246,18 +246,20 @@ section 5 wins.
 
 ### Text-first (R1-R4)
 
-- **R1** Files are read and written with the file tools only. Never use a visual or
-  screen-automation tool to read or change a file.
-- **R2** Runtime and application state comes from an HTTP endpoint or a state file on
-  disk. Never screenshot to read a number, a version, or a state.
-- **R3** Visual tools (screenshot, computer-use, browser capture) are ONLY for
-  rendered-pixel questions with no text equivalent: CSS, layout, visual hierarchy, and
-  genuine live-capture. This is a scoping rule, not a ban - see section 13.
+- **R1** Files are read and written with the file tools, not through a screen.
+- **R2** Runtime and application state that an HTTP endpoint or a state file on disk
+  holds is read from there, because it is exact. A screenshot of a number is a guess at
+  that number.
+- **R3** Screenshots, reading the screen, a browser, and mouse and keyboard control of
+  desktop apps are ordinary tools and need no permission - see section 13. Name the few
+  applications that must not be touched, and why.
 - **R4** Prefer built-in tools over shell. When shell is needed, use absolute paths (no
   `cd`) and one compound command over many round-trips.
 
-Enforce R1-R3 with a `PreToolUse` guard that denies pure screen-text readers and points
-at the text path, with a documented escape-hatch flag file for the legitimate exceptions.
+R1-R3 are about accuracy, so a hook may print a one-line hint naming the text path; it
+does not block. Replaced 2026-12-24: R3 used to allow visual tools only for
+rendered-pixel questions, with a `PreToolUse` guard that denied screen-text readers. It
+blocked a working tool to save tokens.
 
 ### Tiered verification (R5-R7)
 
@@ -524,8 +526,7 @@ critical path through one.
 
 ## 13. Visual, OCR, CV and machine-use policy
 
-These tools are **allowed and expected** where they are the right instrument. R3 scopes
-them; it does not ban them.
+These tools are **allowed and expected** where they are the right instrument.
 
 ### 13.1 Sanctioned uses
 

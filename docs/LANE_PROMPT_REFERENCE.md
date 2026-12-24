@@ -28,9 +28,11 @@ main checkout, `<lane>` your lane, `<stop>` your lane's stop file.
 
 ## R2. Why the worktree base is inside the repo
 
-The lane base is `<repo>/.claude/worktrees`, through `RC_LANE_WORKTREE_BASE`. A
-worktree outside the repo root would be a halt-boundary write. Lane doc pre-flight
-worktree checks hold with that base.
+The lane base is `<repo>/.claude/worktrees`, through `RC_LANE_WORKTREE_BASE`. Lane doc
+pre-flight worktree checks hold with that base, and a drive-root worktree is refused
+(`ops/loop/lane_launcher.py`, SCRATCH ROOT in CLAUDE.md). The base was also chosen
+because an ordinary write outside the repo root used to need the operator; it no longer
+does (`docs/rulings/2026-12-24-session-does-the-work-grant.md`).
 
 ## R3. The push block
 

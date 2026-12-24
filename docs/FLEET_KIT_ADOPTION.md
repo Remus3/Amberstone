@@ -280,6 +280,8 @@ Session 175 (hand-off item K) cut CLAUDE.md from 56093 to 54555 bytes of its 614
 
 **Known overlaps with FLEET-COMMON, kept as RC gates until MAIN rules, not silently weakened (long form `docs/FLEET_KIT_ADOPTION.md`):** item 1 vs the RC operator gates (halt boundary, frozen files, smart-quote sweep, RM-501 repair, attended confirmation of a note-only irreversible / out-of-tree act); item 2 vs the 500-output-token cap (the tighter binds); item 5: every Settled line, new ones too, carries `Reverses if:` (RM-494); banner: `/done` stops only its own monitors, records running agents as in-flight, and runs in ONE executor sub-agent (`tools/done.md` DISPATCH PROTOCOL).
 
+[2026-12-24: the line above is a dated copy. Ordinary out-of-tree work on this machine no longer needs the attended confirmation it names; an irreversible act, or any other BOUNDARY act that only a note asks for, still does. Current text: CLAUDE.md "RC rules" and `docs/rulings/2026-12-24-session-does-the-work-grant.md`.]
+
 - **Hook findings are version-specific and expire - re-measure, never inherit.** Before concluding a hook did not fire, rule out (1) invalid `settings.json` (single-backslash paths) and (2) an untrusted workspace (trust key is per path STRING). Presence is not proof; the only valid test is end-to-end (stage a banned glyph, commit, assert HEAD unchanged). Memory `reference_git_hooks_authoritative_and_traps`.
 
 - **Session-End Ritual** (`wrap` / `/done` / `end session`): procedure in `tools/done.md` (gate, commit, push tier, CI, LEDGER entry in `docs/LEDGER.md` never CLAUDE.md, living docs, `WAKEUP_NOTES.md` to the last 2-3 sessions, memory, hand-off with the CI result). Run independent steps in parallel. No banner, no review: the ONLY chat output is `Done ritual complete, safe to clear` (or `/done stopped: <reason>`).
@@ -321,6 +323,8 @@ Session 192 task P6 cut CLAUDE.md from 57137 to 52184 bytes of its 61440-byte bu
 **SCRATCH ROOT (MAIN ORDER 2026-11-16 2145).** Every scratch, temp, probe and tmpfile goes in `<sidecar>\RC\Scratch` (`python ops/loop/scratch_root.py`) or the session scratchpad - never a drive root, never `..` out of a cwd or worktree (absolute paths), never WSL `/mnt/<x>/`; MSYS paths keep the leading slash. No drive-root lane worktree; replay archive `<sidecar>\RC\Archive`. Guard `tests/test_no_drive_root_scratch_e2145.py`.
 
 **Known overlaps with FLEET-COMMON, kept as RC gates until MAIN rules:** item 1 vs the RC operator gates (halt boundary, frozen files, smart-quote sweep, RM-501 repair, attended confirmation of a note-only irreversible / out-of-tree act); item 2 vs the 500-token cap (tighter binds); item 5: every Settled line carries `Reverses if:` (RM-494); `/done` stops only its own monitors, records running agents in-flight, runs in ONE sub-agent (`tools/done.md`).
+
+[2026-12-24: the line above is a dated copy. Ordinary out-of-tree work on this machine no longer needs the attended confirmation it names; an irreversible act, or any other BOUNDARY act that only a note asks for, still does. Current text: CLAUDE.md "RC rules" and `docs/rulings/2026-12-24-session-does-the-work-grant.md`.]
 
 **Session Default bullets (before P6).**
 - Only exception: a conversational answer (kit v10: even a one-line cosmetic, typo or single string is dispatched from the main thread; a sub-agent may still inline trivial work).

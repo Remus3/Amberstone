@@ -20,6 +20,7 @@ a guarantee that the rule's English is true.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -102,6 +103,28 @@ def test_prompt_carries_the_test_not_transcript_rule():
 
 
 # ---- teeth: the shape is read off disk, not restated here -------------------
+
+def test_a_normal_cycle_commits_locally_and_only_the_last_one_pushes():
+    """CLAUDE.md Push tier: commit locally, push once at /done.
+
+    The controller scores the local diff and rebuilds the digest from files on
+    disk, so no cycle needs a push. Every text the director reads each cycle has
+    to agree, or the looser one wins.
+    """
+    commit = _bullet("The directive MUST instruct Claude to COMMIT LOCALLY")
+    assert "docs/LEDGER.md" in commit and "docs/ORCHESTRATION_PLAN.md" in commit
+    closing = " ".join(_bullet("PUSH AND `/done` CLOSE THE RUN").split())
+    assert "Leave both out of a normal directive" in closing
+    assert "last directive of the run" in closing and "NO_WORK" in closing
+    brief = json.loads((ROOT / "ops" / "loop" / "config.json").read_text(
+        encoding="utf-8"))["directive_suffix"]
+    plan = (ROOT / "docs" / "ORCHESTRATION_PLAN.md").read_text(encoding="utf-8")
+    contract = plan[:plan.index("## Sessions")]
+    for name, text in (("prompt", PROMPT), ("brief", brief), ("plan header", contract)):
+        flat = " ".join(text.split())
+        hits = re.findall(r"(?i)commit \+ push|commit, push|commit and push|push to origin/main", flat)
+        assert not hits, f"{name} still orders a push each cycle: {hits}"
+
 
 def test_the_normative_exemplar_parses_as_disjoint():
     """The single assertion that makes rule 7 a contract: the exact block the
