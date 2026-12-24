@@ -1,21 +1,5 @@
 ---
-description: |
-  Live-game tutor tick. Surface coach state + UI staleness while a League/TFT/Arena game is in progress.
-
-  CONTRACT: Check `https://127.0.0.1:8888/api/state` (skip cert verify; it's mkcert self-signed).
-
-  GATE: If `mode_key` NOT in `{sr, arena, aram, tft, brawl}` OR `liveclient` is null/empty, emit zero text and stop. No tool calls beyond the state probe.
-
-  OTHERWISE: Capture the live game frame on Legion (League runs ON Legion now). PRIMARY: GET `http://127.0.0.1:8889/latest-frame` with header `X-RC-Token` from `core.vision_token.get_vision_token()` (plain HTTP, not https; never paste the token value) - the same in-process vision frame the coaches read via `modes/shared_vision._capture_screen`. ESCALATION (only if the frame is missing or stale): a Legion desktop screenshot. Compare the dashboard render against `liveclient` (game_time / cs / level / kda / hp / gold / owned_items) and `coach` (action / immediate / next / fight_rule / watch / target / objective).
-
-  Surface in 3-5 lines max:
-  1. Active coach action one-liner with key timing (next drake/baron/respawn).
-  2. Any UI staleness - top-bar CS/KDA/items panel mismatch between /api/state and dashboard render.
-  3. Next imminent objective from `coach.next` or `coach.objective`.
-
-  If nothing is actionable (between rounds, mid-base, etc.), say "tick OK" only - one line, no tool calls beyond the state probe.
-
-  Do NOT engage the user with mid-fight commentary unless something dangerous (low HP at fight, dragon contest with majority enemies missing, etc.) warrants interruption. The user is in a game; brevity matters.
+description: Live-game tutor tick. Reports the active coach action, stale dashboard values and the next objective while a League or TFT game is running. Use during a game, once or on a loop.
 ---
 
 > **DISPATCH (FLEET-KIT v10 banner; MAIN 2026-10-08 0839 ORDER step 4).** In an interactive main session this skill is never run inline.
@@ -30,7 +14,23 @@ description: |
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-.
+The person reading this is in a game, so a tick is short or silent.
+
+## Tick
+
+1. Probe the state first.
+
+  CONTRACT: Check `https://127.0.0.1:8888/api/state` (skip cert verify; it's mkcert self-signed).
+
+2. If `mode_key` is not one of `sr`, `arena`, `aram`, `tft`, `brawl`, or `liveclient` is empty, no game is running: print nothing and stop.
+3. Get the live frame: GET `http://127.0.0.1:8889/latest-frame` over plain HTTP with the header `X-RC-Token` from `core.vision_token.get_vision_token()`. It is the frame the coaches read. If it is missing or stale, take a desktop screenshot instead.
+4. Compare the dashboard with `liveclient` (game_time, cs, level, kda, hp, gold, owned_items) and with `coach` (action, immediate, next, fight_rule, watch, target, objective).
+5. Report in 3 to 5 lines:
+   - the active coach action with its key timing (next drake, baron or respawn);
+   - any value the dashboard shows differently from `/api/state`;
+   - the next objective from `coach.next` or `coach.objective`.
+
+When nothing is actionable, print `tick OK`. Interrupt a fight only for danger, such as low HP in a fight or a dragon contest with most enemies missing.
 
 ## :8889 frame probe - failure table
 

@@ -1,5 +1,6 @@
 ---
-description: Generate a grounded, on-command repo insights report for Amberstone - the actualized variant of /insights that reads git + LEDGER + ORCHESTRATION_PLAN + ROADMAP (never transcript inference, so it cannot re-pitch already-shipped work). Use when the operator asks for "repo insights", a "Legion work report", or a periodic activity report.
+description: Build the grounded repo insights report for Amberstone from git, docs/LEDGER.md, docs/ORCHESTRATION_PLAN.md and ROADMAP.md, as an HTML file plus a JSON facts file. Use for "repo insights", a "Legion work report" or a periodic activity report.
+argument-hint: "[--days N] [--out PATH]"
 ---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
@@ -21,55 +22,27 @@ description: Generate a grounded, on-command repo insights report for Amberstone
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-The operator wants a personalized, GROUNDED insights report for the work done on
-Legion - structured like the Claude Code /insights HTML report, but every figure
-traced to a real repo source instead of chat-transcript inference. The whole point:
-/insights suggested already-shipped work (verifier, truth_gate, the active-match
-sentinel) because it never reads the codebase; this report does.
+Unlike the built-in `/insights`, every figure here comes from a repo source and none from chat transcripts, so the report cannot suggest work that already shipped.
 
-This is a Tier-0/1 tooling pass. It makes NO engine/schema changes, does NOT bump
-ENGINE_VERSION, does NOT restart RC or DS, and does NOT touch `data/`.
+## Run it
 
-## Contract
+From the repo root:
 
-1. Run the generator with the canonical interpreter (NOT the `py` launcher):
+```
+"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" tools/repo_insights.py --days 30
+```
 
-   ```
-   "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" "<repo>\tools\repo_insights.py" --days 30
-   ```
+- `--days N` changes the window and `--out PATH` the destination. The default is `%USERPROFILE%\.claude\usage-data\repo-insights-<YYYY-MM-DD>.html` with a `.json` facts file beside it.
+- The script prints `report:`, `facts:` and `window:` lines.
 
-   - Pass `--days N` to widen/narrow the window (default 30).
-   - Pass `--out <path>` to override the destination.
-   - Default output: `%USERPROFILE%\.claude\usage-data\repo-insights-<YYYY-MM-DD>.html`
-     plus a sidecar `.json` facts blob.
+Open the page once in a browser and check that it rendered, then reply with the `file://` link and the `window:` line.
 
-2. The script is fully self-contained and prints `report:` / `facts:` / `window:`
-   lines. It reads, in order of authority:
-   - git history in the date window (commit/type/area histograms, churn, active days)
-   - `docs/LEDGER.md` (items closed in window + recurring-friction phrase counts)
-   - `docs/ORCHESTRATION_PLAN.md` (DONE/CLOSED/OPEN status + the EXCLUDED gated work
-     that becomes the real "On the Horizon" - not invented suggestions)
-   - `ROADMAP.md` (open-item fallback for the horizon)
-   - `agents/daemon_slayer/__init__.py` ENGINE_VERSION + `data/daemon_slayer/current.txt` patch
+When a narrative is asked for, write one short paragraph from the `.json` facts. Suggest only what the facts support, and nothing that `docs/LEDGER.md` or `docs/ORCHESTRATION_PLAN.md` shows as done.
 
-3. Report the output path to the operator as a `file://` link they can open in Chrome.
-   Quote the printed `window:` summary line (commit count + ledger-item count) so the
-   operator sees the scope at a glance. Do NOT screenshot it (R3 - it is a text-grounded
-   artifact, not a rendered-pixel check).
+## Change the report
 
-4. OPTIONAL enrichment (only if the operator asks for narrative): read the sidecar
-   `.json` facts and add a short grounded synthesis paragraph in chat - but never
-   invent a suggestion the facts do not support, and never claim work is needed that
-   the LEDGER/ORCHESTRATION_PLAN already shows DONE (verify-premise-before-acting,
-   `feedback_audit_proposals_are_intent`).
+All in `tools/repo_insights.py`; keep the file ASCII with LF line ends.
 
-## Molding the look later
-
-The report layout is data-driven in `tools/repo_insights.py`:
-- Re-skin: edit the `CSS` constant + `PALETTE` colors in `render_html()`.
-- Add/remove a section: each section is a marked `# SECTION:` block in `render_html()`;
-  new sections only need a new key in the facts dict + a builder call.
-- Change what counts as friction: edit `_FRICTION_PATTERNS` (real grep-able ledger phrases).
-- Change area names: edit the `_AREA` dir->label map.
-
-Keep it ASCII-only (repo hard rule) and LF-normalized on save.
+- Look: the `CSS` constant and `PALETTE`.
+- Sections: the `# SECTION:` blocks in `render_html()`. A new section needs a key in the facts dict and a block there.
+- What counts as friction: `_FRICTION_PATTERNS`. Area names: `_AREA`.

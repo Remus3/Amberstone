@@ -1,5 +1,5 @@
 ---
-description: Root-cause-first TDD loop for any bug or data fix. Forces a failing reproduction test BEFORE touching production code, a deliberate grep for every sibling case sharing the same root cause, then the minimal fix, then an explicit corrupted-data backfill check. Use whenever a bug is reported or a data/pollution/scorer fix is needed - it converts a too-narrow first attempt into a provably-complete one.
+description: Root-cause-first loop for a bug or data fix. A failing reproduction test, a search for every sibling case with the same cause, the smallest fix, then a check for rows the bug already corrupted. Use when a bug is reported or a data, pollution or scorer fix is needed.
 ---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
@@ -21,35 +21,28 @@ description: Root-cause-first TDD loop for any bug or data fix. Forces a failing
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-The recurring failure mode here is the too-narrow first fix: a wrong or single-case hypothesis that ships, then needs a second comprehensive pass (item 208 marksman pollution missed Golden Spatula + duplicate paths -> item 213 cleanup; item 211 race guard left corrupted rows -> two backfill rounds). This loop prevents that. Run the steps in order; do not skip step 1 or step 2.
+The usual failure here is a first fix that is too narrow: it covers the reported case, ships, and needs a second pass for the siblings or for data that was already wrong. Steps 2 and 4 exist to prevent that.
 
-### 1. Reproduce BEFORE fixing (RED)
+### 1. Reproduce it
 
-- Do NOT start by editing production code. Write a failing test that reproduces the exact reported symptom first.
-- Run it and confirm it FAILS for the stated reason (a test that passes immediately proves nothing). Read the failure output from a file if the stdout pipe is unreliable.
-- This locks the symptom and gives you the proof-of-fix oracle.
+Write a test that fails with the reported symptom before you touch production code. Run it and read the failure: it has to fail for the stated reason. A test that passes at once proves nothing.
 
-### 2. Find every sibling case (the anti-narrow step)
+### 2. Find every sibling case
 
-Before writing any fix, find ALL entities that share the root cause - this is where narrow fixes die:
+- Grep for the same pattern in other champions, other modes (sr, aram, arena, tft), duplicate build paths, coach prompts and every consumer of the faulty function.
+- For a data bug, query the data for every row with the bad shape, not only the reported one.
+- Add a failing test or a parametrized case for each distinct sibling, and keep the list for the report.
 
-- Grep the codebase for the same pattern: other champions, other game modes (sr/aram/arena), duplicate data paths, all coach prompts, every consumer of the buggy function.
-- For a data/pollution bug: query the data for every row/entry matching the bad shape, not just the one reported.
-- Add a failing test (or a parametrized case) for each distinct sibling you find. The fix is not scoped until the sibling sweep is done.
-- Record the sibling list explicitly in your working notes so the fix's completeness is auditable.
+### 3. Fix it once
 
-### 3. Implement the minimal fix (GREEN)
+- Write the least code that turns all of those tests green.
+- Prefer the one place all consumers read from, such as the load step, over a patch in each consumer.
+- Run the tests the change's tier calls for: the TIER TABLE in `tools/done.md`.
 
-- Write the least code that turns every red test (the reproduction + all sibling cases) green.
-- Prefer fixing at the single chokepoint (the load-time / single-source layer) over patching each consumer - item 238 corrected abilities at load time so all scorers saw the fix uniformly, rather than per-consumer patches.
-- Re-run the full relevant suite fresh and confirm zero regressions. Verify counts against ground truth (see CLAUDE.md Verification Discipline) - never trust a stale or subagent-reported green.
+### 4. Repair what is already wrong
 
-### 4. Backfill already-corrupted state (do NOT stop at prevention)
+If the bug already wrote bad rows, files or cached state, the recovery pass ships in the same change, and you check the old rows live afterwards. If nothing could have been corrupted, say so, so that the missing backfill reads as a decision.
 
-- A fix that only prevents FUTURE occurrences is half done if existing data is already wrong.
-- Explicitly ask: did this bug already corrupt rows / files / cached state? If yes, write + run the recovery/backfill pass in the SAME change and verify the historical rows are corrected live (item 211: gameId-keyed ingest guard + a separate backfill tool + Match-V5 recovery for orphans).
-- If no historical corruption is possible, state that explicitly so the absence of a backfill is a decision, not an oversight.
+### 5. Report
 
-### 5. Report completeness
-
-State which sibling cases you proactively covered, the exact fresh pass/fail counts you observed, and whether a backfill was needed + run. "Fixed the reported case" is not the deliverable; "fixed the root cause across all N sibling cases + recovered M corrupted rows" is.
+Name the sibling cases you covered, the pass and fail counts from this run, and whether a backfill was needed and ran.

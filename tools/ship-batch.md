@@ -1,4 +1,7 @@
-# Ship Daemon Slayer Batch (one pass)
+---
+description: Ship the next Daemon Slayer batch in one pass. Picks the batch from ROADMAP.md, implements it, proves it green, bumps ENGINE_VERSION, restarts DS and hands off. Use for "ship a DS batch" or "continue ds".
+argument-hint: "[batch or target]"
+---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
 > 1. **Spec first:** a Plan/design subagent (or the loop director) emits the spec/plan BEFORE any code; verify it vs ground truth (grep cited file:line, live `/api/state` + `ops/runtime/health.json`, git) - never scaffold on assumptions.
@@ -19,122 +22,58 @@
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-One self-contained pass: select the next DS batch, implement it, prove it green,
-bump the engine, ship it, verify live, hand off. Run end to end without stopping
-to check in. ASCII only, no em/en dashes or smart quotes in any authored byte.
+Run the pass end to end. Decide, act and record; do not stop to ask (FLEET-COMMON item 1).
 
-## 0. Pre-flight (state, do not trust recollection)
+## 0. Pick the batch
 
-- Read ROADMAP.md "Open items" + BACKLOG.md; pick the next DS batch (lowest open
-  priority, or the explicit "continue ds" target). Live DS truth, never the ledger:
-  - `agents/daemon_slayer/__init__.py` ENGINE_VERSION (authoritative; NOT pyproject)
-  - `data/daemon_slayer/current.txt` (patch)
-  - `curl -sk http://127.0.0.1:8860/health` (engine_version / patch / champions / items)
-- Upstream feed watch (RM-668, external reference L). READ-ONLY, run by hand
-  here every batch and at least every 3-4 weeks; it is not a poller and has no
-  scheduled task: `python tools/ds_feed_watch.py`. It diffs the upstream
-  changelog against the tracked high-water date in
-  `data/daemon_slayer/ds_feed_watch.json`,
-  HEADs every chunk URL in the current manifest's data-block list, hashes
-  each live chunk body (`ds_feed_index.body_md5`, raw bytes), and (RM-839)
-  walks the live build's chunk graph from the upstream root, because chunk
-  names are content hashes: a rebuild publishes NEW names while the old URLs
-  keep answering 200 with the old bytes. It ends with three verdict lines.
-  Act on each:
-  - new changelog entries = read them, then `--ack YYYY-MM-DD`;
-  - `MOVED:` a block whose recorded body hash changed, or a recorded chunk
-    the live build no longer references (printed with the live chunk now
-    carrying the block's anchor) = the extractor's numbers may be stale, so
-    scope a re-extract into this batch (when only this upstream moved, the
-    extractor's single-source refresh flag skips the other fetches; see
-    `tools/daemon_slayer_extract.py --help`);
-  - `UNVERIFIED:` the live walk was capped or partial, so a rebuild can be
-    neither confirmed nor ruled out - re-run it, never read it as "none
-    moved" (a `live build ... status=FAILED` line means the root itself was
-    unreadable: same reading);
-  - `UNREACHABLE:` a recorded data-block URL no longer answers 200 =
-    re-extract, the extractor re-discovers the chunks.
-  When the batch re-extracts, record the fresh hashes beside the URLs with
-  `--record` and then `python tools/ds_feed_index.py --write` (the manifest
-  is an indexed feed).
-- State the batch scope + assumptions explicitly before editing.
+- Take the target in the arguments, or the highest-priority open DS row in `ROADMAP.md`, then `BACKLOG.md`. Check it with `python tools/perseus_recall.py "<the row>"`: a closed or refuted row is reported, not rebuilt.
+- Live DS truth: `ENGINE_VERSION` in `agents/daemon_slayer/__init__.py`, the patch in `data/daemon_slayer/current.txt`, and `curl -s http://127.0.0.1:8860/health`.
+- State the batch scope and its assumptions before editing.
+- Run the upstream feed watch (RM-668, external reference L): `python tools/ds_feed_watch.py`. It is read-only and has no schedule, so run it every batch and at least every 3 to 4 weeks. It compares the upstream changelog with the tracked date in `data/daemon_slayer/ds_feed_watch.json`, checks each recorded data-block URL and body hash, and walks the live build's chunk graph, because a rebuild publishes new names while the old URLs keep answering 200 (RM-839). Act on its verdict lines:
+  - new changelog entries: read them, then `--ack YYYY-MM-DD`;
+  - `MOVED:` a recorded block changed or left the live build, so the extractor's numbers may be stale. Scope a re-extract into this batch. When only this upstream moved, the extractor's single-source refresh flag skips the other fetches (`tools/daemon_slayer_extract.py --help`);
+  - `UNVERIFIED:` the walk was capped, partial or could not read the root. Re-run it; it does not mean "none moved";
+  - `UNREACHABLE:` a recorded URL no longer answers 200. Re-extract; the extractor finds the chunks again.
+  After a re-extract, record the hashes with `--record`, then run `python tools/ds_feed_index.py --write`.
 
 ## 1. Implement
 
-- Schema/engine/registry changes for the batch only. No drive-by refactor.
-- Atomic writes (`tmp.write_text(...); tmp.replace(target)`); overlays poll mid-write.
-- Write `.py` as ASCII + LF (the repo .gitattributes pins `*.py eol=lf`; the
-  documented `
-` incident came from autocrlf re-adds - author LF).
+- Change the schema, engine or registry for this batch only.
+- Write files atomically (`tmp.write_text(...)`, then `tmp.replace(target)`), because overlays read mid-write.
 
-## 2. Prove green
+## 2. Prove it
 
-- Add tests for the new behavior. Property-based over live cdragon/Meraki math
-  where possible; no hardcoded magic numbers; avoid fragile cross-item comparison
-  asserts (assert on computed quantities). Wrap class-accessed stubs with
-  `@staticmethod` correctly.
-- Full DS suite until green, then the wider dual suite before the version bump,
-  each ONE run through the kit's suite gate (the TIER TABLE in `tools/done.md`):
-  `python ops/fleet_kit/fleet_suite_gate.py run --owner <id> -- python -m pytest agents/daemon_slayer/tests -q -n 4 --dist loadfile --max-worker-restart=0 --timeout=300`
-  then `python ops/fleet_kit/fleet_suite_gate.py run --owner <id> -- python -m pytest tests agents/daemon_slayer/tests -q -n 4 --dist loadfile --max-worker-restart=0 --timeout=300`.
-  Iterate on the failing test FILES by name in between; never `pytest -q` from the root.
+- Add tests for the new behavior: properties and values recomputed from the source formula, not pasted constants, and no "item A beats item B" asserts. Magnitudes come from DDragon, then CommunityDragon, then Meraki (`CLAUDE.md` Settled, RM-808).
+- Iterate on the failing test files by name.
 
-## 3. Bump ENGINE_VERSION (with the guard)
+## 3. Bump ENGINE_VERSION
 
-- Edit `agents/daemon_slayer/__init__.py` ENGINE_VERSION (semver; minor for a
-  feature batch, patch for a correctness fix).
-- Update every pinned assertion. **Do not trust a count written here** - it was
-  "about 14 files" for long enough to be wrong by an order of magnitude (measured
-  2026-08-04 at ENGINE 1.275.0: 126 test files, 146 quoted literals). Measure it
-  yourself, every time:
+- Edit `ENGINE_VERSION` in `agents/daemon_slayer/__init__.py`: minor for a feature batch, patch for a correctness fix.
+- Update every pinned assertion in one sweep. The pin is the guard: a stale one fails and proves the bump was deliberate. Find them all, since most are spelled `assertEqual(daemon_slayer.ENGINE_VERSION, "<old>")` rather than `== "<old>"`:
 
   ```
   git grep -l 'ENGINE_VERSION' -- 'tests/*.py' 'agents/daemon_slayer/tests/*.py' | xargs grep -l '<old>'
   ```
 
-  Only a handful spell the pin as a bare `== "<old>"`; most go through
-  `assertEqual(daemon_slayer.ENGINE_VERSION, "<old>")`, so a grep for the
-  comparison operator alone under-reports badly. Sweep them in one pass; the pin
-  IS the guard test (a stale pin fails, proving the bump was deliberate).
-- Re-run the gated dual suite once (the second command above) - must be fully green.
+- Restart DS (section 5) before you regenerate the build-order tables, and regenerate them even when the numbers look unchanged, because the tables carry the engine stamp. The order and the doc anchors are in `tools/headless-ds.md` section 7.
+- Then run the Tier-2 suite once, last, through the gate (the TIER TABLE in `tools/done.md`):
+  `python ops/fleet_kit/fleet_suite_gate.py run --owner <id> -- python -m pytest tests agents/daemon_slayer/tests -q -n 4 --dist loadfile --max-worker-restart=0 --timeout=300`.
 
-## 4. Compile + commit + push
+## 4. Commit
 
-- `python -m py_compile` every changed `.py` (syntax errors crash silently
-  under pythonw.exe).
-- Conventional commit naming the batch + ENGINE delta, e.g.
-  `feat(daemon-slayer): <batch> (ENGINE x.y.z -> x.(y+1).0)`.
-- `git push origin main`. Confirm the pre-commit hook reports py_compile OK.
+- `python -m py_compile` every changed `.py`; a syntax error fails silently under `pythonw.exe`.
+- Commit with a subject that names the batch and the engine change, for example `feat(daemon-slayer): <batch> (ENGINE x.y.z -> x.(y+1).0)`. The push follows the push tier in `CLAUDE.md`.
 
-## 5. Verify live (:8860 is NOT supervisor-watched)
+## 5. Verify live
 
-- The DS server (`tools/start_daemon_slayer.py`, :8860) is a child of RC's
-  DsWatchdog (no `RC-DaemonSlayer` task since the 2026-10-31 launcher
-  cutover). It does not honor restart_trigger.txt and the supervisor does
-  not bounce it.
-- Restart it: `taskkill /F /PID <:8860 pid>`; DsWatchdog relaunches it on
-  its next 30 s tick (snapshot load ~35 s). Never `Stop-Process`.
-- Verify `curl -sk http://127.0.0.1:8860/health` reports the new engine_version
-  and a known champion's DPS/EHP is unchanged where it should be.
-- If RC itself was touched: `echo restart > restart_trigger.txt`, then confirm
-  `ops/runtime/health.json` shows a new pid, `alive=true`, `last_reload_ok=true`.
+- DS `:8860` is a child of RC's DsWatchdog and ignores `restart_trigger.txt`. Restart it with `taskkill /F /PID <pid>`; the watchdog starts it again within about 30 s, and loading takes about 35 s more. With RC down nothing restarts DS, so start the app first.
+- Check that `/health` serves the new `engine_version` and that a champion the batch should not move still has the same numbers.
+- If RC code changed: `echo restart > restart_trigger.txt`, then read `ops/runtime/health.json` for a new `pid`, `alive=true` and `last_reload_ok=true`.
 
 ## 6. Hand off
 
-- Sync living docs on the ENGINE bump: CLAUDE.md / docs/DAEMON_SLAYER.md /
-  README - engine version + DS test count. Do not rewrite dated
-  ledgers; only living docs.
-- Append a WAKEUP_NOTES.md entry (keep last 2-3 sessions at full fidelity,
-  archive older to docs/history_notes.md): batch, ENGINE delta, commit hash,
-  test totals, live-verify result, any flagged follow-up. ASCII only.
-- `/done` if this was the unit of work.
+Update `docs/DAEMON_SLAYER.md` (engine version and its guarded test count) and add the `docs/LEDGER.md` entry: batch, engine change, commit, test result, live check and follow-ups. Run `/done` when this was the unit of work.
 
 ## Mirror discipline
 
-Canonical copy is the tracked `tools/ship-batch.md`. Its one mirror is the
-gitignored `.claude/commands/ship-batch.md`, kept byte-identical (tracked tools/
-wins; never let the `.claude/` copy diverge or re-inject non-ASCII). Re-mirror
-after any edit. The pair is checked by `tools/drift_guard.py` `MIRROR_PAIRS`
-(`tools` <-> `.claude/commands`, compared at every /done). There is no
-skill-folder `SKILL.md` copy (that folder has been empty since 2026-05-28;
-RM-856); do not recreate one, since nothing compares it.
+The tracked `tools/ship-batch.md` is canonical. Its one mirror is the gitignored `.claude/commands/ship-batch.md`, kept byte-identical: re-mirror after any edit. `tools/drift_guard.py` `MIRROR_PAIRS` compares the pair at every /done.

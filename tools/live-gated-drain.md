@@ -1,5 +1,6 @@
 ---
-description: Drain session for docs/LIVE_GAME_GATED_SYNC.md - close open live-gated items while the operator plays (practice SR / ARAM Mayhem / Arena only if flagged), orchestrated multi-agent by default or a single Opus 5.5 max-effort agent when few items remain; if the Max-20x Fable session limit is reached, default the whole run to latest Opus (claude-opus-5-5) max effort + ultracode orchestration. Then resync the doc, clean worktrees/branches, run /done, and print the next-session continuation prompt. Use when the operator says "drain gated items", "live gated drain", or is about to play validation games.
+description: Drain docs/LIVE_GAME_GATED_SYNC.md while the operator plays. Captures live evidence for the open rows of each game's gate, closes what it proves, resyncs the doc and hands off. Use for "drain gated items", "live gated drain", or when validation games are about to be played.
+argument-hint: "[--status | --resync-only] [games being played]"
 ---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
@@ -21,122 +22,42 @@ description: Drain session for docs/LIVE_GAME_GATED_SYNC.md - close open live-ga
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-The operator wants a repeatable DRAIN session: work `docs/LIVE_GAME_GATED_SYNC.md`
-top to bottom, close every item that can be closed this sitting, keep the doc
-honest, and hand the next session a ready prompt. Operator prefs baked in:
-SR items in PRACTICE TOOL where bots/dummies suffice; ARAM items in ARAM MAYHEM
-(queue 2400 KIWI = MODE_ARAM); Arena (1750) ONLY if the doc's "ARENA NEEDED"
-line says YES - call it out before the operator queues.
+Playing the game and pressing keys inside League are the operator's part. While a game runs, send no desktop input yourself; screen capture is fine. Everything else here is yours: decide, act and record, without stopping to ask (FLEET-COMMON item 1).
 
-**Args:**
-- _(none)_ -> full drain: plan -> execute -> resync -> cleanup -> /done + next prompt.
-- `--status` -> report open counts + drain plan only, zero writes.
-- `--resync-only` -> skip execution; run the resync workflow + wrap.
+**Arguments**
+- none: plan, drain, resync, clean up, hand off.
+- `--status`: report the open counts and the drain plan, write nothing.
+- `--resync-only`: skip the drain and do steps 4 and 5.
 
-### 1. Bootstrap (read + probe, cite lines before acting)
+### 1. Bootstrap
 
-- Read `docs/LIVE_GAME_GATED_SYNC.md`: the "Drain plan" section, the env-tagged
-  open rows ((PRACTICE-SR)/(REAL-SR)/(ARAM-MAYHEM)/(ARENA)/(ANY-LOBBY)/(POST-GAME)/
-  (PHYSICAL)/(ACCRUAL)), the "ARENA NEEDED" line, "ESTIMATED SESSIONS" line.
-- Read `WAKEUP_NOTES.md` (last session) + `git log --oneline -15`.
-- Probe live: `ops/runtime/health.json`, `curl -k https://127.0.0.1:8888/api/state`,
-  DS `curl http://127.0.0.1:8860/health`. Confirm git tree state; flag dirt.
-- Memory `feedback_preflight_cron_loop` applies: cite doc lines before executing.
+- Read "How to drain this file (read once)" in `docs/LIVE_GAME_GATED_SYNC.md`: the gate lattice, the batch tags and the four rules. Then read the open rows of the gates you expect.
+- Read `ops/runtime/health.json`, `curl -k https://127.0.0.1:8888/api/state` and `curl http://127.0.0.1:8860/health`. If RC is down, start the app: `electron.exe . --profile dev` from `rc-shell`.
+- Prepare before the game: for each row, write down the probe command, the field path and the pass or fail rule. The overlay batches need the rc-shell relaunch (GATE 6-01) done before the game starts.
 
-### 2. One framed question to the operator
+### 2. Which games
 
-Ask ONCE (memory `feedback_scope_decision_cadence`): which games will you run
-this sitting - practice SR / real SR / ARAM Mayhem / Arena / none (headless-only
-items)? Recommended default = whatever the doc's drain plan session 1 says.
-Everything after this runs autonomously.
+Take the games from the arguments. When they name none, plan for the doc's drain order (practice SR, real SR, ARAM Mayhem, Arena) and let the live state decide: when a game comes up, read its mode and queue and work that gate. SR rows go to the practice tool where bots and dummies are enough. Say early when an open row needs Arena, so the queue choice can include it.
 
-### 3. Scale decision (orchestrated vs solo Opus max)
+### 3. Drain
 
-**Model policy (check FIRST, at bootstrap):** default engine for this command is
-Fable 5 at max effort. If the plan-usage Max-20x FABLE SESSION LIMIT has been
-reached - detect via: (a) the harness/session-start limit notice, (b) the
-`anthropic-usage` MCP `query_usage` tool if connected, (c) the session model id
-resolving to something other than `claude-fable-5`, or (d) the operator saying
-so - then DEFAULT TO THE LATEST OPUS (`claude-opus-5-5`) at max effort WITH
-ultracode-style orchestration (Workflow tool on every substantive step; token
-cost not a constraint). Pass `model: "opus"` explicitly on Agent / workflow
-`agent()` calls in that case so subagents do not try to inherit an unavailable
-Fable parent. State which engine was picked and why in the first status line.
+Run `python tools/gated_live_probe.py` as soon as a game is up; it dumps the mode, comps, coach source, frame size and serving surfaces in one read-only pass. For TFT, use `python tools/gated_tft_qa_summary.py <match_dir>` and the TFT notes in the doc, because `liveclient` stays empty there.
 
-Count open ONE-SHOT items matching the operator's chosen games plus any
-headless-executable prep (consumer wiring, flip PRs, harness runs):
-- **>= 4 items or items spanning disjoint subsystems** -> ORCHESTRATED: use the
-  Workflow tool - specialized agents per section/item (reader -> builder ->
-  verifier). Worktree isolation ONLY for agents that mutate files in parallel.
-- **< 4 items, one subsystem** -> SOLO-MAX: a single Agent (model `opus`, effort
-  max) executes the batch inline; main thread merges + verifies.
-- Either path: read-only `verifier` subagent gate before any merge or done-claim
-  (CLAUDE.md Verification Discipline).
+- **Live rows:** close a row only with recorded evidence: the value seen, its source, a timestamp and the rule it met, set before you looked. Probe `/api/state`, the `:8889` relay and its frame; screenshots and OCR of the game window are fine.
+- **Parallel work:** several agents can read the same live game at once. One writer edits the doc.
+- **Default flips:** flip only what a row marks LIVE-VALIDATED or FLIP-READY, or what this session just validated. A flip is Tier-2 (TIER TABLE in `tools/done.md`) and restarts DS `:8860` in the same slice. RC environment flags are Machine variables and need an app relaunch.
+- **LCU and champ-select rows:** a practice lobby is enough for lock-in and for rune, spell and item pushes. Restarting League mid-session is the RuneWriter regression case.
+- **POST-GAME rows** need a real match end; practice games never reach Match-V5.
+- **ACCRUAL rows** never close on one game. Log the games and re-run the rails: `tools/hz_shadow_report.py` and `tools/replay_build_order_validate.py --limit 0`.
+- **PHYSICAL rows** need a real key press over League. Say which key at the right moment, capture the result, and do not fake it headless (memory `reference_overlay_active_knob_physical_only`).
 
-### 4. Execute the drain (per item type)
+An independent agent tries to refute each piece of evidence before the row closes. It asks whether the evidence shows the thing rendered, sent or updated, or only that it was computed.
 
-- **Live eyeball rows:** while the operator plays, probe `/api/state`, the relay
-  (`:8889/latest-liveclient`), and `:8889/latest-frame` for pixel checks. Tick a
-  row ONLY with recorded evidence (value seen, timestamp, screenshot path).
-- **Seam flips validated live:** a default-ON flip = flag-default change ->
-  Tier-2: full dual suite (DS dir + tests/) + DS `:8860` restart
-  staged in the SAME commit (memory `feedback_ds_bump_run_tests_dir`).
-  RC-side env flips route via Machine
-  env + an app relaunch (quit rc-shell, launch it with `--profile dev`; the
-  `RC-Supervisor` task is gone since the 2026-10-31 launcher cutover; memory
-  `reference_scheduled_task_env_injection`).
-  NEVER flip blind (charter 4b) - flip only rows the doc marks LIVE-VALIDATED /
-  FLIP-READY or that this session's eyeball just validated.
-- **LCU / champ-select rows:** practice tool lobby suffices (lock-in, rune/spell/
-  item push). Remember: League restart mid-session is the RuneWriter regression
-  test case.
-- **POST-GAME rows:** need a REAL match end - practice tool games never land in
-  Match-V5. Pair them with the real SR / ARAM Mayhem game.
-- **ACCRUAL rows:** do not attempt to close; log the games played into the count
-  and re-run their rails (`tools/hz_shadow_report.py`,
-  `tools/replay_build_order_validate.py --limit 0`) at wrap.
-- **PHYSICAL rows** (e.g. Alt+Shift+A over League): instruct the operator at the
-  right moment, capture the result, tick with evidence. Do NOT re-attempt
-  headless synthesis (memory `reference_overlay_active_knob_physical_only`).
+### 4. Resync the doc
 
-### 5. Resync the doc
+Update the rows you touched, the counts they feed and the live-flip ledger, in the doc's own format. When the doc has drifted more widely, run the saved workflow: `Workflow({name: "live-gated-resync", args: {today: "<YYYY-MM-DD>"}})`. It rereads the source docs, checks done-claims and edits the rows behind a verifier.
 
-Run the saved workflow: `Workflow({name: "live-gated-resync", args: {today: "<YYYY-MM-DD>"}})`.
-It fans out readers over WAKEUP/ORCHESTRATION_PLAN/LEDGER/ROADMAP/BACKLOG/README/
-OVERLAY_BUILD_MASTER_PLAN/ARCHITECTURE/OPERATIONS/RC_WORK_TRACKER
-plus a repo-wide grep sweep and a seam-flag ground-truth audit, adversarially
-verifies done-claims, then rewrites `docs/LIVE_GAME_GATED_SYNC.md` (removes
-closed rows, adds new gated rows, rebuilds the drain plan + session estimate +
-ARENA NEEDED line) behind a verifier gate. Script: `.claude/workflows/live-gated-resync.js`.
+### 5. Wrap
 
-### 6. Cleanup (worktrees / branches)
-
-- `git worktree list` + `git branch --list` - merge any surviving agent branches
-  (verifier gate first), then `git worktree remove` each agent worktree and
-  delete merged branches. `git worktree prune` last.
-- NEVER delete an unmerged branch/worktree silently - flag it in the wrap report.
-
-### 7. Wrap: /done + next-session prompt
-
-- Invoke the `/done` skill (tests relevant to what changed, commit with a
-  descriptive message, push, LEDGER append, WAKEUP_NOTES update, CI green).
-- THEN print a **NEXT SESSION PROMPT** block the operator can paste verbatim,
-  filled from the freshly resynced doc, e.g.:
-
-```
-/live-gated-drain - continue the drain of docs/LIVE_GAME_GATED_SYNC.md.
-Open one-shot items: N (a PRACTICE-SR, b REAL-SR, c ARAM-MAYHEM, d ARENA).
-ARENA NEEDED: YES/NO. Accrual tail: <one line>.
-Suggested games this sitting: <session 1 line from the drain plan>.
-```
-
-- Close with the ready-for-/clear banner. If zero open one-shot items remain,
-  say the drain is COMPLETE and the next prompt is accrual-rail-only.
-
-### DEFER (do NOT do in this pass)
-
-- Full `/sync-all-md` reconcile (separate pass; the resync workflow only touches
-  the sync doc and emits proposals for other docs).
-- Archive moves of the doc-hygiene candidates (operator-gated; proposals live in
-  the sync doc appendix).
-- DS coverage % prose recompute (DS-batch job only).
+- Clean up worktrees and merged branches with `python ops/fleet_kit/fleet_done.py reap --apply`. It keeps unmerged work.
+- Put the open counts per gate, whether Arena is needed, the accrual tail and the suggested next games into the hand-off, then run `/done`.

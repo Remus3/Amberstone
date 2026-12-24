@@ -42,16 +42,15 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 
-# The 23 slash-command docs (same anchored set as tests/test_skill_dispatch_v10.py).
+# The 21 slash-command docs (same anchored set as tests/test_skill_dispatch_v10.py).
 COMMANDS = (
     "RC2-Continue.md", "directed-headless-upgrade.md", "done.md",
     "game-monitor.md", "headless-ds.md", "headless-gated.md",
     "headless-queue.md", "headless-repo.md", "headless-research.md",
     "headless-true-audit.md", "headless-uiux.md", "headless-upgrade.md",
-    "live-gated-drain.md", "orchestrated-run.md", "overlay-build-continue.md",
-    "repo-insights.md", "root-cause-fix.md", "section-j-dispatch.md",
-    "ship-batch.md", "sync-all-md.md", "test-driven-development.md",
-    "test-first-autopilot.md", "weekly-hygiene.md",
+    "live-gated-drain.md", "overlay-build-continue.md", "repo-insights.md",
+    "root-cause-fix.md", "ship-batch.md", "sync-all-md.md",
+    "test-driven-development.md", "test-first-autopilot.md", "weekly-hygiene.md",
 )
 
 TIER_TABLE_HEAD = "**TIER TABLE"

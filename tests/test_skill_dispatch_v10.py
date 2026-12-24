@@ -21,8 +21,10 @@ _REPO = Path(__file__).resolve().parent.parent
 _TRACKED = _REPO / "tools"
 _MIRROR = _REPO / ".claude" / "commands"
 
-# The 23 slash-command docs mirrored into .claude/commands (measured
-# 2026-10-08). tools/caveman.md and tools/diagnose.md are FROZEN and are not
+# The 21 slash-command docs mirrored into .claude/commands (23 when measured
+# 2026-10-08; orchestrated-run and section-j-dispatch were retired 2026-12-24:
+# the first drove a vendor that is gone, the second is now part of
+# overlay-build-continue). tools/caveman.md and tools/diagnose.md are FROZEN and are not
 # mirrored commands; the other tools/*.md files are reference docs or the CI
 # watchdog's headless prompt, not skills.
 COMMANDS = (
@@ -30,10 +32,9 @@ COMMANDS = (
     "game-monitor.md", "headless-ds.md", "headless-gated.md",
     "headless-queue.md", "headless-repo.md", "headless-research.md",
     "headless-true-audit.md", "headless-uiux.md", "headless-upgrade.md",
-    "live-gated-drain.md", "orchestrated-run.md", "overlay-build-continue.md",
-    "repo-insights.md", "root-cause-fix.md", "section-j-dispatch.md",
-    "ship-batch.md", "sync-all-md.md", "test-driven-development.md",
-    "test-first-autopilot.md", "weekly-hygiene.md",
+    "live-gated-drain.md", "overlay-build-continue.md", "repo-insights.md",
+    "root-cause-fix.md", "ship-batch.md", "sync-all-md.md",
+    "test-driven-development.md", "test-first-autopilot.md", "weekly-hygiene.md",
 )
 
 DISPATCH_BLOCK = "\n".join((
@@ -94,7 +95,7 @@ def test_the_block_is_its_own_blockquote_once():
 def test_every_doc_with_the_subagent_first_block_is_a_dispatched_command():
     swept = [p.name for p in sorted(_TRACKED.glob("*.md"))
              if "> **SUBAGENT-FIRST" in _text(p)]
-    assert len(swept) >= 21, f"sweep found only {len(swept)} protocol docs"
+    assert len(swept) >= 20, f"sweep found only {len(swept)} protocol docs"
     stray = [n for n in swept if n not in COMMANDS]
     assert not stray, f"a skill doc outside the dispatched set: {stray}"
 

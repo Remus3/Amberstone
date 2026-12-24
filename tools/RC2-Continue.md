@@ -1,4 +1,6 @@
-# /RC2-Continue
+---
+description: Resume the RC 2.0 program at the first unfinished stage of docs/RC2_PLAN.md. Use to continue RC2 after a /clear, a crash or a new session.
+---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
 > 1. **Spec first:** a Plan/design subagent (or the loop director) emits the spec/plan BEFORE any code; verify it vs ground truth (grep cited file:line, live `/api/state` + `ops/runtime/health.json`, git) - never scaffold on assumptions.
@@ -19,49 +21,26 @@
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-Resume the RC 2.0 program after any interrupt (`**/clear`, crash, restart, new session).
+Intent and acceptance criteria come from the arguments and the stage row. Decide, act and record; do not stop to ask (FLEET-COMMON item 1).
 
-ASCII only. No em-dashes or smart quotes. Caveman ULTRA output.
+## Pick the stage
 
-## CONTRACT
+1. Read `docs/RC2_PLAN.md`. Its stage tables are the state; `docs/LEDGER.md` and git carry the detail.
+2. Take the first stage, top to bottom, that is not `DONE`, `CLOSED` or `LIVE`.
+3. Skip a stage you cannot finish now and take the next one:
+   - It needs a live game: its remaining work belongs in `docs/LIVE_GAME_GATED_SYNC.md`.
+   - It rewrites git history or force-pushes (part of E10): that needs a MAIN ORDER (`CLAUDE.md`, kit v37). The rest of the stage can still be done.
+4. A `GATE` stage does not block: build it behind a flag, keep the current design live, and go on.
 
-1. Read `docs/RC2_PLAN.md` (the living source of truth). This file IS the state -
-   git history + `docs/LEDGER.md` carry the detail.
-2. Find the FIRST stage not `DONE`/`CLOSED`/`LIVE` (top-to-bottom, Phase 1 -> 9).
-3. Recompute the PROGRESS banner: `% = DONE_stages / TOTAL_stages * 100`. If
-   stages were added/removed, fix TOTAL first, then the percent. Print one line:
-   `Phase X of 9 - Stage Y of N - ~Z% complete`.
-4. Sync the background-task pane: ensure one TaskCreate chip per phase exists;
-   mark the active phase `in_progress`, completed phases `completed`.
-5. If the next stage is the P2 `GATE` (design HTML) and the operator has NOT
-   greenlit: do NOT block. Build the new design behind a flag, keep the current
-   design live, and continue to the next non-DONE stage.
+## Run the stage
 
-## EXECUTE
+- Write the failing test first for logic. Test at the change's tier: the TIER TABLE in `tools/done.md`.
+- Split the stage across worktree-isolated agents when its parts touch different files. You are the only merger, and the `verifier` agent confirms the cited tests before a merge.
+- A UI stage passes the 5-phase audit (STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY) and a look at the rendered page in rc-shell or a browser before its commit.
+- A new DS seam ships DEFAULT-OFF, with the ENGINE_VERSION bump and the DS `:8860` restart in the same slice. Its live flip goes to `docs/LIVE_GAME_GATED_SYNC.md`.
+- Frozen files follow the frozen-file rule in `CLAUDE.md`; this program holds no standing grant.
+- Commit, set the stage row to `DONE` with the commit hash, correct the stage counts in the plan's PROGRESS banner, and add a `docs/LEDGER.md` entry named `RC2-<stage>`. The push follows the push tier in `CLAUDE.md`.
 
-For the selected stage, run the per-stage ritual from `docs/RC2_PLAN.md`:
-- Swarm where the work is parallelizable (worktree-isolated, disjoint files,
-  sole merger, verifier-gate before merge) - up to 100 agents, no session cap.
-- TDD (failing test first) for logic; py_compile before any restart.
-- Tiered verification (R5-R7): full dual suite only on Tier-2 (schema / engine /
-  ENGINE_VERSION / item-effect); Tier-0/1 run the scoped check once.
-- UI stages: 5-phase fixture audit (STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII /
-  HIERARCHY) + Claude_Preview vs `/api/state` BEFORE commit.
-- DS seams DEFAULT-OFF + ENGINE bump + DS :8860 restart in the same
-  commit; live flip -> `docs/LIVE_GAME_GATED_SYNC.md`.
-- commit + push + CI green -> `/done` (append `docs/LEDGER.md` as `RC2-<stage>`,
-  sync `docs/RC2_PLAN.md` + ROADMAP).
-- Flip the stage row to `DONE` with the commit sha; re-derive the banner.
+## When only gated stages are left
 
-## POLICY (active for this program)
-
-- No budget; Gemini-credit fallback = best judgment, never default to operator.
-- Frozen-file edits AUTHORIZED. Full computer usage AUTHORIZED (download/install/run).
-- If loop director is unavailable, the executor self-directs from `docs/RC2_PLAN.md`.
-
-## DRAIN
-
-When every stage is DONE/CLOSED/LIVE: run Phase 9 once (delta research + design
-re-synthesis, Gemini-gated to make headless), then print the RC 2.0 completion
-banner and stop. The headless loop launches via `ops/loop/launch_loop.ps1 -Mode live`;
-abort by dropping `ops/loop/control/STOP`.
+Run Phase 9 once: the delta research sweep, the design re-synthesis and the final consolidation. Then report the stages still gated and stop. The loop form starts with `ops/loop/launch_loop.ps1 -Mode live -Cfg ops/loop/config.rc2.json` and stops when `ops/loop/control/STOP` exists.

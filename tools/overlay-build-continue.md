@@ -1,4 +1,6 @@
-# /overlay-build-continue
+---
+description: Resume the overlay and adaptive-build program, or fan out its open work packages. Runs the open rows of the Section J tracker in docs/OVERLAY_BUILD_MASTER_PLAN.md to done. Use to continue overlay work, or for "dispatch section J" or "fan out the open WPs".
+---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
 > 1. **Spec first:** a Plan/design subagent (or the loop director) emits the spec/plan BEFORE any code; verify it vs ground truth (grep cited file:line, live `/api/state` + `ops/runtime/health.json`, git) - never scaffold on assumptions.
@@ -19,65 +21,27 @@
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-Resume the Overlay + Adaptive-Build program after any interrupt (`/clear`, crash, new session).
+Intent and acceptance criteria come from the arguments, the hand-off and the tracker row. Decide, act and record; do not stop to ask (FLEET-COMMON item 1).
 
-ASCII only. No em-dashes or smart quotes. Caveman ULTRA chat output. Opus 4.8 ultracode.
+## Pick the work
 
-## CONTRACT
+1. Read the Section J table in `docs/OVERLAY_BUILD_MASTER_PLAN.md`. It is the state; `docs/LEDGER.md` and git carry the detail.
+2. A work package is ready when its Status is `OPEN` and every row in its Deps column is `DONE`.
+3. Skip `DEFER`. Skip a `GATED` row whose gate is a live game. When the gate is a decision, make the call, record the decision, the alternatives and why in `docs/LEDGER.md`, and run it.
+4. The loop runs one work package per cycle. Interactively, or when asked to fan out, take every ready row whose files do not overlap: one worktree-isolated agent per row, and rows that share a file run one after the other. You are the only merger.
+5. Mark each chosen row `WIP` in the tracker.
 
-1. Read `docs/OVERLAY_BUILD_MASTER_PLAN.md` - it IS the living source of truth. The Section J
-   EXECUTION TRACKER is the state; git history + `docs/LEDGER.md` carry the detail.
-2. In the Section J tracker, find the FIRST work package with Status `OPEN` whose every dependency
-   is `DONE`, honoring the Section H wave order + the shared-file collision map. Skip `GATED`
-   (needs a live game or an operator decision) and `DEFER`/DS-batch rows. If a `GATED` WP is the
-   only thing left and its gate is an operator decision (e.g. F4a ward keep-vs-retire), make the
-   call per `feedback_decisions_not_operator_gated`, record it in `RC_WORK_TRACKER.md`, and proceed.
-3. Flip that WP to `WIP` in the tracker (atomic write) and commit nothing yet.
-4. Print one status line: `WP-<id> (wave W<n>, tier T<x>) - <N> DONE / <M> total`.
+## Run a work package
 
-## EXECUTE (one WP per cycle, multi-agent inside)
+- Re-check the row against the tree first. Grep for every symbol and file it names: some rows are old, and one that already shipped is closed with its evidence instead of rebuilt.
+- For behavior changes, write the failing test first, then the change.
+- Test at the change's tier: the TIER TABLE in `tools/done.md`.
+- A UI change passes the 5-phase audit (STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY) and a look at the rendered surface before its commit. Render it in rc-shell, at `https://127.0.0.1:8888/?overlay=1`, or with `?ui_mock=1` for a page that needs match data. Fix every MUST-FIX in the same slice. The UX rules are Section G of the plan.
+- The adaptive module (Section C) sits above Daemon Slayer. It reads `/api/ds-preview` and `/api/build-order`, and `/api/build-plan` calls DS over HTTP (guard `test_routes_state_has_no_in_process_engine_import`). It never changes DS scoring or ENGINE_VERSION, and per-match build state stays in memory.
+- Edits under `web/{js,css}/panels/` reload by themselves (ADR-008). For Python, `py_compile`, then `echo restart > restart_trigger.txt`.
+- Frozen files follow the frozen-file rule in `CLAUDE.md`; this program holds no standing grant.
+- The `verifier` agent confirms the cited tests on the merged result. Then commit, set the row to `DONE` with the commit hash, and add a `docs/LEDGER.md` entry. The push follows the push tier in `CLAUDE.md`.
 
-For the selected WP, run its row from `docs/OVERLAY_BUILD_MASTER_PLAN.md` end to end:
+## When no row is ready
 
-- **TDD first:** write the WP's named failing characterization/regression test BEFORE the
-  implementation. Cite the exact file:line targets from the plan; re-grep to confirm each symbol
-  still exists before editing (never scaffold on an assumed API surface).
-- **Swarm where parallelizable:** worktree-isolated build agents on the WP's disjoint files (you
-  are the sole merger), per the Section H collision map. Single-file or trivial WPs inline (R9).
-  Give substantive agents (C2 beam search, B2/B3 module, D2 radial) high-effort budgets.
-- **Tiered verification (R5-R7):** Tier-0 cosmetic = edit + py_compile if .py. Tier-1 = py_compile
-  + that module's own tests. Tier-2 (A4a, C5) = full dual suite (DS dir + `tests/`) + DS :8860
-  restart in the SAME commit.
-- **UI WPs** (A1, A4b, A5, A6, B2, B3, B4, D1, D2, D3): run the Section G.9 5-phase UI-audit
-  ritual (STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY) + Claude_Preview vs `/api/state`
-  BEFORE commit; resolve every MUST-FIX in the same slice. Honor the Section G UX doctrine
-  (sizing/color/radial/tooltip/hysteresis MUST rules).
-- **Verifier gate (R7):** a read-only `verifier` subagent re-runs the WP test FRESH, confirms every
-  cited test file exists on disk, and reports THIS-run pass/fail BEFORE you merge or claim done.
-  Never carry a subagent-reported count forward.
-- **Adaptive module (Section C) sits ABOVE DS:** never change DS fundamentals, scoring, or
-  ENGINE_VERSION. Read `/api/ds-preview` + `/api/build-order` as read-only ground truth. The new
-  `/api/build-plan` route uses HTTP, not an in-process DS import (split-brain guard
-  `test_routes_state_has_no_in_process_engine_import`). Per-match build state is IN-MEMORY only.
-- **Restart safely:** py_compile before any restart; restart via `echo restart > restart_trigger.txt`.
-  Atomic writes only. ADR-008: editing `web/{js,css}/panels/*` auto-reloads (no RC restart).
-- **Ship:** commit + push + confirm CI green, then run `/done` (append a per-WP entry to
-  `docs/LEDGER.md`; sync ROADMAP if the WP closed a ROADMAP item). Flip the WP row to `DONE` with
-  the commit sha in the Section J tracker.
-
-## POLICY
-
-- No budget cap on the executor. Frozen-file + .md edits AUTHORIZED for this program. Full computer
-  usage AUTHORIZED. Auto-pick the recommended option; ask no questions; never block on operator
-  sign-off (record decisions in `RC_WORK_TRACKER.md`).
-- Each WP is independently shippable + tested + UI-audited so `main` stays green (RC main-per-cycle
-  convention; CI watchdog guards red main). Build agents use auto-cleaned git worktrees; scratch
-  files go in the session scratchpad, never the repo tree.
-
-## DRAIN
-
-When every Section J row is `DONE`/`GATED`/`DEFER` (no `OPEN` left): print the program completion
-banner with the DONE/total count + the live-gated tail (F1-01/04/05/06 verify-pass after a real
-game) + the DS-batch tail (F.2, separate ENGINE sessions), then stop. The loop launches via
-`ops/loop/launch_loop.ps1 -Mode live -Cfg ops/loop/config.overlay.json`; abort by dropping
-`ops/loop/control/STOP`.
+Report which rows are gated and on what, plus the live-gated rows F1-04, F1-05 and F1-06, then stop. The loop form starts with `ops/loop/launch_loop.ps1 -Mode live -Cfg ops/loop/config.overlay.json` and stops when `ops/loop/control/STOP` exists.

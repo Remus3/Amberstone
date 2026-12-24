@@ -50,7 +50,8 @@ _PINNED_PREFIX = "> 1. Every `git commit` / `git push` runs through the tree's g
 _CARRIER_GLOBS = ("CLAUDE.md", ".github/CONTRIBUTING.md", "tools/*.md",
                   "ops/loop/prompts/*.md")
 _WINDOW = 4  # the rule may wrap onto the next lines of the same paragraph
-_MIN_SITES = 12  # measured 13 at RM-2118; an empty enumeration must not pass
+_MIN_SITES = 7  # measured 8 on 2026-12-24, when the lane docs stopped restating the
+                # recipe (13 at RM-2118); an empty enumeration must not pass
 
 
 # Kit v33 (RM-2121) put the same rule in FLEET-COMMON 16a, which is byte-pinned

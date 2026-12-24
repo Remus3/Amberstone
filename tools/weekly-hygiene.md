@@ -1,5 +1,6 @@
 ---
-description: Weekly light maintenance pass - WAKEUP/doc-overhead relocate-only trim, memory staleness scan, and session-start anomaly triage. Lighter than /sync-all-md (which it explicitly defers). Use on a weekly cadence or when the operator asks to "run weekly hygiene".
+description: Light weekly maintenance. Moves old session notes out of WAKEUP_NOTES.md, keeps ledger entries out of CLAUDE.md, corrects stale memories and handles start-up anomalies. Use weekly or for "run weekly hygiene"; use sync-all-md for a full doc reconcile.
+argument-hint: "[--dry-run]"
 ---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
@@ -21,73 +22,28 @@ description: Weekly light maintenance pass - WAKEUP/doc-overhead relocate-only t
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-The operator wants a LIGHT, recurring hygiene pass that keeps the hot docs and
-memory honest without the cost of a full doc reconcile. This is NOT /sync-all-md
-(that is a separate, heavier pass - see the DEFER list below). Run the sections
-in order, make only the relocate-only / low-risk edits autonomously, and FLAG
-every judgment call for the operator instead of guessing.
+A light pass over docs and memory. Decide each case yourself and record it; do not leave a list of choices (FLEET-COMMON item 1). It changes no product code and nothing under `data/`. `--dry-run` reports and writes nothing.
 
-This pass is documentation + memory hygiene. It makes NO code changes, does NOT
-restart RC, and does NOT touch `data/`.
+### 1. WAKEUP_NOTES.md
 
-**Args:**
-- _(none)_ -> run all sections, apply relocate-only doc trims, flag the rest, print report. Commit the doc trims when green.
-- `--dry-run` (or `preview`) -> report only, zero writes.
+Run `python scripts/wakeup_prune.py --keep 3`. It moves older sessions word for word into `docs/history_notes.md`. It splits sessions on `---` lines, so if `--check` counts fewer sessions than you can see, add the missing separators first (memory `reference_wakeup_prune_separator_gotcha`). Never summarize or rewrite the moved text.
 
-### 1. WAKEUP_NOTES trim (relocate-only)
+### 2. CLAUDE.md
 
-Keep the last 2-3 sessions at full fidelity in `WAKEUP_NOTES.md`; relocate older
-session blocks verbatim to `docs/history_notes.md`. Do NOT rewrite or summarize
-the relocated text (memory `feedback_no_history_rewrite`).
+It loads in every session and is limited to 60 KB. Move any per-item ledger entry or session detail that leaked in to `docs/LEDGER.md` or the wakeup notes. Edit the rest only for rule, frozen-list or Settled changes.
 
-GOTCHA: the wakeup prune splits sessions on the `---` separator. A /done that
-appended a session WITHOUT the separator makes `--check` silently under-count and
-WAKEUP grow unbounded - normalize separators first (memory
-`reference_wakeup_prune_separator_gotcha`).
+### 3. Memory
 
-### 2. Doc-overhead trim (relocate-only)
+- Run `python tools/drift_guard.py` for its memory checks, then scan the project memory folder for facts about things that are gone: retired hosts and services, old file paths, old Riot IDs.
+- Check each suspect against the live system. Update it and its index line when it is wrong, delete it when nothing is left of it, and leave it when you cannot settle it, with what you checked.
+- Memory lives outside git, so copy a file to the scratchpad before a large edit.
 
-`CLAUDE.md` is CI size-budgeted (< 60KB) and auto-loaded every turn. Verify no
-per-item ledger entries leaked into it - those belong in `docs/LEDGER.md`
-(append-only, newest-first). Relocate any stray ledger/wakeup detail out of
-CLAUDE.md; touch CLAUDE.md itself ONLY for rule / frozen-list / Settled changes.
+### 4. Start-up anomalies
 
-### 3. Memory staleness scan
+Run `"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" tools/rc_facts.py`. For each anomaly, decide whether it is expected on this machine. Find the cause of one that is not, fix it with a test when it is in reach, and file a ROADMAP row when it is larger.
 
-Scan `%USERPROFILE%\.claude\projects\<project-slug>\memory\` for facts
-that reference removed or changed infra (e.g. the now-removed gamepc :8892 MCP /
-Game-PC bridge peer, 2-PC topology, an old Riot ID, a stale file:line). For each
-suspect:
-- HIGH confidence + low blast radius (names retired infra) -> update the file AND
-  its `MEMORY.md` index line, ASCII-clean.
-- MEDIUM confidence, or a memory the operator relies on -> FLAG it, do not edit.
+### 5. Finish
 
-Memory lives OUTSIDE the repo (no git) - these edits are not committed. Verify a
-claim live before editing (memory `feedback_verify_before_declare_broken`).
+Commit the doc changes, staging only the files you touched. The push follows the push tier in `CLAUDE.md`. Report in a few lines what moved, what was fixed and what was filed.
 
-### 4. Session-start anomaly triage
-
-Re-read the session-start anomaly summary, or run `"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" tools/rc_facts.py`.
-Classify each anomaly EXPECTED vs ACTIONABLE:
-- EXPECTED (Legion-only anomalies that are normal post-1PC) -> note it, no action.
-- ACTIONABLE (e.g. a Legion scheduled task `last_result != 0`) -> investigate
-  root cause; fix + test if in scope, else flag with a one-line recommendation.
-
-Surface the list as "your call" - do not silently fix outward-facing state.
-
-### DEFER (do NOT do in this pass)
-
-- Full `/sync-all-md` doc reconcile (run it as its own pass when docs have drifted).
-- DS coverage % / ENGINE_VERSION / match-row prose recompute - a DS-batch job
-  only; the nested registry schema mis-parses on a flat count (memory
-  `feedback_ds_coverage_prose_recompute`).
-- `BACKLOG.md` edits (aspirational, read-on-demand).
-- Any git-history rewrite of dated artifacts (AUDIT_*/PHASE_*/ARCH-*).
-
-### Output
-
-Print a tight report: what was relocated/committed, what was flagged for the
-operator (memory suspects, actionable anomalies), and what was deferred. If doc
-trims were made and local checks are green, commit them (relocate-only, stage
-just the touched docs - never `git add -A`) and push. Leave all flagged judgment
-calls for the operator to pick.
+Leave to other passes: the full doc reconcile (`/sync-all-md`), DS coverage and ENGINE_VERSION prose (a DS batch), and dated artifacts, which are never rewritten.
