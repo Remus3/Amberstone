@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -13,10 +14,18 @@ import pytest
 
 from tests._httperror_close import Tracker
 
+# tempfile's closer, which every HTTPError body sits in, warns about an implicit
+# close only from Python 3.14 on. Before that it closes the body in silence.
+_STDLIB_WARNS = sys.version_info >= (3, 14)
+
 
 @pytest.mark.parametrize("close", [True, False], ids=["closed", "control-not-closed"])
 def test_tracker_closes_unclosed_httperror_without_warning(close, close_httperrors_between_tests):
-    """RM-2285: the autouse tracker saw the error too, so it never died here and could not warn."""
+    """RM-2285: the autouse tracker saw the error too, so it never died here and could not warn.
+
+    The body's own state is the proof on every Python; hosted CI runs 3.12,
+    where an unclosed error gives no warning.
+    """
     outer = close_httperrors_between_tests
     tracker = Tracker()
     tracker.install()
@@ -31,6 +40,7 @@ def test_tracker_closes_unclosed_httperror_without_warning(close, close_httperro
         assert tracker.errors == []
     else:
         tracker.errors.clear()
+    assert err.fp.closed is close
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("always")
         gc.collect()  # garbage of earlier tests is not this test's subject
@@ -39,7 +49,7 @@ def test_tracker_closes_unclosed_httperror_without_warning(close, close_httperro
         del err
         gc.collect()
     leaks = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
-    assert bool(leaks) is not close, leaks
+    assert bool(leaks) is (_STDLIB_WARNS and not close), leaks
 
 
 def test_uninstall_restores_original_init():
