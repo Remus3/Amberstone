@@ -262,7 +262,9 @@ SUBAGENT_STANDING_RULES = (
     "RC standing rules. (1) 7-bit ASCII only: no em-dash, en-dash or smart "
     "quotes. (2) Verify before claiming: cite file:line, and never report a "
     "test count you did not observe in this run. (3) Read a file before "
-    "editing it; use the file tools for files and state, never screenshots."
+    "editing it. Read state from a file or API first: it is exact. Screenshots "
+    "and desktop control are fine, but touch nothing of League, Riot or "
+    "Vanguard, and send no input while a game runs."
 )
 
 

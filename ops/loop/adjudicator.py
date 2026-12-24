@@ -83,7 +83,7 @@ def _fleet_route_module():
 # RM-511: the kit runs this call on sonnet (writes_code=False), and the model
 # here only prices the workload signal when the kit's usage line carries none,
 # so the default names that tier as a current exact id.
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6"
 DEFAULT_CLAUDE_TIMEOUT_SEC = 300
 # The last-resort price row when the configured table offers no usable one.
 _FALLBACK_PRICE = {"input": 15.0, "output": 75.0}

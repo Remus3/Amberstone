@@ -54,7 +54,7 @@ $env:PYTHONIOENCODING = "utf-8"
 # may not carry a gitignored config. A missing or unparseable file keeps the
 # fallback model and passes no effort (the kit then picks), because a lane must
 # never fail to spawn over a config read.
-$model = "claude-opus-5-5"
+$model = "claude-opus-5-6"
 $effort = ""
 try {
   $cfgPath = Join-Path $PSScriptRoot "config.json"

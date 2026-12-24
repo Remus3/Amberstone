@@ -22,10 +22,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# The ONE place the current id set lives for this guard.
+# The ONE place the current id set lives for this guard. The loop config, the lane
+# runner and the adjudicator moved to the 5-6 ids on 2026-12-24; the agent, supervisor
+# and variant-config pins still name the 5-5 ids, which stay valid until they move.
 CURRENT_MODEL_IDS = frozenset({
     "claude-fable-5-1",
+    "claude-opus-5-6",
     "claude-opus-5-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-haiku-4-5-20251001",
 })

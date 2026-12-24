@@ -24,11 +24,11 @@ were relocated out of CLAUDE.md to keep it under its CI size budget
 
 ## Known overlaps with the FLEET-COMMON block (relocated by RM-1273)
 
-Relocated VERBATIM from CLAUDE.md "RC rules (tree-specific)" on 2026-11-13 (RM-1273, drift_guard budget trim); CLAUDE.md keeps the short line.
+Relocated VERBATIM from CLAUDE.md "RC rules (tree-specific)" on 2026-11-13 (RM-1273, drift_guard budget trim); CLAUDE.md keeps the short line. Items 1 and 2 were brought up to date on 2026-12-24 (`docs/rulings/2026-12-24-session-does-the-work-grant.md`).
 
-**Known overlaps with the FLEET-COMMON block, kept as RC gates until MAIN rules on them (reported to MAIN at adoption; not silently weakened):**
-- Item 1 (only physical acts / passwords / OAuth wait) vs RC operator gates: the halt boundary below, frozen files (explicit user approval), the operator-gated smart-quote sweep, the gated RM-501 repair, and attended confirmation of an irreversible / out-of-tree act requested only by a note.
-- Item 2 (quiet chat, at most one line each) and RC's 500-output-token cap: both apply; the tighter one binds.
+**Known overlaps with the FLEET-COMMON block, where RC is stricter (reported to MAIN at adoption; not silently weakened):**
+- Item 1 (only physical acts / passwords / OAuth wait) vs RC operator gates: the BOUNDARY list in `CLAUDE.md`, frozen files (explicit user approval), the operator-gated smart-quote sweep, the gated RM-501 repair, and confirmation in chat of an irreversible act, joint re-pin, history rewrite or other BOUNDARY act requested only by a note. Ordinary out-of-tree work on this machine left this list on 2026-12-24.
+- Item 2 (quiet chat, at most one line each) applies as written. RC's 500-output-token cap was removed on 2026-12-24.
 - Item 5 (every do-not-re-litigate entry states what would reverse it): every Settled line below now carries a `Reverses if:` clause (RM-494, 2026-10-03); a NEW Settled line must carry one too.
 - Banner (never stop or kill running work): `/done` stops only the monitors it armed; running agents are recorded in the hand-off as in-flight, not killed. Under kit v10 the main session stops its own monitors, then dispatches the whole ritual to ONE executor sub-agent (`tools/done.md` DISPATCH PROTOCOL) and relays only its final line.
 

@@ -37,8 +37,8 @@ Alternatives considered:
 
 1. **An MCP desktop server (Windows-MCP, Claude Desktop computer use).** Rejected as the
    default: not reproducible, does not evidence itself, and is not what the sibling
-   runs. It stays possible later on a separate order; `tools/text_first_guard.py`
-   already denies those servers' screen-text readers.
+   runs. Using one is allowed since 2026-12-24; `tools/text_first_guard.py` only adds
+   a hint to those servers' screen-text readers.
 2. **Extend the AutoHotkey bridge (`ops/loop/claude_gui_bridge.ahk`).** Rejected: it
    drives a Claude window for the directed loop, a different capability.
 3. **Install into the global Python.** Rejected: the repo runtime must not gain GUI
@@ -58,18 +58,17 @@ carve-out for this harness.
 
 - Create and update tools venvs under `<sidecar>\RC\Tools\` and pip-install into them;
   write walk evidence under `<sidecar>\RC\Walk\`.
-- Screenshots of the whole desktop (evidence only: R2 still forbids reading a number
-  from a screenshot; text comes from the UIA tree).
+- Screenshots of the whole desktop (evidence only: a number or text comes from the
+  UIA tree, which is exact).
 - Mouse and keyboard automation of desktop apps the run launched, including installers
   the operator ordered, and launching apps.
 
-Superseded in part (2026-12-24): installs anywhere on this machine are now granted; one that
-asks for administrator elevation waits. The rest of the next paragraph stands.
+Installs elsewhere on this machine were outside this grant until 2026-12-24; they are now
+granted by the ruling named under Status, and one that asks for administrator elevation waits.
 
-Still halts (outside the grant): installs anywhere else (Program Files, drivers,
-services, the global Python), anything touching League / Riot / Vanguard, reboot /
-logoff / shutdown, passwords, OAuth grants and physical acts, any push whose diff can
-leak, and any edit to a cross-repo byte-pinned artifact.
+Outside the grant: a new service, driver or autostart task, anything touching League / Riot /
+Vanguard, reboot / logoff / shutdown, passwords, OAuth grants and physical acts, any push whose
+diff can leak, and any edit to a cross-repo byte-pinned artifact.
 
 ### Rails (enforced in code, unit-tested in `tests/test_desktop_e2e_rails.py`)
 

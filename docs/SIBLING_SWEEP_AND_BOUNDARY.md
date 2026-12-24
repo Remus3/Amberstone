@@ -24,10 +24,10 @@ names what has moved since it was written (2026-10-01).
 - The blind-spot paragraphs cite by SYMBOL (`NEEDLE`-arm docstring "Never matches a code on its own", `SEV_NAME`,
   `SEV_RESOLUTION`); those symbols still exist in `tools/sibling_name_sweep.py`. The hashes the page quotes
   (`f6cf005bb`, `3ca8be8ce`) are commits in this repository; `df0a7a40` is a content-digest prefix, not a commit.
-- NARROWED 2026-12-24 (operator, `docs/rulings/2026-12-24-session-does-the-work-grant.md`): "The boundary" below no
-  longer covers a write, delete or lock outside the repository root on this machine. It still covers a push or message
-  whose content can leak, a pinned artifact, and another repo's tree; `CLAUDE.md` "Halt boundary" holds the full list.
-  "Halts and WAITS" now reads: leave the act undone, record it, go on with other work. A delay is still never a yes.
+- NARROWED 2026-12-24 (operator, `docs/rulings/2026-12-24-session-does-the-work-grant.md`): an ordinary write, delete
+  or lock outside the repository root on this machine no longer halts. "The boundary", "The one carve-out", "Time passing
+  is never a yes" and the BOUNDARY line of the last section were rewritten to say so; `CLAUDE.md` "Halt boundary" holds
+  the full list of acts that still need a grant.
 - Pinned against the tree by `tests/test_sibling_sweep_boundary_doc_claims_s144p962.py`; the escape-rate phrasing
   has its own pin in `tests/test_sibling_sweep_config_fail_open_rm799.py`.
 
@@ -36,8 +36,8 @@ AUTHORITATIVE LONG FORM of what used to be a single 7514-byte paragraph on `CLAU
 `CLAUDE.md` now carries the SHORT FORM - the rules a session must have in context on every turn -
 and points here for the evidence, the dated supersession history and the blind-spot detail.
 
-**Nothing here was deleted or softened.** Every sentence of the demoted paragraph survives VERBATIM
-below; the only change is that the sentences are grouped under headings. The demotion was explicitly
+**Nothing here was deleted or softened in the move.** Every sentence of the demoted paragraph went in VERBATIM,
+grouped under headings; the only later rewording is the operator's narrowing listed in the Status section. The demotion was explicitly
 constrained so that a session could not "fix" the `CLAUDE.md` size budget by DELETING a fence. If you
 are about to trim this file, that is the same move under a different name: relocate, never delete.
 
@@ -50,13 +50,13 @@ before restoring any sentence that this file records as SUPERSEDED.
 
 ## The boundary
 
-**THE BOUNDARY (operator-adopted 2026-09-09, SUPERSEDING the ARMING-only reading): halt before any byte leaves the tree.** The loop halts and PINGS THE OPERATOR before any write, delete or lock acquisition outside the repository root, before any PUSH WHOSE DIFF CAN LEAK (the diff gate below - the destination rule that used to sit here is SUPERSEDED), and before any edit to a cross-repository byte-pinned or grammar-pinned artifact - not merely before arming a task. Arming REMAINS a halt point; it is simply no longer the only one and no longer the earliest.
+**THE BOUNDARY (operator-adopted 2026-09-09, SUPERSEDING the ARMING-only reading): some acts need a grant that names them, not merely the arming of a task.** They are: any PUSH WHOSE DIFF CAN LEAK (the diff gate below - the destination rule that used to sit here is SUPERSEDED), any edit to a cross-repository byte-pinned or grammar-pinned artifact, any write in another repo's tree, any change to a lock or file that another repo's running work shares, and the League / Riot / Vanguard, deletion, spending and autostart acts that `CLAUDE.md` "Halt boundary" lists. Without the grant the act stays undone, is recorded in the hand-off, and other work goes on. Arming REMAINS on the list. Until 2026-12-24 every write, delete or lock outside the repository root was on it too; the operator took ordinary ones on this machine off.
 
-**SCOPE, decided by the operator in the same breath: this binds EVERY RC session, ATTENDED ONES INCLUDED.** Every byte-leaves-tree act halts in an attended session too. Do not read "headless loop" in this heading as the limit of the rule.
+**SCOPE, decided by the operator in the same breath: this binds EVERY RC session, ATTENDED ONES INCLUDED.** Every act on the list needs its grant in an attended session too. Do not read "headless loop" in this heading as the limit of the rule.
 
 ## The one carve-out
 
-**ONE STANDING CARVE-OUT, operator-granted 2026-09-20, and it is NARROW: delivering a channel REPLY into a sibling's `moon_sync_inbox/` is PRE-AUTHORISED and does NOT halt.** The operator's words were "yes always deliver a reply". **Its scope is the agreed inbox surface and nothing else** - it does not authorise writing, deleting or locking anything else outside the root, it does not authorise reading a sibling's tree beyond what a reply needs, and it does not touch the PUSH half or the byte-pinned-artifact half, both of which still halt. **Deliver, then RE-HASH every destination and publish the reached-count** (a discipline adopted from a sibling: an outbound note sitting in your own outbox is not delivery, and only the recipient's copy proves it).
+**ONE STANDING CARVE-OUT, operator-granted 2026-09-20, and it is NARROW: delivering a channel REPLY into a sibling's `moon_sync_inbox/` is PRE-AUTHORISED and needs no further grant.** The operator's words were "yes always deliver a reply". **Its scope is the agreed inbox surface and nothing else** - it does not authorise writing, deleting or locking anything else in a sibling's tree, it does not authorise reading a sibling's tree beyond what a reply needs, and it does not touch the PUSH half or the byte-pinned-artifact half, both of which still need their own grant. **Deliver, then RE-HASH every destination and publish the reached-count** (a discipline adopted from a sibling: an outbound note sitting in your own outbox is not delivery, and only the recipient's copy proves it).
 
 ## The push gate is on diff content
 
@@ -78,9 +78,9 @@ LFS OBJECT CONTENT is never scanned by `--pre-push` (the pointer is, and scans c
 
 **It is NOT contiguity-only:** its positive-control arm is seeded from RC's OWN five escapes and includes a SPLIT-FORM control catching a name broken across a comment-continuation line wrap, which no whole-token search can see.
 
-## No timeout, and RC-InboxResponder stays disarmed
+## Time passing is never a yes, and RC-InboxResponder stays disarmed
 
-**And there is NO TIMEOUT: RC halts and WAITS.** It never proceeds after a delay, because a bilateral rule that auto-proceeds is a unilateral rule with extra steps. `RC-InboxResponder` stays DISARMED until an expiring agreement record arms it, and an unattended loop must never arm another repo.
+**Time passing is never a yes.** RC leaves the act undone, records it in the hand-off and goes on with other work. It never does the act after a delay, because a bilateral rule that auto-proceeds is a unilateral rule with extra steps. `RC-InboxResponder` stays DISARMED until an expiring agreement record arms it, and an unattended loop must never arm another repo.
 
 ## Outbound documents others may vendor: licence beats their name sweep (RM-505)
 
@@ -101,10 +101,10 @@ The 2026-09-09 gap sentence that sat here - asserting in capitals that RC had no
 
 ## CLAUDE.md halt-boundary lines before the P6 trim (s192, 2026-12-12)
 
-Session 192 task P6 shortened these CLAUDE.md lines; the pre-trim text is verbatim below. The rules are unchanged.
+Session 192 task P6 shortened these CLAUDE.md lines; the pre-trim text is verbatim below, except the BOUNDARY line, rewritten on 2026-12-24.
 
 - The five-way responder work (tests, fixes, hardening) runs on a HEADLESS LOOP; the runner is BUILT (RM-384, LEDGER 1364).
-- **BOUNDARY: halt and PING THE OPERATOR before any byte leaves the tree** - any write, delete or lock outside the repo root, any PUSH WHOSE DIFF CAN LEAK, any edit to a cross-repo byte-pinned or grammar-pinned artifact. Arming is a halt point but not the earliest. Binds EVERY RC session, attended included.
+- **BOUNDARY:** the acts that need a grant naming them are listed once, in `CLAUDE.md` "Halt boundary". Arming is one of them but not the earliest. Binds EVERY RC session, attended included.
 - **Overwolf GEP injection permitted (ADR-020, s182):** Overwolf's signed `gep-loader.dll` injection into the TFT process via ow-electron is operator-approved for the public app; a self-authored injector / custom DLL touching any Riot game process stays FORBIDDEN. Program spec: `docs/AMBERSTONE_PUBLIC_APP.md`.
 - **ONE carve-out:** delivering a channel REPLY into a sibling's `moon_sync_inbox/` is PRE-AUTHORISED; deliver, re-hash every destination, publish the reached-count. It authorises nothing else. Deliver an authored note ONLY with `python ops/loop/inbox_tick.py --send <note>` (re-hash, `inbox_deliveries.jsonl` row and OutboundCap row in one call; never a one-off script or a hand-appended `inbox_deliveries.jsonl` line, RM-2118).
 - RC-InboxResponder stays DISARMED until an expiring agreement record arms it; an unattended loop never arms another repo. ARMED 2026-10-02 by the operator: `ops/runtime/inbox_responder_agreement.json`, renewed s145 (LEDGER 1984), s163 (LEDGER 2107) and s203 (LEDGER 2148), same scope, expires 2027-03-31.

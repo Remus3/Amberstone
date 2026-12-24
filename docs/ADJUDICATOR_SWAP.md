@@ -63,7 +63,7 @@ Per-key history lives in `docs/LOOP_CONFIG_NOTES.md`.
 |---|---|---|
 | `adjudicator` | `claude` | the only backend; any other value is ignored with a log line |
 | `claude_adjudicator.cmd` | removed (RM-511) | not read since FLEET-KIT-v1; the kit resolves the CLI binary |
-| `claude_adjudicator.model` | `claude-sonnet-5-5` | pricing fallback only; the kit picks the model (sonnet, writes_code=False) and its usage line's model wins |
+| `claude_adjudicator.model` | `claude-sonnet-5-6` | pricing fallback only; the kit picks the model (sonnet, writes_code=False) and its usage line's model wins |
 | `claude_adjudicator.timeout_sec` | `300` | per-call timeout in seconds; a value outside 1..86400 or a non-number falls back to 300 with a log line |
 
 ## Bridge liveness
