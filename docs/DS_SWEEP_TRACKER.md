@@ -794,7 +794,7 @@ Legend: [ ] PENDING  -  [GAP RM-NN] resolved gap (spec RM-NN)  -  [REFUTE] resol
   checks it.)
   **POINTER CORRECTED 2026-08-14 (lane-research): this line read `RM-135` and was 57 ids stale.**
   RM-135 had been in use since 2026-08-01 and the live repo-wide max was RM-191, so an agent
-  following `tools/headless-research.md:46` or `tools/headless-true-audit.md:305` - both of which
+  following `tools/headless-research.md:46` or `tools/headless-true-audit.md` (line gone since 2026-12-24) - both of which
   name this file as the authoritative registry - would have minted a COLLIDING id. That is the
   THIRD time this pointer has gone stale (see the RM-119 and RM-134 corrections recorded in
   `docs/history_notes.md:2372` and `:2288`), which is why the standing fix is a GUARD and not
