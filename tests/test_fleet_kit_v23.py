@@ -161,11 +161,14 @@ def test_done_renders_the_board_once_between_handoff_readback_and_marker():
     assert "never a ritual failure" in sec9
 
 
-def test_the_session_start_directive_renders_locally():
+def test_the_session_start_directive_asks_for_a_board_only_when_rc_opts_in():
+    """Kit v32 made the board opt-in and RC is out, so the render the directive
+    ordered since v23 was a no-op call in every session (dropped 2026-12-24)."""
     spec = importlib.util.spec_from_file_location("rc_v23_sc", ROOT / "tools" / "session_checklist.py")
     sc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sc)
-    assert "fleet_board.py render --session <n>" in sc.DIRECTIVE
+    opted_in = json.loads(_text("ops/status_board.json")).get("opt_in") is True
+    assert ("fleet_board.py render --session <n>" in sc.DIRECTIVE) is opted_in
     assert "reprint" in sc.DIRECTIVE and "--final" not in sc.DIRECTIVE
     assert "tool calls" not in sc.DIRECTIVE
 

@@ -1246,10 +1246,11 @@ permission keys); C1b-3 S5, 2026-10-22. Guard:
   any exported copy would inherit the pile-up.
 - **Machine-only parts (section 3).** `tools/text_first_guard.py` (item 15) only
   matters where the two MCP screen readers are installed; elsewhere its matcher
-  never fires, and its deny list, state hint and escape flag are constants at
+  never fires, and its tool list, state hint and silencing flag are constants at
   the top with `TEXT_FIRST_STATE_HINT` / `TEXT_FIRST_FLAG` overrides (the flag
   override counts only as a regular file strictly inside `ops/runtime/`; one
-  anywhere else is ignored, RM-784 / RM-818).
+  anywhere else is ignored, RM-784 / RM-818). Since 2026-12-24 it adds a one-line
+  hint and never blocks (`docs/rulings/2026-12-24-session-does-the-work-grant.md`).
   `tools/rc_facts.py` and `tools/moon_sync_poller.py --ping` (item 17) read RC's
   runtime, scheduled tasks and channel; another tree drops them.
   `tools/caveman_default.py` (item 20) is a per-repo SessionStart hook. Perseus
@@ -1323,7 +1324,7 @@ Moved from `RC-NEXT-SESSION.txt` "Kit / gate procedure (carry)" on 2026-10-18 (s
 
 ## CLAUDE.md lines before the P6 trim (s192, 2026-12-12)
 
-Session 192 task P6 shortened the CLAUDE.md lines below (57137 to 52184 bytes of the 61440 budget). The pre-trim text is verbatim; the RC-rules / kit lines are in `docs/FLEET_KIT_ADOPTION.md` and the halt-boundary lines in `docs/SIBLING_SWEEP_AND_BOUNDARY.md`. CLAUDE.md keeps each rule and every guarded needle.
+Session 192 task P6 shortened the CLAUDE.md lines below (57137 to 52184 bytes of the 61440 budget). The pre-trim text is verbatim; the RC-rules / kit lines are in `docs/FLEET_KIT_ADOPTION.md` and the halt-boundary lines in `docs/SIBLING_SWEEP_AND_BOUNDARY.md`. CLAUDE.md keeps each rule and every guarded needle. On 2026-12-24 the machine-use, chat-length and Session Default lines changed in `CLAUDE.md` (`docs/rulings/2026-12-24-session-does-the-work-grant.md`); where a line below differs, `CLAUDE.md` wins.
 
 Intro: Live League / TFT coaching dashboard. Reads Riot Live Client API, calls Claude Haiku for coaching and Sonnet for vision, writes JSON to `data/`, serves `:8888` HTTPS dashboard locally on Legion (1-PC, ADR-011). RC is tkinter-free (asyncio AppLoop; 3 residual .after() files, all frozen app-core). Daemon Slayer (`:8860`) computes real DPS math per champion.
 

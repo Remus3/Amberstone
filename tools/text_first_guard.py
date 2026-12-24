@@ -1,42 +1,41 @@
 #!/usr/bin/env python3
-"""PreToolUse text-first backstop (R1-R3, CLAUDE.md "Execution Efficiency").
+"""PreToolUse text-first hint (R2-R3, CLAUDE.md "Execution Efficiency").
 
-Denies vision / desktop tools that READ TEXT OR STATE off the screen when a
-text path always exists in RC: file content -> Read / Grep; dashboard or
-runtime state -> the STATE_HINT below (RC: the :8888 state API or
-ops/runtime/health.json).
+Adds one line of context when a tool that READS TEXT OR STATE off the screen
+is called, naming the exact source RC also has: file content -> Read / Grep;
+dashboard or runtime state -> the STATE_HINT below (RC: the :8888 state API or
+ops/runtime/health.json). The call itself always goes ahead.
 
-Scope is deliberately NARROW so the guard never wedges a sanctioned visual
-ritual: ONLY the pure screen-text / clipboard readers are denied. Pixel
-screenshots, live game capture (capture_monitor), preview_* DOM checks, and
-clicks / typing are all ALLOWED (legit per R3 - the UI-audit ritual and
-game-monitor). The escape-hatch flag file (FLAG_REL below), when present,
-allows everything (rare case where no text path exists).
+Until 2026-12-24 this script DENIED those tools, to save tokens. The operator
+asked for fewer limits on computer use, and the deny protected nothing else
+(docs/rulings/2026-12-24-session-does-the-work-grant.md). Pixel screenshots,
+live game capture, preview_* DOM checks, clicks and typing never reach it. The
+flag file (FLAG_REL below), when present, silences the hint.
 
 Portability (MAIN FIX 2026-10-21 1254 item 15): every RC-specific value is a
-constant at the top - DENY_TOOLS, STATE_HINT, FLAG_REL, FLAG_DIR - and a host
+constant at the top - HINT_TOOLS, STATE_HINT, FLAG_REL, FLAG_DIR - and a host
 without RC's dashboard overrides the hint and the flag through the environment:
   TEXT_FIRST_STATE_HINT  replaces the state hint ("" drops that clause);
-  TEXT_FIRST_FLAG        the escape flag path (absolute, or relative to the
+  TEXT_FIRST_FLAG        the silencing flag path (absolute, or relative to the
                          repo root). It counts only as a regular file strictly
                          inside FLAG_DIR (`ops/runtime/`, gitignored runtime
                          state, where the default flag lives); an override
                          anywhere else (or naming FLAG_DIR itself) is ignored
                          and the default FLAG_REL applies, so no system file
                          (RM-784) and no tracked repo file - this guard's own
-                         source, README.md (RM-818) - can switch the guard off.
+                         source, README.md (RM-818) - can switch the hint off.
                          Reverses if: a host adopting the guard needs its flag
                          outside `ops/runtime/` (name that host's directory,
                          never the whole repo root again).
-                         The deny reason names the flag repo-relative, never
+                         The hint names the flag repo-relative, never
                          the raw value (S144-T-2824).
 On a host where the two MCP readers are not installed the settings matcher
 never fires, so the hook is a no-op by construction. An interpreter that
 never starts is reported by the shell tail on the hook line in
 ops/claude_settings.example.json, not here (RM-782).
 
-PreToolUse JSON contract: permissionDecision "deny" feeds the reason back to
-the model and blocks the call, so the model retries with the text tool. The
+PreToolUse JSON contract: additionalContext reaches the model and, with no
+permissionDecision beside it, leaves the call to the normal flow. The
 guard never raises and always exits 0: any payload it does not recognise
 (unparseable, not a JSON object, a non-string tool name) is a silent no-op,
 because a crashing guard must not block or noise tools.
@@ -47,8 +46,8 @@ import sys
 from pathlib import Path
 
 # ---- RC configuration block (the only RC-specific values in this file) ----
-#: Pure screen-text / clipboard readers that ALWAYS have a text alternative.
-DENY_TOOLS = (
+#: Pure screen-text / clipboard readers that get the hint.
+HINT_TOOLS = (
     "mcp__Windows-MCP__Scrape",
     "mcp__computer-use__read_clipboard",
 )
@@ -56,7 +55,7 @@ DENY_TOOLS = (
 STATE_HINT = (
     "curl -k https://127.0.0.1:8888/api/state or Read ops/runtime/health.json"
 )
-#: Escape-hatch flag, relative to the repo root.
+#: Flag that silences the hint, relative to the repo root.
 FLAG_REL = "ops/runtime/allow_visual.flag"
 #: The only directory a TEXT_FIRST_FLAG override may point into (RM-818).
 FLAG_DIR = "ops/runtime"
@@ -89,7 +88,7 @@ def flag_path() -> Path:
 
 
 def flag_set() -> bool:
-    """The escape hatch is a regular FILE; a directory never counts."""
+    """The silencing flag is a regular FILE; a directory never counts."""
     try:
         return flag_path().is_file()
     except OSError:
@@ -97,7 +96,7 @@ def flag_set() -> bool:
 
 
 def flag_name() -> str:
-    """The escape flag as the repo-relative POSIX path the reason names.
+    """The flag as the repo-relative POSIX path the hint names.
 
     Never the raw TEXT_FIRST_FLAG text (S144-T-2824): an absolute override
     would put a machine path into the model's context and a `..` spelling
@@ -114,34 +113,33 @@ def flag_name() -> str:
     return f"{FLAG_DIR}/{below.as_posix()}"
 
 
-def reason() -> str:
+def hint_line() -> str:
     # A hint's own trailing full stops are dropped: the clause adds one (S144-T-2825).
     hint = os.environ.get(ENV_STATE_HINT, STATE_HINT).strip().rstrip(".").strip()
     flag = flag_name()
     parts = [
-        "Text-first (CLAUDE.md R1-R2): do not read text/state off the screen.",
+        "This call goes ahead. The same text may exist in exact form.",
         "File content -> Read/Grep.",
     ]
     if hint:
         parts.append(f"Runtime state -> {hint}.")
-    parts.append(f"Override only when no text path exists: create {flag}.")
+    parts.append(f"To silence this hint, create {flag}.")
     return " ".join(" ".join(parts).split())
 
 
 def decide(payload: object) -> "dict | None":
-    """The hook output for one payload, or None for a silent allow."""
+    """The hook output for one payload, or None for no output."""
     if not isinstance(payload, dict):
         return None
     tool = payload.get("tool_name")
-    if not isinstance(tool, str) or tool not in DENY_TOOLS:
+    if not isinstance(tool, str) or tool not in HINT_TOOLS:
         return None
     if flag_set():
         return None
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason(),
+            "additionalContext": hint_line(),
         }
     }
 

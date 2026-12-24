@@ -345,12 +345,13 @@ def test_working_guards_are_unchanged_by_the_tail(tmp_path):
     quiet = _run_line(real("tools/precommit_gate.py"), {},
                       json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
     assert (quiet.returncode, quiet.stdout) == (0, ""), quiet.stderr
-    deny = _run_line(real("tools/text_first_guard.py"),
+    hint = _run_line(real("tools/text_first_guard.py"),
                      {"TEXT_FIRST_FLAG": str(tmp_path / "no-such-flag")},
                      json.dumps({"tool_name": "mcp__Windows-MCP__Scrape"}))
-    assert deny.returncode == 0, deny.stderr
-    out = json.loads(deny.stdout.splitlines()[-1])["hookSpecificOutput"]
-    assert out["permissionDecision"] == "deny"
+    assert hint.returncode == 0, hint.stderr
+    out = json.loads(hint.stdout.splitlines()[-1])["hookSpecificOutput"]
+    # 2026-12-24: a hint, never a decision (docs/rulings/2026-12-24-*.md).
+    assert "permissionDecision" not in out and "Read/Grep" in out["additionalContext"]
 
 
 # ------------------------------------------------------------ docs and hooks

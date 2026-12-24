@@ -1,9 +1,14 @@
-"""tools/text_first_guard.py - the PreToolUse text-first backstop (MAIN FIX
+"""tools/text_first_guard.py - the PreToolUse text-first hint (MAIN FIX
 2026-10-21 1254 item 15, C1b-3 S5).
+
+Since 2026-12-24 the script never blocks (operator: "be less restrictive on
+computer/machine usage"; docs/rulings/2026-12-24-session-does-the-work-grant.md).
+It used to deny the two readers, and "deny" in the history below is that older
+behaviour. It now lets the call through and adds one line of context.
 
 MAIN's second-machine adoption found the guard's message and escape flag name
 RC's own dashboard and runtime dir, useless where those do not exist. The
-guard now keeps its deny list, state hint and flag path as constants at the
+guard now keeps its tool list, state hint and flag path as constants at the
 top, takes per-host overrides from the environment (TEXT_FIRST_STATE_HINT,
 TEXT_FIRST_FLAG), and exits 0 silently on any payload it does not recognise -
 a payload that is valid JSON but not an object used to crash it with a
@@ -82,20 +87,22 @@ def _touch(path: Path) -> Path:
     return path
 
 
-def _deny_reason(proc: subprocess.CompletedProcess) -> str:
+def _hint_text(proc: subprocess.CompletedProcess) -> str:
     assert proc.returncode == 0, proc.stderr
     lines = proc.stdout.splitlines()
     assert len(lines) == 1, proc.stdout
     out = json.loads(lines[0])
+    assert set(out) == {"hookSpecificOutput"}
     hso = out["hookSpecificOutput"]
+    # Exactly these two keys: any permissionDecision would decide the call.
+    assert set(hso) == {"hookEventName", "additionalContext"}, hso
     assert hso["hookEventName"] == "PreToolUse"
-    assert hso["permissionDecision"] == "deny"
-    return hso["permissionDecisionReason"]
+    return hso["additionalContext"]
 
 
 @pytest.mark.parametrize("tool", [SCRAPE, CLIPBOARD])
-def test_listed_reader_is_denied_with_one_json_line(tool, tmp_path):
-    reason = _deny_reason(_run(json.dumps({"tool_name": tool}), tmp_path))
+def test_listed_reader_is_let_through_with_one_hint_line(tool, tmp_path):
+    reason = _hint_text(_run(json.dumps({"tool_name": tool}), tmp_path))
     assert reason.isascii()
     assert "\x1b" not in reason
     assert "\n" not in reason
@@ -103,9 +110,9 @@ def test_listed_reader_is_denied_with_one_json_line(tool, tmp_path):
 
 def test_bom_prefixed_payload_is_still_read(tmp_path):
     # A PowerShell 5.1 pipe prepends a UTF-8 BOM; json.loads rejects it, so an
-    # unstripped BOM would turn every deny into a silent allow.
+    # unstripped BOM would drop every hint.
     raw = chr(0xFEFF) + json.dumps({"tool_name": SCRAPE})
-    _deny_reason(_run(raw, tmp_path))
+    _hint_text(_run(raw, tmp_path))
 
 
 def test_unlisted_tool_is_silent(tmp_path):
@@ -138,7 +145,7 @@ def test_escape_flag_path_comes_from_the_environment(tmp_path):
         assert (proc.returncode, proc.stdout) == (0, ""), value
 
 
-def test_default_escape_flag_in_the_repo_allows(tmp_path):
+def test_default_escape_flag_in_the_repo_silences_the_hint(tmp_path):
     _touch(_repo(tmp_path) / FLAG_REL)
     proc = _run(json.dumps({"tool_name": SCRAPE}), tmp_path)
     assert (proc.returncode, proc.stdout) == (0, "")
@@ -158,14 +165,14 @@ def test_bom_payload_is_read_under_a_cp1252_console(tmp_path):
     assert proc.returncode == 0, proc.stderr
     lines = proc.stdout.decode("ascii").splitlines()
     assert len(lines) == 1, proc.stdout
-    assert json.loads(lines[0])["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "additionalContext" in json.loads(lines[0])["hookSpecificOutput"]
 
 
 def test_a_flag_override_outside_the_repo_root_is_ignored(tmp_path):
-    """(b) Any existing file used to disable the guard."""
+    """(b) Any existing file used to switch the hint off."""
     outside = _touch(tmp_path / "outside.flag")
     for value in (str(outside), "../outside.flag"):
-        reason = _deny_reason(_run(json.dumps({"tool_name": SCRAPE}), tmp_path,
+        reason = _hint_text(_run(json.dumps({"tool_name": SCRAPE}), tmp_path,
                                    TEXT_FIRST_FLAG=value))
         assert "outside.flag" not in reason, value
         assert FLAG_REL in reason, "the reason names the flag that works"
@@ -174,7 +181,7 @@ def test_a_flag_override_outside_the_repo_root_is_ignored(tmp_path):
 @pytest.mark.parametrize("value", [".", "ops", "tools"])
 def test_a_directory_never_counts_as_the_flag(value, tmp_path):
     (_repo(tmp_path) / "ops").mkdir(exist_ok=True)
-    _deny_reason(_run(json.dumps({"tool_name": SCRAPE}), tmp_path, TEXT_FIRST_FLAG=value))
+    _hint_text(_run(json.dumps({"tool_name": SCRAPE}), tmp_path, TEXT_FIRST_FLAG=value))
 
 
 def test_an_ignored_override_still_honours_the_default_flag(tmp_path):
@@ -186,7 +193,7 @@ def test_an_ignored_override_still_honours_the_default_flag(tmp_path):
 
 def test_an_accepted_override_is_named_in_the_reason(tmp_path):
     _repo(tmp_path)
-    reason = _deny_reason(_run(json.dumps({"tool_name": SCRAPE}), tmp_path,
+    reason = _hint_text(_run(json.dumps({"tool_name": SCRAPE}), tmp_path,
                                TEXT_FIRST_FLAG="ops/runtime/host.flag"))
     assert "ops/runtime/host.flag" in reason
 
@@ -194,25 +201,25 @@ def test_an_accepted_override_is_named_in_the_reason(tmp_path):
 def test_state_hint_override_replaces_the_rc_dashboard_hint(tmp_path):
     proc = _run(json.dumps({"tool_name": SCRAPE}), tmp_path,
                 TEXT_FIRST_STATE_HINT="")
-    reason = _deny_reason(proc)
+    reason = _hint_text(proc)
     assert "8888" not in reason
     assert "health.json" not in reason
     assert "Read/Grep" in reason
 
     proc = _run(json.dumps({"tool_name": SCRAPE}), tmp_path,
                 TEXT_FIRST_STATE_HINT="query the local status API")
-    assert "query the local status API" in _deny_reason(proc)
+    assert "query the local status API" in _hint_text(proc)
 
 
 def test_parameters_are_constants_at_the_top():
     mod = _load()
-    assert set(mod.DENY_TOOLS) == {SCRAPE, CLIPBOARD}
+    assert set(mod.HINT_TOOLS) == {SCRAPE, CLIPBOARD}
     assert "127.0.0.1:8888" in mod.STATE_HINT
     assert mod.FLAG_REL == "ops/runtime/allow_visual.flag"
 
 
 def test_default_reason_names_the_default_hint_and_flag(tmp_path):
-    reason = _deny_reason(_run(json.dumps({"tool_name": SCRAPE}), tmp_path))
+    reason = _hint_text(_run(json.dumps({"tool_name": SCRAPE}), tmp_path))
     mod = _load()
     assert mod.STATE_HINT in reason
     assert "TEXT_FIRST_FLAG" in reason or "flag" in reason

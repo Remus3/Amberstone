@@ -10,10 +10,9 @@ the fleet caveman-default was silently dead - revived here). stdout is injected 
 session context. Must be fast (timeout 5) and must NEVER raise - a crashing hook
 would noise every session start. Pairs with tools/caveman.md (the skill body).
 
-DIALECT HISTORY: a 2026-06-27 experiment layered WENYAN-FULL (classical Chinese)
-on top of caveman for extra token economy; the operator reverted it the same day
-(too lossy / hard to skim) back to CAVEMAN ULTRA - terse plain-ASCII caveman, no
-classical Chinese.
+The banner says what tools/caveman.md says. It names no reduction target: the
+"80-90 percent" it carried until 2026-12-24 pushed replies past the point where
+they could be read one way only.
 """
 from __future__ import annotations
 
@@ -22,14 +21,12 @@ import sys
 _BANNER = (
     "# Output dialect: CAVEMAN ULTRA (default, operator 2026-06-27)\n"
     "\n"
-    "Default to CAVEMAN ULTRA for chat / prose output - maximum caveman terseness "
-    "in plain 7-bit ASCII English: drop articles + filler, short clauses, no "
-    "hedging, target 80-90 percent character reduction. NOT wenyan / classical "
-    "Chinese (that experiment was reverted 2026-06-27). Keep BYTE-EXACT + strict "
-    "7-bit ASCII (never paraphrased): file paths, shell commands, code, "
-    "identifiers, machine-parsed tokens, and ALL committed repo artifacts (code / "
-    "docstrings / .md / commit messages / .ps1 - the CLAUDE.md hard rule). Answer "
-    "the operator's clarifying questions in plain English. Reference: "
+    "Write chat in terse plain English, 7-bit ASCII: result first, drop articles "
+    "and filler, short clauses, no hedging. Use full sentences when the operator "
+    "asks a question, when an error needs context to act on, and whenever the "
+    "short form could be read two ways. Compress the prose around a literal, never "
+    "the literal: file paths, commands, code, identifiers and machine-parsed tokens "
+    "stay byte-exact. Committed files stay in normal ASCII English. Reference: "
     "tools/caveman.md.\n"
 )
 

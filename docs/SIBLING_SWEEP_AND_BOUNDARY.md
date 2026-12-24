@@ -24,6 +24,10 @@ names what has moved since it was written (2026-10-01).
 - The blind-spot paragraphs cite by SYMBOL (`NEEDLE`-arm docstring "Never matches a code on its own", `SEV_NAME`,
   `SEV_RESOLUTION`); those symbols still exist in `tools/sibling_name_sweep.py`. The hashes the page quotes
   (`f6cf005bb`, `3ca8be8ce`) are commits in this repository; `df0a7a40` is a content-digest prefix, not a commit.
+- NARROWED 2026-12-24 (operator, `docs/rulings/2026-12-24-session-does-the-work-grant.md`): "The boundary" below no
+  longer covers a write, delete or lock outside the repository root on this machine. It still covers a push or message
+  whose content can leak, a pinned artifact, and another repo's tree; `CLAUDE.md` "Halt boundary" holds the full list.
+  "Halts and WAITS" now reads: leave the act undone, record it, go on with other work. A delay is still never a yes.
 - Pinned against the tree by `tests/test_sibling_sweep_boundary_doc_claims_s144p962.py`; the escape-rate phrasing
   has its own pin in `tests/test_sibling_sweep_config_fail_open_rm799.py`.
 

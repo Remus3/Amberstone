@@ -1,7 +1,8 @@
 # ADR-019: Operator-ordered desktop E2E harness (installs under the sidecar Tools folder, scripted desktop input on RC-owned windows)
 
 **Date:** 2026-12-06  
-**Status:** Accepted
+**Status:** Accepted; the limits on installs and on visual tools were widened on 2026-12-24
+(`docs/rulings/2026-12-24-session-does-the-work-grant.md`). The harness and its rails (a) to (f) are unchanged.
 
 ## Context
 
@@ -61,6 +62,9 @@ carve-out for this harness.
   from a screenshot; text comes from the UIA tree).
 - Mouse and keyboard automation of desktop apps the run launched, including installers
   the operator ordered, and launching apps.
+
+Superseded in part (2026-12-24): installs anywhere on this machine are now granted; one that
+asks for administrator elevation waits. The rest of the next paragraph stands.
 
 Still halts (outside the grant): installs anywhere else (Program Files, drivers,
 services, the global Python), anything touching League / Riot / Vanguard, reboot /

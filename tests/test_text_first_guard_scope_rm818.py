@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from tests.test_text_first_guard import FLAG_REL, SCRAPE, _deny_reason, _repo, _run, _touch
+from tests.test_text_first_guard import FLAG_REL, SCRAPE, _hint_text, _repo, _run, _touch
 
 PAYLOAD = json.dumps({"tool_name": SCRAPE})
 
@@ -31,13 +31,13 @@ def test_a_repo_file_outside_ops_runtime_is_not_the_flag(value, tmp_path):
     (root / "ops" / "runtime").mkdir(parents=True, exist_ok=True)
     assert (root / value).is_file(), value
     for override in (value, str(root / value)):
-        reason = _deny_reason(_run(PAYLOAD, tmp_path, TEXT_FIRST_FLAG=override))
+        reason = _hint_text(_run(PAYLOAD, tmp_path, TEXT_FIRST_FLAG=override))
         assert FLAG_REL in reason, "the reason names the flag that works"
 
 
 def test_ops_runtime_itself_is_not_the_flag(tmp_path):
     (_repo(tmp_path) / "ops" / "runtime").mkdir(parents=True)
-    _deny_reason(_run(PAYLOAD, tmp_path, TEXT_FIRST_FLAG="ops/runtime"))
+    _hint_text(_run(PAYLOAD, tmp_path, TEXT_FIRST_FLAG="ops/runtime"))
 
 
 def test_a_file_under_ops_runtime_is_the_flag(tmp_path):
