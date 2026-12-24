@@ -494,6 +494,7 @@ _FOLDER_PINS: dict[str, str] = {
     ),
     "test_lane_progress_v7.py": r"ops/fleet_kit/[^/]+",
     "test_lane_widget_script_covers_the_dir.py": r"lane-widget/test/[^/]*\.test\.js",
+    "test_loop_director_prompt_rules.py": r"ops/loop/config[^/]*\.json",
     "test_loop_module_root_resolution.py": r"ops/loop/[^/]*\.py",
     "test_no_bot_push_or_ui_merge.py": r"\.github/workflows/[^/]*\.ya?ml",
     "test_patch_16_23_1_rm2126.py": _DDRAGON_PATCH + r".+",

@@ -37,6 +37,16 @@ def test_done_md_drops_the_push_runs_the_full_suite_claims():
     assert not hits, hits
 
 
+def test_done_md_lists_unpushed_commits_without_an_upstream():
+    """The branch main has no upstream, so `log @{u}..` errors and prints no
+    commits, which could be read as "nothing to push"."""
+    done = _read(DONE)
+    push = done[done.index("### 2. Push"):done.index("### 2b.")]
+    assert "log origin/main..HEAD --oneline" in push
+    assert "An error is not an empty list" in push
+    assert not re.search(r"\blog @\{(?:u|upstream|push)\}", done)
+
+
 def test_done_md_names_the_slice_and_one_conditional_dispatch():
     done = _read(DONE)
     assert "impact slice" in done

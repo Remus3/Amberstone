@@ -116,14 +116,69 @@ def test_a_normal_cycle_commits_locally_and_only_the_last_one_pushes():
     closing = " ".join(_bullet("PUSH AND `/done` CLOSE THE RUN").split())
     assert "Leave both out of a normal directive" in closing
     assert "last directive of the run" in closing and "NO_WORK" in closing
-    brief = json.loads((ROOT / "ops" / "loop" / "config.json").read_text(
-        encoding="utf-8"))["directive_suffix"]
     plan = (ROOT / "docs" / "ORCHESTRATION_PLAN.md").read_text(encoding="utf-8")
     contract = plan[:plan.index("## Sessions")]
-    for name, text in (("prompt", PROMPT), ("brief", brief), ("plan header", contract)):
-        flat = " ".join(text.split())
-        hits = re.findall(r"(?i)commit \+ push|commit, push|commit and push|push to origin/main", flat)
+    for name, text in (("prompt", PROMPT), ("plan header", contract)):
+        hits = _push_orders(text)
         assert not hits, f"{name} still orders a push each cycle: {hits}"
+
+
+_LOOP_CONFIGS = sorted((ROOT / "ops" / "loop").glob("config*.json"))
+_NAMED_CONFIGS = {f"config{v}.json" for v in (
+    "", ".fixed", ".gate", ".mdclean", ".overlay", ".p5", ".rc2")}
+_PUSH_ORDER = re.compile(
+    r"(?i)(?:\+|\bcommit(?:,| and)|\bthen) ?push\b"
+    r"|(?<!not )\bpush (?:to )?origin\b|\bcommit\+push\b|/done each cycle")
+_FROZEN_GRANT = re.compile(r"(?i)\bfrozen[- ]files? edits? (?:are |is )?authori[sz]ed")
+
+
+def _push_orders(text: str) -> list[str]:
+    return _PUSH_ORDER.findall(" ".join(text.split()))
+
+
+def _brief(name: str) -> str:
+    """Every string in one loop config, its notes included."""
+    cfg = json.loads((ROOT / "ops" / "loop" / name).read_text(encoding="utf-8"))
+    return "\n".join(v for v in cfg.values() if isinstance(v, str))
+
+
+@pytest.mark.parametrize("name", [p.name for p in _LOOP_CONFIGS])
+def test_no_loop_config_orders_a_push_each_cycle_or_grants_frozen_files(name):
+    """A config's brief outranks the prompt for its run, so it is held to the
+    same push tier, and a standing frozen-file grant is never a config's to give."""
+    text = _brief(name)
+    assert not _push_orders(text), f"{name}: {_push_orders(text)}"
+    assert not _FROZEN_GRANT.search(text), f"{name} grants frozen-file edits"
+
+
+def test_the_config_sweep_covers_every_config_that_steers_a_cycle():
+    missing = _NAMED_CONFIGS - {p.name for p in _LOOP_CONFIGS}
+    assert not missing, missing
+
+
+@pytest.mark.parametrize("order", [
+    # The wording each config carried until 2026-12-24.
+    "Then /done: commit + push origin/main + append docs/LEDGER.md",
+    "commit + push origin/main + CI green + /done each cycle.",
+    "Commit per cluster (git commit -F tmpfile) + push + CI green; /done on C8.",
+    "Commit + push + CI green + /done (append docs/LEDGER.md), then flip",
+    "commit + push + CI green + the /done docs sync",
+    "runs its own /done (commit+push+CI) before the done_sentinel final step",
+    "commit with a conventional-commit subject, push to origin main.",
+    "verifier gate, commit, push, ledger entry",
+])
+def test_the_push_order_pattern_catches_the_old_wording(order):
+    assert _push_orders(order)
+
+
+def test_the_brief_closes_the_run_and_names_the_armed_responder():
+    """The prompt wants a closing /done before NO_WORK; the brief must not skip it."""
+    brief = " ".join(_brief("config.json").split())
+    close = brief[brief.index("When the queue is empty"):]
+    assert "only runs /done" in close
+    assert close.index("/done") < close.index("NO_WORK")
+    assert "nobody's is armed" not in brief
+    assert "ops/runtime/inbox_responder_agreement.json" in brief
 
 
 def test_the_normative_exemplar_parses_as_disjoint():

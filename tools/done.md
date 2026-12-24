@@ -121,7 +121,7 @@ Commit and push whenever the local checks are green, however small or unfinished
 - Run the gate fresh (CLAUDE.md "Verification"): report the counts you observe now, and `ls` any test file you cite as added. An earlier green, or one a sub-agent reported, does not count. If the work came from parallel slices, the `verifier` subagent's CONFIRM is the gate, not the slice agent's claim.
 - GREEN: proceed to section 0b, then commit (section 1).
 - RED: fix and re-run. If the failure is pre-existing and unrelated to this session's work, record it in the hand-off file (section 10) and commit only the green-verified authored files - never commit over a regression you introduced.
-- RED from a regression this session caused, and you cannot fix it now: commit and push nothing. Write the hand-off (section 10) with the failing test, the suspected cause and the uncommitted files as its first next action, run `python ops/fleet_kit/fleet_done.py mark --session <n> --status failed --reason "regression in <test>"`, and stop with `/done stopped: regression in <test>, not fixed`.
+- RED from a regression this session caused, and you cannot fix it now: commit and push nothing. Write the hand-off (section 10) with the failing test, the suspected cause and the uncommitted files as the next action right after the CI read, which stays first (CI-FIRST NEXT ACTION, section 10), run `python ops/fleet_kit/fleet_done.py mark --session <n> --status failed --reason "regression in <test>"`, and stop with `/done stopped: regression in <test>, not fixed`.
 
 ### 0b. Drift guard - the check that saves the cleanup sessions
 
@@ -170,11 +170,11 @@ It applies only when `RC-NEXT-SESSION.txt` is at 27648 B or more (else it prints
 
 ### 2. Push
 
-- `git -C "<repo>" log @{u}.. --oneline` - list local commits not on origin.
-- If empty: skip.
+- `git -C "<repo>" log origin/main..HEAD --oneline` - list local commits not on origin.
+- If the command succeeds (exit 0) and prints nothing: skip. An error is not an empty list: fix the cause and run it again, or stop with `/done stopped: push failed - <cause>`. (`main` has no upstream configured, so the `@{u}` form always fails here.)
 - Otherwise: `python "<repo>/ops/fleet_kit/fleet_gitlock.py" run --owner <id> -- git -C "<repo>" push origin <branch>` (the git lock, FLEET-KIT v12 item 16 a; a bare `git push` is denied). Pushing is part of the ritual and needs no confirmation.
 - Record the push range (e.g. `23854e1..b56f247 main -> main`) in the hand-off file, not in chat.
-- Then `python "<repo>/tools/bot_merge_check.py"` (MAIN ORDER 2026-10-19-0034; a merge done on GitHub bypasses every local hook): exit 1 = a non-operator / bot identity or a `Co-authored-by:` line reached the default branch. Record it as the hand-off's FIRST next action (a history rewrite needs a MAIN ORDER and runs only through `fleet_rewrite.py`); it never fails the ritual.
+- Then `python "<repo>/tools/bot_merge_check.py"` (MAIN ORDER 2026-10-19-0034; a merge done on GitHub bypasses every local hook): exit 1 = a non-operator / bot identity or a `Co-authored-by:` line reached the default branch. Record it as the hand-off's next action right after the CI read (a history rewrite needs a MAIN ORDER and runs only through `fleet_rewrite.py`); it never fails the ritual.
 - If the push fails (auth, conflict, hook): stop with `/done stopped: push failed - <cause>`.
 
 ### 2b. GitHub CI verification
