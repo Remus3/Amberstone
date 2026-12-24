@@ -1,5 +1,6 @@
 ---
-description: Reconcile every Markdown doc in the repo against a single source of canonical facts, fix cross-doc drift, refresh the README under its locked style contract (s207, revised by the GH-HYGIENE ORDER 2026-10-18), flag broken cross-references and orphaned/stale/deprecated .md files. Use when docs have drifted (test counts, ENGINE_VERSION, patch, coverage) or after a run of sessions, before a doc audit, or when the operator asks to "sync all md".
+description: Reconcile every living Markdown doc with one set of measured facts, fix drift between docs, refresh the README under its style contract, and settle broken links and orphaned or stale docs. Use when docs disagree (ENGINE_VERSION, patch, coverage, ports, module map), after a run of sessions, before a doc audit, or when asked to "sync all md".
+argument-hint: "[--dry-run | commit | readme]"
 ---
 
 > **SUBAGENT-FIRST (standing protocol, operator 2026-06-20, restated 2026-07-30).** Orchestrated + multi-agent + self-adjudicating + self-adversarial is the DEFAULT shape, not an escalation.
@@ -21,63 +22,61 @@ description: Reconcile every Markdown doc in the repo against a single source of
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-The operator wants every `.md` in the repo to tell the **same story with the same numbers**. Docs drift: README says one test count, DAEMON_SLAYER.md another, WAKEUP a third. This skill establishes canonical facts ONCE from authoritative sources, propagates them everywhere, refreshes the README in its locked style, and surfaces broken/orphaned docs - without rewriting history.
+Make every `.md` in the repo tell the same story with the same numbers. Establish the facts once from their sources, carry them into every living doc, refresh the README in its fixed style, and settle broken or orphaned docs, without rewriting history.
 
-This is a **documentation-only** skill. It makes NO code changes, does NOT restart RC, does NOT touch `data/`.
+This skill changes documentation only: no code, no `data/`, no RC or DS restart.
 
-**Args:**
-- _(none)_ > full reconcile, apply surgical edits, print report. **No commit.**
-- `--dry-run` (or `preview`) > report only, zero writes. Use first if unsure.
-- `commit` > after edits, stage ONLY the doc files touched + one Conventional Commit. Never `git add -A`.
-- `readme` > fast path: section 1 + section 4 + section 6 + section 10 only (just reconcile + rewrite the README).
+**Arguments**
+- none: full pass, edits applied, no commit.
+- `--dry-run` or `preview`: report only, nothing written.
+- `commit`: after the edits, one commit holding only the docs you touched.
+- `readme`: sections 1, 4, 6 and 10 only.
 
-Run sections in order. Surgical edits only - never full rewrites of anything except the README body (which has an explicit style contract in section 4).
+Run the sections in order. Edit in place: rewrite a whole file only for the README body, which has its own contract in section 4.
 
----
+### 1. Establish the facts
 
-### 1. Establish canonical facts (the whole point - do this first)
+Read each source and write the value down. Docs are corrected to match these, never to match each other.
 
-Read these authoritative sources and write the values down. Every doc must match THESE, not each other:
-
-| Fact | Canonical source (read at runtime - never trust a doc) |
+| Fact | Source |
 |---|---|
-| League / DDragon patch | `data/daemon_slayer/current.txt` (single line, e.g. `16.10.1`) |
-| `ENGINE_VERSION` | the `ENGINE_VERSION = "x.y.z"` assignment in `agents/daemon_slayer/__init__.py`; cross-check `curl -k https://127.0.0.1:8860/health` (`engine_version` field) if DS is up |
-| DS test count | `"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" -m pytest agents/daemon_slayer/ -q --co 2>$null` > count collected; **collect, don't trust the doc** |
-| Wider RC test count | `"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" -m pytest tests/ -q --co 2>$null` > count collected |
-| Purchasable item count | DS `/health` `item_count`, else the `effects.py` registry length (historically 547) |
-| Champion override coverage | recompute from the four registries `agents/daemon_slayer/champion_{max_priority,combo_sequences,form_index,block_index}.json` - count distinct champions and total (champion,key) entries; **drop the `_meta` key before counting** |
-| Match-history rows | `rewind_history.db` row count (sqlite) - memory historically cites ~2,8xx |
-| Latest session + commits | `git -C "<repo>" log --oneline -15` + the top block of `WAKEUP_NOTES.md` + the highest-numbered item in `docs/LEDGER.md` |
+| League / DDragon patch | `data/daemon_slayer/current.txt` (one line) |
+| `ENGINE_VERSION` | the assignment in `agents/daemon_slayer/__init__.py`; when DS is up, compare `engine_version` from `curl -s http://127.0.0.1:8860/health` (plain HTTP) |
+| Item coverage | `tests/test_docs_ds_item_coverage_drift.py`, which derives every figure `docs/DAEMON_SLAYER.md` states |
+| Champion override coverage | the registries `agents/daemon_slayer/champion_{max_priority,combo_sequences,form_index,block_index}.json`: distinct champions and total entries, without the `_meta` key |
+| Match-history rows | the row count in `rewind_history.db` |
+| Ports | `core/ports.py` |
+| Latest session and commits | `git log --oneline -15`, the top block of `WAKEUP_NOTES.md`, the highest item in `docs/LEDGER.md` |
 
-Produce a **Canonical Facts table** in your working notes. This is the contract for section 3-section 5. If DS `:8860` is down, derive `ENGINE_VERSION`/items from source files and note "DS offline - values from source, not /health" in the report.
+Test counts are not in this table on purpose. CLAUDE.md says to measure them with `--collect-only` and never restate them, so remove a count you find in a living doc rather than updating it.
 
-### 2. Inventory the .md ecosystem
+If DS is down, take the values from source and say so in the report.
 
-`Glob **/*.md`. Classify every hit into one bucket (exclude `python-embed/`, `node_modules/`, `.pytest_cache/`, site-packages - third-party):
+### 2. Classify the docs
 
-- **LIVING - sync targets (surgical edits OK):** `README.md`, `CLAUDE.md` (only the one-line DS reference + the `### Settled` summary (the "Active priorities" block is a static pointer - do NOT add items) in "Living docs"/topology header), `ROADMAP.md`, `BACKLOG.md`, `docs/ARCHITECTURE.md`, `docs/DAEMON_SLAYER.md`, `docs/OPERATIONS.md`, `docs/API.md`, `docs/AGENTS.md`.
-- **APPEND-ONLY - never rewrite, never reflow:** `WAKEUP_NOTES.md` (append + prune via `scripts/wakeup_prune.py` only), `docs/history_notes.md`, everything under `docs/_archive/**`, `docs/adr/**` (ADRs are immutable - add a new ADR, never edit an old one), any dated artifact (`AUDIT_*`, `PHASE_*`, `ARCH-*`, `*_2026-*`), `agents/**/charter.md`, `agents/**/reports/**`. Per memory `feedback_no_history_rewrite` + `reference_archive_dir`: **only sync the living docs; never rewrite a ledger.**
-- **FROZEN - do not edit (CLAUDE.md hard rule):** `tools/diagnose.md`, `tools/caveman.md`, plus anything else on the CLAUDE.md frozen list. Read-only here.
-- **INDEX:** `MEMORY.md` (index of memory files - one line per entry, <=150 chars, never write memory bodies into it) and the memory `*.md` under `%USERPROFILE%/.claude/projects/<project-slug>/memory/`.
-- **SKILL/COMMAND specs:** `.claude/commands/*.md`, `tools/*.md` (the done/diagnose/caveman family), `.claude/skills/*/SKILL.md` - including **this skill's own two files** (see section 9 self-congruence).
-- **CANDIDATE - unclassified:** anything else > section 7 disposition.
+List every `**/*.md` except third-party trees (`python-embed/`, `node_modules/`, `.pytest_cache/`, site-packages) and put each in one bucket:
 
-### 3. Reconcile cross-cutting facts across LIVING docs
+- **Living, edit in place:** `README.md`, `CLAUDE.md` (limits in section 5), `ROADMAP.md`, `BACKLOG.md`, `docs/ARCHITECTURE.md`, `docs/DAEMON_SLAYER.md`, `docs/OPERATIONS.md`, `docs/API.md`, `docs/AGENTS.md`.
+- **History, never rewritten or reflowed:** `WAKEUP_NOTES.md` (only `scripts/wakeup_prune.py` moves its blocks), `docs/LEDGER.md` and `docs/history_notes.md` (append only), `docs/ROADMAP_HISTORY.md`, `docs/_archive/**`, `docs/adr/**` (a changed decision is a new ADR), dated artifacts (`AUDIT_*`, `PHASE_*`, `ARCH-*`, `*_2026-*`), `agents/**/charter.md`, `agents/**/reports/**`.
+- **Frozen:** `tools/diagnose.md`, `tools/caveman.md` and anything else on the CLAUDE.md frozen list. An edit needs an operator grant that names the file.
+- **Memory:** `MEMORY.md`, its `INDEX_*.md` files and the memory files beside them. `tools/drift_guard.py` checks that index.
+- **Command specs:** `tools/*.md` and their `.claude/commands/*.md` mirrors, including this one (section 9).
+- **Unclassified:** everything else. Section 7 settles it.
 
-For every fact in the section 1 table, grep all LIVING docs for stale instances and replace with the canonical value. The usual offenders:
+### 3. Carry the facts into the living docs
 
-- **Test counts** - `docs/DAEMON_SLAYER.md` (status line **and** the `tests/` module-map row - they drift independently), CLAUDE.md DS reference line. The README carries no test count; do not add one (section 4).
-- **`ENGINE_VERSION`** - DAEMON_SLAYER.md status line, CLAUDE.md DS reference line. (WAKEUP carries it too but is append-only - leave it.)
-- **Patch** - DAEMON_SLAYER.md, README ("current League patch" stays prose; don't hard-pin a number in the README unless it already names one).
-- **Champion coverage** - DAEMON_SLAYER.md ("N entries / N champions" + the prose %), README ("covers most of the roster" - keep it as a rounded prose phrase, only correct it if the fraction crossed a boundary).
-- **Item count / match-history count** - wherever cited.
+Search the living docs for each fact in section 1 and correct the stale ones. Where they usually drift:
 
-Rule: pick the phrasing already in the doc and swap only the number/version. Do not restructure sentences. If a doc rounds ("~3,000 matches", "about two-thirds") keep the rounding unless it's now wrong.
+- `ENGINE_VERSION` and patch: the status line of `docs/DAEMON_SLAYER.md`.
+- Champion and item coverage: `docs/DAEMON_SLAYER.md`, and the README's rounded phrase, which changes only when the fraction has crossed the phrase.
+- Ports, module names, endpoints and task names: `docs/ARCHITECTURE.md`, `docs/OPERATIONS.md`, `docs/API.md`, and the README port map.
+- Match-history rows: wherever they are cited.
+
+Keep the doc's own phrasing and swap the value. Keep a rounded figure rounded unless it has become wrong.
 
 ### 4. README pass - locked style contract (s207, revised by GH-HYGIENE 2026-10-18 and the outward-facing ORDER 2026-12-08)
 
-The README was deliberately rewritten in s207 to a plain-English summary. MAIN's GH-HYGIENE ORDER of 2026-10-18 12:15 (an operator order relayed under FLEET-COMMON 6) then made it the public front page and validated it against HEAD: the "How this repo is built" heading stays (posture ruling 2026-10-15 1d), the licence is stated plainly and matches `LICENSE`, and every install step, command, flag, path, badge, screenshot and link is checked against the current code. The old s207 skeleton (8 sections, exactly one 6-row table, no install steps) would strip the Quickstart and "How this repo is built", so it is RETIRED. The operator's outward-facing ORDER (chat, 2026-12-08: "github needs to be updated for outward facing reading as well") then reframed the page for a stranger: the public Amberstone app (TFT-focused, rulings A-E of `docs/AMBERSTONE_PUBLIC_APP.md` section 2a) first - features, install, privacy and security, fair play, Overwolf, status, legal, contributing - and the developer and agent-facing material below a `## For developers` boundary. The contract below is the README as that ORDER left it. Every earlier constraint that does not conflict is kept.
+The README is the public front page. Its shape comes from two orders: MAIN's GH-HYGIENE ORDER of 2026-10-18 (every install step, command, flag, path, badge, screenshot and link matches HEAD, the licence matches `LICENSE`, and "How this repo is built" stays) and the operator's outward-facing ORDER of 2026-12-08 (the public Amberstone app comes first, for a stranger, and developer material sits below `## For developers`; app rulings A-E are in `docs/AMBERSTONE_PUBLIC_APP.md` section 2a).
 
 README skeleton - its `#` / `##` headings, in order. README.md must match this list line for line; `tests/test_sync_all_md_readme_contract.py` parses this block and fails on any difference:
 
@@ -99,7 +98,7 @@ README skeleton - its `#` / `##` headings, in order. README.md must match this l
 ## Documentation map
 ```
 
-**Style contract - enforce, do not "improve":**
+**Style contract** (follow it as it stands; a sync pass does not restyle the page):
 
 - Audience: a smart reader who is NOT this codebase's engineer. Prose first; short bulleted lists only where the skeleton already uses them (features, policy removals, limitations, sources, the documentation map), never a dump of internals.
 - **Keep the skeleton above: same headings, same order.** Do not add, drop, rename or reorder a section on a sync pass. A section change needs a MAIN or operator ORDER, and then this block and README.md change in the same commit.
@@ -117,92 +116,65 @@ README skeleton - its `#` / `##` headings, in order. README.md must match this l
 
 If the README's structural claims (the public app's features, the install behaviours and which of them have shipped, what the engine does) still match reality, only the facts change. If something structural genuinely changed (a mode retired, a new top-level capability), update the one relevant sentence - minimally. A new section is an ORDER, not a sync edit.
 
-### 5. Per-doc congruence pass (LIVING only)
+### 5. Per-doc pass (living docs only)
 
-- **CLAUDE.md** - touch ONLY: (a) the one DS reference line if `ENGINE_VERSION`/items/patch moved; (b) the `### Settled` summary if a decision changed. The "Active priorities" block is now a STATIC POINTER - per-item completion entries go to `docs/LEDGER.md` (newest-first), NEVER into CLAUDE.md (CI size-budgeted < 60KB). Leave Topology / Paths / Hard rules / everything else alone.
-- **ROADMAP.md** - Now+Next ledger. Mark shipped items `[x]` + SHA; ensure the top reflects the latest session from section 1. Do not delete completed items (history lives elsewhere); do not rewrite older entries.
-- **BACKLOG.md** - strike (`~~...~~`) anything that shipped this period with the SHA; don't reorder.
-- **docs/ARCHITECTURE.md / OPERATIONS.md / API.md / AGENTS.md** - **structural sync only.** Verify module map / endpoints / ports / task names against the actual code & CLAUDE.md. Update a line only if code changed it. These are not changelogs - don't add session notes.
-- **docs/DAEMON_SLAYER.md** - the highest-drift doc. Reconcile the status line (`ENGINE_VERSION - N tests - items - patch`), the `tests/` module-map row, the "Phase 3 ... implemented today" sentence (all 6 scorers are wired now - verify against CLAUDE.md/code, fix if it still says "three"), and the coverage numbers.
-- **MEMORY.md** - verify every linked memory file exists and each line is <=150 chars; if a LIVING doc fact contradicts a memory, the memory is stale > note it in the report (do NOT auto-edit memory bodies here; that's `/consolidate-memory`'s job - just flag).
-- **Lessons** - there is no `LESSONS.md`, and there is no live lesson-schema surface left to reconcile. The cross-Claude lesson-sync flow was decommissioned with the rest of the RC<->Peer bridge on 2026-06-24 (ADR-012): `/process-incoming-lessons` and `core/bridge_envelope.py` are both gone, and `RC_PHASE1_LESSON_SCHEMA_2026-05-02.md` now sits under `docs/_archive/2026-07-07-peer-bridge-decommissioned/` (append-only - do NOT rewrite). The only live lesson surface is the memory `feedback_*` entries, already covered by the MEMORY.md bullet above. Do not re-pitch a bridge or a lessons-sync (ROADMAP standing fence).
+- **CLAUDE.md:** touch only a rule, a frozen-list line or a `### Settled` line that this pass proved wrong. Work entries go to `docs/LEDGER.md`, because CLAUDE.md is size-budgeted in CI.
+- **ROADMAP.md:** mark shipped items `[x]` with the commit. When the file nears its budget, move closed entries word for word to a dated block in `docs/ROADMAP_HISTORY.md`. Item ids are never renumbered.
+- **BACKLOG.md:** strike (`~~...~~`) what shipped, with the commit. Leave the order alone.
+- **docs/ARCHITECTURE.md, OPERATIONS.md, API.md, AGENTS.md:** compare the module map, endpoints, ports and task names with the code, and change a line only when the code differs. Session notes do not belong in them.
+- **docs/DAEMON_SLAYER.md:** drifts most. Check the status line, the module map, the scorer list and the coverage figures against the code.
+- **Memory:** report a memory that contradicts a measured fact, with the memory's file name. Another session may be relying on it, so correct it in a memory pass and not here.
 
-### 6. Cross-reference integrity
+### 6. Links and paths
 
-For every LIVING doc, extract every relative link `](path)` and every backticked file path, and verify the target exists.
+For every living doc, take each relative link and each backticked file path and check that the target exists.
 
-- **Referenced-but-missing** > report each (path, the doc(s) citing it). **Resolved historical case - do NOT re-flag or repoint:** `docs/_archive/CHANGELOG.md` never existed; its real cross-references were repointed to `docs/history_notes.md` in s222 (the live `Completed work:` pointer in `CLAUDE.md` is already correct). Every remaining match is a *narrative mention inside a session-ledger entry* (CLAUDE.md / ROADMAP.md Active-priorities prose - some literally describing the s222 fix). Those are history: rewriting them is a `feedback_no_history_rewrite` violation for zero benefit and does not stop the re-flag. Treat the CHANGELOG string as closed; only report a genuinely-new missing ref. For other missing refs: **do not silently rewrite** - surface the decision with options; only apply if the operator has a standing preference in memory/CLAUDE.md.
-- **Orphaned** > a LIVING-looking doc that nothing links to and that isn't in the section 2 living set > section 7.
-- Broken anchors / renamed files > list them.
+- **Missing target:** find where it went (`git log --diff-filter=DR --summary -- <path>`), then repoint the reference, or remove it when the thing is gone for good. Record what you chose and why. A mention inside a dated or completed-work entry is history: leave it, and count it in the report.
+- **Broken anchor or renamed file:** fix the link.
+- **Orphan** (looks living, nothing links to it, not in section 2's living list): section 7.
 
-### 7. Other .md - update / deprecate / complete
+### 7. Settle the unclassified docs
 
-For each CANDIDATE (and any orphan from section 6), decide and report a disposition (apply only the safe ones; surface the rest):
+Choose one outcome for each, act on it, and record the reason:
 
-- **Stale but live** > reconcile facts (section 3) if it's effectively a living doc that escaped the section 2 list; recommend adding it to this skill's section 2 list.
-- **Superseded / dead** > recommend moving to `docs/_archive/YYYY-MM-DD-<reason>/` (the quarantine pattern from memory `reference_archive_dir` - **move, never delete; reversible**). Do not move without operator confirmation unless it's already obviously dated and unreferenced.
-- **Incomplete** (TODO/TBD/`<placeholder>`/empty sections) > list the file + the gap; don't fabricate content to fill it.
-- **Duplicate** (two docs claiming to be the source of truth for the same thing) > name both, recommend which is canonical.
+- **Living but unlisted:** reconcile it, and add it to section 2 of this file.
+- **Superseded or dead:** search code, tests and docs for its name. If nothing uses it, `git mv` it to `docs/_archive/<yyyy-mm>/`. If a test or tool reads it, it is not dead.
+- **Incomplete** (`TODO`, `TBD`, empty sections): fill the gap from the code when the code answers it. Otherwise file a row in `ROADMAP.md`. Never invent content.
+- **Duplicate:** keep the copy that code, tests or other docs point at, make the other a link to it, and archive what is left.
 
-Never delete a `.md`. Quarantine is the only removal.
+Never delete a `.md`. Moving it to the archive keeps it recoverable and searchable.
 
-### 8. Append-only / history protection (hard invariant)
+### 8. History stays as written
 
-Before any write, re-confirm the target is in the LIVING set. If a fact is wrong in `WAKEUP_NOTES.md`, `docs/history_notes.md`, `docs/_archive/**`, an ADR, or any dated artifact: **do not fix it there.** History records what was true *then*. Note the discrepancy in the report and fix only the LIVING doc. The only sanctioned WAKEUP mutation is `"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" "<repo>/scripts/wakeup_prune.py" --keep 3` (idempotent; run only if WAKEUP has >3 sessions and the operator asked for a prune - otherwise just report the count).
+Before each write, check that the file is in the living bucket. A wrong fact in a history file records what was believed then: note it in the report and correct only the living doc.
 
-### 9. Self-congruence
+`python scripts/wakeup_prune.py --keep 3` is the one sanctioned change to `WAKEUP_NOTES.md`. It is idempotent; run it when `--check` says there are more than three session blocks.
 
-This skill ships as two files that MUST stay byte-identical (house pattern, like `done.md`):
-- `tools/sync-all-md.md` - the **tracked canonical** (committed; survives `/clear`)
-- `.claude/commands/sync-all-md.md` - the operative slash command, **gitignored local runtime** (regenerated per machine)
+### 9. This skill's own copies
 
-> **RULE CORRECTED 2026-07-26 (operator-directed). The old "tracked always wins" rule was
-> measured WRONG and it cost a month of dead content.** All five mirror pairs had drifted with
-> the RUNTIME copy larger in every case, because edits flow runtime-first. Blindly re-mirroring
-> `tools/` onto `.claude/commands/` would have destroyed newer operational logic, and in
-> `done.md` it had already preserved seven lines of the cross-Claude bridge - `/process-incoming-lessons`
-> and its banner row - that ADR-012 decommissioned on 2026-06-24. **The correct rule: promote the
-> NEWER copy, whichever side that is, and ASCII-clean it in the same step.** The glyph risk the
-> old rule was protecting against is real but is a cleaning problem, not a direction problem.
-> Verify before promoting: diff both copies with glyphs normalized FIRST, because the s244
-> em-dash purge makes nearly every prose line differ and hides whether content actually diverged.
-> If lines exist only in the tracked copy after that normalization, it is a genuine divergence -
-> merge it by hand, do not copy either way. (`headless-upgrade.md` is exactly that case, 109
-> tracked-only lines, and is deliberately left unmerged.)
+`tools/sync-all-md.md` is the tracked source and `.claude/commands/sync-all-md.md` is a gitignored mirror that must match it byte for byte. `python tools/drift_guard.py` compares every such pair.
 
-Diff them. If they differ, promote the newer side after ASCII-cleaning it. Historical rule, retained for context: the **tracked canonical `tools/` copy wins** - re-mirror it onto `.claude/commands/`. Never re-mirror the other direction: the gitignored runtime copy can predate a repo-wide pass (e.g. the s244 em-dash purge) and pushing it onto `tools/` would re-introduce rule-violating content into a tracked file. Before reporting "identical", also confirm BOTH copies satisfy the no-em-dash / no-smart-quote hard rule - that (not structural drift) was the only legitimate divergence this skill itself ever caused. Report the action + direction. (A doc-sync skill that lets its own two copies drift, or that re-injects banned glyphs into the repo, is self-refuting.)
+If a pair differs, diff the two before copying either way. Edits have landed in the runtime copy first, so the tracked copy is not always the newer one. Merge the newer content into `tools/`, make it ASCII with LF endings, then copy that file over the mirror.
 
-### 10. Final report banner
+### 10. Report
 
-Print exactly this shape:
+Final message, one line each, leaving out lines with nothing to say:
 
-```
-==================================================================
-  /sync-all-md - md congruence pass
-==================================================================
-  canonical facts   : patch=<p> engine=<v> ds_tests=<n> rc_tests=<n>
-                      items=<n> champ_cov=<entries>/<champs> matches=<n>
-  living docs edited : <list of files + one-line what-changed each>
-  facts reconciled   : <N stale numbers/versions fixed across M docs>
-  readme             : <numbers-only | +1 structural line | unchanged>
-  broken refs        : <N>  (genuinely-missing only; CHANGELOG = closed, see 6)
-  orphans / stale    : <N flagged>  deprecation moves proposed: <N>
-  history protected  : <N stale-in-ledger noted, not edited>
-  self-congruence    : <identical | re-mirrored tools/ copy>
-  commit             : <none | docs: sync living docs - <topic> (SHA)>
-==================================================================
-  Decisions needing operator: <broken-ref resolutions, deprecation moves, ...>
-==================================================================
-```
+- facts: patch, engine version, coverage, and anything read from source because DS was down
+- docs edited: file and what changed
+- README: unchanged, facts only, or the sentence that changed
+- links: fixed, removed, and history mentions left alone
+- docs settled: file, outcome, reason
+- history: wrong facts noted and not edited
+- mirrors: identical, or what was merged
+- commit: hash and subject, or none
 
-List anything needing a human call (broken-ref resolution, deprecation moves, history discrepancies) under the bottom rule. If `--dry-run`, every "edited"/"commit" line says `(preview)` and nothing was written.
+With `--dry-run`, say at the top that nothing was written.
 
-### Safety rails
+### Limits
 
-- Documentation only. NO code edits, NO `data/` writes, NO RC restart, NO DS restart.
-- Never rewrite history (WAKEUP / history_notes / _archive / ADRs / dated artifacts) - section 8 is non-negotiable.
-- Never touch a CLAUDE.md frozen file. Never edit a memory body (only flag stale; defer to `/consolidate-memory`).
-- README: enforce the section 4 contract (s207 style, revised by GH-HYGIENE 2026-10-18); resist the urge to "polish" beyond fact reconciliation.
-- `commit` arg: stage only the explicit doc files you edited (list them by path), never `git add -A`/`.`. Conventional Commit subject (`docs: sync living docs - <topic>`). **No `Co-Authored-By: Claude` trailer** - operator policy 2026-06-03, this repo never emits one and `.githooks/commit-msg` strips it. Never `--amend`, never force-push, never `--no-verify`.
-- Broken-ref and deprecation decisions are surfaced, not silently applied, unless the operator has a standing preference recorded in memory/CLAUDE.md.
-- Preserve file encodings and line endings. Surgical edits - minimal diff.
+- Documentation only. If a doc is right and the code is wrong, file a row; do not change the code here.
+- The section 4 contract binds the README. A new README section needs an order.
+- With `commit`: stage the files by path, never `git add -A`. Write the message to a new file of your own (`commitmsg-<session>.<agent>-<task>.txt`, never a shared name, RM-2118), subject `docs: sync living docs - <topic>`, read it back with `git diff --cached --stat`, and commit with `git commit -F <file>` through the git lock (RACE GUARDS above). Local commit only: the push belongs to `/done`.
+- Then run `python tools/perseus_sync.py` if CLAUDE.md, ROADMAP.md, BACKLOG.md or the ledger changed.
+- Keep each file's encoding and line endings.

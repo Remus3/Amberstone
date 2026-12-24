@@ -27,7 +27,6 @@ from tests.test_dangling_py_cite_ratchet_s144p273 import scan_source
 _ALLOWED = {
     # Placeholder module names inside a docstring that describes a fixture the test builds in tmp_path.
     ("tests/test_citation_audit_spaced_paths.py", "tools/x.py"),
-    ("tests/test_command_doc_script_cites_s144p284.py", "tools/x.py"),
     ("tests/test_cost_trace_matrix_is_live.py", "tools/x.py"),
     ("tests/test_done_md_push_ci_shape.py", "tools/x.py"),
     ("tests/test_md_guard_selector_option_args_s144q41.py", "tools/x.py"),

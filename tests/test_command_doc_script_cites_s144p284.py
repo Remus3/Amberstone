@@ -36,8 +36,6 @@ _WINDOW = 3
 
 # (file, cited path) -> why it is not a dangling pointer. Only shrinks.
 _ALLOWED = {
-    # An illustrative command (`python -u tools/x.py --check`) in the RM-817 push-shape note, not a file.
-    ("tools/done.md", "tools/x.py"),
     # A placeholder module name in the "record the negatives" instruction, not a file.
     ("tools/headless-true-audit.md", "core/X.py"),
     # A gitignored scratch recon script the UIUX lane may write at run time, not a tracked module.
