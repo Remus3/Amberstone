@@ -2,6 +2,16 @@
 
 ---
 
+# 2026-12-24 - session 206: instruction files audited, computer use and installs opened, prompts rewritten (LEDGER 2151)
+
+- Commits 685991a8b8..8c0071df92 plus the /done commit, one push at /done. No product code changed.
+- The session runs the commands and decides; only a password, an OAuth grant, an administrator prompt and physical acts wait for the operator. Acts on the CLAUDE.md BOUNDARY list still need a grant that names them. Ruling: docs/rulings/2026-12-24-session-does-the-work-grant.md.
+- Lane, loop and session prompts under `tools/*.md` are much shorter; `orchestrated-run` and `section-j-dispatch` are retired; a loop cycle commits locally.
+- What's next: unchanged from session 205. Read the push CI, then verify and land s205-ci-tft-rounds, s205-ci-keystone and s205-ci-tooltip.
+- Do NOT redo: the prompt audit, the 5.6 move of the loop and lane models, the CLI 2.1.358 pin, the note to MAIN.
+
+---
+
 # 2026-12-23 - session 205: swarm and lanes; DS 1.295.0 and TFT work landed, rewind repair applied, lanes halted (LEDGER 2150)
 
 - Pushed e04f35c661..612ea844c6 (76 commits), then the /done push. Graded whole run on d5b44551f6: 9 failed, 152556 passed, exit 1 (-n 3 departure); fixed or marked after; push CI is the first whole run on the tip.
@@ -18,13 +28,3 @@
 - Decisions: N3 keep branch protection; RM-2271 LAND-WITH-FOLLOWUP; RM-2289 not reproduced; ruff 0.17.8 declined (RM-2293).
 - What's next: read the /done push CI; DS :8860 restart at the next RC launch; RM-2273 Sunderer follow-up; prune worktree-agent-acf560b242857a65a only after a proof (never -D).
 - Do NOT redo: the shard-3 fixes, the RM-2271 landing or its tables, the Dependabot re-applies, the N3 ruling.
-
----
-
-# 2026-12-21 - session 203: TFT in the app, watcher holds, suite speed, kit v40, one green graded suite, push landed (LEDGER 2148)
-
-- Pushed 49b40ca423..5646b7ecdf; the 67 local commits from 6804d30d21 are ONE commit 6cce6a3907 (operator: "Rewrite, push now"); their old hashes resolve only via docs/SHA_CITATION_MAP.md "S203 partial squash".
-- Graded suite exit 0 on 477519c4b5 (151,954 passed, 5,159 s at -n 4); valid timings 5,039 / 5,072 / 5,159 s against 5,350 to 6,551 s before: smaller gain than estimated. REPORT to MAIN 2026-12-21-2050 reached 1/1.
-- Push CI 50949392939: shard 3 red (RM-2278, RM-2279, RM-2288 new); docs-guards green; mypy 420 against 418 (RM-2289).
-- What's next: read the /done push CI, then the HELD item-engine batch RM-2271 on worktree-agent-a74f115462e00b66a (8ab5ce0582).
-- Do NOT redo: the squash, the graded suite, the kit v40 adoption, the C25 suite work. The frozen grants and the tray-icon exception have ENDED.

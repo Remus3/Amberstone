@@ -1,0 +1,15 @@
+Moved word for word from RC-NEXT-SESSION.txt at the s206 /done (2026-12-24). The items are still OPEN unless marked ANSWERED.
+
+S200 OPERATOR ASKS, STILL-GATED by the 2026-12-19 grant ruling (docs/rulings/2026-12-19-full-machine-usage-grant.md; each waits for the operator in chat, verdict + why in the ruling):
+   (b) Overwolf signing env vars OW_CLI_EMAIL, OW_CLI_API_KEY, OW_BUILD_KEY. (c) Send https://amberstone.lol/privacy and /terms to Overwolf DevRel.
+   (d) Upload docs/assets/social-preview.png in GitHub Settings. (e) Buy the code-signing certificate (RM-2167). (f) Riot approvals 918925 (LoL) / 918930
+   (TFT) pending; then the screenshot to Overwolf, the Overwolf API key, rc-gep wiring + GEP -> vision cutover; TFT PERSONAL key 403 should resolve on approval.
+   (g) Q9 entity in the footer copyright; Q12 show the in-game plan panel to Riot reviewers now or after approval. (h) RM-2171 frozen: route the supervisor's
+   install-dir writes to the state root (ops/rc_supervisor.py:713-737, :781, ops/rc_dev_runtime.py:620). (i) RM-2170 WA9 part B coordinated frozen set
+   (main.py:97/:128, app/__init__.py:42, app/_game_lifecycle.py:236/:237/:241; moves WITH RM-2171; 586 unrouted write lines in 188 files remain).
+   RM-2154 Q2 restore average placement in the Comp Book; Q3 Comp Book lines from lobby opponents' boards (own-data-only); Q4 closest-Comp-Book-line in the
+   post-game review. RM-2155 site deploy to the third-party host. Plus ASKS 24, ASKS 53, RM-603, RM-681, RM-2110 bundles, RM-2233.
+   ANSWERED s200: (a) push; (j) say-it-once agent DROPPED (no rubric text exists; supply it to revive); (k) cert regenerated; (l) enforce_admins LEFT AS IS (check
+   runs post-push); (m) S144_DS_STOP lifted; Q10 site says Windows only (confirm in chat); Q11 Apache-2.0 wording with third-party carve-out (confirm in chat);
+   RM-2154 Q1/Q5 400x600 PROVISIONAL; Q6 rc-gep README fixed; Q7 ow-electron 44.11.3 (MIT) installed under <sidecar>\RC\Tools (a window launch needs the operator's
+   Overwolf login). ASKS 45 a: the Explorer-launch visual check of the app is still the OPERATOR's (RC runs, pid 35364).
