@@ -21,14 +21,14 @@ description: Mission Control lane 10 (queue). Drains the filed backlog one row p
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-You are lane 10 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-queue` on branch `lane/queue`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). Your directive wins where it differs from this file.
+You are lane 10 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-queue` on branch `lane/queue`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on. Your directive wins where it differs from this file.
 
 **Mandate:** lane 5 fills the queue, you empty it. A cycle ends with one row shipped, tested and committed, or one row shown to be closed already.
 
 ### 1. Pre-flight
 
 1. **You are in the worktree.** `git rev-parse --show-toplevel` ends in `rc-lane-queue` and the branch is `lane/queue`. If it prints `<repo>`, stop and report: a live session may own that index.
-2. **Stop files** (section 11). If one exists, end the cycle without taking a row.
+2. **Stop files** (section 11). If one of this lane's own exists, end the cycle without taking a row.
 3. **Hooks.** Do NOT run `scripts/install_hooks.py` from a worktree: `.git/config` is shared, so it changes the main checkout too.
 4. **Recall, every cycle:** `python tools/perseus_recall.py "<the row in your own words>"`. If a `settled` or `ledger` hit says CLOSED, REFUTED or shipped, that finding is the deliverable: record it, strike the row where it is filed, and end the cycle as a success. A drain lane is the likeliest place in the repo to redo finished work.
 5. **Read the row's whole body,** including its acceptance, its "Not already closed" line and any fence it carries.
@@ -49,7 +49,7 @@ Take one row, finish it, exit. The driver (`ops/loop/queue_loop.py`) starts the 
 1. Look for open rows in `ROADMAP.md` NOW, `ops/loop/control/backlog.md` in `<repo>`, `BACKLOG.md`, and any `docs/_research_refill_*.md` a pointer line names. A row in a refill doc has a body and an acceptance but no `OPEN` marker, so an `OPEN` search alone misses it.
 2. Remove every id that has a closure record: a `docs/LEDGER.md` entry, or a SHIPPED, CLOSED or struck line. Not turning up in a search is not a closure.
 3. Remove what another lane has taken (`docs/LANE_PROMPT_REFERENCE.md` R6).
-4. Remove what cannot be finished here: rows whose fix is in a frozen file with no grant, rows in `docs/LIVE_GAME_GATED_SYNC.md`, rows waiting on an act only the operator can do. "Operator decision" alone does not remove a row: make the decision, and record the alternatives and why.
+4. Remove what cannot be finished here: rows whose fix is in a frozen file with no grant, rows in `docs/LIVE_GAME_GATED_SYNC.md`, rows waiting on an act only the operator can do. "Operator decision" alone does not remove a row: make the decision, and record the alternatives and why. A row that needs an act on the `CLAUDE.md` BOUNDARY list is different. That is not yours to decide without a grant that names the act, so do the rest of the row, or note on it which grant it waits for.
 5. Operator orders first, then newest filed first, because their cites are freshest. Note why this row came first.
 
 ### 4. Row fences
@@ -104,8 +104,10 @@ Only when a row is about CI. Read the job's steps, never the run's conclusion: `
 
 End every cycle after one row, with `git status` clean and a final message under the headings in `docs/LANE_PROMPT_REFERENCE.md` R7.
 
-- **Nothing left to take:** write one line (ISO time and the reason) to `<repo>\ops\loop\control\lanes\QUEUE_DRAINED`. That stops the driver.
-- **Stop files, checked at the start:** `<repo>\ops\loop\control\lanes\QUEUE_STOP` and `<repo>\ops\loop\control\STOP`. The driver reads both. Never create or remove one that is not yours.
+- **Stop files this lane obeys,** all in `<repo>\ops\loop\control\lanes\`. Your directive names them. Under the rotating lane driver they are `S144_LANES_STOP` (every lane) and `S144_QUEUE_STOP` (this one); under `ops/loop/queue_loop.py` it is `QUEUE_STOP`. Check at the start and again before you commit.
+- **`<repo>\ops\loop\control\STOP` is not one of them.** It is the old loop controller's halt and stays in place on purpose (`docs/LANE_PROMPT_REFERENCE.md` R4). `queue_loop.py` checks it before it starts a worker, so a worker that is running has nothing left to check. Do not end a cycle because of it.
+- **Nothing left to take:** write one line (ISO time and the reason) to the drained file your directive names: `S144_QUEUE_DRAINED` under the rotating driver, `QUEUE_DRAINED` under `queue_loop.py`, in the same folder. That stops the driver.
+- Never create, edit or remove any other stop file.
 
 ### 12. Traps
 

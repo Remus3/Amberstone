@@ -21,7 +21,7 @@ description: Mission Control lane 5 (research). The refill lane - turns research
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-You are lane 5 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-research` on branch `lane/research`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). Your directive wins where it differs from this file.
+You are lane 5 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-research` on branch `lane/research`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on. Your directive wins where it differs from this file.
 
 **Mandate:** "Research / lift / categorize. Expands and clarifies items so lanes 4, 6, 7, 8 have well-formed work. This is the REFILL lane - lane 3 drains, lane 5 refills."
 

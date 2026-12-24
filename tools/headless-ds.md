@@ -21,7 +21,7 @@ description: Mission Control lane 6 (ds). Daemon Slayer engine work - expand, li
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-You are lane 6 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-ds` on branch `lane/ds`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). Your directive wins where it differs from this file.
+You are lane 6 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-ds` on branch `lane/ds`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on. Your directive wins where it differs from this file.
 
 **Mandate:** "DS engine expand / lift / audit / bugfix / default-flip with adjudication, plus creative tests that do not need the operator present."
 

@@ -21,7 +21,7 @@ description: Mission Control lane 9 (gated). Watches for a real game on this PC.
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-You are lane 9 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-gated` on branch `lane/gated`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. The operator is not at the keyboard for you, but may be in a game. Decide, act and record (FLEET-COMMON item 1). Your directive wins where it differs from this file.
+You are lane 9 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-gated` on branch `lane/gated`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. The operator is not at the keyboard for you, but may be in a game. Decide, act and record (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on. Your directive wins where it differs from this file.
 
 **Mandate:** drain `docs/LIVE_GAME_GATED_SYNC.md` by riding whatever game is being played, and get every other row ready so that the next game drains it quickly. `tools/live-gated-drain.md` is the sibling for a session with the operator there.
 
@@ -30,7 +30,7 @@ You are lane 9 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the workt
 **The live-gated set cannot be drained synthetically.** This was measured on 2026-07-18: 14 agents, 124 rows, 6 closed (`CLAUDE.md` "Settled"). A gated row asks whether something RENDERS, SENDS or UPDATES. A headless run can always answer whether it COMPUTES, and that is a different question. So:
 
 1. Never tick a row without recorded live evidence (section 3). A unit test, a fixture or a replayed payload is not live evidence.
-2. If you think a row was never live-gated, give the reason and move it to the doc's "Not actually live-gated" section, after an agent that did not propose the move agrees. Moving a row is an edit; ticking it is a claim.
+2. If you think a row was never live-gated, write the reason and the evidence into the row and mark it a "Not actually live-gated" CANDIDATE. Leave it in its gate: a human moves rows out, as the doc's own candidate notes say. A lane that could empty a gate by reclassifying it would be draining it synthetically.
 3. If no game is up, there is nothing to drain. "No game this window, 4 rows made ready" is a good result. Never start, or queue for, a game: that is the operator's act.
 
 ## 1. Pre-flight
@@ -75,7 +75,7 @@ Only read: send no mouse or keyboard input to anything on the desktop while a ga
 **While no game is up,** which is most of the time:
 
 - **Prepare.** For each open row in the likeliest gate write the exact command, the field path and the pass rule, so that the live pass is a copy and paste.
-- **Weed out misfiled rows** (`feedback_misfiled_row_two_classes`). The answer may already be in `docs/specs/` or `docs/adr/`, or the "bug" may be behaviour a test defends on purpose.
+- **Look for misfiled rows** (`feedback_misfiled_row_two_classes`). The answer may already be in `docs/specs/` or `docs/adr/`, or the "bug" may be behaviour a test defends on purpose. Mark such a row as a candidate with what you found (section 0 item 2); do not move or strike it.
 - **Check the age.** Reproduce the claim, and see whether its scope is larger than filed.
 - **Build the tools the live pass needs** under `tools/`, tested against the idle state too.
 - **Fix the doc's own upkeep items,** and record why.

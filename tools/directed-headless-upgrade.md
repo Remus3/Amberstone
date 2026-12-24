@@ -27,7 +27,7 @@ This command is used in two places, so decide which one you are in:
 - **Inside a cycle.** The prompt also told you to read `ops/loop/control/directive.md`. Go to PART B.
 - **Starting the loop.** The operator asked for it by name. Go to PART A.
 
-Continuity lives on disk (git history, `docs/LEDGER.md`, the directive), because each cycle starts with an empty context. Decide, act and record; do not stop to ask (FLEET-COMMON item 1).
+Continuity lives on disk (git history, `docs/LEDGER.md`, the directive), because each cycle starts with an empty context. Decide, act and record; do not stop to ask (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on.
 
 ## PART A - start the loop
 
@@ -43,7 +43,7 @@ Continuity lives on disk (git history, `docs/LEDGER.md`, the directive), because
 
 1. Read `ops/loop/control/directive.md`. It names the work and the acceptance.
 2. Run it by the rules in `tools/headless-upgrade.md`: pre-flight, slices, the verifier gate, tests by the TIER TABLE in `tools/done.md`, the UI audit, docs. The directive wins where the two differ. For a live frame the recipe is `curl -s -H "X-RC-Token: $TOK" http://127.0.0.1:8889/latest-frame`, with `$TOK` from `core.vision_token.get_vision_token()`.
-3. Commit locally. Push only if the directive says so.
+3. Commit locally. A cycle does not run `/done`, although `tools/headless-upgrade.md` ends with it, because `/done` pushes. Push, or run `/done`, only if the directive says so.
 4. Finish with the FINAL STEP the prompt gives you. The two channels need opposite ones, so take it from there: on `ahk` it is `python ops/loop/done_sentinel.py --tests <N> --regressions <0|1>`, and on `sdk` the structured result replaces it.
 
 ## PART C - when a cycle meets a real blocker
@@ -58,6 +58,6 @@ If you can neither go on nor end the cycle cleanly, take the safest option that 
 
 ## PART D - how it stops, and tuning
 
-The controller stops when: `ops/loop/control/STOP` exists; the director returns no work; a cycle passes `cycle_deadline_sec`; two cycles in a row end on the same commit; or `max_cycles` is reached. After a cycle the auditor scores the diff, and a regression makes the next directive fix-first. There is no spending limit.
+The controller stops when: `ops/loop/control/STOP` exists; the director returns no work; a cycle passes `cycle_deadline_sec`; two cycles in a row end on the same commit; or `max_cycles` is reached. After a cycle the auditor scores the diff, and a regression makes the next directive fix-first. The loop has no spending limit of its own, but the fleet kit's limits still apply. Every headless run it starts (the director, the auditor, and each cycle on `sdk`) counts against this tree's run cap per 24 hours, and the kit refuses to start one over the cap. Its cost counts toward the day's dollar ceiling, which the kit checks when a lane starts.
 
 Tuning is in `ops/loop/config.json`: `max_cycles`, `cycle_deadline_sec`, `channel`, `executor_model`, `clear_each_cycle`, `directive_suffix`. What each key means is in `docs/LOOP_CONFIG_NOTES.md`; notes never go into the JSON (`tests/test_loop_config_notes_relocated.py`).

@@ -121,6 +121,7 @@ Commit and push whenever the local checks are green, however small or unfinished
 - Run the gate fresh (CLAUDE.md "Verification"): report the counts you observe now, and `ls` any test file you cite as added. An earlier green, or one a sub-agent reported, does not count. If the work came from parallel slices, the `verifier` subagent's CONFIRM is the gate, not the slice agent's claim.
 - GREEN: proceed to section 0b, then commit (section 1).
 - RED: fix and re-run. If the failure is pre-existing and unrelated to this session's work, record it in the hand-off file (section 10) and commit only the green-verified authored files - never commit over a regression you introduced.
+- RED from a regression this session caused, and you cannot fix it now: commit and push nothing. Write the hand-off (section 10) with the failing test, the suspected cause and the uncommitted files as its first next action, run `python ops/fleet_kit/fleet_done.py mark --session <n> --status failed --reason "regression in <test>"`, and stop with `/done stopped: regression in <test>, not fixed`.
 
 ### 0b. Drift guard - the check that saves the cleanup sessions
 
@@ -307,7 +308,7 @@ python ops/fleet_kit/fleet_done.py mark --session <n> --status done
 - A step that stopped the ritual still calls it, with `--status failed --reason "<the step>"`, and then prints `/done stopped: <reason>`. If `mark --status done` exits 1 (the kit downgraded it to failed: hand-off or HEAD unreadable, or - kit v18 - the hand-off is over 30 KB, second stdout line `fail: hand-off <N> KB > 30 KB; ...`), print `/done stopped: done marker failed` instead of the completion line. The section-0 size pre-flight exists so that the size case never reaches this point.
 - Its one `session_done S<n> ...` line is tool output, not chat output.
 
-If something stopped the ritual (commit blocked, push failed, hand-off over the size cap), print instead the one line `/done stopped: <reason>` and nothing else. Every status figure the old banner carried (commits, push range, gate, CI, RC health, WAKEUP_NOTES, living docs) goes into `RC-NEXT-SESSION.txt`, never into chat.
+If something stopped the ritual (commit blocked, a regression you could not fix, push failed, hand-off over the size cap), print instead the one line `/done stopped: <reason>` and nothing else. Every status figure the old banner carried (commits, push range, gate, CI, RC health, WAKEUP_NOTES, living docs) goes into `RC-NEXT-SESSION.txt`, never into chat.
 
 ### 10. Next-session prompt (ALWAYS - never skip)
 

@@ -21,13 +21,13 @@ description: Resume the overlay and adaptive-build program, or fan out its open 
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-Intent and acceptance criteria come from the arguments, the hand-off and the tracker row. Decide, act and record; do not stop to ask (FLEET-COMMON item 1).
+Intent and acceptance criteria come from the arguments, the hand-off and the tracker row. Decide, act and record; do not stop to ask (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on.
 
 ## Pick the work
 
 1. Read the Section J table in `docs/OVERLAY_BUILD_MASTER_PLAN.md`. It is the state; `docs/LEDGER.md` and git carry the detail.
 2. A work package is ready when its Status is `OPEN` and every row in its Deps column is `DONE`.
-3. Skip `DEFER`. Skip a `GATED` row whose gate is a live game. When the gate is a decision, make the call, record the decision, the alternatives and why in `docs/LEDGER.md`, and run it.
+3. Skip `DEFER`. Skip a `GATED` row whose gate is a live game. When the gate is a decision, make the call, record the decision, the alternatives and why in `docs/LEDGER.md`, and run it. When it is an act on the BOUNDARY list, the row stays `GATED` until a grant names that act.
 4. The loop runs one work package per cycle. Interactively, or when asked to fan out, take every ready row whose files do not overlap: one worktree-isolated agent per row, and rows that share a file run one after the other. You are the only merger.
 5. Mark each chosen row `WIP` in the tracker.
 

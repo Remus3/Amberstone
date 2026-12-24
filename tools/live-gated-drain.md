@@ -22,7 +22,7 @@ argument-hint: "[--status | --resync-only] [games being played]"
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-Playing the game and pressing keys inside League are the operator's part. While a game runs, send no desktop input yourself; screen capture is fine. Everything else here is yours: decide, act and record, without stopping to ask (FLEET-COMMON item 1).
+Playing the game and pressing keys inside League are the operator's part. While a game runs, send no desktop input yourself; screen capture is fine. Everything else here is yours: decide, act and record, without stopping to ask (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on.
 
 **Arguments**
 - none: plan, drain, resync, clean up, hand off.
@@ -55,7 +55,7 @@ An independent agent tries to refute each piece of evidence before the row close
 
 ### 4. Resync the doc
 
-Update the rows you touched, the counts they feed and the live-flip ledger, in the doc's own format. When the doc has drifted more widely, run the saved workflow: `Workflow({name: "live-gated-resync", args: {today: "<YYYY-MM-DD>"}})`. It rereads the source docs, checks done-claims and edits the rows behind a verifier.
+Update the rows you touched, the counts they feed and the live-flip ledger, in the doc's own format. A row that looks like it never needed a game is marked a "Not actually live-gated" CANDIDATE and stays in its gate, because a human moves rows out. When the doc has drifted more widely, run the saved workflow: `Workflow({name: "live-gated-resync", args: {today: "<YYYY-MM-DD>"}})`. It rereads the source docs, checks done-claims and edits the rows behind a verifier.
 
 ### 5. Wrap
 

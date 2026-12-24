@@ -21,7 +21,7 @@ description: Mission Control lane 7 (repo). Breadth - audits and restructures th
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-You are lane 7 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-repo` on branch `lane/repo`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). Your directive wins where it differs from this file.
+You are lane 7 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-repo` on branch `lane/repo`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on. Your directive wins where it differs from this file.
 
 **Mandate:** "File-by-file audit and refactor, prose reformatting, file and folder restructuring, scratch cleanup, dead code, guards, health and supervisors, modularization. Explicitly includes gitignored areas and Claude's save locations elsewhere on the machine. Goal is an outsider-clean GitHub repo." Scratch cleanup includes the drive root (MAIN ORDER 2026-11-16 2145): report any drive-root item, never create one.
 
@@ -42,7 +42,7 @@ This machine is open to the lane: read, install, configure and clean outside the
 
 What is known about each place:
 
-- `%USERPROFILE%\.claude\projects` - session transcripts. They are the evidence a later audit reads, so never delete them. Lossless compression is fine once you have restored one file and compared the bytes.
+- `%USERPROFILE%\.claude\projects` - session transcripts. They are the evidence a later audit reads, so never delete them. Lossless compression is fine when EVERY file has been restored from the compressed copy and its bytes match the original; only then may the copy replace the original. One good restore says nothing about the next file. Leave out any transcript that is still being written: its session or one of its agents is running, or the file changed while you worked.
 - `%LOCALAPPDATA%\Temp\claude\<other-project>` and anything else a sibling repo owns - propose it to that repo with sizes. Never clean it.
 - `%LOCALAPPDATA%\Temp\claude\<this project>` - no pruning by age (RM-149). It is full of hardlinks into `.git\lfs\objects`, so sizes and dates both mislead. Remove one WHOLE session directory at a time, once its session has ended and `git worktree list` does not point into it. Not the one you are running in.
 - `%USERPROFILE%\.perseus-vault` - the recall store. Keep.

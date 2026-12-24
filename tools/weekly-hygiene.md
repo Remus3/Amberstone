@@ -22,7 +22,7 @@ argument-hint: "[--dry-run]"
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-A light pass over docs and memory. Decide each case yourself and record it; do not leave a list of choices (FLEET-COMMON item 1). It changes no product code and nothing under `data/`. `--dry-run` reports and writes nothing.
+A light pass over docs and memory. Decide each case yourself and record it; do not leave a list of choices (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone and record it. It changes no product code and nothing under `data/`. `--dry-run` reports and writes nothing.
 
 ### 1. WAKEUP_NOTES.md
 
@@ -35,7 +35,7 @@ It loads in every session and is limited to 60 KB. Move any per-item ledger entr
 ### 3. Memory
 
 - Run `python tools/drift_guard.py` for its memory checks, then scan the project memory folder for facts about things that are gone: retired hosts and services, old file paths, old Riot IDs.
-- Check each suspect against the live system. Update it and its index line when it is wrong, delete it when nothing is left of it, and leave it when you cannot settle it, with what you checked.
+- Check each suspect against the live system. Update it and its index line when it is wrong, send it to the Recycle Bin when nothing is left of it, and leave it when you cannot settle it, with what you checked.
 - Memory lives outside git, so copy a file to the scratchpad before a large edit.
 
 ### 4. Start-up anomalies

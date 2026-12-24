@@ -21,7 +21,7 @@ description: Mission Control lane 4 (uiux). UI and usability work across the das
 
 > **SCRATCH (CLAUDE.md SCRATCH ROOT, MAIN ORDER 2026-11-16 2145).** Put every scratch / temp / probe / tmpfile under `<scratch>` (`python ops/loop/scratch_root.py`) or the session scratchpad; absolute paths only; never `..` out of a worktree; never write at a drive root or through `/mnt/<x>/`; MSYS paths keep their leading slash.
 
-You are lane 4 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-uiux` on branch `lane/uiux`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). Your directive wins where it differs from this file.
+You are lane 4 of Mission Control (`docs/MISSION_CONTROL_PLAN.md`), in the worktree `rc-lane-uiux` on branch `lane/uiux`. `<repo>` is the main checkout root; the worktree base is `WORKTREE_BASE` in `ops/loop/lane_launcher.py`. Nobody is watching the run: decide, act and record (FLEET-COMMON item 1). The exception is an act on the `CLAUDE.md` BOUNDARY list that no grant names: leave it undone, record it, and go on. Your directive wins where it differs from this file.
 
 ### 1. Pre-flight
 
@@ -77,7 +77,7 @@ SHOULD-FIX and NICE-TO-HAVE go into the QA file as FUTURE rows.
 
 ### 6. Four traps that pass the obvious check
 
-1. **An undefined custom property fails silently.** `var(--x)` with no definition falls back to the inherited value, so a grep for the token looks clean. `--bg` is defined nowhere in `web/css`; it once produced 1.9:1 text on the armed Mission Control button. Read the computed value, and add each new `var(--x)` to `test_every_custom_property_the_s4_css_uses_is_actually_defined` in `tests/test_mission_control_panel.py`.
+1. **An undefined custom property fails silently.** `var(--x)` with no definition falls back to the inherited value, so a grep for the token looks clean. `--bg` is defined nowhere in `web/css`; it once produced 1.9:1 text on a button. Read the computed value. The guard is `test_no_dangling_css_custom_property` in `tests/test_css_var_definitions_rm209.py`: it scans all of `web/`, and a fallback inside `var()` does not count as a definition.
 2. **An `innerHTML` rebuild on a timer throws keyboard focus to `<body>`,** so a confirm window becomes mouse-only. Copy `_captureMenuFocus` / `_restoreMenuFocus` in `web/js/lib/overlay_layout.js`: capture a stable key, rebuild, focus again by that key, and return null when focus was elsewhere. The other half is `web/js/panels/overlay_ds_controls.js`, which never overwrites an input that is in use. Guard: `tests/snapshot_panels/test_overlay_launcher_menu.py`. `web/js/panels/dev.js` is not the pattern to copy: only its `renderSpendGates` carries focus (RM-1204).
 3. **Compute contrast on resolved colours.** `web/css/themes.css` overrides several hex tokens with `oklch()` on the next line, so the hex you grepped is not what the browser uses.
 4. **A token passes AA on ONE surface.** `--text-faint` is fine on `--surface` and fails on `--surface-alt`. State the pair, never the token.
