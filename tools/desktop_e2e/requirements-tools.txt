@@ -4,7 +4,7 @@
 # Licences (installed METADATA + dist-info LICENSE): pywinauto BSD-3-Clause,
 # comtypes MIT, pywin32 PSF (bundles LGPL-2.1 adodbapi; out-of-tree install only),
 # six MIT, mss MIT, pillow MIT-CMU.
-comtypes==1.5.0
+comtypes==1.5.1
 mss==10.2.0
 pillow==13.0.0
 pywin32==312
